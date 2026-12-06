@@ -22,6 +22,8 @@
   .card p { margin:0; color:var(--muted); font-size:13.5px; }
   a.btn { background:var(--btn); border:1px solid var(--btn-hi); color:#fff; text-decoration:none; font-weight:700; border-radius:9px; padding:11px 16px; white-space:nowrap; }
   a.btn:hover { background:var(--btn-hi); }
+  a.btn.alt { background:transparent; border-color:var(--accent); color:var(--accent); }
+  a.btn.alt:hover { background:rgba(57,207,226,.12); }
   a.btn small { font-weight:400; opacity:.8; }
   .note { color:var(--muted); font-size:13px; }
   .note a { color:#9fe6ef; }
@@ -64,6 +66,15 @@
       <p>ZIP-архив: распакуйте в любую папку (можно на флешку) и запустите NAlley.exe. Обновляется сам, как и установленная версия.</p>
     </div>
     <a class="btn" id="dlPortable" href="https://github.com/slavahoh1976-ops/nalley/releases/download/v1.0.0/NAlley-1.0.0-Windows-Portable.zip">Скачать ZIP <small id="szPortable">286 МБ</small></a>
+  </section>
+
+  <h3>Браузер</h3>
+  <section class="card">
+    <div>
+      <h2>Веб-версия в Chrome или Edge</h2>
+      <p>Без установки, на любом компьютере: весь интерфейс NAlley — обрезка, склейка, слайдшоу, плеер, очередь. В браузере нет ffmpeg, поэтому сама конвертация, HAP/DXV/ProRes, видеовыход на второй экран и NDI работают только в программе для Windows и Mac.</p>
+    </div>
+    <a class="btn alt" href="../">Открыть веб-версию</a>
   </section>
 
   <p class="note"><a id="dlAll" href="https://github.com/slavahoh1976-ops/nalley/releases/download/v1.0.0/NAlley-1.0.0-all.zip">Все версии и исходники одним архивом (<span id="allInfo">1.0.0</span>)</a>: Windows (установщик и без установки), Mac (Apple Silicon и Intel) и исходники.</p>

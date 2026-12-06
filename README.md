@@ -36,6 +36,8 @@
 
 **Страница скачивания: https://slavahoh1976-ops.github.io/nalley/download/**
 
+Веб-версия (Chrome / Edge): https://slavahoh1976-ops.github.io/nalley/ — интерфейс целиком, конвертация в браузере имитируется.
+
 На странице **Releases** лежат файлы для всех систем:
 
 | Компьютер | Файл |
