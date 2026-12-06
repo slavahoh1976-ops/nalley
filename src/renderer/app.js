@@ -1,0 +1,1226 @@
+'use strict';
+/* NAlley — интерфейс */
+const api = window.api;
+let CAT = null, CAPS = null, USER_PRESETS = [], PLATFORM = '';
+
+// ───────────────────────── утилиты ─────────────────────────
+const $ = (id) => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else if (k in el && k !== 'list' && typeof v !== 'string') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat(9)) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return el;
+}
+const uid = () => Math.random().toString(36).slice(2, 10);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+function fmtTime(t, frac = true) {
+  t = Math.max(0, Number(t) || 0);
+  const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60;
+  const s = frac ? ss.toFixed(2).padStart(5, '0') : String(Math.floor(ss)).padStart(2, '0');
+  return (hh ? hh + ':' : '') + String(mm).padStart(2, '0') + ':' + s;
+}
+function parseTime(str) {
+  if (typeof str === 'number') return str;
+  const p = String(str).trim().replace(',', '.').split(':').map(Number);
+  if (p.some((x) => !Number.isFinite(x))) return null;
+  return p.reduce((acc, x) => acc * 60 + x, 0);
+}
+const fmtSize = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' ГБ' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' МБ' : Math.round(b / 1e3) + ' КБ');
+const baseName = (p) => String(p).split(/[\\/]/).pop();
+const stem = (p) => baseName(p).replace(/\.[^.]+$/, '');
+const IMG_RE = /\.(png|jpe?g|tiff?|bmp|webp|tga|exr|dpx|heic)$/i;
+const AUD_RE = /\.(mp3|wav|aiff?|m4a|aac|flac|ogg|opus)$/i;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('konv.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('konv.' + k, JSON.stringify(v)); } catch { /* без хранилища */ } },
+};
+function toast(msg, kind = '', ms = 4500) {
+  const t = h('div', { class: 'toast ' + kind }, msg);
+  $('toasts').append(t);
+  setTimeout(() => t.remove(), ms);
+}
+function modal(build) {
+  const box = $('modalBox');
+  box.innerHTML = '';
+  const close = () => { $('modal').hidden = true; };
+  build(box, close);
+  $('modal').hidden = false;
+  $('modal').onclick = (e) => { if (e.target === $('modal')) close(); };
+  return close;
+}
+function ask(title, value) {
+  return new Promise((res) => {
+    modal((box, close) => {
+      const inp = h('input', { type: 'text', value: value || '' });
+      const ok = () => { close(); res(inp.value.trim() || null); };
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') { close(); res(null); } });
+      box.append(h('h2', {}, title), inp, h('div', { class: 'row', style: { display: 'flex', gap: '8px', marginTop: '14px', justifyContent: 'flex-end' } },
+        h('button', { class: 'btn ghost', onclick: () => { close(); res(null); } }, 'Отмена'), h('button', { class: 'btn', onclick: ok }, 'Сохранить')));
+      setTimeout(() => inp.focus(), 30);
+    });
+  });
+}
+
+// ───────────────────────── состояние ─────────────────────────
+const S = {
+  mode: 'convert',
+  convert: { items: [], sel: null },
+  slides: {
+    items: [], sel: null, outName: 'Слайдшоу', settings: null,
+    cfg: { mode: 'slides', duration: 5, fps: 25, w: 1920, h: 1080, fit: 'fit', bg: 'black', scaler: 'lanczos',
+      transition: { enabled: true, type: 'fade', duration: 1 }, fadeIn: 0, fadeOut: 0,
+      audio: { path: '', loop: true, fadeIn: 0, fadeOut: 2, volume: 0 } },
+  },
+  merge: {
+    items: [], sel: null, outName: 'Склейка', settings: null,
+    cfg: { sizeMode: 'first', preset: '1920x1080', w: 1920, h: 1080, fps: 0, fit: 'fit', bg: 'black', scaler: 'lanczos',
+      transition: { enabled: false, type: 'fade', duration: 1 } },
+  },
+  player: { items: [], sel: null, idx: -1, loop: 'all', auto: true, gap: 0 },
+  queue: [], parallel: 'auto', running: true,
+  out: { open: false, display: null, info: null, fit: 'contain', black: false, test: false },
+  ndi: { on: false, name: 'NAlley', size: '1920x1080', fps: 25, fit: 'contain', conns: 0, fullName: '' },
+  big: false,
+  closed: store.get('closedSecs', {}),
+};
+const cur = () => S[S.mode];
+function defaultSettings() { return Object.assign(clone(CAT.DEFAULT_SETTINGS), clone(store.get('lastSettings', {}))); }
+
+// ───────────────────────── кодеки ─────────────────────────
+const codecById = (id) => CAT.CODECS.find((c) => c.id === id) || CAT.CODECS[0];
+function variantOk(v) { return !v.blocked && v.encoder && CAPS.encoders.includes(v.encoder); }
+function variantWhy(v) {
+  if (v.blocked) return v.blocked;
+  if (!v.encoder || !CAPS.encoders.includes(v.encoder)) {
+    if (v.encoder === 'hevc_videotoolbox') return 'H.265 с альфой кодирует только видеочип Apple — доступно на Mac.';
+    if (v.encoder === 'hap') return 'В этой сборке ffmpeg нет HAP (нужна библиотека snappy).';
+    if (v.encoder === 'dxv') return 'В этой сборке ffmpeg нет кодировщика DXV (нужен ffmpeg 7.0 или новее).';
+    return `В этой сборке ffmpeg нет кодировщика ${v.encoder}.`;
+  }
+  return '';
+}
+function codecOk(c) { return c.variants.some(variantOk); }
+function settingsLabel(s) {
+  const c = codecById(s.codec);
+  const v = c.variants.find((x) => x.id === s.variant) || c.variants[0];
+  return `${c.name} · ${v.name}`;
+}
+function outExt(s) {
+  const c = codecById(s.codec);
+  const v = c.variants.find((x) => x.id === s.variant) || c.variants[0];
+  if (v.onlyMov) return 'mov';
+  return c.containers.includes(s.container) ? s.container : c.containers[0];
+}
+function fixSettings(s) {
+  const c = codecById(s.codec);
+  let v = c.variants.find((x) => x.id === s.variant);
+  if (!v) { v = c.variants.find(variantOk) || c.variants[0]; s.variant = v.id; }
+  if (!c.containers.includes(s.container)) s.container = c.containers[0];
+  return s;
+}
+
+// ───────────────────────── добавление файлов ─────────────────────────
+async function probeMany(paths, onEach) {
+  const queue = paths.slice();
+  const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
+    while (queue.length) { const p = queue.shift(); const info = await api.probe(p); onEach(p, info); }
+  });
+  await Promise.all(workers);
+}
+async function addPaths(paths, target) {
+  paths = await api.expand(paths);
+  if (!paths.length) return;
+  const imgs = paths.filter((p) => IMG_RE.test(p));
+  const auds = paths.filter((p) => AUD_RE.test(p));
+  const vids = paths.filter((p) => !IMG_RE.test(p) && !AUD_RE.test(p));
+  let mode = target || S.mode;
+  if (mode === 'queue') mode = 'convert';
+  if (mode === 'slides') {
+    if (imgs.length) await addImages(imgs);
+    if (auds.length) { S.slides.cfg.audio.path = auds[0]; renderSettings(); toast('Музыка: ' + baseName(auds[0])); }
+    if (vids.length) toast('Видео в режиме «Из картинок» не добавляются — перейдите в «Конвертацию» или «Склейку».');
+    return;
+  }
+  if (mode === 'convert' && imgs.length && !vids.length) { setMode('slides'); await addImages(imgs); toast('Картинки добавлены в режим «Из картинок»'); return; }
+  const list = vids.concat(mode === 'player' ? imgs : []);
+  if (!list.length) return;
+  const st = S[mode];
+  const items = list.map((p) => {
+    const it = { id: uid(), path: p, info: null, thumb: '', loading: true, trim: { in: 0, out: null, cuts: [] } };
+    if (mode === 'convert') { it.settings = fixSettings(defaultSettings()); it.outName = stem(p); it.checked = true; }
+    return it;
+  });
+  st.items.push(...items);
+  if (!st.sel) st.sel = items[0].id;
+  renderList();
+  await probeMany(list, (p, info) => {
+    const it = items.find((x) => x.path === p && x.loading);
+    if (!it) return;
+    it.loading = false;
+    if (info.error || (!info.width && !info.isImage)) { it.error = info.error || 'Не видео'; it.info = info; }
+    else { it.info = info; it.thumb = info.thumb; }
+    renderList();
+    if (st.sel === it.id && S.mode === mode) selectItem(it.id, true);
+  });
+  const bad = items.filter((x) => x.error);
+  if (bad.length) toast(`Не удалось прочитать: ${bad.map((b) => baseName(b.path)).join(', ')}`, 'err');
+  renderSettings();
+}
+async function addImages(paths) {
+  const st = S.slides;
+  const items = [];
+  for (const p of paths) items.push({ id: uid(), path: p, url: await api.url(p), duration: 0 });
+  st.items.push(...items);
+  if (!st.sel) st.sel = items[0].id;
+  if (st.items.length === items.length && items.length > 0) st.outName = stem(paths[0]).replace(/[_\s-]*\d+$/, '') || 'Слайдшоу';
+  if (items.length >= 60 && st.cfg.mode !== 'sequence') toast('Много картинок. Если это кадры анимации — включите режим «Секвенция кадров».', '', 8000);
+  renderList(); renderSettings(); selectItem(st.sel, true);
+}
+
+// ───────────────────────── список (колонка 1) ─────────────────────────
+function listButtons() {
+  const add = (kind, label) => h('button', { class: 'btn sm', onclick: async () => addPaths(await api.open(kind)) }, label);
+  if (S.mode === 'slides') {
+    return [add('images', '+ Картинки'),
+      h('button', { class: 'btn sm ghost', title: 'Сортировать по имени', onclick: () => { S.slides.items.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true })); renderList(); } }, 'А→Я'),
+      h('button', { class: 'btn sm ghost', title: 'Обратный порядок', onclick: () => { S.slides.items.reverse(); renderList(); } }, '⇅'),
+      h('button', { class: 'btn sm ghost', title: 'Очистить', onclick: () => { S.slides.items = []; S.slides.sel = null; renderList(); renderSettings(); V.clear(); } }, '✕')];
+  }
+  return [add('video', '+ Добавить'), h('button', { class: 'btn sm ghost', title: 'Очистить список', onclick: () => { cur().items = []; cur().sel = null; renderList(); renderSettings(); V.clear(); } }, '✕')];
+}
+function renderList() {
+  if (S.mode === 'queue') return;
+  const st = cur();
+  $('listTitle').textContent = { convert: 'Файлы', slides: 'Картинки', merge: 'Ролики для склейки', player: 'Плейлист' }[S.mode] + (st.items.length ? ` (${st.items.length})` : '');
+  $('listActions').replaceChildren(...listButtons());
+  const body = $('listBody');
+  body.replaceChildren();
+  if (!st.items.length) {
+    body.append(h('div', { class: 'empty-note' }, S.mode === 'slides' ? 'Перетащите сюда PNG / JPG или папку с кадрами' : 'Перетащите сюда видео'));
+  }
+  st.items.forEach((it, i) => body.append(itemEl(it, i)));
+  renderFoot();
+  $('stageEmpty').hidden = !!st.items.length;
+}
+function itemEl(it, i) {
+  const st = cur();
+  const mode = S.mode;
+  const info = it.info || {};
+  const meta = h('div', { class: 'meta' });
+  const thumbStyle = { backgroundImage: it.thumb ? `url("${it.thumb}")` : mode === 'slides' ? `url("${it.url}")` : '' };
+  if (mode === 'slides') thumbStyle.backgroundSize = 'contain';
+  const th = h('div', { class: 'th', style: thumbStyle });
+  if (mode === 'merge' || mode === 'player' || mode === 'slides') th.append(h('span', { class: 'num' }, i + 1));
+  if (mode === 'slides') {
+    const durIn = h('input', { type: 'number', class: 'durin', min: 0.04, step: 0.1, placeholder: String(S.slides.cfg.duration), value: it.duration || '',
+      onclick: (e) => e.stopPropagation(), onchange: (e) => { it.duration = Number(e.target.value) || 0; renderFoot(); } });
+    meta.append(h('b', {}, baseName(it.path)), S.slides.cfg.mode === 'sequence' ? h('div', {}, 'кадр ' + i) : h('div', { class: 'inline' }, 'Длительность, с:', durIn));
+  } else if (it.loading) meta.append(h('b', {}, baseName(it.path)), h('div', {}, 'Читаю…'));
+  else if (it.error) meta.append(h('b', {}, baseName(it.path)), h('div', { class: 'no' }, it.error));
+  else {
+    if (info.duration) th.append(h('span', { class: 'dur' }, fmtTime(info.duration, false)));
+    meta.append(h('b', {}, baseName(it.path)),
+      h('div', {}, (info.vcodecLong || info.vcodec || '').replace(/\s*\(.*$/, '') + (info.tag && info.tag !== '[0][0][0][0]' ? ` (${info.tag})` : '')),
+      h('div', {}, `${info.width} × ${info.height}  ${info.fps ? (+info.fps).toFixed(info.fps % 1 ? 2 : 0) + ' FPS' : ''}`),
+      h('div', {}, `${info.duration ? fmtTime(info.duration) : ''}${info.size ? ', ' + fmtSize(info.size) : ''}${info.hasAudio ? ' · 🔈' : ''}${info.alpha ? ' · α' : ''}`));
+    const tr = trimInfo(it);
+    if (tr && mode !== 'player') meta.append(h('div', { class: 'trimInfo' }, tr));
+    if (mode === 'convert') meta.append(h('div', { class: 'out' }, '» ' + it.outName + '.' + outExt(it.settings), h('br'), settingsLabel(it.settings)));
+  }
+  const el = h('div', {
+    class: 'item' + (st.sel === it.id ? ' sel' : '') + (mode === 'player' && S.player.idx === i ? ' playing' : ''),
+    draggable: mode !== 'convert' ? 'true' : null,
+    onclick: () => selectItem(it.id),
+    ondblclick: () => { if (mode === 'player') playIndex(i); },
+  }, th, meta,
+  h('button', { class: 'x', title: 'Убрать', onclick: (e) => { e.stopPropagation(); removeItem(it.id); } }, '✕'));
+  if (mode === 'convert') el.append(h('input', { type: 'checkbox', class: 'chk', checked: it.checked !== false, title: 'Конвертировать этот файл', onclick: (e) => e.stopPropagation(), onchange: (e) => { it.checked = e.target.checked; renderFoot(); } }));
+  if (mode !== 'convert') {
+    el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/konv', it.id); e.dataTransfer.effectAllowed = 'move'; });
+    el.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/konv')) { e.preventDefault(); el.classList.add('dragover'); } });
+    el.addEventListener('dragleave', () => el.classList.remove('dragover'));
+    el.addEventListener('drop', (e) => {
+      const id = e.dataTransfer.getData('text/konv');
+      if (!id) return;
+      e.preventDefault(); e.stopPropagation();
+      const arr = st.items, from = arr.findIndex((x) => x.id === id), to = arr.findIndex((x) => x.id === it.id);
+      if (from < 0 || to < 0 || from === to) return;
+      const playingId = S.player.idx >= 0 && S.player.items[S.player.idx] ? S.player.items[S.player.idx].id : null;
+      arr.splice(to, 0, arr.splice(from, 1)[0]);
+      if (mode === 'player' && playingId) S.player.idx = S.player.items.findIndex((x) => x.id === playingId);
+      renderList();
+    });
+  }
+  return el;
+}
+function trimInfo(it) {
+  const t = it.trim; const D = it.info && it.info.duration;
+  if (!t || !D) return '';
+  const parts = [];
+  if (t.in > 0 || (t.out != null && t.out < D - 0.01)) parts.push(`✂ ${fmtTime(t.in)}–${fmtTime(t.out == null ? D : t.out)}`);
+  if (t.cuts && t.cuts.length) parts.push(`вырезок: ${t.cuts.length}`);
+  if (!parts.length) return '';
+  return parts.join(' · ') + ` → ${fmtTime(keptDuration(it))}`;
+}
+function keptDuration(it) {
+  const D = it.info ? it.info.duration : 0;
+  const t = it.trim || {};
+  const a = t.in || 0, b = t.out == null ? D : t.out;
+  const ranges = [[a, b]];
+  const cuts = (t.cuts || []).slice().sort((x, y) => x.start - y.start);
+  let total = 0, curPos = a;
+  for (const c of cuts) { if (c.end <= curPos) continue; if (c.start >= b) break; if (c.start > curPos) total += Math.min(c.start, b) - curPos; curPos = Math.max(curPos, c.end); }
+  if (curPos < b) total += b - curPos;
+  return ranges.length ? total : 0;
+}
+function removeItem(id) {
+  const st = cur();
+  const i = st.items.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  st.items.splice(i, 1);
+  if (S.mode === 'player') { if (S.player.idx === i) { S.player.idx = -1; } else if (S.player.idx > i) S.player.idx--; }
+  if (st.sel === id) { st.sel = st.items[Math.min(i, st.items.length - 1)] ? st.items[Math.min(i, st.items.length - 1)].id : null; if (st.sel) selectItem(st.sel, true); else V.clear(); }
+  renderList(); renderSettings();
+}
+function selectItem(id, force) {
+  const st = cur();
+  if (st.sel === id && !force && V.item && V.item.id === id) return;
+  st.sel = id;
+  const it = st.items.find((x) => x.id === id);
+  document.querySelectorAll('#listBody .item').forEach((el, i) => el.classList.toggle('sel', st.items[i] && st.items[i].id === id));
+  if (!it) return;
+  if (S.mode === 'slides') V.showImage(it);
+  else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик */ if (S.player.idx < 0) V.showVideo(it, { autoplay: false }); }
+  else if (it.info && !it.error) V.showVideo(it, { autoplay: false });
+  if (S.mode === 'convert') renderSettings();
+}
+function renderFoot() {
+  const f = $('listFoot');
+  f.replaceChildren();
+  const st = cur();
+  if (S.mode === 'convert') {
+    const n = st.items.filter((x) => x.checked !== false && x.info && !x.error).length;
+    f.append(h('button', { class: 'btn primary', disabled: !n, onclick: enqueueConvert }, `В очередь: ${n} ${plural(n, 'файл', 'файла', 'файлов')}`));
+  } else if (S.mode === 'slides') {
+    const tot = slidesDuration();
+    f.append(h('div', { class: 'dim', style: { textAlign: 'center' } }, `${st.items.length} ${plural(st.items.length, 'картинка', 'картинки', 'картинок')} · итог ${fmtTime(tot)}`));
+    f.append(h('div', { class: 'row2' },
+      h('button', { class: 'btn ghost', disabled: !st.items.length, onclick: previewSlides }, '▶ Предпросмотр'),
+      h('button', { class: 'btn primary', disabled: !st.items.length, onclick: enqueueSlides }, 'В очередь')));
+  } else if (S.mode === 'merge') {
+    const ok = st.items.filter((x) => x.info && !x.error);
+    let tot = ok.reduce((t, x) => t + keptDuration(x), 0);
+    const tr = S.merge.cfg.transition;
+    if (tr.enabled && ok.length > 1) tot -= (ok.length - 1) * tr.duration;
+    f.append(h('div', { class: 'dim', style: { textAlign: 'center' } }, `${ok.length} ${plural(ok.length, 'ролик', 'ролика', 'роликов')} · итог ≈ ${fmtTime(Math.max(0, tot))}`));
+    f.append(h('div', { class: 'row2' },
+      h('button', { class: 'btn ghost', disabled: ok.length < 1, onclick: previewMerge }, '▶ Предпросмотр'),
+      h('button', { class: 'btn primary', disabled: ok.length < 2, onclick: enqueueMerge }, 'Склеить в один')));
+  } else if (S.mode === 'player') {
+    f.append(playerPanel());
+  }
+}
+function plural(n, a, b, c) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? b : c; }
+
+// ───────────────────────── панель настроек (колонка 2) ─────────────────────────
+function sec(id, title, ...kids) {
+  const closed = !!S.closed[id];
+  const el = h('div', { class: 'sec' + (closed ? ' closed' : '') },
+    h('h3', { onclick: () => { S.closed[id] = !S.closed[id]; store.set('closedSecs', S.closed); el.classList.toggle('closed'); } }, title, h('span', { class: 'tg' }, closed ? '▸' : '▾')),
+    ...kids);
+  return el;
+}
+const field = (label, input, hint, warn) => h('div', { class: 'f' }, label ? h('label', {}, label) : null, input, hint ? h('div', { class: 'hint' }, hint) : null, warn ? h('div', { class: 'warn' }, warn) : null);
+function sel(value, options, onchange, attrs = {}) {
+  const s = h('select', Object.assign({ onchange: (e) => onchange(e.target.value) }, attrs));
+  for (const o of options) {
+    if (o.group) { const g = h('optgroup', { label: o.group }); o.items.forEach((x) => g.append(h('option', { value: x.v, disabled: x.disabled }, x.t))); s.append(g); }
+    else s.append(h('option', { value: o.v, disabled: o.disabled }, o.t));
+  }
+  s.value = String(value);
+  return s;
+}
+const numIn = (value, onchange, attrs = {}) => h('input', Object.assign({ type: 'number', value, onchange: (e) => onchange(Number(e.target.value)) }, attrs));
+const ck = (label, checked, onchange, title) => h('label', { class: 'ck', title }, h('input', { type: 'checkbox', checked: !!checked, onchange: (e) => onchange(e.target.checked) }), label);
+function seg(value, options, onchange) {
+  return h('div', { class: 'seg' }, options.map(([v, t]) => h('button', { class: String(v) === String(value) ? 'on' : '', onclick: () => onchange(v) }, t)));
+}
+function colorPick(value, onchange, allowTransparent) {
+  const opts = [['black', 'Чёрный'], ['white', 'Белый']];
+  if (allowTransparent) opts.unshift(['transparent', 'Прозрачный']);
+  const isCustom = !opts.some(([v]) => v === value);
+  return h('div', { class: 'inline' },
+    sel(isCustom ? 'custom' : value, opts.map(([v, t]) => ({ v, t })).concat([{ v: 'custom', t: 'Свой цвет' }]), (v) => onchange(v === 'custom' ? '#202020' : v)),
+    isCustom ? h('input', { type: 'color', value: value, onchange: (e) => onchange(e.target.value) }) : null);
+}
+
+function renderSettings() {
+  const body = $('settingsBody');
+  const scroll = body.scrollTop;
+  body.replaceChildren();
+  if (S.mode === 'convert') {
+    const it = S.convert.items.find((x) => x.id === S.convert.sel);
+    body.append(h('div', { class: 'title-main' }, 'Настройки конвертации'));
+    if (!it) { body.append(h('div', { class: 'subtitle' }, 'Добавьте файлы слева или перетащите их в окно')); return; }
+    body.append(h('div', { class: 'subtitle' }, baseName(it.path)));
+    const ch = () => { store.set('lastSettings', it.settings); renderSettings(); refreshItem(it); };
+    body.append(...codecSections(it.settings, ch, { size: true, frame: true, audio: true, info: it.info }));
+    body.append(outputSection(it.settings, it, ch));
+    body.append(h('div', { class: 'row2', style: { marginTop: '12px' } },
+      h('button', { class: 'btn ghost', onclick: () => { for (const x of S.convert.items) { x.settings = clone(it.settings); } renderList(); toast('Настройки применены ко всем файлам'); } }, 'Применить ко всем'),
+      h('button', { class: 'btn ghost', onclick: () => { it.settings = fixSettings(clone(CAT.DEFAULT_SETTINGS)); ch(); } }, 'Сбросить')));
+  } else if (S.mode === 'slides') {
+    const st = S.slides;
+    if (!st.settings) st.settings = fixSettings(Object.assign(defaultSettings(), { codec: 'h264', variant: 'high' }));
+    const ch = () => { renderSettings(); renderFoot(); V.refreshImage(); };
+    body.append(h('div', { class: 'title-main' }, 'Видео из картинок'), ...slideSection(st.cfg, ch));
+    body.append(...codecSections(st.settings, ch, { size: false, frame: false, audio: false }));
+    body.append(outputSection(st.settings, st, ch));
+  } else if (S.mode === 'merge') {
+    const st = S.merge;
+    if (!st.settings) st.settings = fixSettings(defaultSettings());
+    const ch = () => { renderSettings(); renderFoot(); };
+    body.append(h('div', { class: 'title-main' }, 'Склейка роликов в один'), h('div', { class: 'subtitle' }, 'Порядок — перетаскиванием в списке. Каждый ролик можно обрезать на таймлайне.'), mergeSection(st.cfg, ch));
+    body.append(...codecSections(st.settings, ch, { size: false, frame: false, audio: true, fades: true }));
+    body.append(outputSection(st.settings, st, ch));
+  }
+  body.scrollTop = scroll;
+}
+function refreshItem(it) {
+  const st = S.convert;
+  const i = st.items.indexOf(it);
+  const old = $('listBody').children[i];
+  if (old) old.replaceWith(itemEl(it, i));
+}
+
+function presetRow(s, onChange) {
+  const opts = [{ v: '', t: '— выбрать пресет —' }, { group: 'Встроенные', items: CAT.PRESETS.map((p, i) => ({ v: 'b' + i, t: p.name })) }];
+  if (USER_PRESETS.length) opts.push({ group: 'Мои пресеты', items: USER_PRESETS.map((p, i) => ({ v: 'u' + i, t: p.name })) });
+  const apply = (v) => {
+    if (!v) return;
+    const p = v[0] === 'b' ? CAT.PRESETS[+v.slice(1)] : USER_PRESETS[+v.slice(1)];
+    const base = clone(CAT.DEFAULT_SETTINGS);
+    const keepOut = clone(s.output || {});
+    for (const k of Object.keys(s)) delete s[k];
+    Object.assign(s, base, clone(p.s));
+    if (p.s.size) s.size = Object.assign(clone(base.size), p.s.size);
+    if (p.s.audio) s.audio = Object.assign(clone(base.audio), p.s.audio);
+    s.output = keepOut;
+    fixSettings(s); onChange();
+  };
+  return h('div', { class: 'f' }, h('label', {}, 'Пресеты'), h('div', { class: 'inline' }, sel('', opts, apply),
+    h('button', { class: 'iconbtn', title: 'Сохранить текущие настройки как пресет', onclick: async () => {
+      const name = await ask('Название пресета', settingsLabel(s));
+      if (!name) return;
+      const copy = clone(s); delete copy.output;
+      USER_PRESETS = USER_PRESETS.filter((p) => p.name !== name).concat([{ name, s: copy }]);
+      await api.savePresets(USER_PRESETS); onChange(); toast('Пресет сохранён: ' + name, 'ok');
+    } }, '💾'),
+    USER_PRESETS.length ? h('button', { class: 'iconbtn', title: 'Удалить свой пресет…', onclick: () => modal((box, close) => {
+      box.append(h('h2', {}, 'Мои пресеты'), ...USER_PRESETS.map((p, i) => h('div', { class: 'inline', style: { justifyContent: 'space-between', padding: '4px 0' } }, p.name,
+        h('button', { class: 'btn sm danger', onclick: async () => { USER_PRESETS.splice(i, 1); await api.savePresets(USER_PRESETS); close(); onChange(); } }, 'Удалить'))));
+    }) }, '🗑') : null));
+}
+
+function codecSections(s, onChange, o) {
+  const out = [];
+  const c = codecById(s.codec);
+  const v = c.variants.find((x) => x.id === s.variant) || c.variants[0];
+  // ── Видео
+  const groups = [];
+  for (const cd of CAT.CODECS) {
+    let g = groups.find((x) => x.group === cd.group);
+    if (!g) { g = { group: cd.group, items: [] }; groups.push(g); }
+    g.items.push({ v: cd.id, t: cd.name + (codecOk(cd) ? '' : ' — нет в ffmpeg') });
+  }
+  const vid = [presetRow(s, onChange)];
+  vid.push(field('Кодек', sel(s.codec, groups, (val) => { s.codec = val; s.variant = null; fixSettings(s); onChange(); })));
+  const why = variantWhy(v);
+  vid.push(field('Формат', sel(s.variant, c.variants.map((x) => ({ v: x.id, t: x.name + (variantOk(x) ? '' : ' (недоступно)') })), (val) => { s.variant = val; onChange(); }), null, why || null));
+  if (c.containers.length > 1 && !v.onlyMov) vid.push(field('Контейнер (тип файла)', seg(s.container, c.containers.map((x) => [x, '.' + x]), (val) => { s.container = val; onChange(); })));
+  if (c.quality) {
+    vid.push(field('Качество', sel(s.quality, CAT.QUALITY_LEVELS.map((q) => ({ v: q.id, t: q.name })), (val) => { s.quality = val; onChange(); })));
+    if (s.quality === 'crf') {
+      const rng = { x264: [0, 51], x265: [0, 51], vp9: [0, 63], av1: [0, 63] }[c.quality];
+      vid.push(field(`CRF: ${s.crf} (меньше — лучше качество, больше файл)`, h('input', { type: 'range', min: rng[0], max: rng[1], value: s.crf, oninput: (e) => { e.target.previousSibling.textContent = `CRF: ${e.target.value} (меньше — лучше качество, больше файл)`; }, onchange: (e) => { s.crf = Number(e.target.value); onChange(); } })));
+    }
+    if (s.quality === 'bitrate') {
+      vid.push(h('div', { class: 'row2' },
+        field('Битрейт, Мбит/с', numIn(s.bitrate, (n) => { s.bitrate = n; onChange(); }, { min: 0.2, step: 0.5 })),
+        c.id === 'h264' ? field('Режим', sel(s.bitrateMode || 'vbr', [{ v: 'vbr', t: 'Переменный (VBR)' }, { v: 'cbr', t: 'Постоянный (CBR)' }], (val) => { s.bitrateMode = val; onChange(); })) : h('div')));
+    }
+    const hwEnc = c.hw && CAPS.hw[c.hw];
+    if (hwEnc && !v.alpha) vid.push(ck(`Кодировать видеокартой (${hwEnc.split('_')[1].toUpperCase()}) — в разы быстрее`, s.hw, (b) => { s.hw = b; onChange(); }));
+    if (c.speed && !(s.hw && hwEnc)) vid.push(field('Скорость кодирования', sel(s.speed, CAT.SPEEDS.map((x) => ({ v: x.id, t: x.name })), (val) => { s.speed = val; onChange(); })));
+  }
+  if (c.chunks) vid.push(field('Чанки HAP (для быстрого чтения 4K)', sel(String(s.chunks), [{ v: 'auto', t: 'Авто' }, ...[1, 2, 4, 8, 16].map((n) => ({ v: String(n), t: String(n) }))], (val) => { s.chunks = val; onChange(); })));
+  if (v.alpha && variantOk(v)) vid.push(h('div', { class: 'hint', style: { marginBottom: '6px' } }, 'Прозрачность исходника сохранится. Если у исходника нет альфы — поля при вписывании станут прозрачными.'));
+  out.push(sec('video', 'Видео', ...vid));
+
+  // ── Размер
+  if (o.size) {
+    const z = s.size;
+    const sz = [];
+    sz.push(field('Size', sel(z.mode, [{ v: 'source', t: 'Как в исходнике' }, { v: 'preset', t: 'Стандартный размер' }, { v: 'custom', t: 'Свой размер' }, { v: 'percent', t: 'В процентах' }], (val) => { z.mode = val; onChange(); })));
+    if (z.mode === 'preset') sz.push(field(null, sel(z.preset, CAT.SIZE_PRESETS.map((p) => ({ v: p.id, t: p.name })), (val) => { z.preset = val; onChange(); })));
+    if (z.mode === 'custom') {
+      const ar = o.info && o.info.width ? o.info.width / o.info.height : 16 / 9;
+      sz.push(h('div', { class: 'row2' },
+        field('Ширина', numIn(z.w, (n) => { z.w = n; if (z.lock) z.h = Math.round(n / ar / 2) * 2; onChange(); }, { min: 2 })),
+        field('Высота', numIn(z.h, (n) => { z.h = n; if (z.lock) z.w = Math.round(n * ar / 2) * 2; onChange(); }, { min: 0, placeholder: 'авто' }))));
+      sz.push(ck('Сохранять пропорции исходника', z.lock, (b) => { z.lock = b; if (b) z.h = Math.round(z.w / ar / 2) * 2; onChange(); }));
+    }
+    if (z.mode === 'percent') sz.push(field(`Масштаб: ${z.percent}%`, h('input', { type: 'range', min: 5, max: 400, step: 5, value: z.percent, oninput: (e) => { e.target.previousSibling.textContent = `Масштаб: ${e.target.value}%`; }, onchange: (e) => { z.percent = Number(e.target.value); onChange(); } })));
+    if (z.mode === 'preset' || z.mode === 'custom') {
+      sz.push(field('Вписывание', seg(z.fit, [['fit', 'Вписать (поля)'], ['fill', 'Заполнить (обрезать)'], ['stretch', 'Растянуть']], (val) => { z.fit = val; onChange(); })));
+      if (z.fit !== 'stretch') sz.push(field('Цвет полей', colorPick(z.bg, (val) => { z.bg = val; onChange(); }, v.alpha)));
+    }
+    if (z.mode !== 'source') sz.push(field('Алгоритм масштабирования', sel(z.scaler, [{ v: 'lanczos', t: 'Lanczos — самый чёткий' }, { v: 'bicubic', t: 'Bicubic — мягкий' }, { v: 'bilinear', t: 'Bilinear — быстрый' }, { v: 'neighbor', t: 'Nearest — пиксели без размытия (LED)' }], (val) => { z.scaler = val; onChange(); })));
+    const est = estimateSize(s, o.info);
+    if (est) sz.push(h('div', { class: 'summary' }, 'На выходе: ', h('b', {}, `${est.W} × ${est.H}`), est.note ? ' — ' + est.note : ''));
+    out.push(sec('size', 'Размер', ...sz));
+  }
+
+  // ── Кадр и время
+  if (o.frame) {
+    const fr = [];
+    fr.push(h('div', { class: 'row2' },
+      field('Частота кадров', sel(String(s.fps), CAT.FPS_LIST.map((f) => ({ v: String(f), t: f === 'source' ? 'Как в исходнике' : f + ' к/с' })), (val) => { s.fps = val === 'source' ? 'source' : Number(val); onChange(); })),
+      field('Скорость', sel(String(s.playSpeed), [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => ({ v: String(x), t: x === 1 ? 'Обычная ×1' : '×' + x })), (val) => { s.playSpeed = Number(val); onChange(); }))));
+    fr.push(field('Поворот', seg(s.rotate, [[0, '0°'], [90, '90° ↻'], [180, '180°'], [270, '90° ↺']], (val) => { s.rotate = val; onChange(); })));
+    fr.push(h('div', { class: 'inline' }, ck('Отразить ⇋', s.flipH, (b) => { s.flipH = b; onChange(); }), ck('Отразить ⇵', s.flipV, (b) => { s.flipV = b; onChange(); }), ck('Реверс ⏪', s.reverse, (b) => { s.reverse = b; onChange(); }, 'Проиграть задом наперёд')));
+    fr.push(h('label', { class: 'lbl', style: { marginTop: '8px' } }, 'Обрезать кадр, пикселей (слева / сверху / справа / снизу)'));
+    fr.push(h('div', { class: 'row4' }, ['l', 't', 'r', 'b'].map((k) => numIn(s.crop[k], (n) => { s.crop[k] = Math.max(0, Math.round(n)); onChange(); }, { min: 0, step: 2 }))));
+    fr.push(h('div', { class: 'row2', style: { marginTop: '10px' } },
+      field('Появление из чёрного, с', numIn(s.fadeIn, (n) => { s.fadeIn = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 })),
+      field('Уход в чёрный, с', numIn(s.fadeOut, (n) => { s.fadeOut = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 }))));
+    out.push(sec('frame', 'Кадр и время', ...fr));
+  } else if (o.fades) {
+    out.push(sec('frame', 'Начало и конец', h('div', { class: 'row2' },
+      field('Появление, с', numIn(s.fadeIn, (n) => { s.fadeIn = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 })),
+      field('Уход, с', numIn(s.fadeOut, (n) => { s.fadeOut = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 })))));
+  }
+
+  // ── Звук
+  if (o.audio && c.audio) {
+    const a = s.audio;
+    const au = [ck('Audio', a.enabled, (b) => { a.enabled = b; onChange(); })];
+    if (o.info && !o.info.hasAudio) au.push(h('div', { class: 'hint' }, 'В этом файле звука нет.'));
+    if (a.enabled) {
+      const kind = c.audio === 'pcm' && outExt(s) === 'mov' ? 'pcm' : c.audio === 'opus' ? 'opus' : 'aac';
+      au.push(h('div', { class: 'row2' },
+        field('Sample Rate', sel(String(a.sampleRate), [{ v: 'source', t: 'Same as Source' }, { v: '44100', t: '44.1 кГц' }, { v: '48000', t: '48 кГц' }, { v: '96000', t: '96 кГц' }], (val) => { a.sampleRate = val === 'source' ? 'source' : Number(val); onChange(); })),
+        kind === 'pcm' ? field('Bit Depth', sel(String(a.bitDepth), [{ v: '16', t: '16 бит' }, { v: '24', t: '24 бит' }], (val) => { a.bitDepth = Number(val); onChange(); }))
+          : field('Битрейт звука', sel(String(a.bitrate), [128, 192, 256, 320].map((b) => ({ v: String(b), t: b + ' кбит/с' })), (val) => { a.bitrate = Number(val); onChange(); }))));
+      au.push(h('div', { class: 'row2' },
+        field('Каналы', sel(String(a.channels), [{ v: 'source', t: 'Как в исходнике' }, { v: '2', t: 'Стерео' }, { v: '1', t: 'Моно' }], (val) => { a.channels = val === 'source' ? 'source' : Number(val); onChange(); })),
+        field('Громкость, дБ', numIn(a.volume, (n) => { a.volume = n; onChange(); }, { step: 1, min: -40, max: 20 }))));
+      au.push(h('div', { class: 'hint' }, kind === 'pcm' ? 'Звук без сжатия (PCM) — как в Alley.' : kind === 'opus' ? 'Звук Opus (для WebM).' : 'Звук AAC.'));
+    }
+    out.push(sec('audio', 'Звук', ...au));
+  }
+  return out;
+}
+function estimateSize(s, info) {
+  if (!info || !info.width) return null;
+  let w = info.width, hh = info.height;
+  if (Math.abs(info.rotation || 0) % 180 === 90) [w, hh] = [hh, w];
+  w -= (s.crop.l || 0) + (s.crop.r || 0); hh -= (s.crop.t || 0) + (s.crop.b || 0);
+  if (s.rotate === 90 || s.rotate === 270) [w, hh] = [hh, w];
+  const z = s.size; let W = w, H = hh;
+  if (z.mode === 'percent') { W = Math.round(w * z.percent / 100); H = Math.round(hh * z.percent / 100); }
+  else if (z.mode === 'preset') [W, H] = z.preset.split('x').map(Number);
+  else if (z.mode === 'custom') { W = z.w || Math.round(z.h * w / hh); H = z.h || Math.round(z.w * hh / w); }
+  const m = codecById(s.codec).align || 1;
+  const AW = Math.ceil(W / m) * m, AH = Math.ceil(H / m) * m;
+  return { W: AW, H: AH, note: AW !== W || AH !== H ? `подогнано до кратности ${m}` : '' };
+}
+function outputSection(s, owner, onChange) {
+  const o = s.output || (s.output = { folder: 'source' });
+  const folderOpts = [{ v: 'source', t: S.mode === 'convert' ? 'Рядом с исходником' : 'Рядом с первым файлом' }];
+  if (o.folder && o.folder !== 'source') folderOpts.push({ v: o.folder, t: o.folder });
+  folderOpts.push({ v: '__pick', t: 'Выбрать папку…' });
+  const ext = outExt(s);
+  return sec('output', 'Сохранение',
+    field('Output Folder', sel(o.folder || 'source', folderOpts, async (v) => {
+      if (v === '__pick') { const f = await api.chooseFolder('Куда сохранять'); if (f) o.folder = f; } else o.folder = v;
+      store.set('lastSettings', Object.assign(store.get('lastSettings', {}), { output: o }));
+      onChange();
+    })),
+    field('Filename', h('div', { class: 'inline' }, h('input', { type: 'text', value: owner.outName || '', onchange: (e) => { owner.outName = e.target.value.trim() || 'video'; onChange(); } }), h('span', { class: 'dim' }, ext === 'png' ? '_00000.png' : '.' + ext)),
+      ext === 'png' ? 'Кадры будут сохранены в отдельную папку.' : 'Если такой файл уже есть — к имени добавится номер, старый файл не перезапишется.'));
+}
+
+function slideSection(cfg, onChange) {
+  const k = [];
+  k.push(field('Режим', seg(cfg.mode, [['slides', 'Слайдшоу'], ['sequence', 'Секвенция кадров']], (v) => { cfg.mode = v; onChange(); renderList(); }),
+    cfg.mode === 'sequence' ? 'Каждая картинка = один кадр (кадры из After Effects, Blender, Cinema 4D).' : 'Каждая картинка показывается заданное время.'));
+  k.push(h('div', { class: 'row2' },
+    cfg.mode === 'slides' ? field('Длительность картинки, с', numIn(cfg.duration, (n) => { cfg.duration = Math.max(0.04, n); onChange(); renderList(); }, { min: 0.04, step: 0.5 })) : h('div'),
+    field('Частота кадров', sel(String(cfg.fps), [12, 15, 23.976, 24, 25, 29.97, 30, 50, 59.94, 60].map((f) => ({ v: String(f), t: f + ' к/с' })), (v) => { cfg.fps = Number(v); onChange(); }))));
+  if (cfg.mode === 'slides') {
+    const tr = cfg.transition;
+    k.push(h('div', { class: 'f' }, h('label', {}, 'Переход (Transition)'), seg(tr.enabled ? 'on' : 'off', [['on', 'ВКЛ'], ['off', 'ВЫКЛ']], (v) => { tr.enabled = v === 'on'; onChange(); })));
+    if (tr.enabled) {
+      k.push(h('div', { class: 'row2' },
+        field('Тип', sel(tr.type, CAT.TRANSITIONS.map(([v, t]) => ({ v, t })), (v) => { tr.type = v; onChange(); })),
+        field('Длительность, с', numIn(tr.duration, (n) => { tr.duration = clamp(n, 0.04, 30); onChange(); }, { min: 0.04, step: 0.25 }))));
+      if (tr.duration * 2 > cfg.duration) k.push(h('div', { class: 'warn' }, 'Переход длиннее половины картинки — он будет укорочен автоматически.'));
+    }
+  }
+  // размер кадра
+  const presetId = `${cfg.w}x${cfg.h}`;
+  const known = CAT.SIZE_PRESETS.some((p) => p.id === presetId);
+  k.push(field('Размер видео', sel(known ? presetId : 'custom', CAT.SIZE_PRESETS.map((p) => ({ v: p.id, t: p.name })).concat([{ v: 'custom', t: 'Свой размер' }]), (v) => { if (v !== 'custom') [cfg.w, cfg.h] = v.split('x').map(Number); else cfg.w = cfg.w + 2; onChange(); })));
+  if (!known) k.push(h('div', { class: 'row2' }, field('Ширина', numIn(cfg.w, (n) => { cfg.w = Math.max(2, n); onChange(); })), field('Высота', numIn(cfg.h, (n) => { cfg.h = Math.max(2, n); onChange(); }))));
+  k.push(field('Вписывание картинок', seg(cfg.fit, [['fit', 'Вписать'], ['fill', 'Заполнить'], ['stretch', 'Растянуть']], (v) => { cfg.fit = v; onChange(); })));
+  const sCodec = codecById(S.slides.settings.codec);
+  const alphaOut = (sCodec.variants.find((x) => x.id === S.slides.settings.variant) || {}).alpha;
+  k.push(field('Фон', colorPick(cfg.bg, (v) => { cfg.bg = v; onChange(); }, true), cfg.bg === 'transparent' && !alphaOut ? null : null, cfg.bg === 'transparent' && !alphaOut ? 'Прозрачный фон сохранится только в формате с альфой (ProRes 4444 + Alpha, HAP Alpha, VP9 Alpha, PNG RGBA…). Сейчас будет чёрный.' : null));
+  k.push(field('Масштабирование', sel(cfg.scaler, [{ v: 'lanczos', t: 'Lanczos — чётко' }, { v: 'bicubic', t: 'Bicubic — мягко' }, { v: 'neighbor', t: 'Nearest — пиксель-арт / LED' }], (v) => { cfg.scaler = v; onChange(); })));
+  k.push(h('div', { class: 'row2' },
+    field('Появление в начале, с', numIn(cfg.fadeIn, (n) => { cfg.fadeIn = Math.max(0, n); onChange(); }, { min: 0, step: 0.5 })),
+    field('Уход в конце, с', numIn(cfg.fadeOut, (n) => { cfg.fadeOut = Math.max(0, n); onChange(); }, { min: 0, step: 0.5 }))));
+  // музыка
+  const a = cfg.audio;
+  const mus = [h('div', { class: 'inline' },
+    h('button', { class: 'btn sm', onclick: async () => { const p = await api.open('audio'); if (p[0]) { a.path = p[0]; onChange(); } } }, a.path ? 'Заменить' : '+ Добавить музыку'),
+    a.path ? h('span', { class: 'dim', style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, baseName(a.path)) : h('span', { class: 'dim' }, 'без звука'),
+    a.path ? h('button', { class: 'iconbtn sm', onclick: () => { a.path = ''; onChange(); } }, '✕') : null)];
+  if (a.path) {
+    mus.push(ck('Повторять музыку, если она короче видео', a.loop, (b) => { a.loop = b; onChange(); }));
+    mus.push(h('div', { class: 'row3' },
+      field('Нарастание, с', numIn(a.fadeIn, (n) => { a.fadeIn = Math.max(0, n); onChange(); }, { min: 0, step: 0.5 })),
+      field('Затухание, с', numIn(a.fadeOut, (n) => { a.fadeOut = Math.max(0, n); onChange(); }, { min: 0, step: 0.5 })),
+      field('Громкость, дБ', numIn(a.volume, (n) => { a.volume = n; onChange(); }, { step: 1 }))));
+  }
+  return [sec('slides', 'Картинки и переходы', ...k), sec('music', 'Музыка', ...mus)];
+}
+function mergeSection(cfg, onChange) {
+  const k = [];
+  k.push(field('Размер итогового видео', sel(cfg.sizeMode, [{ v: 'first', t: 'Как у первого ролика' }, { v: 'preset', t: 'Стандартный размер' }, { v: 'custom', t: 'Свой размер' }], (v) => { cfg.sizeMode = v; onChange(); })));
+  if (cfg.sizeMode === 'preset') k.push(field(null, sel(cfg.preset, CAT.SIZE_PRESETS.map((p) => ({ v: p.id, t: p.name })), (v) => { cfg.preset = v; onChange(); })));
+  if (cfg.sizeMode === 'custom') k.push(h('div', { class: 'row2' }, field('Ширина', numIn(cfg.w, (n) => { cfg.w = n; onChange(); })), field('Высота', numIn(cfg.h, (n) => { cfg.h = n; onChange(); }))));
+  k.push(field('Частота кадров', sel(String(cfg.fps), [{ v: '0', t: 'Как у первого ролика' }, ...[23.976, 24, 25, 29.97, 30, 50, 59.94, 60].map((f) => ({ v: String(f), t: f + ' к/с' }))], (v) => { cfg.fps = Number(v); onChange(); })));
+  k.push(field('Если размеры роликов разные', seg(cfg.fit, [['fit', 'Вписать'], ['fill', 'Заполнить'], ['stretch', 'Растянуть']], (v) => { cfg.fit = v; onChange(); })));
+  const mc = codecById(S.merge.settings.codec);
+  const alphaOut = (mc.variants.find((x) => x.id === S.merge.settings.variant) || {}).alpha;
+  if (cfg.fit === 'fit') k.push(field('Цвет полей', colorPick(cfg.bg, (v) => { cfg.bg = v; onChange(); }, alphaOut)));
+  const tr = cfg.transition;
+  k.push(h('div', { class: 'f' }, h('label', {}, 'Переход между роликами'), seg(tr.enabled ? 'on' : 'off', [['on', 'ВКЛ'], ['off', 'ВЫКЛ (встык)']], (v) => { tr.enabled = v === 'on'; onChange(); })));
+  if (tr.enabled) k.push(h('div', { class: 'row2' },
+    field('Тип', sel(tr.type, CAT.TRANSITIONS.map(([v, t]) => ({ v, t })), (v) => { tr.type = v; onChange(); })),
+    field('Длительность, с', numIn(tr.duration, (n) => { tr.duration = clamp(n, 0.04, 10); onChange(); }, { min: 0.04, step: 0.25 }))));
+  return sec('merge', 'Склейка', ...k);
+}
+function mergeDims() {
+  const cfg = S.merge.cfg;
+  if (cfg.sizeMode === 'preset') { const [w, hh] = cfg.preset.split('x').map(Number); return { w, h: hh }; }
+  if (cfg.sizeMode === 'custom') return { w: cfg.w, h: cfg.h };
+  return { w: 0, h: 0 };
+}
+
+// ───────────────────────── просмотр (колонка 3) ─────────────────────────
+const vid = $('vid'), img = $('img');
+const V = {
+  item: null, kind: null, A: null, B: null, usingProxy: false, raf: 0, lastSync: 0,
+  get trim() { return this.item && this.item.trim; },
+  get duration() { return (this.item && this.item.info && this.item.info.duration) || vid.duration || 0; },
+  get fps() { return (this.item && this.item.info && this.item.info.fps) || 25; },
+  clear() {
+    this.item = null; this.kind = null; vid.removeAttribute('src'); vid.load(); img.hidden = true; img.removeAttribute('src');
+    vid.hidden = false; $('vTitle').textContent = 'Перетащите файлы в окно'; $('vZoom').textContent = ''; $('vNote').textContent = '';
+    const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
+    this.drawTimeline(); out('clear');
+  },
+  async showVideo(it, { autoplay = false, start = null } = {}) {
+    const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
+    this.item = it; this.kind = 'video'; this.A = this.B = null; this.usingProxy = false;
+    img.hidden = true; vid.hidden = false;
+    $('vTitle').textContent = baseName(it.path);
+    $('vNote').textContent = '';
+    vid.classList.toggle('alpha', !!(it.info && it.info.alpha));
+    $('checker').style.display = 'none';
+    vid.style.background = it.info && it.info.alpha ? 'repeating-conic-gradient(#262626 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px' : '';
+    const url = it.playUrl || (it.info && it.info.url);
+    this._autoplay = autoplay;
+    this._start = start != null ? start : (S.mode === 'player' ? 0 : (it.trim && it.trim.in) || 0);
+    vid.src = url;
+    out('load', { url, alpha: !!(it.info && it.info.alpha), autoplay });
+    this.drawTimeline();
+  },
+  async fallbackProxy() {
+    const it = this.item;
+    if (!it || this.usingProxy || !it.path) return;
+    this.usingProxy = true;
+    const mode = S.mode === 'player' ? 'player' : 'preview';
+    $('stageBusy').hidden = false; $('busyText').textContent = mode === 'player' ? 'Этот кодек браузер не играет — готовлю копию для плеера…' : 'Готовлю просмотр (HAP / DXV / ProRes)…';
+    const r = await api.proxy(it.path, mode, !!(it.info && it.info.alpha));
+    $('stageBusy').hidden = true;
+    if (this.item !== it) return;
+    if (!r.ok) { $('vNote').textContent = 'Просмотр недоступен: ' + (r.error || ''); return; }
+    it.playUrl = r.url;
+    $('vNote').textContent = mode === 'player' ? '' : 'просмотр — облегчённая копия';
+    vid.src = r.url;
+    out('load', { url: r.url, alpha: !!(it.info && it.info.alpha), autoplay: this._autoplay });
+  },
+  showImage(it) {
+    this.item = it; this.kind = 'image';
+    vid.pause(); vid.hidden = true; img.hidden = true;
+    $('vTitle').textContent = baseName(it.path); $('vNote').textContent = '';
+    this.refreshImage();
+    out('image', { url: it.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
+    this.drawTimeline();
+  },
+  refreshImage() {
+    if (this.kind !== 'image' || !this.item) return;
+    const cfg = S.slides.cfg;
+    let fb = document.querySelector('.frame-box');
+    if (!fb) { fb = h('div', { class: 'frame-box' }, h('img')); $('stage').append(fb); }
+    const stage = $('stage').getBoundingClientRect();
+    const k = Math.min((stage.width - 20) / cfg.w, (stage.height - 20) / cfg.h);
+    Object.assign(fb.style, { width: cfg.w * k + 'px', height: cfg.h * k + 'px',
+      background: cfg.bg === 'transparent' ? 'repeating-conic-gradient(#262626 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px' : cfg.bg });
+    const im = fb.querySelector('img');
+    im.src = this.item.url;
+    im.style.objectFit = { fit: 'contain', fill: 'cover', stretch: 'fill' }[cfg.fit];
+    im.style.imageRendering = cfg.scaler === 'neighbor' ? 'pixelated' : 'auto';
+    $('vZoom').textContent = `— ${cfg.w}×${cfg.h} · Zoom ${Math.round(k * 100)}%`;
+  },
+  playUrl(url, title) {
+    const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
+    this.item = { id: 'preview', path: '', info: { url, duration: 0, fps: 25 }, trim: null };
+    this.kind = 'video'; vid.hidden = false; img.hidden = true; vid.style.background = '';
+    $('vTitle').textContent = title; $('vNote').textContent = 'предпросмотр';
+    this._autoplay = true; this._start = 0;
+    vid.src = url;
+    out('load', { url, autoplay: true });
+  },
+  toggle() { if (this.kind !== 'video' || !vid.src) return; if (vid.paused) { if (atTrimEnd()) vid.currentTime = (this.trim && this.trim.in) || 0; vid.play().catch(() => {}); } else vid.pause(); },
+  seek(t) { if (this.kind !== 'video') return; vid.currentTime = clamp(t, 0, this.duration || vid.duration || 0); out('seek', { t: vid.currentTime }); this.drawHead(); },
+  step(n) { vid.pause(); this.seek(vid.currentTime + n / this.fps); },
+
+  drawTimeline() {
+    const track = $('tlTrack');
+    track.replaceChildren();
+    const D = this.duration;
+    const t = this.trim;
+    const editable = t && (S.mode === 'convert' || S.mode === 'merge') && this.kind === 'video' && this.item && this.item.id !== 'preview';
+    $('tlIn').hidden = $('tlOut').hidden = !editable;
+    $('trimTools').style.visibility = editable ? 'visible' : 'hidden';
+    if (D && editable) {
+      const p = (x) => (100 * x / D) + '%';
+      const a = t.in || 0, b = t.out == null ? D : t.out;
+      track.append(h('div', { class: 'keep', style: { left: p(a), width: p(b - a) } }));
+      if (a > 0) track.append(h('div', { class: 'off', style: { left: 0, width: p(a) } }));
+      if (b < D) track.append(h('div', { class: 'off', style: { left: p(b), right: 0 } }));
+      for (const c of t.cuts || []) track.append(h('div', { class: 'cut', style: { left: p(c.start), width: p(c.end - c.start) } }));
+      $('tlIn').style.left = p(a); $('tlOut').style.left = p(b);
+      const ab = $('tlAB');
+      if (this.A != null) {
+        const s = this.B != null ? Math.min(this.A, this.B) : this.A, e = this.B != null ? Math.max(this.A, this.B) : this.A;
+        ab.hidden = false; ab.style.left = p(s); ab.style.width = `max(2px, ${p(e - s)})`;
+      } else ab.hidden = true;
+    } else { $('tlAB').hidden = true; if (D) track.append(h('div', { class: 'keep', style: { left: 0, right: 0 } })); }
+    $('tcDur').textContent = '/ ' + fmtTime(D);
+    $('bA').classList.toggle('set', this.A != null); $('bB').classList.toggle('set', this.B != null);
+    this.drawCuts(editable);
+    this.drawHead();
+  },
+  drawCuts(editable) {
+    const box = $('cutsList');
+    box.replaceChildren();
+    if (!editable) return;
+    const t = this.trim; const D = this.duration;
+    const tin = (val, set) => h('input', { type: 'text', value: fmtTime(val), onchange: (e) => { const x = parseTime(e.target.value); if (x != null) set(clamp(x, 0, D)); afterTrim(); } });
+    box.append(h('span', { class: 'chip ok' }, 'Начало', tin(t.in || 0, (x) => { t.in = Math.min(x, (t.out == null ? D : t.out) - 0.04); }), 'Конец', tin(t.out == null ? D : t.out, (x) => { t.out = Math.max(x, (t.in || 0) + 0.04); }),
+      h('span', { class: 'dim' }, '→ ' + fmtTime(keptDuration(this.item)))));
+    (t.cuts || []).forEach((c, i) => box.append(h('span', { class: 'chip' }, `✂ ${i + 1}`, tin(c.start, (x) => { c.start = x; }), '–', tin(c.end, (x) => { c.end = x; }),
+      h('button', { title: 'Перейти', onclick: () => this.seek(Math.max(0, c.start - 1)) }, '▶'),
+      h('button', { title: 'Вернуть этот кусок', onclick: () => { t.cuts.splice(i, 1); afterTrim(); } }, '✕'))));
+  },
+  drawHead() {
+    const D = this.duration;
+    const ct = vid.currentTime || 0;
+    $('tlHead').style.left = D ? (100 * ct / D) + '%' : '0';
+    $('tc').textContent = fmtTime(ct);
+    $('bPlay').textContent = vid.paused ? '▶' : '❚❚';
+    if (vid.videoWidth && this.kind === 'video') {
+      const r = vid.getBoundingClientRect();
+      const sw = (this.item.info && this.item.info.width) || vid.videoWidth, sh = (this.item.info && this.item.info.height) || vid.videoHeight;
+      $('vZoom').textContent = `— ${sw}×${sh} · Zoom ${Math.round(100 * Math.min(r.width / sw, r.height / sh))}%`;
+    }
+  },
+};
+function atTrimEnd() { const t = V.trim; if (!t || S.mode === 'player') return vid.ended; const b = t.out == null ? V.duration : t.out; return vid.currentTime >= b - 0.05; }
+function afterTrim() {
+  const it = V.item; if (!it) return;
+  V.drawTimeline();
+  const st = cur(); const i = st.items.indexOf(it);
+  const el = $('listBody').children[i]; if (el) el.replaceWith(itemEl(it, i));
+  renderFoot();
+}
+
+vid.addEventListener('loadedmetadata', () => {
+  if (V._start) vid.currentTime = V._start;
+  if (V._autoplay) vid.play().catch(() => {});
+  V.drawTimeline();
+  // звук есть, а картинки нет (например HEVC/ProRes на Windows) — делаем копию для просмотра
+  if (!vid.videoWidth && V.item && V.item.path && V.item.info && V.item.info.width && !V.usingProxy) V.fallbackProxy();
+});
+vid.addEventListener('error', () => { if (V.item && V.item.path && !V.usingProxy) V.fallbackProxy(); });
+vid.addEventListener('play', () => { out('play', { t: vid.currentTime }); V.drawHead(); if (S.mode === 'player') renderFoot(); });
+vid.addEventListener('pause', () => { out('pause', { t: vid.currentTime }); V.drawHead(); if (S.mode === 'player') renderFoot(); });
+vid.addEventListener('seeked', () => out('seek', { t: vid.currentTime }));
+vid.addEventListener('ended', () => { V.drawHead(); if (S.mode === 'player') playerEnded(); });
+function tick() {
+  if (!vid.paused && V.kind === 'video') {
+    // при просмотре пропускаем вырезанные куски и останавливаемся на конце — сразу видно, каким будет ролик
+    const t = V.trim;
+    if (t && (S.mode === 'convert' || S.mode === 'merge')) {
+      const ct = vid.currentTime;
+      const cutNow = (t.cuts || []).find((c) => ct >= c.start && ct < c.end - 0.02);
+      if (cutNow) vid.currentTime = cutNow.end;
+      const b = t.out == null ? V.duration : t.out;
+      if (ct >= b) { vid.pause(); vid.currentTime = b; }
+    }
+    V.drawHead();
+    const now = performance.now();
+    if (now - V.lastSync > 500) { V.lastSync = now; out('sync', { t: vid.currentTime, playing: true }); }
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// таймлайн: перемотка и ручки
+(function timelineMouse() {
+  const tl = $('timeline');
+  const posToTime = (x) => { const r = $('tlTrack').getBoundingClientRect(); return clamp((x - r.left) / r.width, 0, 1) * V.duration; };
+  let drag = null;
+  tl.addEventListener('mousedown', (e) => {
+    if (!V.duration) return;
+    if (e.target === $('tlIn')) drag = 'in'; else if (e.target === $('tlOut')) drag = 'out'; else drag = 'seek';
+    move(e);
+  });
+  const move = (e) => {
+    if (!drag) return;
+    const t = posToTime(e.clientX), tr = V.trim, D = V.duration;
+    if (drag === 'seek') V.seek(t);
+    else if (drag === 'in') { tr.in = clamp(t, 0, (tr.out == null ? D : tr.out) - 0.04); V.seek(tr.in); V.drawTimeline(); }
+    else { tr.out = clamp(t, (tr.in || 0) + 0.04, D); if (tr.out >= D - 0.001) tr.out = null; V.seek(tr.out == null ? D : tr.out); V.drawTimeline(); }
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', () => { if (drag === 'in' || drag === 'out') afterTrim(); drag = null; });
+})();
+
+function setIn() { const t = V.trim; if (!t) return; t.in = Math.min(vid.currentTime, (t.out == null ? V.duration : t.out) - 0.04); afterTrim(); }
+function setOut() { const t = V.trim; if (!t) return; t.out = Math.max(vid.currentTime, (t.in || 0) + 0.04); afterTrim(); }
+function setA() { V.A = vid.currentTime; if (V.B != null && Math.abs(V.B - V.A) < 0.001) V.B = null; V.drawTimeline(); }
+function setB() { V.B = vid.currentTime; if (V.A == null) V.A = 0; V.drawTimeline(); }
+function doCut() {
+  const t = V.trim; if (!t) return;
+  if (V.A == null || V.B == null) { toast('Поставьте метки: A — где начинается лишний кусок, B — где он заканчивается. Потом «✂ Вырезать».'); return; }
+  const s = Math.min(V.A, V.B), e = Math.max(V.A, V.B);
+  if (e - s < 0.02) return;
+  t.cuts = (t.cuts || []).concat([{ start: +s.toFixed(3), end: +e.toFixed(3) }]).sort((a, b) => a.start - b.start);
+  V.A = V.B = null; afterTrim(); toast(`Вырезано ${fmtTime(s)} – ${fmtTime(e)}`, 'ok', 2500);
+}
+$('bSetIn').onclick = setIn; $('bSetOut').onclick = setOut; $('bA').onclick = setA; $('bB').onclick = setB; $('bCut').onclick = doCut;
+$('bResetTrim').onclick = () => { const t = V.trim; if (!t) return; t.in = 0; t.out = null; t.cuts = []; V.A = V.B = null; afterTrim(); };
+$('bPlay').onclick = () => V.toggle();
+$('bPrevFrame').onclick = () => V.step(-1);
+$('bNextFrame').onclick = () => V.step(1);
+$('vol').oninput = (e) => { vid.volume = Number(e.target.value); store.set('vol', vid.volume); };
+vid.volume = store.get('vol', 0.8); $('vol').value = vid.volume;
+$('bigBtn').onclick = () => toggleBig();
+$('stage').addEventListener('dblclick', () => toggleBig());
+function toggleBig(on) { S.big = on == null ? !S.big : on; document.body.classList.toggle('big', S.big); setTimeout(() => { V.refreshImage(); V.drawHead(); }, 50); }
+window.addEventListener('resize', () => V.refreshImage());
+
+// ───────────────────────── видеовыход и NDI ─────────────────────────
+function out(type, data = {}) { if (S.out.open || S.ndi.on) api.outputCmd(Object.assign({ type }, data)); }
+function resendCurrent() {
+  if (V.kind === 'video' && vid.currentSrc) out('load', { url: vid.currentSrc, alpha: !!(V.item && V.item.info && V.item.info.alpha), autoplay: !vid.paused, t: vid.currentTime });
+  else if (V.kind === 'image' && V.item) out('image', { url: V.item.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
+  if (S.out.black) out('black', { on: true });
+}
+function updateOutBtn() {
+  const parts = [];
+  if (S.out.open && S.out.info) parts.push(`экран ${S.out.info.index} · ${S.out.info.w}×${S.out.info.h}`);
+  if (S.ndi.on) parts.push(`NDI${S.ndi.conns ? ' · ' + S.ndi.conns + ' приём.' : ''}`);
+  $('outBtn').classList.toggle('live', parts.length > 0);
+  $('outLabel').textContent = parts.length ? 'Выход: ' + parts.join(' + ') : 'Видеовыход: выкл';
+}
+async function renderOutMenu() {
+  const m = $('outMenu');
+  const ds = await api.displays();
+  m.replaceChildren();
+  m.append(h('h4', {}, `Дисплеи — подключено ${ds.length}`));
+  for (const d of ds) {
+    const on = S.out.open && S.out.display === d.id;
+    m.append(h('div', { class: 'disp' + (on ? ' on' : ''), title: on ? 'Сейчас вывод сюда. Нажмите, чтобы выключить' : 'Вывести сюда во весь экран', onclick: () => (on ? closeOut() : openOut(d)) },
+      h('div', { class: 'scr' }, d.index),
+      h('div', { style: { flex: 1 } },
+        h('div', {}, d.label + (d.primary ? ' (основной)' : '')),
+        h('div', { class: 'dim' }, `${d.w}×${d.h}${d.scale && d.scale !== 1 ? ' · масштаб ' + Math.round(d.scale * 100) + '%' : ''}${d.hz ? ' · ' + Math.round(d.hz) + ' Гц' : ''}`),
+        d.current ? h('div', { class: 'dim' }, 'здесь окно программы') : null),
+      on ? h('span', { class: 'livetag' }, 'ВЫХОД') : null));
+  }
+  if (ds.length < 2) m.append(h('div', { class: 'hint dim', style: { margin: '4px 0 6px' } }, 'Подключите второй монитор, проектор или LED-процессор (HDMI / DP) — он сразу появится в этом списке.'));
+  m.append(h('h4', { style: { marginTop: '10px' } }, 'Картинка на экране'));
+  m.append(seg(S.out.fit, [['contain', 'Вписать'], ['cover', 'Заполнить'], ['fill', 'Растянуть']], (v) => { S.out.fit = v; store.set('out', { fit: v }); out('fit', { fit: v }); renderOutMenu(); }));
+  const live = S.out.open || S.ndi.on;
+  m.append(h('div', { class: 'row' },
+    h('button', { class: 'btn sm' + (S.out.black ? ' danger' : ' ghost'), disabled: !live, onclick: () => { S.out.black = !S.out.black; out('black', { on: S.out.black }); renderOutMenu(); } }, S.out.black ? '■ Убрать чёрный' : '■ Затемнить'),
+    h('button', { class: 'btn sm' + (S.out.test ? ' danger' : ' ghost'), disabled: !live, onclick: () => { S.out.test = !S.out.test; out('test', { on: S.out.test }); renderOutMenu(); } }, 'Тестовая таблица'),
+    S.out.open ? h('button', { class: 'btn sm danger', onclick: closeOut }, 'Выключить экран') : null));
+  m.append(ndiBlock());
+}
+function ndiBlock() {
+  const n = S.ndi;
+  const box = h('div', { class: 'ndi' }, h('h4', { style: { marginTop: '12px' } }, 'NDI — вывод в сеть'));
+  if (!CAPS.ndi) {
+    box.append(h('div', { class: 'hint dim' }, 'NDI недоступен' + (CAPS.ndiError ? ': ' + CAPS.ndiError : '') + '.'));
+    return box;
+  }
+  const restart = () => { if (n.on) startNdi(); };
+  box.append(
+    h('div', { class: 'inline' },
+      h('button', { class: 'btn sm ' + (n.on ? 'danger' : ''), onclick: () => (n.on ? stopNdi() : startNdi()) }, n.on ? '■ Выключить NDI' : '▶ Включить NDI'),
+      h('span', { class: n.on ? 'ok' : 'dim' }, n.on ? `${n.fullName || n.name} · приёмников: ${n.conns}` : 'выключен')),
+    h('div', { class: 'row2', style: { marginTop: '8px' } },
+      field('Имя источника', h('input', { type: 'text', value: n.name, onchange: (e) => { n.name = e.target.value.trim() || 'NAlley'; saveNdi(); restart(); } })),
+      field('Разрешение', sel(n.size, ['1280x720', '1920x1080', '2560x1440', '3840x2160', '1080x1920'].map((x) => ({ v: x, t: x.replace('x', '×') })), (v) => { n.size = v; saveNdi(); restart(); }))),
+    h('div', { class: 'row2' },
+      field('Кадров/с', sel(String(n.fps), [24, 25, 29.97, 30, 50, 59.94, 60].map((x) => ({ v: String(x), t: String(x) })), (v) => { n.fps = Number(v); saveNdi(); restart(); })),
+      field('Вписывание', sel(n.fit, [{ v: 'contain', t: 'Вписать' }, { v: 'cover', t: 'Заполнить' }, { v: 'fill', t: 'Растянуть' }], (v) => { n.fit = v; saveNdi(); out('fit', { fit: v, target: 'ndi' }); }))),
+    h('div', { class: 'hint dim' }, 'Звук идёт в NDI вместе с картинкой. Источник виден в Resolume, vMix, OBS, NDI Studio Monitor в этой же сети.'));
+  return box;
+}
+function saveNdi() { store.set('ndi', { name: S.ndi.name, size: S.ndi.size, fps: S.ndi.fps, fit: S.ndi.fit }); }
+async function startNdi() {
+  const [w, hh] = S.ndi.size.split('x').map(Number);
+  const r = await api.ndiStart({ name: S.ndi.name, w, h: hh, fps: S.ndi.fps, fit: S.ndi.fit });
+  if (!r.ok) { toast(r.error, 'err', 9000); return; }
+  S.ndi.on = true; updateOutBtn();
+  setTimeout(resendCurrent, 700);
+  if (!$('outMenu').hidden) renderOutMenu();
+}
+async function stopNdi() { await api.ndiStop(); S.ndi.on = false; S.ndi.conns = 0; updateOutBtn(); if (!$('outMenu').hidden) renderOutMenu(); }
+api.onNdiStatus((st) => {
+  const was = S.ndi.conns;
+  S.ndi.on = !!st.on; S.ndi.conns = st.connections || 0; S.ndi.fullName = st.name;
+  if (st.on && S.ndi.conns > was) toast(`NDI: подключился приёмник (${S.ndi.conns})`, 'ok', 2500);
+  updateOutBtn();
+  if (was !== S.ndi.conns && !$('outMenu').hidden) renderOutMenu();
+});
+async function openOut(d) {
+  if (d.current && !(await confirmSelf())) return;
+  const r = await api.openOutput(d.id, { fit: S.out.fit });
+  if (!r.ok) { toast(r.error || 'Не удалось открыть выход', 'err'); return; }
+  S.out.open = true; S.out.display = d.id; S.out.info = d; S.out.test = false;
+  updateOutBtn();
+  setTimeout(resendCurrent, 600);
+  $('outMenu').hidden = true;
+}
+function confirmSelf() {
+  return new Promise((res) => modal((box, close) => {
+    box.append(h('h2', {}, 'Вывести на этот же экран?'), h('p', {}, 'Окно выхода закроет программу целиком. Закрыть его можно клавишей Esc.'),
+      h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } }, h('button', { class: 'btn ghost', onclick: () => { close(); res(false); } }, 'Отмена'), h('button', { class: 'btn', onclick: () => { close(); res(true); } }, 'Вывести')));
+  }));
+}
+function closeOut() { api.closeOutput(); }
+api.onOutputClosed(() => { S.out.open = false; S.out.display = null; S.out.info = null; updateOutBtn(); if (!$('outMenu').hidden) renderOutMenu(); });
+api.onDisplaysChanged((d) => {
+  if (d && d.kind === 'added') toast('Подключён дисплей: ' + d.label, 'ok');
+  if (d && d.kind === 'removed') toast('Отключён дисплей: ' + d.label + (S.out.open ? '' : ''), 'err');
+  if (!$('outMenu').hidden) renderOutMenu();
+});
+$('outBtn').onclick = (e) => { e.stopPropagation(); const m = $('outMenu'); m.hidden = !m.hidden; if (!m.hidden) renderOutMenu(); };
+document.addEventListener('click', (e) => { if (!$('outMenu').hidden && !$('outMenu').contains(e.target) && document.body.contains(e.target)) $('outMenu').hidden = true; });
+
+// ───────────────────────── плеер ─────────────────────────
+function playerPanel() {
+  const p = S.player;
+  const playing = p.idx >= 0 && p.items[p.idx];
+  return h('div', {},
+    h('div', { class: 'dim', style: { marginBottom: '6px', textAlign: 'center' } }, playing ? `▶ ${p.idx + 1}. ${baseName(playing.path)}` : 'Двойной клик по ролику — запустить'),
+    h('div', { class: 'row3', style: { marginBottom: '6px' } },
+      h('button', { class: 'btn ghost', onclick: () => playIndex(p.idx > 0 ? p.idx - 1 : p.items.length - 1) }, '⏮'),
+      h('button', { class: 'btn primary', style: { padding: '7px' }, onclick: () => { if (p.idx < 0) playIndex(Math.max(0, p.items.findIndex((x) => x.id === p.sel))); else V.toggle(); } }, vid.paused || p.idx < 0 ? '▶ Пуск' : '❚❚ Пауза'),
+      h('button', { class: 'btn ghost', onclick: () => playIndex(p.idx + 1 < p.items.length ? p.idx + 1 : 0) }, '⏭')),
+    h('div', { class: 'player-opts' },
+      field('Повтор', sel(p.loop, [{ v: 'off', t: 'Без повтора' }, { v: 'one', t: 'Повтор ролика' }, { v: 'all', t: 'Повтор плейлиста' }], (v) => { p.loop = v; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
+      field('После ролика', sel(p.auto ? 'next' : 'stop', [{ v: 'next', t: 'Следующий' }, { v: 'stop', t: 'Стоп' }], (v) => { p.auto = v === 'next'; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
+      field('Пауза между, с', numIn(p.gap, (n) => { p.gap = Math.max(0, n); store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); }, { min: 0, step: 0.5 })),
+      field('Выход', h('button', { class: 'btn ' + (S.out.open || S.ndi.on ? 'danger' : ''), onclick: (e) => { e.stopPropagation(); $('outMenu').hidden = false; renderOutMenu(); } }, S.out.open || S.ndi.on ? 'Выход включён…' : 'Экран / NDI…'))));
+}
+function playIndex(i) {
+  const p = S.player;
+  if (!p.items.length) return;
+  i = ((i % p.items.length) + p.items.length) % p.items.length;
+  const it = p.items[i];
+  if (!it.info || it.error) { toast('Этот файл не воспроизводится', 'err'); return; }
+  p.idx = i; p.sel = it.id;
+  if (it.info.isImage) V.showImage({ id: it.id, path: it.path, url: it.info.url });
+  else V.showVideo(it, { autoplay: true, start: 0 });
+  renderList();
+}
+let gapTimer = 0;
+function playerEnded() {
+  const p = S.player;
+  if (p.loop === 'one') { vid.currentTime = 0; vid.play(); return; }
+  if (!p.auto) return;
+  const next = p.idx + 1;
+  if (next >= p.items.length && p.loop !== 'all') { out('black', { on: true, auto: true }); return; }
+  clearTimeout(gapTimer);
+  if (p.gap > 0) out('black', { on: true, auto: true });
+  gapTimer = setTimeout(() => { out('black', { on: S.out.black }); playIndex(next); }, p.gap * 1000);
+}
+
+// ───────────────────────── очередь ─────────────────────────
+function parallelLimit() { return S.parallel === 'auto' ? clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4) : Number(S.parallel); }
+function addJob(kind, title, sub, spec) {
+  const job = { id: uid(), kind, title, sub, spec: Object.assign({ kind }, spec), status: 'wait', pct: 0, info: '' };
+  job.spec.id = job.id;
+  S.queue.push(job);
+  return job;
+}
+function settingsUsable(s) {
+  const c = codecById(s.codec); const v = c.variants.find((x) => x.id === s.variant) || c.variants[0];
+  return variantOk(v) ? '' : variantWhy(v);
+}
+function enqueueConvert() {
+  let list = S.convert.items.filter((x) => x.checked !== false && x.info && !x.error);
+  const bad = list.filter((x) => settingsUsable(x.settings));
+  if (bad.length) { toast(`Не поставлены в очередь (формат недоступен): ${bad.map((b) => baseName(b.path)).join(', ')}. ${settingsUsable(bad[0].settings)}`, 'err', 10000); list = list.filter((x) => !bad.includes(x)); }
+  for (const it of list) {
+    addJob('convert', `${it.outName}.${outExt(it.settings)}`, `${baseName(it.path)} → ${settingsLabel(it.settings)}${trimInfo(it) ? ' · ' + trimInfo(it) : ''}`, {
+      input: it.path, info: it.info, trim: clone(it.trim), settings: clone(it.settings), outFolder: it.settings.output.folder, outName: it.outName,
+    });
+  }
+  afterEnqueue(list.length);
+}
+function slidesSpec(st) {
+  return { images: st.items.map((x) => ({ path: x.path, duration: x.duration || 0 })), slide: clone(st.cfg), settings: clone(st.settings) };
+}
+function slidesDuration() {
+  const st = S.slides, c = st.cfg;
+  if (c.mode === 'sequence') return st.items.length / c.fps;
+  const d = st.items.map((x) => x.duration || c.duration);
+  let tot = d.reduce((a, b) => a + b, 0);
+  if (c.transition.enabled && d.length > 1) tot -= (d.length - 1) * Math.min(c.transition.duration, Math.min(...d) / 2);
+  return tot;
+}
+function enqueueSlides() {
+  const st = S.slides;
+  if (settingsUsable(st.settings)) { toast(settingsUsable(st.settings), 'err', 9000); return; }
+  if (st.cfg.audio.path) st.cfg.audio = Object.assign({}, st.cfg.audio);
+  addJob('slideshow', `${st.outName}.${outExt(st.settings)}`, `${st.items.length} картинок · ${st.cfg.w}×${st.cfg.h} · ${settingsLabel(st.settings)}`,
+    Object.assign(slidesSpec(st), { outFolder: st.settings.output.folder, outName: st.outName }));
+  afterEnqueue(1);
+}
+function mergeSpec() {
+  const st = S.merge;
+  const d = mergeDims();
+  return { clips: st.items.filter((x) => x.info && !x.error).map((x) => ({ input: x.path, info: x.info, trim: clone(x.trim) })), merge: Object.assign(clone(st.cfg), d), settings: clone(st.settings) };
+}
+function enqueueMerge() {
+  const st = S.merge;
+  if (settingsUsable(st.settings)) { toast(settingsUsable(st.settings), 'err', 9000); return; }
+  const spec = mergeSpec();
+  addJob('merge', `${st.outName}.${outExt(st.settings)}`, `${spec.clips.length} роликов → один · ${settingsLabel(st.settings)}`, Object.assign(spec, { outFolder: st.settings.output.folder, outName: st.outName }));
+  afterEnqueue(1);
+}
+function afterEnqueue(n) {
+  if (!n) return;
+  toast(`Добавлено в очередь: ${n}`, 'ok', 2500);
+  pump(); renderQueue();
+}
+function pump() {
+  if (!S.running) return;
+  let running = S.queue.filter((j) => j.status === 'run').length;
+  const lim = parallelLimit();
+  for (const j of S.queue) {
+    if (running >= lim) break;
+    if (j.status !== 'wait') continue;
+    j.status = 'run'; j.pct = 0; j.started = Date.now(); running++;
+    api.startJob(j.spec);
+  }
+  renderQueue();
+}
+api.onJobStarted((d) => { const j = S.queue.find((x) => x.id === d.id); if (!j) return; j.output = d.output; j.warnings = d.warnings; j.command = d.command; j.dims = `${d.width}×${d.height}`; renderQueue(); });
+api.onJobProgress((d) => {
+  const j = S.queue.find((x) => x.id === d.id); if (!j) return;
+  j.pct = d.pct; j.info = `${Math.round(d.pct * 100)}%  ·  ${d.fps ? d.fps.toFixed(0) + ' к/с' : ''}  ${d.speed && d.speed !== 'N/A' ? '· ' + d.speed : ''}`; j.eta = d.eta;
+  updateJobRow(j);
+});
+api.onJobDone((d) => {
+  const j = S.queue.find((x) => x.id === d.id); if (!j) return;
+  j.finished = Date.now();
+  if (d.ok) { j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size; }
+  else if (d.canceled) { j.status = 'canceled'; }
+  else { j.status = 'error'; j.error = d.error; toast(`Ошибка: ${j.title}`, 'err'); }
+  pump(); renderQueue();
+  if (!S.queue.some((x) => x.status === 'run' || x.status === 'wait')) {
+    const ok = S.queue.filter((x) => x.status === 'done' && x.finished > Date.now() - 864e5).length;
+    if (d.ok) { toast(`Готово ✓ ${j.title}`, 'ok'); try { new Notification('NAlley', { body: 'Очередь завершена' }); } catch { /* */ } }
+    void ok;
+  }
+});
+function renderQueue() {
+  const wait = S.queue.filter((j) => j.status === 'wait' || j.status === 'run').length;
+  $('qBadge').hidden = !wait; $('qBadge').textContent = wait;
+  if (S.mode !== 'queue') return;
+  const body = $('queueBody');
+  body.replaceChildren();
+  if (!S.queue.length) { body.append(h('div', { class: 'empty-note' }, 'Очередь пуста. Добавьте файлы в «Конвертации», «Из картинок» или «Склейке» и нажмите «В очередь».')); }
+  S.queue.forEach((j) => body.append(jobRow(j)));
+  const done = S.queue.filter((j) => j.status === 'done').length;
+  $('qSummary').textContent = `готово ${done} из ${S.queue.length}` + (S.running ? '' : ' · очередь на паузе');
+  $('qToggle').textContent = S.running ? '⏸ Пауза очереди' : '▶ Продолжить';
+}
+function jobRow(j) {
+  const icon = { wait: '⏳', run: '⚙️', done: '✅', error: '⛔', canceled: '⨯' }[j.status];
+  const el = h('div', { class: 'job ' + j.status, id: 'job_' + j.id },
+    h('div', { class: 'st' }, icon),
+    h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, j.title), h('div', { class: 'sub' }, j.sub + (j.dims ? ' · ' + j.dims : '')),
+      j.warnings && j.warnings.length ? h('div', { class: 'warn' }, j.warnings.join(' ')) : null,
+      j.error ? h('div', { class: 'err' }, j.error) : null),
+    h('div', {}, h('div', { class: 'bar' }, h('div', { style: { width: Math.round((j.pct || 0) * 100) + '%' } })),
+      h('div', { class: 'pinfo' }, h('span', { class: 'pi' }, j.status === 'run' ? j.info || 'запуск…' : j.status === 'done' ? `${fmtSize(j.size || 0)} · ${fmtTime((j.finished - j.started) / 1000, false)}` : j.status === 'wait' ? 'ждёт' : j.status === 'canceled' ? 'остановлено' : 'ошибка'),
+        h('span', { class: 'eta' }, j.status === 'run' && j.eta != null ? 'осталось ' + fmtTime(j.eta, false) : ''))),
+    h('div', { class: 'acts' },
+      j.status === 'done' ? h('button', { class: 'btn sm', onclick: () => api.showItem(j.output) }, 'Показать') : null,
+      j.status === 'done' && !/PNG$/.test(j.output || '') ? h('button', { class: 'btn sm ghost', title: 'Открыть в плеере программы', onclick: () => { setMode('player'); addPaths([j.output], 'player'); } }, '▶') : null,
+      j.status === 'run' ? h('button', { class: 'btn sm danger', onclick: () => api.cancelJob(j.id) }, 'Стоп') : null,
+      j.status === 'wait' ? h('button', { class: 'btn sm ghost', onclick: () => { S.queue.splice(S.queue.indexOf(j), 1); renderQueue(); } }, 'Убрать') : null,
+      j.status === 'error' || j.status === 'canceled' ? h('button', { class: 'btn sm', onclick: () => { j.status = 'wait'; j.error = null; j.pct = 0; pump(); } }, 'Повторить') : null,
+      j.command ? h('button', { class: 'btn sm ghost', title: 'Команда ffmpeg', onclick: () => modal((box) => box.append(h('h2', {}, 'Команда ffmpeg'), h('pre', {}, j.command))) }, '⌘') : null));
+  return el;
+}
+function updateJobRow(j) {
+  const el = document.getElementById('job_' + j.id);
+  if (!el) return;
+  el.querySelector('.bar > div').style.width = Math.round(j.pct * 100) + '%';
+  el.querySelector('.pi').textContent = j.info;
+  el.querySelector('.eta').textContent = j.eta != null ? 'осталось ' + fmtTime(j.eta, false) : '';
+}
+$('qToggle').onclick = () => { S.running = !S.running; pump(); renderQueue(); };
+$('qClear').onclick = () => { S.queue = S.queue.filter((j) => j.status === 'wait' || j.status === 'run'); renderQueue(); };
+
+// ───────────────────────── предпросмотр слайдшоу/склейки ─────────────────────────
+async function previewSlides() {
+  const st = S.slides;
+  $('stageBusy').hidden = false; $('busyText').textContent = 'Собираю предпросмотр…';
+  const off = api.onPreviewProgress((p) => { $('busyText').textContent = `Собираю предпросмотр… ${Math.round(p.pct * 100)}%`; });
+  const r = await api.renderPreview(Object.assign({ kind: 'slideshow' }, slidesSpec(st)));
+  off(); $('stageBusy').hidden = true;
+  if (!r.ok) { toast('Предпросмотр не получился: ' + r.error, 'err', 9000); return; }
+  V.playUrl(r.url, 'Предпросмотр слайдшоу');
+}
+async function previewMerge() {
+  $('stageBusy').hidden = false; $('busyText').textContent = 'Собираю предпросмотр склейки…';
+  const off = api.onPreviewProgress((p) => { $('busyText').textContent = `Собираю предпросмотр… ${Math.round(p.pct * 100)}%`; });
+  const r = await api.renderPreview(Object.assign({ kind: 'merge' }, mergeSpec()));
+  off(); $('stageBusy').hidden = true;
+  if (!r.ok) { toast('Предпросмотр не получился: ' + r.error, 'err', 9000); return; }
+  V.playUrl(r.url, 'Предпросмотр склейки');
+}
+
+// ───────────────────────── режимы ─────────────────────────
+function setMode(m) {
+  if (S.mode === m) return;
+  S.mode = m;
+  document.body.className = document.body.className.replace(/mode-\w+/, 'mode-' + m);
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+  if (m === 'queue') { renderQueue(); return; }
+  if (m !== 'player' && S.player.idx >= 0) { vid.pause(); }
+  renderList(); renderSettings();
+  const st = cur();
+  if (st.sel) {
+    if (m === 'player' && S.player.idx >= 0) V.showVideo(S.player.items[S.player.idx], { autoplay: false, start: vid.currentTime });
+    else selectItem(st.sel, true);
+  } else V.clear();
+  renderFoot();
+}
+document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+
+// ───────────────────────── перетаскивание файлов в окно ─────────────────────────
+let dragDepth = 0;
+const isFileDrag = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+window.addEventListener('dragenter', (e) => { if (!isFileDrag(e)) return; dragDepth++; $('dropzone').hidden = false; });
+window.addEventListener('dragleave', (e) => { if (!isFileDrag(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('dropzone').hidden = true; });
+window.addEventListener('dragover', (e) => { if (isFileDrag(e)) e.preventDefault(); });
+window.addEventListener('drop', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault(); dragDepth = 0; $('dropzone').hidden = true;
+  const paths = [...e.dataTransfer.files].map((f) => api.pathOf(f)).filter(Boolean);
+  addPaths(paths);
+});
+
+// ───────────────────────── клавиши ─────────────────────────
+window.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea')) return;
+  const k = e.key.toLowerCase();
+  if (e.key === ' ') { e.preventDefault(); V.toggle(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); e.shiftKey ? V.seek(vid.currentTime - 1) : V.step(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); e.shiftKey ? V.seek(vid.currentTime + 1) : V.step(1); }
+  else if (e.key === 'Home') V.seek(V.trim ? V.trim.in || 0 : 0);
+  else if (e.key === 'End') V.seek(V.trim && V.trim.out != null ? V.trim.out : V.duration);
+  else if (k === 'i' || k === 'ш') setIn();
+  else if (k === 'o' || k === 'щ') setOut();
+  else if (k === 'a' || k === 'ф') setA();
+  else if (k === 'b' || k === 'и') setB();
+  else if (k === 'x' || k === 'ч') doCut();
+  else if (k === 'f' || k === 'а') toggleBig();
+  else if (e.key === 'Escape') { if (S.big) toggleBig(false); }
+  else if (e.key === 'F11') api.toggleFullscreen();
+  else if (e.key === 'Delete' || e.key === 'Backspace') { const st = cur(); if (st && st.sel) removeItem(st.sel); }
+  else if (S.mode === 'player' && e.key === 'Enter') { const p = S.player; playIndex(p.items.findIndex((x) => x.id === p.sel)); }
+  else if (S.mode === 'player' && (e.key === 'PageDown' || k === 'n')) playIndex(S.player.idx + 1);
+  else if (S.mode === 'player' && (e.key === 'PageUp' || k === 'p')) playIndex(S.player.idx - 1);
+});
+
+// ───────────────────────── настройки программы ─────────────────────────
+$('gearBtn').onclick = () => modal((box, close) => {
+  const rows = [];
+  for (const c of CAT.CODECS) for (const v of c.variants) rows.push(h('tr', {}, h('td', {}, c.name), h('td', {}, v.name), h('td', { class: variantOk(v) ? 'ok' : 'no' }, variantOk(v) ? 'есть' : 'нет')));
+  box.append(h('h2', {}, 'Настройки'),
+    h('div', {}, CAPS.ok ? h('span', {}, 'ffmpeg ', h('b', {}, CAPS.version), h('div', { class: 'dim', style: { fontSize: '12px', wordBreak: 'break-all' } }, CAPS.ffmpeg)) : h('span', { class: 'no' }, CAPS.error)),
+    h('div', { style: { margin: '6px 0' } }, 'Видеокарта для H.264/H.265: ', h('b', {}, Object.values(CAPS.hw).join(', ') || 'не найдена (кодирование процессором)')),
+    h('div', { class: 'row', style: { display: 'flex', gap: '8px', margin: '10px 0' } },
+      h('button', { class: 'btn', onclick: async () => { const f = await api.chooseFolder('Папка, где лежат ffmpeg и ffprobe'); if (!f) return; await api.setCfg({ ffmpegDir: f }); CAPS = await api.recheck(); close(); toast(CAPS.ok ? 'ffmpeg подключён: ' + CAPS.version : CAPS.error, CAPS.ok ? 'ok' : 'err'); renderSettings(); } }, 'Указать свой ffmpeg…'),
+      h('button', { class: 'btn ghost', onclick: async () => { await api.setCfg({ ffmpegDir: '' }); CAPS = await api.recheck(); close(); renderSettings(); toast('Используется встроенный ffmpeg'); } }, 'Встроенный ffmpeg')),
+    h('h2', { style: { marginTop: '14px' } }, 'Кодеки в этой сборке'), h('table', { class: 'codecs-tbl' }, rows),
+    h('h2', { style: { marginTop: '14px' } }, 'Горячие клавиши'),
+    h('pre', {}, 'Пробел — пуск/пауза     ← → — кадр     Shift+← → — секунда\nI / O — начало / конец ролика\nA / B — метки куска     X — вырезать кусок A–B\nF или двойной клик — большой просмотр     Esc — обратно\nF11 — окно во весь экран     Delete — убрать файл из списка\nПлеер: Enter — пуск выбранного, N / P — следующий / предыдущий'),
+    h('div', { style: { margin: '6px 0' } }, 'NDI: ', h('b', {}, CAPS.ndi ? 'доступен' : 'недоступен')),
+    h('div', { class: 'dim', style: { marginTop: '8px' } }, `NAlley ${window.__ver || ''}`),
+    h('div', { class: 'dim', style: { fontSize: '11px', marginTop: '4px' } }, 'NDI® is a registered trademark of Vizrt NDI AB — ndi.video'));
+});
+
+// ───────────────────────── запуск ─────────────────────────
+(async function boot() {
+  const r = await api.init();
+  CAT = r.catalog; CAPS = r.caps; USER_PRESETS = r.presets || []; PLATFORM = r.platform; window.__ver = r.version;
+  document.body.classList.add(PLATFORM);
+  const pl = store.get('player', null); if (pl) Object.assign(S.player, pl);
+  Object.assign(S.ndi, store.get('ndi', {})); S.out.fit = (store.get('out', {}) || {}).fit || 'contain';
+  S.parallel = store.get('parallel', 'auto');
+  const ps = $('parallelSel');
+  ps.append(h('option', { value: 'auto' }, `Авто (${clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4)})`), ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: String(n) }, n === 1 ? '1 — по очереди' : String(n))));
+  ps.value = String(S.parallel);
+  ps.onchange = () => { S.parallel = ps.value; store.set('parallel', S.parallel); pump(); };
+  if (!CAPS.ok) modal((box) => box.append(h('h2', {}, 'Не найден ffmpeg'), h('p', {}, CAPS.error), h('p', { class: 'dim' }, 'Обычно ffmpeg встроен в программу. Если вы запускаете из исходников — положите ffmpeg и ffprobe в папку vendor/ffmpeg или укажите их через ⚙.')));
+  renderList(); renderSettings(); V.drawTimeline();
+})();

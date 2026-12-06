@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; img-src 'self' file: data: blob:; media-src 'self' file: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>NAlley</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="mode-convert">
+<header class="topbar">
+  <div class="brand"><img class="logo-img" src="logo.svg" alt="">NAlley</div>
+  <nav class="tabs" id="tabs">
+    <button data-mode="convert" class="on">Конвертация</button>
+    <button data-mode="slides">Из картинок</button>
+    <button data-mode="merge">Склейка</button>
+    <button data-mode="player">Плеер</button>
+    <button data-mode="queue">Очередь <b id="qBadge" class="badge" hidden>0</b></button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="outctl">
+    <button id="outBtn" class="outbtn" title="Вывод картинки на второй дисплей / проектор / LED-процессор"><i class="dot"></i><span id="outLabel">Видеовыход: выкл</span></button>
+    <div id="outMenu" class="popover" hidden></div>
+  </div>
+  <button id="gearBtn" class="iconbtn" title="Настройки программы">⚙</button>
+</header>
+
+<main id="main">
+  <!-- колонка 1: список -->
+  <aside class="col list" id="listCol">
+    <div class="list-head">
+      <div class="list-title" id="listTitle">Файлы</div>
+      <div class="list-actions" id="listActions"></div>
+    </div>
+    <div class="list-body" id="listBody"></div>
+    <div class="list-foot" id="listFoot"></div>
+  </aside>
+
+  <!-- колонка 2: настройки -->
+  <section class="col settings" id="settingsCol">
+    <div class="settings-scroll" id="settingsBody"></div>
+  </section>
+
+  <!-- колонка 3: большой просмотр -->
+  <section class="col viewer" id="viewerCol">
+    <div class="viewer-head">
+      <span id="vTitle" class="vtitle">Перетащите файлы в окно</span>
+      <span id="vZoom" class="vzoom"></span>
+      <div class="spacer"></div>
+      <span id="vNote" class="vnote"></span>
+      <button class="iconbtn sm" id="bigBtn" title="Большой просмотр (двойной клик по картинке, F)">⛶</button>
+    </div>
+    <div class="stage" id="stage">
+      <div class="checker" id="checker"></div>
+      <video id="vid" playsinline preload="auto"></video>
+      <img id="img" alt="" hidden>
+      <div class="stage-empty" id="stageEmpty">
+        <div class="drop-ico">⬇</div>
+        <div>Перетащите сюда видео, картинки или папку</div>
+        <div class="dim">или нажмите «+ Добавить» слева</div>
+      </div>
+      <div class="stage-busy" id="stageBusy" hidden><div class="spinner"></div><span id="busyText">Готовлю просмотр…</span></div>
+    </div>
+    <div class="transport" id="transport">
+      <div class="timeline" id="timeline">
+        <div class="tl-track" id="tlTrack"></div>
+        <div class="tl-ab" id="tlAB" hidden></div>
+        <div class="tl-handle in" id="tlIn" title="Начало (I)"></div>
+        <div class="tl-handle out" id="tlOut" title="Конец (O)"></div>
+        <div class="tl-head" id="tlHead"></div>
+      </div>
+      <div class="controls">
+        <button class="cbtn" id="bPrevFrame" title="Кадр назад (←)">◀︎|</button>
+        <button class="cbtn round" id="bPlay" title="Пуск / пауза (пробел)">▶</button>
+        <button class="cbtn" id="bNextFrame" title="Кадр вперёд (→)">|▶︎</button>
+        <span class="tc" id="tc">00:00.00</span><span class="tc dim" id="tcDur">/ 00:00.00</span>
+        <div class="spacer"></div>
+        <div class="trimtools" id="trimTools">
+          <button class="tbtn" id="bSetIn" title="Начало ролика = текущая позиция (I)">⇤ Начало</button>
+          <button class="tbtn" id="bSetOut" title="Конец ролика = текущая позиция (O)">Конец ⇥</button>
+          <span class="sep"></span>
+          <button class="tbtn" id="bA" title="Метка A — начало вырезаемого куска (A)">A</button>
+          <button class="tbtn" id="bB" title="Метка B — конец вырезаемого куска (B)">B</button>
+          <button class="tbtn danger" id="bCut" title="Вырезать кусок A–B из середины (X)">✂ Вырезать A–B</button>
+          <button class="tbtn" id="bResetTrim" title="Сбросить обрезку">↺</button>
+        </div>
+        <label class="vol" title="Громкость просмотра">🔊<input type="range" id="vol" min="0" max="1" step="0.01" value="0.8"></label>
+      </div>
+      <div class="cuts" id="cutsList"></div>
+    </div>
+  </section>
+
+  <!-- очередь -->
+  <section class="col queue" id="queueCol">
+    <div class="queue-head">
+      <h2>Очередь</h2>
+      <label>Одновременно:
+        <select id="parallelSel"></select>
+      </label>
+      <button class="btn" id="qToggle">⏸ Пауза очереди</button>
+      <button class="btn ghost" id="qClear">Убрать готовые</button>
+      <div class="spacer"></div>
+      <span class="dim" id="qSummary"></span>
+    </div>
+    <div class="queue-body" id="queueBody"></div>
+  </section>
+</main>
+
+<div class="dropzone" id="dropzone" hidden><div>Отпустите, чтобы добавить</div></div>
+<div class="modal" id="modal" hidden><div class="modal-box" id="modalBox"></div></div>
+<div class="toasts" id="toasts"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

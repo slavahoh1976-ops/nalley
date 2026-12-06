@@ -1,0 +1,525 @@
+// NAlley — главный процесс Electron
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu } = require('electron');
+const { spawn, execFile } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { pathToFileURL } = require('url');
+const E = require('./engine/engine');
+
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+let win = null;
+let outWin = null;
+let outDisplayId = null;
+const jobs = new Map(); // id -> { proc, output, tmpDir, canceled }
+const TMP = path.join(os.tmpdir(), 'nalley');
+fs.mkdirSync(TMP, { recursive: true });
+const CFG_FILE = () => path.join(app.getPath('userData'), 'settings.json');
+const PRESETS_FILE = () => path.join(app.getPath('userData'), 'presets.json');
+
+// ─────────────── настройки программы ───────────────
+function readJSON(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } }
+function writeJSON(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); }
+let cfg = {};
+
+// ─────────────── поиск ffmpeg ───────────────
+const EXE = process.platform === 'win32' ? '.exe' : '';
+function candidates(name) {
+  const list = [];
+  if (cfg.ffmpegDir) list.push(path.join(cfg.ffmpegDir, name + EXE));
+  list.push(path.join(process.resourcesPath || '', 'ffmpeg', name + EXE));
+  list.push(path.join(__dirname, '..', 'vendor', 'ffmpeg', process.platform === 'win32' ? 'win' : 'mac', name + EXE));
+  if (process.platform === 'darwin') list.push('/opt/homebrew/bin/' + name, '/usr/local/bin/' + name);
+  if (process.platform === 'linux') list.push('/usr/local/bin/' + name, '/usr/bin/' + name);
+  return list;
+}
+function findBin(name) {
+  for (const p of candidates(name)) {
+    try {
+      if (p && fs.statSync(p).isFile()) {
+        if (process.platform !== 'win32') { try { fs.accessSync(p, fs.constants.X_OK); } catch { fs.chmodSync(p, 0o755); } }
+        return p;
+      }
+    } catch { /* нет */ }
+  }
+  return name; // надежда на PATH
+}
+const run = (bin, args, opts = {}) => new Promise((resolve) => {
+  execFile(bin, args, { maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...opts }, (err, stdout, stderr) => resolve({ err, stdout: String(stdout || ''), stderr: String(stderr || '') }));
+});
+
+let FF = 'ffmpeg', FP = 'ffprobe';
+let caps = null;
+async function detectCaps() {
+  FF = findBin('ffmpeg'); FP = findBin('ffprobe');
+  const v = await run(FF, ['-hide_banner', '-version']);
+  if (v.err) { caps = { ok: false, ffmpeg: FF, error: 'ffmpeg не найден. Укажите папку с ffmpeg в настройках (⚙).', encoders: [], hw: {}, ndi: !!loadNdi(), ndiError: ndiErr }; return caps; }
+  const enc = await run(FF, ['-hide_banner', '-encoders']);
+  const encoders = [];
+  for (const line of enc.stdout.split('\n')) { const m = line.match(/^\s[VAS][\w.]{5}\s+(\S+)/); if (m) encoders.push(m[1]); }
+  const flt = await run(FF, ['-hide_banner', '-filters']);
+  // реальная проверка аппаратных кодеров: в списке они есть всегда, а работают только при наличии видеокарты
+  const hwTry = {
+    h264: ['h264_videotoolbox', 'h264_nvenc', 'h264_qsv', 'h264_amf'],
+    hevc: ['hevc_videotoolbox', 'hevc_nvenc', 'hevc_qsv', 'hevc_amf'],
+  };
+  const hw = {};
+  const works = async (e, pix = 'yuv420p') => !(await run(FF, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=256x256:d=0.2', '-pix_fmt', pix, '-c:v', e, '-f', 'null', '-'], { timeout: 15000 })).err;
+  for (const [k, list] of Object.entries(hwTry)) {
+    for (const e of list) if (encoders.includes(e) && await works(e)) { hw[k] = e; break; }
+  }
+  const hevcAlpha = encoders.includes('hevc_videotoolbox') && await works('hevc_videotoolbox', 'bgra');
+  const usable = new Set(encoders);
+  if (!hevcAlpha) usable.delete('hevc_videotoolbox');
+  caps = {
+    ok: true, ffmpeg: FF, ffprobe: FP,
+    version: (v.stdout.split('\n')[0] || '').replace('ffmpeg version ', '').split(' ')[0],
+    encoders: [...usable], hw, ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
+  };
+  return caps;
+}
+
+// ─────────────── информация о файле ───────────────
+async function probe(file) {
+  const st = fs.statSync(file);
+  const r = await run(FP, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]);
+  let j = null;
+  if (!r.err) { try { j = JSON.parse(r.stdout); } catch { j = null; } }
+  if (!j) return probeFallback(file, st);
+  const v = (j.streams || []).find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+  const a = (j.streams || []).find((s) => s.codec_type === 'audio');
+  const frac = (x) => { if (!x) return 0; const [n, d] = String(x).split('/').map(Number); return d ? n / d : n; };
+  let rotation = 0;
+  if (v) {
+    if (v.tags && v.tags.rotate) rotation = Number(v.tags.rotate) || 0;
+    for (const sd of v.side_data_list || []) if (sd.rotation != null) rotation = -Number(sd.rotation) || 0;
+  }
+  const fmt = j.format || {};
+  return {
+    path: file, name: path.basename(file), size: st.size, mtime: st.mtimeMs,
+    container: fmt.format_long_name || fmt.format_name || '',
+    duration: Number(fmt.duration) || (v && Number(v.duration)) || 0,
+    width: v ? v.width : 0, height: v ? v.height : 0,
+    fps: v ? (frac(v.avg_frame_rate) || frac(v.r_frame_rate)) : 0,
+    vcodec: v ? v.codec_name : '', vcodecLong: v ? (v.codec_long_name || v.codec_name) : '',
+    tag: v ? v.codec_tag_string : '', pix: v ? v.pix_fmt : '',
+    alpha: v ? /^(yuva|rgba|bgra|argb|abgr|gbrap|ya|pal8)/.test(v.pix_fmt || '') || /^(Hap5|HapA|HapM)$/.test(v.codec_tag_string || '') || !!(v.tags && (v.tags.alpha_mode === '1' || v.tags.ALPHA_MODE === '1')) : false,
+    rotation,
+    hasAudio: !!a, acodec: a ? a.codec_name : '', sampleRate: a ? Number(a.sample_rate) : 0, channels: a ? a.channels : 0,
+    isImage: !!v && (/image2|png_pipe|jpeg_pipe|webp_pipe|tiff_pipe|bmp_pipe/.test(fmt.format_name || '') || (fmt.duration == null && Number(v.nb_frames || 1) <= 1)),
+    url: pathToFileURL(file).href,
+  };
+}
+async function probeFallback(file, st) {
+  const r = await run(FF, ['-hide_banner', '-i', file]);
+  const t = r.stderr;
+  const d = t.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  const vm = t.match(/Video: (\w+)[^\n]*?, (\d{2,5})x(\d{2,5})[^\n]*?([\d.]+) (?:fps|tbr)/);
+  return {
+    path: file, name: path.basename(file), size: st.size, mtime: st.mtimeMs, container: '',
+    duration: d ? (+d[1]) * 3600 + (+d[2]) * 60 + (+d[3]) : 0,
+    width: vm ? +vm[2] : 0, height: vm ? +vm[3] : 0, fps: vm ? +vm[4] : 25,
+    vcodec: vm ? vm[1] : '', vcodecLong: vm ? vm[1] : '', hasAudio: /Audio: /.test(t), rotation: 0,
+    url: pathToFileURL(file).href,
+  };
+}
+
+async function thumbnail(info) {
+  const key = crypto.createHash('md5').update(info.path + info.mtime).digest('hex');
+  const out = path.join(TMP, 'thumb_' + key + '.jpg');
+  if (!fs.existsSync(out)) {
+    const at = info.duration > 2 ? Math.min(1, info.duration / 3) : 0;
+    await run(FF, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', info.path, '-frames:v', '1',
+      '-vf', 'scale=360:-2:flags=bicubic', '-q:v', '4', out]);
+  }
+  return fs.existsSync(out) ? pathToFileURL(out).href + '?v=' + key.slice(0, 6) : '';
+}
+
+// ─────────────── запуск ffmpeg с прогрессом ───────────────
+function runFfmpeg(id, args, duration, onProgress) {
+  return new Promise((resolve) => {
+    const proc = spawn(FF, args, { windowsHide: true });
+    const rec = jobs.get(id) || {};
+    rec.proc = proc; jobs.set(id, rec);
+    let errTail = '';
+    let buf = '';
+    let cur = {};
+    const started = Date.now();
+    proc.stdout.on('data', (d) => {
+      buf += d.toString();
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        const [k, v] = line.split('=');
+        if (!k) continue;
+        cur[k] = v;
+        if (k === 'progress') {
+          const t = Number(cur.out_time_us || cur.out_time_ms || 0) / 1e6;
+          const pct = duration ? Math.min(1, t / duration) : 0;
+          const el = (Date.now() - started) / 1000;
+          const eta = pct > 0.01 ? el * (1 - pct) / pct : null;
+          onProgress && onProgress({ pct, time: t, fps: Number(cur.fps) || 0, speed: cur.speed, eta, elapsed: el });
+          cur = {};
+        }
+      }
+    });
+    proc.stderr.on('data', (d) => { errTail = (errTail + d.toString()).slice(-4000); });
+    proc.on('error', (e) => resolve({ ok: false, error: 'Не удалось запустить ffmpeg: ' + e.message }));
+    proc.on('close', (code) => {
+      const r = jobs.get(id) || {};
+      if (r.canceled) return resolve({ ok: false, canceled: true });
+      if (code === 0) return resolve({ ok: true });
+      const lines = errTail.split('\n').map((l) => l.trim()).filter(Boolean);
+      const msg = lines.filter((l) => /error|invalid|unsupported|not|failed|cannot/i.test(l)).slice(-3).join('\n') || lines.slice(-3).join('\n');
+      resolve({ ok: false, error: msg || `ffmpeg завершился с кодом ${code}` });
+    });
+  });
+}
+
+function uniquePath(p) {
+  if (!fs.existsSync(p)) return p;
+  const dir = path.dirname(p), ext = path.extname(p), base = path.basename(p, ext);
+  for (let i = 2; i < 10000; i++) { const c = path.join(dir, `${base} (${i})${ext}`); if (!fs.existsSync(c)) return c; }
+  return p;
+}
+function safeName(n) { return String(n || 'video').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'video'; }
+
+function resolveOutput(spec) {
+  const ext = E.outputExt(spec.settings);
+  const firstInput = spec.input || (spec.images && spec.images[0] && spec.images[0].path) || (spec.clips && spec.clips[0] && spec.clips[0].input) || app.getPath('videos');
+  const dir = spec.outFolder && spec.outFolder !== 'source' ? spec.outFolder : path.dirname(firstInput);
+  let base = safeName(spec.outName || path.basename(firstInput, path.extname(firstInput)));
+  base = base.replace(/\.(mov|mp4|mkv|webm|gif|png|avi)$/i, '');
+  if (ext === 'png') {
+    const folder = uniquePath(path.join(dir, base + ' PNG'));
+    fs.mkdirSync(folder, { recursive: true });
+    return { output: path.join(folder, base + '_%05d.png'), reveal: folder };
+  }
+  let out = path.join(dir, `${base}.${ext}`);
+  if (spec.input && path.resolve(out) === path.resolve(spec.input)) out = path.join(dir, `${base} конверт.${ext}`);
+  out = spec.overwrite ? out : uniquePath(out);
+  return { output: out, reveal: out };
+}
+
+async function startJob(spec) {
+  const id = spec.id;
+  jobs.set(id, { canceled: false });
+  const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, Object.assign({ id }, data)); };
+  let built, out;
+  try {
+    out = resolveOutput(spec);
+    const job = Object.assign({}, spec, { output: out.output });
+    if (spec.kind === 'slideshow') built = E.buildSlideshow(job, caps);
+    else if (spec.kind === 'merge') built = E.buildMerge(job, caps);
+    else built = E.buildConvert(job, caps);
+  } catch (e) {
+    send('job:done', { ok: false, error: e.message });
+    return;
+  }
+  // временные файлы (список кадров для секвенции)
+  const tmpDir = path.join(TMP, 'job_' + id);
+  if (built.files && built.files.length) {
+    fs.mkdirSync(tmpDir, { recursive: true });
+    for (const f of built.files) fs.writeFileSync(path.join(tmpDir, f.name), f.content);
+  }
+  const args = built.args.map((a) => a.replace(/\{\{tmp:([^}]+)\}\}/g, (_, n) => path.join(tmpDir, n)));
+  send('job:started', { output: out.reveal, width: built.width, height: built.height, duration: built.duration, warnings: built.warnings, command: 'ffmpeg ' + args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ') });
+  const res = await runFfmpeg(id, args, built.duration, (p) => send('job:progress', p));
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (!res.ok) {
+    // убираем недописанный файл
+    try {
+      if (out.output.includes('%')) fs.rmSync(path.dirname(out.output), { recursive: true, force: true });
+      else fs.rmSync(out.output, { force: true });
+    } catch { /* пусть останется */ }
+  }
+  let size = 0;
+  try {
+    if (out.output.includes('%')) size = fs.readdirSync(out.reveal).reduce((t, f) => t + fs.statSync(path.join(out.reveal, f)).size, 0);
+    else size = fs.statSync(out.output).size;
+  } catch { /* нет файла */ }
+  jobs.delete(id);
+  send('job:done', Object.assign({ output: out.reveal, size }, res));
+}
+
+// ─────────────── прокси для просмотра ───────────────
+const proxyBusy = new Map();
+async function makeProxy(file, mode, alpha) {
+  const st = fs.statSync(file);
+  const key = crypto.createHash('md5').update(`${file}|${st.mtimeMs}|${mode}|${alpha}`).digest('hex');
+  const out = path.join(TMP, `proxy_${key}.${alpha ? 'webm' : 'mp4'}`);
+  if (fs.existsSync(out)) return { ok: true, url: pathToFileURL(out).href };
+  if (proxyBusy.has(key)) return proxyBusy.get(key);
+  const info = await probe(file);
+  const opts = mode === 'player' ? { maxW: 3840, crf: 17, preset: 'veryfast', alpha } : { maxW: 1280, crf: 26, alpha };
+  const tmpOut = out.replace(/(\.\w+)$/, '.part$1');
+  const id = 'proxy_' + key;
+  const p = runFfmpeg(id, E.buildProxy(file, tmpOut, opts), info.duration, (pr) => {
+    if (win && !win.isDestroyed()) win.webContents.send('proxy:progress', { path: file, pct: pr.pct });
+  }).then((r) => {
+    proxyBusy.delete(key);
+    if (r.ok) { fs.renameSync(tmpOut, out); return { ok: true, url: pathToFileURL(out).href }; }
+    fs.rmSync(tmpOut, { force: true });
+    return { ok: false, error: r.error };
+  });
+  proxyBusy.set(key, p);
+  return p;
+}
+
+// ─────────────── окно видеовыхода ───────────────
+function openOutput(displayId, opts = {}) {
+  const d = screen.getAllDisplays().find((x) => x.id === displayId) || screen.getAllDisplays()[0];
+  const b = d.bounds;
+  const toSelf = win && screen.getDisplayMatching(win.getBounds()).id === d.id;
+  if (outWin && !outWin.isDestroyed()) outWin.close();
+  outWin = new BrowserWindow({
+    x: b.x, y: b.y, width: b.width, height: b.height,
+    frame: false, backgroundColor: '#000000', show: false, fullscreenable: true,
+    alwaysOnTop: !toSelf, skipTaskbar: !toSelf, autoHideMenuBar: true, title: 'Видеовыход',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  outDisplayId = d.id;
+  outWin.setMenu(null);
+  outWin.loadFile(path.join(__dirname, 'renderer', 'output.html'));
+  outWin.once('ready-to-show', () => {
+    outWin.setBounds(b);
+    if (process.platform === 'darwin') outWin.setSimpleFullScreen(true); else outWin.setFullScreen(true);
+    outWin.showInactive();
+    outWin.webContents.send('output:cmd', Object.assign({ type: 'init', label: `${d.label || 'Дисплей'} ${b.width}×${b.height}` }, opts));
+    if (win) win.focus();
+  });
+  outWin.on('closed', () => { outWin = null; outDisplayId = null; if (win && !win.isDestroyed()) win.webContents.send('output:closed'); });
+  return { ok: true, display: { id: d.id, w: b.width, h: b.height } };
+}
+
+
+// ─────────────── NDI-выход ───────────────
+// Отдельное невидимое окно (offscreen) рисует ту же картинку, что и видеовыход,
+// каждый кадр уходит в сеть как NDI-источник. Звук приходит из этого окна через WebAudio.
+let ndiLib = null, ndiErr = '';
+function loadNdi() {
+  if (ndiLib || ndiErr) return ndiLib;
+  try { ndiLib = require('@stagetimerio/grandiose'); } catch (e) { ndiErr = e.message; }
+  return ndiLib;
+}
+const ndi = { win: null, sender: null, timer: null, statusTimer: null, frame: null, busy: false, cfg: null };
+function fpsRatio(f) {
+  const map = { 23.976: [24000, 1001], 29.97: [30000, 1001], 59.94: [60000, 1001] };
+  return map[f] || [Math.round(f * 1000), 1000];
+}
+async function stopNdi() {
+  clearInterval(ndi.timer); clearInterval(ndi.statusTimer);
+  ndi.timer = ndi.statusTimer = null; ndi.frame = null;
+  if (ndi.win && !ndi.win.isDestroyed()) ndi.win.destroy();
+  ndi.win = null;
+  const sn = ndi.sender; ndi.sender = null;
+  if (sn) { try { await sn.destroy(); } catch { /* */ } }
+  if (win && !win.isDestroyed()) win.webContents.send('ndi:status', { on: false });
+}
+async function startNdi(cfg) {
+  const lib = loadNdi();
+  if (!lib) return { ok: false, error: 'Модуль NDI не загрузился: ' + ndiErr };
+  await stopNdi();
+  cfg = Object.assign({ name: 'NAlley', w: 1920, h: 1080, fps: 25, fit: 'contain' }, cfg);
+  ndi.cfg = cfg;
+  try { ndi.sender = await lib.send({ name: cfg.name, clockVideo: false, clockAudio: false }); }
+  catch (e) { return { ok: false, error: 'NDI не запустился: ' + e.message }; }
+  const sf = screen.getPrimaryDisplay().scaleFactor || 1;
+  ndi.win = new BrowserWindow({
+    show: false, frame: false, useContentSize: true, enableLargerThanScreen: true,
+    width: Math.round(cfg.w / sf), height: Math.round(cfg.h / sf), backgroundColor: '#000000',
+    webPreferences: { offscreen: true, preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  ndi.win.webContents.setFrameRate(Math.ceil(cfg.fps));
+  ndi.win.webContents.on('paint', (_e, _dirty, image) => {
+    const sz = image.getSize();
+    if (sz.width && sz.height) ndi.frame = { w: sz.width, h: sz.height, buf: image.toBitmap() };
+  });
+  ndi.win.webContents.once('did-finish-load', () => {
+    ndi.win.webContents.send('output:cmd', { type: 'init', label: 'NDI: ' + cfg.name, fit: cfg.fit });
+  });
+  ndi.win.loadFile(path.join(__dirname, 'renderer', 'output.html'), { query: { ndi: '1' } });
+  const [N, D] = fpsRatio(cfg.fps);
+  // кадры отправляем с постоянной частотой: NDI-приёмники любят ровный поток, даже если картинка стоит
+  ndi.timer = setInterval(async () => {
+    const f = ndi.frame;
+    if (!f || ndi.busy || !ndi.sender) return;
+    ndi.busy = true;
+    try {
+      await ndi.sender.video({ xres: f.w, yres: f.h, frameRateN: N, frameRateD: D, fourCC: lib.FOURCC_BGRA,
+        pictureAspectRatio: f.w / f.h, frameFormatType: lib.FORMAT_TYPE_PROGRESSIVE, lineStrideBytes: f.w * 4, data: f.buf });
+    } catch { /* пропускаем кадр */ }
+    ndi.busy = false;
+  }, 1000 / cfg.fps);
+  ndi.statusTimer = setInterval(() => {
+    if (!ndi.sender || !win || win.isDestroyed()) return;
+    let conns = 0, name = cfg.name;
+    try { conns = ndi.sender.connections(); } catch { /* */ }
+    try { name = ndi.sender.sourcename(); } catch { /* */ }
+    win.webContents.send('ndi:status', { on: true, name, connections: conns, w: ndi.frame ? ndi.frame.w : cfg.w, h: ndi.frame ? ndi.frame.h : cfg.h, fps: cfg.fps });
+  }, 1000);
+  return { ok: true };
+}
+
+// ─────────────── IPC ───────────────
+function setupIpc() {
+  ipcMain.handle('app:init', async () => {
+    if (!caps) await detectCaps();
+    return {
+      caps, cfg, platform: process.platform, version: app.getVersion(),
+      catalog: { CODECS: E.CODECS, QUALITY_LEVELS: E.QUALITY_LEVELS, SPEEDS: E.SPEEDS, SIZE_PRESETS: E.SIZE_PRESETS, FPS_LIST: E.FPS_LIST, TRANSITIONS: E.TRANSITIONS, DEFAULT_SETTINGS: E.DEFAULT_SETTINGS, PRESETS: E.PRESETS },
+      presets: readJSON(PRESETS_FILE(), []),
+    };
+  });
+  ipcMain.handle('app:recheck', async () => { caps = null; return detectCaps(); });
+  ipcMain.handle('cfg:set', (_, patch) => { cfg = Object.assign(cfg, patch); writeJSON(CFG_FILE(), cfg); return cfg; });
+  ipcMain.handle('presets:save', (_, list) => { writeJSON(PRESETS_FILE(), list); return true; });
+
+  const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'mxf', 'mpg', 'mpeg', 'ts', 'm2ts', 'wmv', 'flv', 'gif', 'dv', '3gp'];
+  const IMG_EXT = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'bmp', 'webp', 'tga', 'exr', 'dpx', 'heic'];
+  const AUD_EXT = ['mp3', 'wav', 'aif', 'aiff', 'm4a', 'aac', 'flac', 'ogg', 'opus'];
+  ipcMain.handle('dialog:open', async (_, kind) => {
+    const filters = kind === 'images' ? [{ name: 'Картинки', extensions: IMG_EXT }]
+      : kind === 'audio' ? [{ name: 'Звук', extensions: AUD_EXT }]
+        : [{ name: 'Видео', extensions: VIDEO_EXT }, { name: 'Все файлы', extensions: ['*'] }];
+    const r = await dialog.showOpenDialog(win, { properties: kind === 'audio' ? ['openFile'] : ['openFile', 'multiSelections'], filters });
+    return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle('dialog:folder', async (_, title) => {
+    const r = await dialog.showOpenDialog(win, { title: title || 'Папка', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle('fs:expand', async (_, paths) => {
+    // папки раскрываем в файлы (удобно перетащить папку с PNG)
+    const out = [];
+    const walk = (p, depth) => {
+      let st; try { st = fs.statSync(p); } catch { return; }
+      if (st.isDirectory()) { if (depth > 2) return; for (const f of fs.readdirSync(p).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))) if (!f.startsWith('.')) walk(path.join(p, f), depth + 1); }
+      else out.push(p);
+    };
+    for (const p of paths) walk(p, 0);
+    return out;
+  });
+  ipcMain.handle('media:probe', async (_, file) => {
+    try { const info = await probe(file); info.thumb = await thumbnail(info); return info; }
+    catch (e) { return { path: file, name: path.basename(file), error: e.message }; }
+  });
+  ipcMain.handle('media:url', (_, file) => pathToFileURL(file).href);
+  ipcMain.handle('media:proxy', (_, file, mode, alpha) => makeProxy(file, mode || 'preview', !!alpha).catch((e) => ({ ok: false, error: e.message })));
+  ipcMain.handle('preview:render', async (_, spec) => {
+    // быстрый предпросмотр слайдшоу/склейки в низком качестве
+    const id = 'preview_' + Date.now();
+    const out = path.join(TMP, id + '.mp4');
+    const s = Object.assign({}, spec.settings, { codec: 'h264', variant: 'high', container: 'mp4', quality: 'low', speed: 'veryfast', hw: false });
+    const job = Object.assign({}, spec, { settings: s, output: out });
+    let built;
+    try {
+      if (spec.kind === 'slideshow') {
+        const k = Math.min(1, 960 / Math.max(1, Number(spec.slide.w) || 1920));
+        job.slide = Object.assign({}, spec.slide, { w: Math.round((spec.slide.w || 1920) * k / 2) * 2, h: Math.round((spec.slide.h || 1080) * k / 2) * 2, bg: spec.slide.bg === 'transparent' ? 'black' : spec.slide.bg });
+        built = E.buildSlideshow(job, caps);
+      } else {
+        const m = spec.merge || {};
+        job.merge = Object.assign({}, m, { w: 960, h: Math.round(960 * ((m.h || (spec.clips[0].info || {}).height || 1080) / (m.w || (spec.clips[0].info || {}).width || 1920)) / 2) * 2 });
+        built = E.buildMerge(job, caps);
+      }
+    } catch (e) { return { ok: false, error: e.message }; }
+    const tmpDir = path.join(TMP, 'job_' + id);
+    if (built.files.length) { fs.mkdirSync(tmpDir, { recursive: true }); for (const f of built.files) fs.writeFileSync(path.join(tmpDir, f.name), f.content); }
+    const args = built.args.map((a) => a.replace(/\{\{tmp:([^}]+)\}\}/g, (_, n) => path.join(tmpDir, n)));
+    jobs.set(id, {});
+    const r = await runFfmpeg(id, args, built.duration, (p) => win && win.webContents.send('preview:progress', p));
+    jobs.delete(id);
+    return r.ok ? { ok: true, url: pathToFileURL(out).href } : r;
+  });
+  ipcMain.handle('job:start', (_, spec) => { startJob(spec); return true; });
+  ipcMain.handle('job:cancel', (_, id) => {
+    const r = jobs.get(id);
+    if (r && r.proc) { r.canceled = true; try { r.proc.kill('SIGKILL'); } catch { /* уже нет */ } }
+    return true;
+  });
+  ipcMain.handle('shell:show', (_, p) => { if (p) shell.showItemInFolder(p.includes('%') ? path.dirname(p) : p); });
+  ipcMain.handle('shell:open', (_, p) => shell.openPath(p));
+
+  ipcMain.handle('displays:list', () => {
+    const primary = screen.getPrimaryDisplay().id;
+    const mine = win ? screen.getDisplayMatching(win.getBounds()).id : primary;
+    return screen.getAllDisplays().map((d, i) => ({ id: d.id, index: i + 1, label: d.label || `Дисплей ${i + 1}`, w: Math.round(d.bounds.width * (d.scaleFactor || 1)), h: Math.round(d.bounds.height * (d.scaleFactor || 1)), scale: d.scaleFactor, primary: d.id === primary, current: d.id === mine, hz: d.displayFrequency || 0, busy: d.id === outDisplayId, internal: !!d.internal }));
+  });
+  ipcMain.handle('output:open', (_, displayId, opts) => openOutput(displayId, opts));
+  ipcMain.handle('output:close', () => { if (outWin && !outWin.isDestroyed()) outWin.close(); return true; });
+  ipcMain.on('output:cmd', (_, cmd) => {
+    if (outWin && !outWin.isDestroyed() && cmd.target !== 'ndi') outWin.webContents.send('output:cmd', cmd);
+    if (ndi.win && !ndi.win.isDestroyed()) {
+      // у NDI своё вписывание, команду fit от экрана не трогаем
+      if (cmd.type !== 'fit' || cmd.target === 'ndi') ndi.win.webContents.send('output:cmd', cmd);
+    }
+  });
+  ipcMain.handle('ndi:start', (_, cfg) => startNdi(cfg));
+  ipcMain.handle('ndi:stop', () => stopNdi().then(() => true));
+  ipcMain.on('ndi:audio', (e, a) => {
+    const lib = ndiLib;
+    if (!lib || !ndi.sender || !ndi.win || e.sender !== ndi.win.webContents) return;
+    const buf = Buffer.from(a.data.buffer, a.data.byteOffset, a.data.byteLength);
+    ndi.sender.audio({ sampleRate: a.sr, noChannels: a.ch, noSamples: a.n, channelStrideBytes: a.n * 4, fourCC: lib.FOURCC_FLTp, data: buf }).catch(() => {});
+  });
+  ipcMain.on('output:state', (_, st) => { if (win && !win.isDestroyed()) win.webContents.send('output:state', st); });
+  ipcMain.on('win:fullscreen', () => { if (win) win.setFullScreen(!win.isFullScreen()); });
+}
+
+function createWindow() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  win = new BrowserWindow({
+    width: Math.min(1680, wa.width), height: Math.min(1000, wa.height), minWidth: 1100, minHeight: 680,
+    backgroundColor: '#0b0f11', title: 'NAlley', show: false,
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => { if (cfg.maximized !== false) win.maximize(); win.show(); });
+  win.on('close', (e) => {
+    const busy = [...jobs.values()].some((j) => j.proc && !j.canceled);
+    if (busy) {
+      const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Остановить и выйти', 'Отмена'], defaultId: 1, cancelId: 1, message: 'Идёт конвертация. Остановить её и закрыть программу?' });
+      if (r === 1) { e.preventDefault(); return; }
+    }
+    for (const j of jobs.values()) { try { j.canceled = true; j.proc && j.proc.kill('SIGKILL'); } catch { /* */ } }
+    if (outWin && !outWin.isDestroyed()) outWin.close();
+    stopNdi();
+  });
+  win.on('closed', () => { win = null; });
+}
+
+app.whenReady().then(() => {
+  cfg = readJSON(CFG_FILE(), {});
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' }, { role: 'editMenu' },
+      { label: 'Вид', submenu: [{ role: 'togglefullscreen', label: 'Во весь экран' }, { role: 'reload' }, { role: 'toggleDevTools' }] },
+      { role: 'windowMenu' },
+    ]));
+  } else Menu.setApplicationMenu(null);
+  setupIpc();
+  createWindow();
+  const notify = (kind, d) => { if (win && !win.isDestroyed()) win.webContents.send('displays:changed', { kind, label: d && (d.label || `${d.bounds.width}×${d.bounds.height}`) }); };
+  screen.on('display-added', (_e, d) => notify('added', d));
+  screen.on('display-removed', (_e, d) => {
+    // выдернули кабель экрана, на котором шёл вывод — закрываем выход, чтобы окно не «уехало» на пульт
+    if (outWin && !outWin.isDestroyed() && d.id === outDisplayId) outWin.close();
+    notify('removed', d);
+  });
+  screen.on('display-metrics-changed', (_e, d) => {
+    if (outWin && !outWin.isDestroyed() && d.id === outDisplayId) outWin.setBounds(d.bounds);
+    notify('changed', d);
+  });
+});
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => {
+  // чистим прокси и превью старше недели
+  try {
+    const week = Date.now() - 7 * 864e5;
+    for (const f of fs.readdirSync(TMP)) { const p = path.join(TMP, f); if (fs.statSync(p).mtimeMs < week || f.startsWith('preview_')) fs.rmSync(p, { recursive: true, force: true }); }
+  } catch { /* */ }
+});

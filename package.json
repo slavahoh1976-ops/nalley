@@ -1,0 +1,76 @@
+{
+  "name": "nalley",
+  "productName": "NAlley",
+  "version": "1.0.0",
+  "description": "NAlley — конвертер видео: DXV, HAP, ProRes, H.264/H.265, VP9, AV1 — обрезка, склейка, видео из картинок, плеер с видеовыходом",
+  "main": "src/main.js",
+  "author": "slavahoh1976",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run-engine-tests.js",
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg --publish never"
+  },
+  "optionalDependencies": {
+    "@stagetimerio/grandiose": "^0.2.0"
+  },
+  "devDependencies": {
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "@electron/rebuild": "^3.7.1"
+  },
+  "build": {
+    "appId": "ru.slavahoh.nalley",
+    "productName": "NAlley",
+    "artifactName": "NAlley-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/@stagetimerio/grandiose/dist/**"
+    ],
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "vendor/ffmpeg/${os}",
+        "to": "ffmpeg",
+        "filter": [
+          "ffmpeg*",
+          "ffprobe*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "NAlley-${version}-Windows-Portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "NAlley",
+      "uninstallDisplayName": "NAlley",
+      "artifactName": "NAlley-${version}-Windows-Setup.${ext}"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "build/icon.png",
+      "category": "public.app-category.video",
+      "identity": null,
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "11.0",
+      "artifactName": "NAlley-${version}-Mac-AppleSilicon.${ext}"
+    }
+  }
+}

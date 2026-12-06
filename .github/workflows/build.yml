@@ -1,0 +1,133 @@
+name: Сборка NAlley
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  # ─────────── Windows: установщик + без установки (zip) ───────────
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: ffmpeg (gyan.dev full — HAP, DXV, ProRes, x264, x265)
+        shell: pwsh
+        run: |
+          curl.exe -L --retry 3 -o ffmpeg.7z https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z
+          7z x ffmpeg.7z -offtmp -y | Out-Null
+          New-Item -ItemType Directory -Force vendor/ffmpeg/win | Out-Null
+          Get-ChildItem fftmp -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination vendor/ffmpeg/win
+          vendor/ffmpeg/win/ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          $enc = vendor/ffmpeg/win/ffmpeg.exe -hide_banner -encoders
+          foreach ($e in 'hap','dxv','prores_ks','libx264','libx265','libvpx-vp9','libsvtav1') { if ($enc -match " $e ") { "есть $e" } else { Write-Warning "нет кодировщика $e" } }
+      - run: npm install --no-audit --no-fund
+      - name: NDI под Electron
+        shell: bash
+        run: |
+          EV=$(node -p "require('electron/package.json').version")
+          npx @electron/rebuild -f -w @stagetimerio/grandiose -v $EV -a x64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
+      - run: npx electron-builder --win --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NAlley-Windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+  # ─────────── Mac Apple Silicon (M1–M4), macOS 11+ ───────────
+  mac-apple-silicon:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: ffmpeg (martin-riedl.de arm64)
+        run: |
+          mkdir -p vendor/ffmpeg/mac
+          for b in ffmpeg ffprobe; do
+            curl -L --retry 3 -o $b.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$b.zip"
+            unzip -o $b.zip -d vendor/ffmpeg/mac
+          done
+          chmod +x vendor/ffmpeg/mac/*; xattr -cr vendor/ffmpeg/mac || true
+          vendor/ffmpeg/mac/ffmpeg -hide_banner -version | head -1
+          vendor/ffmpeg/mac/ffmpeg -hide_banner -encoders | grep -E " (hap|dxv|prores_ks|libx264|libx265|hevc_videotoolbox) " || true
+      - run: npm install --no-audit --no-fund
+      - name: NDI под Electron
+        run: |
+          EV=$(node -p "require('electron/package.json').version")
+          npx @electron/rebuild -f -w @stagetimerio/grandiose -v $EV -a arm64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
+      - run: npx electron-builder --mac dmg --arm64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NAlley-Mac-AppleSilicon
+          path: dist/*.dmg
+
+  # ─────────── Mac Intel, начиная с Mojave 10.14 ───────────
+  # Новые Electron на Mojave не запускаются, поэтому здесь Electron 26 — последний, который работает на 10.14.
+  mac-mojave-intel:
+    runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '10.14'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 18 }
+      - name: ffmpeg (evermeet.cx — Intel, macOS 10.13+, с HAP)
+        run: |
+          mkdir -p vendor/ffmpeg/mac
+          for b in ffmpeg ffprobe; do
+            URL=$(curl -s https://evermeet.cx/ffmpeg/info/$b/release | python3 -c "import sys,json;print(json.load(sys.stdin)['download']['zip']['url'])" 2>/dev/null || true)
+            [ -z "$URL" ] && URL="https://evermeet.cx/ffmpeg/$b-9.1.zip"
+            echo "$b ← $URL"
+            curl -L --retry 3 -o $b.zip "$URL"
+            unzip -o $b.zip -d vendor/ffmpeg/mac
+          done
+          chmod +x vendor/ffmpeg/mac/*; xattr -cr vendor/ffmpeg/mac || true
+          vendor/ffmpeg/mac/ffmpeg -hide_banner -version | head -1
+          otool -l vendor/ffmpeg/mac/ffmpeg | grep -A3 -E "LC_VERSION_MIN_MACOSX|LC_BUILD_VERSION" | head -8
+          vendor/ffmpeg/mac/ffmpeg -hide_banner -encoders | grep -E " (hap|dxv|prores_ks|libx264|libx265) " || true
+      - name: Electron 26 для Mojave
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --save-dev electron@26.6.10
+      - name: NDI под Electron 26
+        run: |
+          npx @electron/rebuild -f -w @stagetimerio/grandiose -v 26.6.10 -a x64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
+      - run: >
+          npx electron-builder --mac dmg --x64 --publish never
+          -c.electronVersion=26.6.10
+          -c.mac.minimumSystemVersion=10.14
+          -c.mac.artifactName='NAlley-${version}-Mac-Mojave-Intel.${ext}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NAlley-Mac-Mojave-Intel
+          path: dist/*.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac-apple-silicon, mac-mojave-intel]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          name: NAlley ${{ github.ref_name }}
+          body: |
+            | Компьютер | Файл |
+            |---|---|
+            | Windows — с установкой | `NAlley-…-Windows-Setup.exe` |
+            | Windows — без установки | `NAlley-…-Windows-Portable.zip` → распаковать и запустить `NAlley.exe` |
+            | Mac M1 / M2 / M3 / M4 | `NAlley-…-Mac-AppleSilicon.dmg` |
+            | Mac Intel, macOS 10.14 Mojave и новее | `NAlley-…-Mac-Mojave-Intel.dmg` |
+
+            На Mac при первом запуске: правый клик по NAlley → «Открыть» → «Открыть».
