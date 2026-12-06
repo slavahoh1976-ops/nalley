@@ -1,6 +1,6 @@
 // NAlley — главный процесс Electron
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu, net, globalShortcut } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -290,7 +290,9 @@ function openOutput(displayId, opts = {}) {
     outWin.webContents.send('output:cmd', Object.assign({ type: 'init', label: `${d.label || 'Дисплей'} ${b.width}×${b.height}` }, opts));
     if (win) win.focus();
   });
-  outWin.on('closed', () => { outWin = null; outDisplayId = null; if (win && !win.isDestroyed()) win.webContents.send('output:closed'); });
+  // как в «Генераторе масок» и Resolume: Ctrl+Shift+D (⌘+Shift+D) гасит выход, даже если он закрыл программу
+  try { globalShortcut.unregister('CommandOrControl+Shift+D'); globalShortcut.register('CommandOrControl+Shift+D', () => { if (outWin && !outWin.isDestroyed()) outWin.close(); }); } catch { /* занято другой программой */ }
+  outWin.on('closed', () => { try { globalShortcut.unregister('CommandOrControl+Shift+D'); } catch { /* */ } outWin = null; outDisplayId = null; if (win && !win.isDestroyed()) win.webContents.send('output:closed'); });
   return { ok: true, display: { id: d.id, w: b.width, h: b.height } };
 }
 

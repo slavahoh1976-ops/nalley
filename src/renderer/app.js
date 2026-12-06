@@ -1070,12 +1070,26 @@ async function renderOutMenu() {
   }
   if (ds.length < 2) m.append(h('div', { class: 'hint dim', style: { margin: '4px 0 6px' } }, 'Подключите второй монитор, проектор или LED-процессор (HDMI / DP) — он сразу появится в этом списке.'));
   m.append(h('h4', { style: { marginTop: '10px' } }, 'Картинка на экране'));
-  m.append(seg(S.out.fit, [['contain', 'Вписать'], ['cover', 'Заполнить'], ['fill', 'Растянуть']], (v) => { S.out.fit = v; store.set('out', { fit: v }); out('fit', { fit: v }); renderOutMenu(); }));
+  const dsp = S.out.info || ds.find((d) => d.id === S.out.display) || ds.find((d) => !d.current) || ds[0];
+  if (!S.out.rect) S.out.rect = { w: dsp ? dsp.w : 1920, h: dsp ? dsp.h : 1080, x: 0, y: 0 };
+  const saveOut = () => store.set('out', { fit: S.out.fit, rect: S.out.rect });
+  m.append(seg(S.out.fit, [['contain', 'Вписать'], ['cover', 'Заполнить'], ['fill', 'Растянуть'], ['exact', 'Точно']], (v) => { S.out.fit = v; saveOut(); out('fit', { fit: v, rect: S.out.rect }); renderOutMenu(); }));
+  if (S.out.fit === 'exact') {
+    const r = S.out.rect;
+    const ni = (k, label) => h('label', { class: 'cx-f' }, h('span', {}, label), h('input', { type: 'number', value: r[k], step: 1, min: k === 'w' || k === 'h' ? 1 : null,
+      oninput: (e) => { r[k] = Math.round(Number(e.target.value) || 0); if ((k === 'w' || k === 'h') && r[k] < 1) r[k] = 1; saveOut(); out('fit', { fit: 'exact', rect: r }); } }));
+    m.append(h('div', { class: 'exact' },
+      h('div', { class: 'exact-g' }, h('div', { class: 'exact-t' }, 'Размер'), ni('w', 'Ш'), ni('h', 'В')),
+      h('div', { class: 'exact-g' }, h('div', { class: 'exact-t' }, 'Позиция от левого верхнего угла'), ni('x', 'X'), ni('y', 'Y'))),
+      h('div', { class: 'hint dim', style: { marginTop: '4px' } }, `В пикселях экрана${dsp ? ` (${dsp.w}×${dsp.h})` : ''}. Картинка растягивается точно в этот прямоугольник.`),
+      h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => { S.out.rect = { w: dsp ? dsp.w : 1920, h: dsp ? dsp.h : 1080, x: 0, y: 0 }; saveOut(); out('fit', { fit: 'exact', rect: S.out.rect }); renderOutMenu(); } }, 'Во весь экран')));
+  }
   const live = S.out.open || S.ndi.on;
   m.append(h('div', { class: 'row' },
     h('button', { class: 'btn sm' + (S.out.black ? ' danger' : ' ghost'), disabled: !live, onclick: () => { S.out.black = !S.out.black; out('black', { on: S.out.black }); renderOutMenu(); } }, S.out.black ? '■ Убрать чёрный' : '■ Затемнить'),
     h('button', { class: 'btn sm' + (S.out.test ? ' danger' : ' ghost'), disabled: !live, onclick: () => { S.out.test = !S.out.test; out('test', { on: S.out.test }); renderOutMenu(); } }, 'Тестовая таблица'),
-    S.out.open ? h('button', { class: 'btn sm danger', onclick: closeOut }, 'Выключить экран') : null));
+    S.out.open ? h('button', { class: 'btn sm danger', title: 'Ctrl+Shift+D (⌘+Shift+D на Mac) — работает, даже если выход закрыл программу', onclick: closeOut }, 'Выключить экран · Ctrl+Shift+D') : null));
+  m.append(h('div', { class: 'hint dim', style: { marginTop: '6px' } }, 'Если выход закрыл программу — Ctrl+Shift+D (⌘+Shift+D на Mac) или Esc выключит его.'));
   m.append(ndiBlock());
 }
 function ndiBlock() {
@@ -1118,7 +1132,7 @@ api.onNdiStatus((st) => {
 });
 async function openOut(d) {
   if (d.current && !(await confirmSelf())) return;
-  const r = await api.openOutput(d.id, { fit: S.out.fit });
+  const r = await api.openOutput(d.id, { fit: S.out.fit, rect: S.out.rect });
   if (!r.ok) { toast(r.error || 'Не удалось открыть выход', 'err'); return; }
   S.out.open = true; S.out.display = d.id; S.out.info = d; S.out.test = false;
   updateOutBtn();
@@ -1127,7 +1141,7 @@ async function openOut(d) {
 }
 function confirmSelf() {
   return new Promise((res) => modal((box, close) => {
-    box.append(h('h2', {}, 'Вывести на этот же экран?'), h('p', {}, 'Окно выхода закроет программу целиком. Закрыть его можно клавишей Esc.'),
+    box.append(h('h2', {}, 'Вывести на этот же экран?'), h('p', {}, 'Окно выхода закроет программу целиком. Погасить выход: Ctrl+Shift+D (⌘+Shift+D на Mac) или Esc.'),
       h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } }, h('button', { class: 'btn ghost', onclick: () => { close(); res(false); } }, 'Отмена'), h('button', { class: 'btn', onclick: () => { close(); res(true); } }, 'Вывести')));
   }));
 }
@@ -1260,7 +1274,11 @@ api.onJobProgress((d) => {
 api.onJobDone((d) => {
   const j = S.queue.find((x) => x.id === d.id); if (!j) return;
   j.finished = Date.now();
-  if (d.ok) { j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size; }
+  if (d.ok) {
+    j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size;
+    // готовый ролик сразу в плеер (кроме PNG-кадров и GIF)
+    if (j.output && !/PNG$|\.gif$/i.test(j.output) && !S.player.items.some((x) => x.path === j.output)) addPaths([j.output], 'player').then(() => { if (S.mode === 'player') renderList(); });
+  }
   else if (d.canceled) { j.status = 'canceled'; }
   else { j.status = 'error'; j.error = d.error; toast(`Ошибка: ${j.title}`, 'err'); }
   pump(); renderQueue();
@@ -1283,22 +1301,20 @@ function renderQueue() {
   $('qToggle').textContent = S.running ? '⏸ Пауза очереди' : '▶ Продолжить';
 }
 function jobRow(j) {
-  const icon = { wait: '⏳', run: '⚙️', done: '✅', error: '⛔', canceled: '⨯' }[j.status];
-  const el = h('div', { class: 'job ' + j.status, id: 'job_' + j.id },
-    h('div', { class: 'st' }, icon),
+  const ST = { wait: ['Ждёт', 'st-wait'], run: ['В работе', 'st-run'], done: ['Готово', 'st-done'], error: ['Ошибка', 'st-err'], canceled: ['Остановлено', 'st-stop'] };
+  const [label, cls] = ST[j.status];
+  const el = h('div', { class: 'job ' + j.status, id: 'job_' + j.id, title: j.status === 'done' ? 'Двойной клик — показать файл в папке' : null,
+    ondblclick: () => { if (j.status === 'done') api.showItem(j.output); } },
     h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, j.title), h('div', { class: 'sub' }, j.sub + (j.dims ? ' · ' + j.dims : '')),
       j.warnings && j.warnings.length ? h('div', { class: 'warn' }, j.warnings.join(' ')) : null,
       j.error ? h('div', { class: 'err' }, j.error) : null),
     h('div', {}, h('div', { class: 'bar' }, h('div', { style: { width: Math.round((j.pct || 0) * 100) + '%' } })),
-      h('div', { class: 'pinfo' }, h('span', { class: 'pi' }, j.status === 'run' ? j.info || 'запуск…' : j.status === 'done' ? `${fmtSize(j.size || 0)} · ${fmtTime((j.finished - j.started) / 1000, false)}` : j.status === 'wait' ? 'ждёт' : j.status === 'canceled' ? 'остановлено' : 'ошибка'),
+      h('div', { class: 'pinfo' }, h('span', { class: 'pi' }, j.status === 'run' ? j.info || 'запуск…' : j.status === 'done' ? `${fmtSize(j.size || 0)} · ${fmtTime((j.finished - j.started) / 1000, false)} · в плеере` : ''),
         h('span', { class: 'eta' }, j.status === 'run' && j.eta != null ? 'осталось ' + fmtTime(j.eta, false) : ''))),
     h('div', { class: 'acts' },
-      j.status === 'done' ? h('button', { class: 'btn sm', onclick: () => api.showItem(j.output) }, 'Показать') : null,
-      j.status === 'done' && !/PNG$/.test(j.output || '') ? h('button', { class: 'btn sm ghost', title: 'Открыть в плеере программы', onclick: () => { setMode('player'); addPaths([j.output], 'player'); } }, '▶') : null,
-      j.status === 'run' ? h('button', { class: 'btn sm danger', onclick: () => api.cancelJob(j.id) }, 'Стоп') : null,
-      j.status === 'wait' ? h('button', { class: 'btn sm ghost', onclick: () => { S.queue.splice(S.queue.indexOf(j), 1); renderQueue(); } }, 'Убрать') : null,
-      j.status === 'error' || j.status === 'canceled' ? h('button', { class: 'btn sm', onclick: () => { j.status = 'wait'; j.error = null; j.pct = 0; pump(); } }, 'Повторить') : null,
-      j.command ? h('button', { class: 'btn sm ghost', title: 'Команда ffmpeg', onclick: () => modal((box) => box.append(h('h2', {}, 'Команда ffmpeg'), h('pre', {}, j.command))) }, '⌘') : null));
+      h('span', { class: 'stpill ' + cls }, label),
+      j.status === 'run' || j.status === 'wait' ? h('button', { class: 'xbtn', title: j.status === 'run' ? 'Остановить' : 'Убрать из очереди', onclick: () => { if (j.status === 'run') api.cancelJob(j.id); else { S.queue.splice(S.queue.indexOf(j), 1); renderQueue(); } } }, '✕') : null,
+      j.status === 'error' || j.status === 'canceled' ? h('button', { class: 'xbtn', title: 'Повторить', onclick: () => { j.status = 'wait'; j.error = null; j.pct = 0; pump(); } }, '↻') : null));
   return el;
 }
 function updateJobRow(j) {
@@ -1363,6 +1379,7 @@ window.addEventListener('drop', (e) => {
 
 // ───────────────────────── клавиши ─────────────────────────
 window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyD') { e.preventDefault(); if (S.out.open) { closeOut(); toast('Выход выключен (Ctrl+Shift+D)'); } return; }
   if (e.target.matches('input, select, textarea')) return;
   const k = e.key.toLowerCase();
   if (e.key === ' ') { e.preventDefault(); V.toggle(); }
@@ -1492,7 +1509,7 @@ $('gearBtn').onclick = () => modal((box, close) => {
   CAT = r.catalog; CAPS = r.caps; USER_PRESETS = r.presets || []; PLATFORM = r.platform; window.__ver = r.version;
   document.body.classList.add(PLATFORM);
   const pl = store.get('player', null); if (pl) Object.assign(S.player, pl);
-  Object.assign(S.ndi, store.get('ndi', {})); S.out.fit = (store.get('out', {}) || {}).fit || 'contain';
+  Object.assign(S.ndi, store.get('ndi', {})); { const so = store.get('out', {}) || {}; S.out.fit = so.fit || 'contain'; S.out.rect = so.rect || null; }
   S.parallel = store.get('parallel', 'auto');
   const ps = $('parallelSel');
   ps.append(h('option', { value: 'auto' }, `Авто (${clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4)})`), ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: String(n) }, n === 1 ? '1 — по очереди' : String(n))));

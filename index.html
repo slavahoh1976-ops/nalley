@@ -212,7 +212,7 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .queue-head h2 { margin: 0; font-size: 16px; }
 .queue-head select { width: auto; }
 .queue-body { flex: 1; overflow: auto; padding: 12px 18px; }
-.job { display: grid; grid-template-columns: 26px 1fr 260px 150px; gap: 14px; align-items: center; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+.job { display: grid; grid-template-columns: 1fr 260px 170px; gap: 14px; align-items: center; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
 .job .st { font-size: 16px; text-align: center; }
 .job .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .job .sub { color: var(--dim); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -277,6 +277,25 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .cx-frame { grid-area: f; position: relative; width: 120px; height: 68px; background: repeating-linear-gradient(45deg, #2a1418 0 5px, #1a0d10 5px 10px); border: 1px solid #4a2a30; border-radius: 3px; overflow: hidden; }
 .cx-in { position: absolute; background: linear-gradient(135deg, #1f7380, #17545d); outline: 1px solid var(--acc); display: flex; align-items: center; justify-content: center; }
 .cx-in b { font-size: 11px; color: #e9fbfd; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+/* статус в очереди */
+.stpill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.stpill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.st-done { background: rgba(63, 214, 143, .14); color: #4fe0a0; border: 1px solid rgba(63, 214, 143, .45); }
+.st-run { background: rgba(64, 140, 255, .16); color: #7fb2ff; border: 1px solid rgba(64, 140, 255, .5); }
+.st-run::before { animation: pulse 1s ease-in-out infinite; }
+.st-wait { background: rgba(255,255,255,.05); color: var(--dim); border: 1px solid var(--line); }
+.st-err { background: rgba(255, 79, 94, .14); color: #ff7e89; border: 1px solid rgba(255, 79, 94, .45); }
+.st-stop { background: rgba(245, 185, 66, .12); color: var(--amber); border: 1px solid rgba(245, 185, 66, .4); }
+@keyframes pulse { 50% { opacity: .25; } }
+.job.run .bar > div { background: #4a8dff; }
+.xbtn { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--dim); cursor: pointer; }
+.xbtn:hover { color: var(--text); border-color: var(--acc2); }
+.job.done { cursor: default; }
+/* выход: точный размер и положение */
+.exact { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.exact-g { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; background: #0c1618; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.exact-t { grid-column: 1 / -1; font-size: 11px; color: var(--acc); }
+.exact .cx-f { width: auto; }
 
 .demo-note{min-width:0;flex:1 1 0;font-size:12px;color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
@@ -288,8 +307,8 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
     <button data-mode="convert" class="on" title="Конвертация"><span class="tl">Конвертация</span></button>
     <button data-mode="slides" title="Из картинок"><span class="tl">Из картинок</span></button>
     <button data-mode="merge" title="Склейка"><span class="tl">Склейка</span></button>
-    <button data-mode="player" title="Плеер"><span class="tl">Плеер</span></button>
     <button data-mode="queue" title="Очередь"><span class="tl">Очередь</span> <b id="qBadge" class="badge" hidden>0</b></button>
+    <button data-mode="player" title="Плеер"><span class="tl">Плеер</span></button>
   </nav>
   <div class="spacer"></div>
   <span class="demo-note" title="Окно программы в браузере. Ролики подставные, конвертация и видеовыход имитируются. Можно перетащить свои MP4/WebM и PNG.">Веб-демо NAlley: экраны настоящие, конвертация имитируется, можно перетащить свои MP4 и PNG</span>
@@ -429,7 +448,7 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
     return { path: f.name, name: f.name, size: f.size, duration: v.duration, width: v.videoWidth, height: v.videoHeight, fps: 25, vcodec: f.type, vcodecLong: f.type || 'video', hasAudio: true, url, thumb };
   }
   window.api = {
-    init: async () => ({ caps: { ok: true, ffmpeg: 'встроенный ffmpeg (в веб-демо — имитация)', version: '9.0.2', encoders: ["dxv","hap","prores_ks","libx264","libx265","libvpx-vp9","libsvtav1","qtrle","png","gif","h264_nvenc","hevc_nvenc"], hw: { h264: 'h264_nvenc', hevc: 'hevc_nvenc' }, cpus: navigator.hardwareConcurrency || 8, ndi: false, ndiError: 'в браузере NDI не работает — включается в установленной программе (Windows / Mac)' }, cfg: {}, platform: 'win32', version: '1.0.7 · веб-демо', catalog: {"CODECS":[{"id":"dxv","name":"DXV 3","group":"Resolume","containers":["mov"],"align":4,"audio":"pcm","quality":false,"variants":[{"id":"dxt1","name":"Normal Quality, No Alpha","alpha":false,"encoder":"dxv"},{"id":"hq","name":"High Quality, No Alpha","alpha":false,"encoder":null,"blocked":"ffmpeg пока умеет кодировать DXV только в Normal Quality без альфы. Для альфы в Resolume используйте HAP Alpha."},{"id":"nqa","name":"Normal Quality, With Alpha","alpha":true,"encoder":null,"blocked":"DXV с альфой кодирует только сам Resolume Alley. Замена с альфой: HAP → Hap Alpha (Resolume играет его так же на видеокарте)."},{"id":"hqa","name":"High Quality, With Alpha","alpha":true,"encoder":null,"blocked":"DXV High Quality с альфой кодирует только сам Resolume Alley. Замена: HAP → Hap Alpha."}]},{"id":"hap","name":"HAP","group":"Resolume","containers":["mov"],"align":4,"audio":"pcm","quality":false,"chunks":true,"variants":[{"id":"hap","name":"Hap (Normal Quality, No Alpha)","alpha":false,"encoder":"hap"},{"id":"hap_alpha","name":"Hap Alpha (With Alpha)","alpha":true,"encoder":"hap"},{"id":"hap_q","name":"Hap Q (High Quality, No Alpha)","alpha":false,"encoder":"hap"},{"id":"hap_q_alpha","name":"Hap Q Alpha (High Quality, With Alpha)","alpha":true,"encoder":null,"blocked":"Hap Q Alpha ffmpeg не кодирует. Для альфы используйте Hap Alpha или ProRes 4444 + Alpha."}]},{"id":"prores","name":"Apple ProRes","group":"Монтаж","containers":["mov"],"align":2,"audio":"pcm","quality":false,"variants":[{"id":"0","name":"ProRes 422 Proxy","alpha":false,"encoder":"prores_ks","profile":0},{"id":"1","name":"ProRes 422 LT","alpha":false,"encoder":"prores_ks","profile":1},{"id":"2","name":"ProRes 422","alpha":false,"encoder":"prores_ks","profile":2},{"id":"3","name":"ProRes 422 HQ","alpha":false,"encoder":"prores_ks","profile":3},{"id":"4","name":"ProRes 4444","alpha":false,"encoder":"prores_ks","profile":4},{"id":"4a","name":"ProRes 4444 + Alpha","alpha":true,"encoder":"prores_ks","profile":4},{"id":"5","name":"ProRes 4444 XQ","alpha":false,"encoder":"prores_ks","profile":5},{"id":"5a","name":"ProRes 4444 XQ + Alpha","alpha":true,"encoder":"prores_ks","profile":5}]},{"id":"h264","name":"H.264 (MP4)","group":"Веб и плееры","containers":["mp4","mov","mkv"],"align":2,"audio":"aac","quality":"x264","speed":true,"hw":"h264","variants":[{"id":"high","name":"High Profile (лучшее качество)","alpha":false,"encoder":"libx264","profile":"high"},{"id":"main","name":"Main Profile (ТВ, старые плееры)","alpha":false,"encoder":"libx264","profile":"main"},{"id":"baseline","name":"Baseline (максимальная совместимость)","alpha":false,"encoder":"libx264","profile":"baseline"},{"id":"alpha","name":"С альфой","alpha":true,"encoder":null,"blocked":"Формат H.264 не умеет прозрачность. С альфой: H.265 Alpha (Mac), VP9 Alpha (WebM), ProRes 4444 + Alpha, HAP Alpha."}]},{"id":"hevc","name":"H.265 / HEVC (MP4)","group":"Веб и плееры","containers":["mp4","mov","mkv"],"align":2,"audio":"aac","quality":"x265","speed":true,"hw":"hevc","variants":[{"id":"main","name":"Main (8 бит)","alpha":false,"encoder":"libx265","pix":"yuv420p"},{"id":"main10","name":"Main 10 (10 бит)","alpha":false,"encoder":"libx265","pix":"yuv420p10le"},{"id":"alpha","name":"С альфой (Apple, только на Mac)","alpha":true,"encoder":"hevc_videotoolbox","onlyMov":true}]},{"id":"vp9","name":"VP9 (WebM)","group":"Веб и плееры","containers":["webm"],"align":2,"audio":"opus","quality":"vp9","speed":true,"variants":[{"id":"yuv","name":"Без альфы","alpha":false,"encoder":"libvpx-vp9"},{"id":"alpha","name":"С альфой","alpha":true,"encoder":"libvpx-vp9"}]},{"id":"av1","name":"AV1","group":"Веб и плееры","containers":["mp4","mkv","webm"],"align":2,"audio":"aac","quality":"av1","speed":true,"variants":[{"id":"8","name":"8 бит","alpha":false,"encoder":"libsvtav1","pix":"yuv420p"},{"id":"10","name":"10 бит","alpha":false,"encoder":"libsvtav1","pix":"yuv420p10le"}]},{"id":"qtrle","name":"QuickTime Animation","group":"Без потерь","containers":["mov"],"align":1,"audio":"pcm","quality":false,"variants":[{"id":"rgb","name":"Без альфы (RGB)","alpha":false,"encoder":"qtrle"},{"id":"rgba","name":"С альфой (RGBA)","alpha":true,"encoder":"qtrle"}]},{"id":"png","name":"PNG — последовательность кадров","group":"Без потерь","containers":["png"],"align":1,"audio":null,"quality":false,"sequence":true,"variants":[{"id":"rgb","name":"Без альфы (RGB)","alpha":false,"encoder":"png"},{"id":"rgba","name":"С альфой (RGBA)","alpha":true,"encoder":"png"}]},{"id":"gif","name":"GIF анимация","group":"Веб и плееры","containers":["gif"],"align":1,"audio":null,"quality":false,"variants":[{"id":"std","name":"256 цветов","alpha":false,"encoder":"gif"}]}],"QUALITY_LEVELS":[{"id":"max","name":"Максимальное"},{"id":"high","name":"Высокое"},{"id":"normal","name":"Нормальное"},{"id":"low","name":"Низкое (маленький файл)"},{"id":"crf","name":"Своё (CRF)"},{"id":"bitrate","name":"По битрейту (Мбит/с)"}],"SPEEDS":[{"id":"veryslow","name":"Очень медленно (лучше сжатие)"},{"id":"slow","name":"Медленно"},{"id":"medium","name":"Обычно"},{"id":"fast","name":"Быстро"},{"id":"veryfast","name":"Очень быстро"}],"SIZE_PRESETS":[{"id":"3840x2160","name":"3840 × 2160 (4K UHD)"},{"id":"2560x1440","name":"2560 × 1440 (QHD)"},{"id":"1920x1080","name":"1920 × 1080 (Full HD)"},{"id":"1280x720","name":"1280 × 720 (HD)"},{"id":"1080x1920","name":"1080 × 1920 (вертикальное)"},{"id":"1080x1080","name":"1080 × 1080 (квадрат)"},{"id":"960x540","name":"960 × 540"},{"id":"640x360","name":"640 × 360"}],"FPS_LIST":["source",23.976,24,25,29.97,30,48,50,59.94,60,120],"TRANSITIONS":[["fade","Растворение"],["dissolve","Рассыпание"],["fadeblack","Через чёрный"],["fadewhite","Через белый"],["fadegrays","Через серое"],["wipeleft","Шторка влево"],["wiperight","Шторка вправо"],["wipeup","Шторка вверх"],["wipedown","Шторка вниз"],["slideleft","Сдвиг влево"],["slideright","Сдвиг вправо"],["slideup","Сдвиг вверх"],["slidedown","Сдвиг вниз"],["smoothleft","Плавно влево"],["smoothright","Плавно вправо"],["coverleft","Наезд слева"],["revealleft","Открытие влево"],["circleopen","Круг — открытие"],["circleclose","Круг — закрытие"],["vertopen","Двери вертикально"],["horzopen","Двери горизонтально"],["radial","Радар"],["diagtl","Диагональ"],["hlslice","Полосы"],["pixelize","Пикселизация"],["hblur","Размытие"],["zoomin","Приближение"],["squeezeh","Сжатие"],["distance","Дистанция"]],"DEFAULT_SETTINGS":{"codec":"h264","variant":"high","container":"mp4","quality":"high","crf":18,"bitrate":20,"speed":"medium","hw":false,"chunks":"auto","size":{"mode":"source","preset":"1920x1080","w":1920,"h":1080,"percent":50,"fit":"fit","scaler":"lanczos","bg":"black"},"crop":{"l":0,"t":0,"r":0,"b":0},"cropFit":"keep","rotate":0,"flipH":false,"flipV":false,"fps":"source","fpsMode":"drop","playSpeed":1,"speedMode":"auto","speedAudio":"tempo","reverse":false,"fadeIn":0,"fadeOut":0,"audio":{"enabled":true,"sampleRate":"source","bitDepth":16,"channels":"source","bitrate":256,"volume":0,"fadeIn":0,"fadeOut":0},"output":{"folder":"source","name":""}},"PRESETS":[{"name":"DXV Normal Quality No Alpha","s":{"codec":"dxv","variant":"dxt1"}},{"name":"HAP","s":{"codec":"hap","variant":"hap"}},{"name":"HAP Alpha","s":{"codec":"hap","variant":"hap_alpha"}},{"name":"HAP Q","s":{"codec":"hap","variant":"hap_q"}},{"name":"ProRes 422 HQ","s":{"codec":"prores","variant":"3"}},{"name":"ProRes 4444 + Alpha","s":{"codec":"prores","variant":"4a"}},{"name":"MP4 H.264 — высокое качество","s":{"codec":"h264","variant":"high","quality":"high","container":"mp4"}},{"name":"MP4 H.264 — для соцсетей (8 Мбит)","s":{"codec":"h264","variant":"high","quality":"bitrate","bitrate":8,"container":"mp4"}},{"name":"MP4 H.265 — маленький файл","s":{"codec":"hevc","variant":"main","quality":"normal","container":"mp4"}},{"name":"WebM VP9 с альфой","s":{"codec":"vp9","variant":"alpha","quality":"high"}},{"name":"PNG-кадры с альфой","s":{"codec":"png","variant":"rgba"}},{"name":"GIF 480 px","s":{"codec":"gif","variant":"std","fps":15,"size":{"mode":"custom","w":480,"h":0,"fit":"fit"}}}]}, presets: [] }),
+    init: async () => ({ caps: { ok: true, ffmpeg: 'встроенный ffmpeg (в веб-демо — имитация)', version: '9.0.2', encoders: ["dxv","hap","prores_ks","libx264","libx265","libvpx-vp9","libsvtav1","qtrle","png","gif","h264_nvenc","hevc_nvenc"], hw: { h264: 'h264_nvenc', hevc: 'hevc_nvenc' }, cpus: navigator.hardwareConcurrency || 8, ndi: false, ndiError: 'в браузере NDI не работает — включается в установленной программе (Windows / Mac)' }, cfg: {}, platform: 'win32', version: '1.0.8 · веб-демо', catalog: {"CODECS":[{"id":"dxv","name":"DXV 3","group":"Resolume","containers":["mov"],"align":4,"audio":"pcm","quality":false,"variants":[{"id":"dxt1","name":"Normal Quality, No Alpha","alpha":false,"encoder":"dxv"},{"id":"hq","name":"High Quality, No Alpha","alpha":false,"encoder":null,"blocked":"ffmpeg пока умеет кодировать DXV только в Normal Quality без альфы. Для альфы в Resolume используйте HAP Alpha."},{"id":"nqa","name":"Normal Quality, With Alpha","alpha":true,"encoder":null,"blocked":"DXV с альфой кодирует только сам Resolume Alley. Замена с альфой: HAP → Hap Alpha (Resolume играет его так же на видеокарте)."},{"id":"hqa","name":"High Quality, With Alpha","alpha":true,"encoder":null,"blocked":"DXV High Quality с альфой кодирует только сам Resolume Alley. Замена: HAP → Hap Alpha."}]},{"id":"hap","name":"HAP","group":"Resolume","containers":["mov"],"align":4,"audio":"pcm","quality":false,"chunks":true,"variants":[{"id":"hap","name":"Hap (Normal Quality, No Alpha)","alpha":false,"encoder":"hap"},{"id":"hap_alpha","name":"Hap Alpha (With Alpha)","alpha":true,"encoder":"hap"},{"id":"hap_q","name":"Hap Q (High Quality, No Alpha)","alpha":false,"encoder":"hap"},{"id":"hap_q_alpha","name":"Hap Q Alpha (High Quality, With Alpha)","alpha":true,"encoder":null,"blocked":"Hap Q Alpha ffmpeg не кодирует. Для альфы используйте Hap Alpha или ProRes 4444 + Alpha."}]},{"id":"prores","name":"Apple ProRes","group":"Монтаж","containers":["mov"],"align":2,"audio":"pcm","quality":false,"variants":[{"id":"0","name":"ProRes 422 Proxy","alpha":false,"encoder":"prores_ks","profile":0},{"id":"1","name":"ProRes 422 LT","alpha":false,"encoder":"prores_ks","profile":1},{"id":"2","name":"ProRes 422","alpha":false,"encoder":"prores_ks","profile":2},{"id":"3","name":"ProRes 422 HQ","alpha":false,"encoder":"prores_ks","profile":3},{"id":"4","name":"ProRes 4444","alpha":false,"encoder":"prores_ks","profile":4},{"id":"4a","name":"ProRes 4444 + Alpha","alpha":true,"encoder":"prores_ks","profile":4},{"id":"5","name":"ProRes 4444 XQ","alpha":false,"encoder":"prores_ks","profile":5},{"id":"5a","name":"ProRes 4444 XQ + Alpha","alpha":true,"encoder":"prores_ks","profile":5}]},{"id":"h264","name":"H.264 (MP4)","group":"Веб и плееры","containers":["mp4","mov","mkv"],"align":2,"audio":"aac","quality":"x264","speed":true,"hw":"h264","variants":[{"id":"high","name":"High Profile (лучшее качество)","alpha":false,"encoder":"libx264","profile":"high"},{"id":"main","name":"Main Profile (ТВ, старые плееры)","alpha":false,"encoder":"libx264","profile":"main"},{"id":"baseline","name":"Baseline (максимальная совместимость)","alpha":false,"encoder":"libx264","profile":"baseline"},{"id":"alpha","name":"С альфой","alpha":true,"encoder":null,"blocked":"Формат H.264 не умеет прозрачность. С альфой: H.265 Alpha (Mac), VP9 Alpha (WebM), ProRes 4444 + Alpha, HAP Alpha."}]},{"id":"hevc","name":"H.265 / HEVC (MP4)","group":"Веб и плееры","containers":["mp4","mov","mkv"],"align":2,"audio":"aac","quality":"x265","speed":true,"hw":"hevc","variants":[{"id":"main","name":"Main (8 бит)","alpha":false,"encoder":"libx265","pix":"yuv420p"},{"id":"main10","name":"Main 10 (10 бит)","alpha":false,"encoder":"libx265","pix":"yuv420p10le"},{"id":"alpha","name":"С альфой (Apple, только на Mac)","alpha":true,"encoder":"hevc_videotoolbox","onlyMov":true}]},{"id":"vp9","name":"VP9 (WebM)","group":"Веб и плееры","containers":["webm"],"align":2,"audio":"opus","quality":"vp9","speed":true,"variants":[{"id":"yuv","name":"Без альфы","alpha":false,"encoder":"libvpx-vp9"},{"id":"alpha","name":"С альфой","alpha":true,"encoder":"libvpx-vp9"}]},{"id":"av1","name":"AV1","group":"Веб и плееры","containers":["mp4","mkv","webm"],"align":2,"audio":"aac","quality":"av1","speed":true,"variants":[{"id":"8","name":"8 бит","alpha":false,"encoder":"libsvtav1","pix":"yuv420p"},{"id":"10","name":"10 бит","alpha":false,"encoder":"libsvtav1","pix":"yuv420p10le"}]},{"id":"qtrle","name":"QuickTime Animation","group":"Без потерь","containers":["mov"],"align":1,"audio":"pcm","quality":false,"variants":[{"id":"rgb","name":"Без альфы (RGB)","alpha":false,"encoder":"qtrle"},{"id":"rgba","name":"С альфой (RGBA)","alpha":true,"encoder":"qtrle"}]},{"id":"png","name":"PNG — последовательность кадров","group":"Без потерь","containers":["png"],"align":1,"audio":null,"quality":false,"sequence":true,"variants":[{"id":"rgb","name":"Без альфы (RGB)","alpha":false,"encoder":"png"},{"id":"rgba","name":"С альфой (RGBA)","alpha":true,"encoder":"png"}]},{"id":"gif","name":"GIF анимация","group":"Веб и плееры","containers":["gif"],"align":1,"audio":null,"quality":false,"variants":[{"id":"std","name":"256 цветов","alpha":false,"encoder":"gif"}]}],"QUALITY_LEVELS":[{"id":"max","name":"Максимальное"},{"id":"high","name":"Высокое"},{"id":"normal","name":"Нормальное"},{"id":"low","name":"Низкое (маленький файл)"},{"id":"crf","name":"Своё (CRF)"},{"id":"bitrate","name":"По битрейту (Мбит/с)"}],"SPEEDS":[{"id":"veryslow","name":"Очень медленно (лучше сжатие)"},{"id":"slow","name":"Медленно"},{"id":"medium","name":"Обычно"},{"id":"fast","name":"Быстро"},{"id":"veryfast","name":"Очень быстро"}],"SIZE_PRESETS":[{"id":"3840x2160","name":"3840 × 2160 (4K UHD)"},{"id":"2560x1440","name":"2560 × 1440 (QHD)"},{"id":"1920x1080","name":"1920 × 1080 (Full HD)"},{"id":"1280x720","name":"1280 × 720 (HD)"},{"id":"1080x1920","name":"1080 × 1920 (вертикальное)"},{"id":"1080x1080","name":"1080 × 1080 (квадрат)"},{"id":"960x540","name":"960 × 540"},{"id":"640x360","name":"640 × 360"}],"FPS_LIST":["source",23.976,24,25,29.97,30,48,50,59.94,60,120],"TRANSITIONS":[["fade","Растворение"],["dissolve","Рассыпание"],["fadeblack","Через чёрный"],["fadewhite","Через белый"],["fadegrays","Через серое"],["wipeleft","Шторка влево"],["wiperight","Шторка вправо"],["wipeup","Шторка вверх"],["wipedown","Шторка вниз"],["slideleft","Сдвиг влево"],["slideright","Сдвиг вправо"],["slideup","Сдвиг вверх"],["slidedown","Сдвиг вниз"],["smoothleft","Плавно влево"],["smoothright","Плавно вправо"],["coverleft","Наезд слева"],["revealleft","Открытие влево"],["circleopen","Круг — открытие"],["circleclose","Круг — закрытие"],["vertopen","Двери вертикально"],["horzopen","Двери горизонтально"],["radial","Радар"],["diagtl","Диагональ"],["hlslice","Полосы"],["pixelize","Пикселизация"],["hblur","Размытие"],["zoomin","Приближение"],["squeezeh","Сжатие"],["distance","Дистанция"]],"DEFAULT_SETTINGS":{"codec":"h264","variant":"high","container":"mp4","quality":"high","crf":18,"bitrate":20,"speed":"medium","hw":false,"chunks":"auto","size":{"mode":"source","preset":"1920x1080","w":1920,"h":1080,"percent":50,"fit":"fit","scaler":"lanczos","bg":"black"},"crop":{"l":0,"t":0,"r":0,"b":0},"cropFit":"keep","rotate":0,"flipH":false,"flipV":false,"fps":"source","fpsMode":"drop","playSpeed":1,"speedMode":"auto","speedAudio":"tempo","reverse":false,"fadeIn":0,"fadeOut":0,"audio":{"enabled":true,"sampleRate":"source","bitDepth":16,"channels":"source","bitrate":256,"volume":0,"fadeIn":0,"fadeOut":0},"output":{"folder":"source","name":""}},"PRESETS":[{"name":"DXV Normal Quality No Alpha","s":{"codec":"dxv","variant":"dxt1"}},{"name":"HAP","s":{"codec":"hap","variant":"hap"}},{"name":"HAP Alpha","s":{"codec":"hap","variant":"hap_alpha"}},{"name":"HAP Q","s":{"codec":"hap","variant":"hap_q"}},{"name":"ProRes 422 HQ","s":{"codec":"prores","variant":"3"}},{"name":"ProRes 4444 + Alpha","s":{"codec":"prores","variant":"4a"}},{"name":"MP4 H.264 — высокое качество","s":{"codec":"h264","variant":"high","quality":"high","container":"mp4"}},{"name":"MP4 H.264 — для соцсетей (8 Мбит)","s":{"codec":"h264","variant":"high","quality":"bitrate","bitrate":8,"container":"mp4"}},{"name":"MP4 H.265 — маленький файл","s":{"codec":"hevc","variant":"main","quality":"normal","container":"mp4"}},{"name":"WebM VP9 с альфой","s":{"codec":"vp9","variant":"alpha","quality":"high"}},{"name":"PNG-кадры с альфой","s":{"codec":"png","variant":"rgba"}},{"name":"GIF 480 px","s":{"codec":"gif","variant":"std","fps":15,"size":{"mode":"custom","w":480,"h":0,"fit":"fit"}}}]}, presets: [] }),
     recheck: async () => ({}), setCfg: async () => ({}), savePresets: async () => true,
     open: async (kind) => kind === 'images' ? pick('image/*', true) : kind === 'audio' ? pick('audio/*', false) : pick('video/*', true),
     chooseFolder: async () => 'D:/Видео/Экспорт',
@@ -1583,12 +1602,26 @@ async function renderOutMenu() {
   }
   if (ds.length < 2) m.append(h('div', { class: 'hint dim', style: { margin: '4px 0 6px' } }, 'Подключите второй монитор, проектор или LED-процессор (HDMI / DP) — он сразу появится в этом списке.'));
   m.append(h('h4', { style: { marginTop: '10px' } }, 'Картинка на экране'));
-  m.append(seg(S.out.fit, [['contain', 'Вписать'], ['cover', 'Заполнить'], ['fill', 'Растянуть']], (v) => { S.out.fit = v; store.set('out', { fit: v }); out('fit', { fit: v }); renderOutMenu(); }));
+  const dsp = S.out.info || ds.find((d) => d.id === S.out.display) || ds.find((d) => !d.current) || ds[0];
+  if (!S.out.rect) S.out.rect = { w: dsp ? dsp.w : 1920, h: dsp ? dsp.h : 1080, x: 0, y: 0 };
+  const saveOut = () => store.set('out', { fit: S.out.fit, rect: S.out.rect });
+  m.append(seg(S.out.fit, [['contain', 'Вписать'], ['cover', 'Заполнить'], ['fill', 'Растянуть'], ['exact', 'Точно']], (v) => { S.out.fit = v; saveOut(); out('fit', { fit: v, rect: S.out.rect }); renderOutMenu(); }));
+  if (S.out.fit === 'exact') {
+    const r = S.out.rect;
+    const ni = (k, label) => h('label', { class: 'cx-f' }, h('span', {}, label), h('input', { type: 'number', value: r[k], step: 1, min: k === 'w' || k === 'h' ? 1 : null,
+      oninput: (e) => { r[k] = Math.round(Number(e.target.value) || 0); if ((k === 'w' || k === 'h') && r[k] < 1) r[k] = 1; saveOut(); out('fit', { fit: 'exact', rect: r }); } }));
+    m.append(h('div', { class: 'exact' },
+      h('div', { class: 'exact-g' }, h('div', { class: 'exact-t' }, 'Размер'), ni('w', 'Ш'), ni('h', 'В')),
+      h('div', { class: 'exact-g' }, h('div', { class: 'exact-t' }, 'Позиция от левого верхнего угла'), ni('x', 'X'), ni('y', 'Y'))),
+      h('div', { class: 'hint dim', style: { marginTop: '4px' } }, `В пикселях экрана${dsp ? ` (${dsp.w}×${dsp.h})` : ''}. Картинка растягивается точно в этот прямоугольник.`),
+      h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => { S.out.rect = { w: dsp ? dsp.w : 1920, h: dsp ? dsp.h : 1080, x: 0, y: 0 }; saveOut(); out('fit', { fit: 'exact', rect: S.out.rect }); renderOutMenu(); } }, 'Во весь экран')));
+  }
   const live = S.out.open || S.ndi.on;
   m.append(h('div', { class: 'row' },
     h('button', { class: 'btn sm' + (S.out.black ? ' danger' : ' ghost'), disabled: !live, onclick: () => { S.out.black = !S.out.black; out('black', { on: S.out.black }); renderOutMenu(); } }, S.out.black ? '■ Убрать чёрный' : '■ Затемнить'),
     h('button', { class: 'btn sm' + (S.out.test ? ' danger' : ' ghost'), disabled: !live, onclick: () => { S.out.test = !S.out.test; out('test', { on: S.out.test }); renderOutMenu(); } }, 'Тестовая таблица'),
-    S.out.open ? h('button', { class: 'btn sm danger', onclick: closeOut }, 'Выключить экран') : null));
+    S.out.open ? h('button', { class: 'btn sm danger', title: 'Ctrl+Shift+D (⌘+Shift+D на Mac) — работает, даже если выход закрыл программу', onclick: closeOut }, 'Выключить экран · Ctrl+Shift+D') : null));
+  m.append(h('div', { class: 'hint dim', style: { marginTop: '6px' } }, 'Если выход закрыл программу — Ctrl+Shift+D (⌘+Shift+D на Mac) или Esc выключит его.'));
   m.append(ndiBlock());
 }
 function ndiBlock() {
@@ -1631,7 +1664,7 @@ api.onNdiStatus((st) => {
 });
 async function openOut(d) {
   if (d.current && !(await confirmSelf())) return;
-  const r = await api.openOutput(d.id, { fit: S.out.fit });
+  const r = await api.openOutput(d.id, { fit: S.out.fit, rect: S.out.rect });
   if (!r.ok) { toast(r.error || 'Не удалось открыть выход', 'err'); return; }
   S.out.open = true; S.out.display = d.id; S.out.info = d; S.out.test = false;
   updateOutBtn();
@@ -1640,7 +1673,7 @@ async function openOut(d) {
 }
 function confirmSelf() {
   return new Promise((res) => modal((box, close) => {
-    box.append(h('h2', {}, 'Вывести на этот же экран?'), h('p', {}, 'Окно выхода закроет программу целиком. Закрыть его можно клавишей Esc.'),
+    box.append(h('h2', {}, 'Вывести на этот же экран?'), h('p', {}, 'Окно выхода закроет программу целиком. Погасить выход: Ctrl+Shift+D (⌘+Shift+D на Mac) или Esc.'),
       h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } }, h('button', { class: 'btn ghost', onclick: () => { close(); res(false); } }, 'Отмена'), h('button', { class: 'btn', onclick: () => { close(); res(true); } }, 'Вывести')));
   }));
 }
@@ -1773,7 +1806,11 @@ api.onJobProgress((d) => {
 api.onJobDone((d) => {
   const j = S.queue.find((x) => x.id === d.id); if (!j) return;
   j.finished = Date.now();
-  if (d.ok) { j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size; }
+  if (d.ok) {
+    j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size;
+    // готовый ролик сразу в плеер (кроме PNG-кадров и GIF)
+    if (j.output && !/PNG$|\.gif$/i.test(j.output) && !S.player.items.some((x) => x.path === j.output)) addPaths([j.output], 'player').then(() => { if (S.mode === 'player') renderList(); });
+  }
   else if (d.canceled) { j.status = 'canceled'; }
   else { j.status = 'error'; j.error = d.error; toast(`Ошибка: ${j.title}`, 'err'); }
   pump(); renderQueue();
@@ -1796,22 +1833,20 @@ function renderQueue() {
   $('qToggle').textContent = S.running ? '⏸ Пауза очереди' : '▶ Продолжить';
 }
 function jobRow(j) {
-  const icon = { wait: '⏳', run: '⚙️', done: '✅', error: '⛔', canceled: '⨯' }[j.status];
-  const el = h('div', { class: 'job ' + j.status, id: 'job_' + j.id },
-    h('div', { class: 'st' }, icon),
+  const ST = { wait: ['Ждёт', 'st-wait'], run: ['В работе', 'st-run'], done: ['Готово', 'st-done'], error: ['Ошибка', 'st-err'], canceled: ['Остановлено', 'st-stop'] };
+  const [label, cls] = ST[j.status];
+  const el = h('div', { class: 'job ' + j.status, id: 'job_' + j.id, title: j.status === 'done' ? 'Двойной клик — показать файл в папке' : null,
+    ondblclick: () => { if (j.status === 'done') api.showItem(j.output); } },
     h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, j.title), h('div', { class: 'sub' }, j.sub + (j.dims ? ' · ' + j.dims : '')),
       j.warnings && j.warnings.length ? h('div', { class: 'warn' }, j.warnings.join(' ')) : null,
       j.error ? h('div', { class: 'err' }, j.error) : null),
     h('div', {}, h('div', { class: 'bar' }, h('div', { style: { width: Math.round((j.pct || 0) * 100) + '%' } })),
-      h('div', { class: 'pinfo' }, h('span', { class: 'pi' }, j.status === 'run' ? j.info || 'запуск…' : j.status === 'done' ? `${fmtSize(j.size || 0)} · ${fmtTime((j.finished - j.started) / 1000, false)}` : j.status === 'wait' ? 'ждёт' : j.status === 'canceled' ? 'остановлено' : 'ошибка'),
+      h('div', { class: 'pinfo' }, h('span', { class: 'pi' }, j.status === 'run' ? j.info || 'запуск…' : j.status === 'done' ? `${fmtSize(j.size || 0)} · ${fmtTime((j.finished - j.started) / 1000, false)} · в плеере` : ''),
         h('span', { class: 'eta' }, j.status === 'run' && j.eta != null ? 'осталось ' + fmtTime(j.eta, false) : ''))),
     h('div', { class: 'acts' },
-      j.status === 'done' ? h('button', { class: 'btn sm', onclick: () => api.showItem(j.output) }, 'Показать') : null,
-      j.status === 'done' && !/PNG$/.test(j.output || '') ? h('button', { class: 'btn sm ghost', title: 'Открыть в плеере программы', onclick: () => { setMode('player'); addPaths([j.output], 'player'); } }, '▶') : null,
-      j.status === 'run' ? h('button', { class: 'btn sm danger', onclick: () => api.cancelJob(j.id) }, 'Стоп') : null,
-      j.status === 'wait' ? h('button', { class: 'btn sm ghost', onclick: () => { S.queue.splice(S.queue.indexOf(j), 1); renderQueue(); } }, 'Убрать') : null,
-      j.status === 'error' || j.status === 'canceled' ? h('button', { class: 'btn sm', onclick: () => { j.status = 'wait'; j.error = null; j.pct = 0; pump(); } }, 'Повторить') : null,
-      j.command ? h('button', { class: 'btn sm ghost', title: 'Команда ffmpeg', onclick: () => modal((box) => box.append(h('h2', {}, 'Команда ffmpeg'), h('pre', {}, j.command))) }, '⌘') : null));
+      h('span', { class: 'stpill ' + cls }, label),
+      j.status === 'run' || j.status === 'wait' ? h('button', { class: 'xbtn', title: j.status === 'run' ? 'Остановить' : 'Убрать из очереди', onclick: () => { if (j.status === 'run') api.cancelJob(j.id); else { S.queue.splice(S.queue.indexOf(j), 1); renderQueue(); } } }, '✕') : null,
+      j.status === 'error' || j.status === 'canceled' ? h('button', { class: 'xbtn', title: 'Повторить', onclick: () => { j.status = 'wait'; j.error = null; j.pct = 0; pump(); } }, '↻') : null));
   return el;
 }
 function updateJobRow(j) {
@@ -1876,6 +1911,7 @@ window.addEventListener('drop', (e) => {
 
 // ───────────────────────── клавиши ─────────────────────────
 window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyD') { e.preventDefault(); if (S.out.open) { closeOut(); toast('Выход выключен (Ctrl+Shift+D)'); } return; }
   if (e.target.matches('input, select, textarea')) return;
   const k = e.key.toLowerCase();
   if (e.key === ' ') { e.preventDefault(); V.toggle(); }
@@ -2005,7 +2041,7 @@ $('gearBtn').onclick = () => modal((box, close) => {
   CAT = r.catalog; CAPS = r.caps; USER_PRESETS = r.presets || []; PLATFORM = r.platform; window.__ver = r.version;
   document.body.classList.add(PLATFORM);
   const pl = store.get('player', null); if (pl) Object.assign(S.player, pl);
-  Object.assign(S.ndi, store.get('ndi', {})); S.out.fit = (store.get('out', {}) || {}).fit || 'contain';
+  Object.assign(S.ndi, store.get('ndi', {})); { const so = store.get('out', {}) || {}; S.out.fit = so.fit || 'contain'; S.out.rect = so.rect || null; }
   S.parallel = store.get('parallel', 'auto');
   const ps = $('parallelSel');
   ps.append(h('option', { value: 'auto' }, `Авто (${clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4)})`), ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: String(n) }, n === 1 ? '1 — по очереди' : String(n))));

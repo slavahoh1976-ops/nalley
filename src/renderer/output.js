@@ -32,9 +32,18 @@ if (NDI) {
   v.addEventListener('play', startAudio);
 }
 
+let exact = null; // { w, h, x, y } — в пикселях экрана
 function applyFit() {
-  v.style.objectFit = fit;
-  frame.querySelector('img').style.objectFit = fit;
+  const im = frame.querySelector('img');
+  if (fit === 'exact' && exact) {
+    // точный размер и положение от левого верхнего угла (пиксели экрана → CSS)
+    const k = window.devicePixelRatio || 1;
+    const st = { left: exact.x / k + 'px', top: exact.y / k + 'px', width: exact.w / k + 'px', height: exact.h / k + 'px', right: 'auto', bottom: 'auto', objectFit: 'fill' };
+    Object.assign(v.style, st); Object.assign(im.style, st); im.style.position = 'absolute';
+  } else {
+    for (const el of [v, im]) { el.style.left = el.style.top = el.style.right = el.style.bottom = ''; el.style.width = el.style.height = ''; el.style.objectFit = fit; }
+    im.style.position = '';
+  }
 }
 function showLabel(text, ms = 2500) {
   label.textContent = text; label.style.opacity = 1;
@@ -61,7 +70,7 @@ function drawTest() {
 
 window.api.onOutputCmd((m) => {
   switch (m.type) {
-    case 'init': fit = m.fit || 'contain'; applyFit(); showLabel(m.label || 'Видеовыход'); break;
+    case 'init': fit = m.fit || 'contain'; exact = m.rect || null; applyFit(); showLabel(m.label || 'Видеовыход'); break;
     case 'load':
       frame.style.display = 'none'; v.style.display = '';
       wantPlay = !!m.autoplay; pendingSeek = m.t || 0;
@@ -74,6 +83,7 @@ window.api.onOutputCmd((m) => {
       const im = frame.querySelector('img');
       im.src = m.url;
       im.style.objectFit = { fit: 'contain', fill: 'cover', stretch: 'fill' }[m.fit] || 'contain';
+      applyFitIfExact();
       break;
     }
     case 'play': if (m.t != null) v.currentTime = m.t; wantPlay = true; v.play().catch(() => {}); break;
@@ -88,7 +98,7 @@ window.api.onOutputCmd((m) => {
       if (m.playing && v.paused) v.play().catch(() => {});
       break;
     }
-    case 'fit': fit = m.fit; applyFit(); break;
+    case 'fit': fit = m.fit; exact = m.rect || exact; applyFit(); break;
     case 'black': black.classList.toggle('on', !!m.on); break;
     case 'test': test.style.display = m.on ? 'block' : 'none'; if (m.on) drawTest(); break;
     case 'clear': v.removeAttribute('src'); v.load(); frame.style.display = 'none'; break;
@@ -99,5 +109,6 @@ v.addEventListener('loadedmetadata', () => {
   pendingSeek = null;
   if (wantPlay) v.play().catch(() => {});
 });
+function applyFitIfExact() { if (fit === 'exact') applyFit(); }
 window.addEventListener('resize', () => { if (test.style.display === 'block') drawTest(); });
-if (!NDI) window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.close(); });
+if (!NDI) window.addEventListener('keydown', (e) => { if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyD')) window.close(); });
