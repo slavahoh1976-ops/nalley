@@ -364,6 +364,7 @@ function colorPick(value, onchange, allowTransparent) {
 }
 
 function renderSettings() {
+  setTimeout(cropLayout, 0);
   const body = $('settingsBody');
   const scroll = body.scrollTop;
   body.replaceChildren();
@@ -498,7 +499,11 @@ function codecSections(s, onChange, o) {
       field('Скорость', sel(String(s.playSpeed), [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => ({ v: String(x), t: x === 1 ? 'Обычная ×1' : '×' + x })), (val) => { s.playSpeed = Number(val); onChange(); }))));
     fr.push(field('Поворот', seg(s.rotate, [[0, '0°'], [90, '90° ↻'], [180, '180°'], [270, '90° ↺']], (val) => { s.rotate = val; onChange(); })));
     fr.push(h('div', { class: 'inline' }, ck('Отразить ⇋', s.flipH, (b) => { s.flipH = b; onChange(); }), ck('Отразить ⇵', s.flipV, (b) => { s.flipV = b; onChange(); }), ck('Реверс ⏪', s.reverse, (b) => { s.reverse = b; onChange(); }, 'Проиграть задом наперёд')));
-    fr.push(h('label', { class: 'lbl', style: { marginTop: '8px' } }, 'Обрезать кадр, пикселей (слева / сверху / справа / снизу)'));
+    fr.push(h('div', { class: 'inline', style: { marginTop: '8px', justifyContent: 'space-between' } },
+      h('label', { class: 'lbl', style: { margin: 0 } }, 'Обрезать кадр, пикселей (слева / сверху / справа / снизу)')));
+    fr.push(h('div', { class: 'inline', style: { margin: '2px 0 6px' } },
+      h('button', { class: 'btn sm' + (CROP.tool ? '' : ' ghost'), title: 'Рамка обрезки на кадре в превью — тяните мышкой (клавиша C)', onclick: () => { CROP.tool = !CROP.tool; cropLayout(); renderSettings(); } }, CROP.tool ? '✂ Мышкой на кадре: ВКЛ' : '✂ Мышкой на кадре: ВЫКЛ'),
+      (s.crop.l || s.crop.t || s.crop.r || s.crop.b) ? h('button', { class: 'btn sm ghost', onclick: () => { Object.assign(s.crop, { l: 0, t: 0, r: 0, b: 0 }); onChange(); } }, 'Сбросить') : null));
     fr.push(h('div', { class: 'row4' }, ['l', 't', 'r', 'b'].map((k) => numIn(s.crop[k], (n) => { s.crop[k] = Math.max(0, Math.round(n)); onChange(); }, { min: 0, step: 2 }))));
     fr.push(h('div', { class: 'row2', style: { marginTop: '10px' } },
       field('Появление из чёрного, с', numIn(s.fadeIn, (n) => { s.fadeIn = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 })),
@@ -640,7 +645,7 @@ const V = {
     this.item = null; this.kind = null; vid.removeAttribute('src'); vid.load(); img.hidden = true; img.removeAttribute('src');
     vid.hidden = false; $('vTitle').textContent = 'Перетащите файлы в окно'; $('vZoom').textContent = ''; $('vNote').textContent = '';
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
-    this.drawTimeline(); out('clear');
+    this.drawTimeline(); out('clear'); setTimeout(cropLayout, 0);
   },
   async showVideo(it, { autoplay = false, start = null } = {}) {
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
@@ -674,7 +679,7 @@ const V = {
     out('load', { url: r.url, alpha: !!(it.info && it.info.alpha), autoplay: this._autoplay });
   },
   showImage(it) {
-    this.item = it; this.kind = 'image';
+    this.item = it; this.kind = 'image'; setTimeout(cropLayout, 0);
     vid.pause(); vid.hidden = true; img.hidden = true;
     $('vTitle').textContent = baseName(it.path); $('vNote').textContent = '';
     this.refreshImage();
@@ -771,6 +776,7 @@ function afterTrim() {
 }
 
 vid.addEventListener('loadedmetadata', () => {
+  setTimeout(cropLayout, 0);
   if (V._start) vid.currentTime = V._start;
   if (V._autoplay) vid.play().catch(() => {});
   V.drawTimeline();
@@ -843,8 +849,107 @@ $('vol').oninput = (e) => { vid.volume = Number(e.target.value); store.set('vol'
 vid.volume = store.get('vol', 0.8); $('vol').value = vid.volume;
 $('bigBtn').onclick = () => toggleBig();
 $('stage').addEventListener('dblclick', () => toggleBig());
-function toggleBig(on) { S.big = on == null ? !S.big : on; document.body.classList.toggle('big', S.big); setTimeout(() => { V.refreshImage(); V.drawHead(); }, 50); }
+function toggleBig(on) { S.big = on == null ? !S.big : on; document.body.classList.toggle('big', S.big); setTimeout(() => { V.refreshImage(); V.drawHead(); cropLayout(); }, 50); }
 window.addEventListener('resize', () => V.refreshImage());
+
+// ───────────────────────── обрезка кадра мышкой (как в Photoshop) ─────────────────────────
+// Рамка в пикселях исходника. Включается кнопкой «✂ Обрезка кадра» (по умолчанию выключено);
+// если обрезка задана — лишнее затемняется на кадре всегда.
+const CROP = { tool: false, drag: null };
+function cropItem() { return S.mode === 'convert' && V.kind === 'video' && V.item && V.item.settings ? V.item : null; }
+function srcDims(it) {
+  let w = it.info.width || vid.videoWidth, hh = it.info.height || vid.videoHeight;
+  if (Math.abs(it.info.rotation || 0) % 180 === 90) [w, hh] = [hh, w];
+  return { w, h: hh };
+}
+function contentRect() {
+  // где на самом деле лежит картинка внутри <video> (object-fit: contain)
+  const st = $('stage').getBoundingClientRect(), r = vid.getBoundingClientRect();
+  const vw = vid.videoWidth, vh = vid.videoHeight;
+  if (!vw || !vh || !r.width) return null;
+  const k = Math.min(r.width / vw, r.height / vh);
+  const w = vw * k, hh = vh * k;
+  return { x: r.left - st.left + (r.width - w) / 2, y: r.top - st.top + (r.height - hh) / 2, w, h: hh };
+}
+function cropLayout() {
+  const it = cropItem();
+  $('cropBtn').hidden = !it;
+  $('cropBtn').classList.toggle('on', CROP.tool && !!it);
+  const L = $('cropLayer');
+  if (!it) { L.hidden = true; return; }
+  const c = it.settings.crop, rect = contentRect();
+  const any = c.l || c.t || c.r || c.b;
+  if (!rect || (!any && !CROP.tool)) { L.hidden = true; return; }
+  L.hidden = false;
+  L.classList.toggle('tool', CROP.tool);
+  Object.assign(L.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
+  const d = srcDims(it), kx = rect.w / d.w, ky = rect.h / d.h;
+  const box = $('cropBox');
+  const bw = Math.max(0, d.w - c.l - c.r), bh = Math.max(0, d.h - c.t - c.b);
+  Object.assign(box.style, { left: c.l * kx + 'px', top: c.t * ky + 'px', width: bw * kx + 'px', height: bh * ky + 'px' });
+  Object.assign($('cropHole').style, { left: box.style.left, top: box.style.top, width: box.style.width, height: box.style.height });
+  box.classList.toggle('low', c.t * ky < 26);
+  $('cropSize').textContent = `${bw} × ${bh}` + (any ? `  ·  слева ${c.l}, сверху ${c.t}` : '  ·  тяните углы или нарисуйте рамку');
+}
+function cropSet(it, l, t, r, b) {
+  const d = srcDims(it), even = (x) => Math.max(0, Math.round(x / 2) * 2);
+  l = even(l); t = even(t); r = even(r); b = even(b);
+  // минимум 16 пикселей картинки
+  if (d.w - l - r < 16) { if (CROP.drag && /w/.test(CROP.drag.h)) l = d.w - r - 16; else r = d.w - l - 16; }
+  if (d.h - t - b < 16) { if (CROP.drag && /n/.test(CROP.drag.h)) t = d.h - b - 16; else b = d.h - t - 16; }
+  Object.assign(it.settings.crop, { l: clamp(l, 0, d.w - 16), t: clamp(t, 0, d.h - 16), r: clamp(r, 0, d.w - 16), b: clamp(b, 0, d.h - 16) });
+  cropLayout();
+}
+(function cropMouse() {
+  const L = $('cropLayer');
+  const toSrc = (e) => {
+    const it = cropItem(), rect = L.getBoundingClientRect(), d = srcDims(it);
+    return { x: clamp((e.clientX - rect.left) / rect.width, 0, 1) * d.w, y: clamp((e.clientY - rect.top) / rect.height, 0, 1) * d.h };
+  };
+  L.addEventListener('mousedown', (e) => {
+    const it = cropItem(); if (!it || !CROP.tool || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const p = toSrc(e), c = it.settings.crop, d = srcDims(it);
+    const hnd = e.target.dataset && e.target.dataset.h;
+    if (hnd) CROP.drag = { h: hnd, c0: Object.assign({}, c), p0: p };
+    else if (e.target.closest('#cropBox')) CROP.drag = { h: 'move', c0: Object.assign({}, c), p0: p };
+    else { CROP.drag = { h: 'new', p0: p }; cropSet(it, p.x, p.y, d.w - p.x - 16, d.h - p.y - 16); }
+  });
+  window.addEventListener('mousemove', (e) => {
+    const dr = CROP.drag; if (!dr) return;
+    const it = cropItem(); if (!it) { CROP.drag = null; return; }
+    const p = toSrc(e), d = srcDims(it);
+    if (dr.h === 'new') {
+      const x0 = Math.min(dr.p0.x, p.x), x1 = Math.max(dr.p0.x, p.x), y0 = Math.min(dr.p0.y, p.y), y1 = Math.max(dr.p0.y, p.y);
+      cropSet(it, x0, y0, d.w - x1, d.h - y1); return;
+    }
+    const c0 = dr.c0, dx = p.x - dr.p0.x, dy = p.y - dr.p0.y;
+    let { l, t, r, b } = c0;
+    if (dr.h === 'move') {
+      const mx = clamp(dx, -c0.l, c0.r), my = clamp(dy, -c0.t, c0.b);
+      l += mx; r -= mx; t += my; b -= my;
+    } else {
+      if (/w/.test(dr.h)) l = c0.l + dx;
+      if (/e/.test(dr.h)) r = c0.r - dx;
+      if (/n/.test(dr.h)) t = c0.t + dy;
+      if (/s/.test(dr.h)) b = c0.b - dy;
+      // Shift — сохранять пропорции исходного кадра
+      if (e.shiftKey && dr.h.length === 2) {
+        const ar = d.w / d.h, w = d.w - l - r, hh0 = w / ar;
+        if (/n/.test(dr.h)) t = d.h - b - hh0; else b = d.h - t - hh0;
+      }
+    }
+    cropSet(it, l, t, r, b);
+  });
+  window.addEventListener('mouseup', () => {
+    if (!CROP.drag) return;
+    CROP.drag = null;
+    const it = cropItem(); if (!it) return;
+    store.set('lastSettings', it.settings); renderSettings(); refreshItem(it);
+  });
+})();
+$('cropBtn').onclick = () => { CROP.tool = !CROP.tool; cropLayout(); renderSettings(); };
+window.addEventListener('resize', cropLayout);
 
 // ───────────────────────── видеовыход и NDI ─────────────────────────
 function out(type, data = {}) { if (S.out.open || S.ndi.on) api.outputCmd(Object.assign({ type }, data)); }
@@ -1183,7 +1288,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'b' || k === 'и') setB();
   else if (k === 'x' || k === 'ч') doCut();
   else if (k === 'f' || k === 'а') toggleBig();
-  else if (e.key === 'Escape') { if (S.big) toggleBig(false); }
+  else if (k === 'c' || k === 'с') $('cropBtn').hidden || $('cropBtn').click();
+  else if (e.key === 'Escape') { if (CROP.tool) { CROP.tool = false; cropLayout(); renderSettings(); } else if (S.big) toggleBig(false); }
   else if (e.key === 'F11') api.toggleFullscreen();
   else if (e.key === 'Delete' || e.key === 'Backspace') { const st = cur(); if (st && st.sel) removeItem(st.sel); }
   else if (S.mode === 'player' && e.key === 'Enter') { const p = S.player; playIndex(p.items.findIndex((x) => x.id === p.sel)); }
@@ -1286,7 +1392,7 @@ $('gearBtn').onclick = () => modal((box, close) => {
       h('button', { class: 'btn ghost', onclick: async () => { await api.setCfg({ ffmpegDir: '' }); CAPS = await api.recheck(); close(); renderSettings(); toast('Используется встроенный ffmpeg'); } }, 'Встроенный ffmpeg')),
     h('h2', { style: { marginTop: '14px' } }, 'Кодеки в этой сборке'), h('table', { class: 'codecs-tbl' }, rows),
     h('h2', { style: { marginTop: '14px' } }, 'Горячие клавиши'),
-    h('pre', {}, 'Пробел — пуск/пауза     ← → — кадр     Shift+← → — секунда\nI / O — начало / конец ролика\nA / B — метки куска     X — вырезать кусок A–B\nF или двойной клик — большой просмотр     Esc — обратно\nF11 — окно во весь экран     Delete — убрать файл из списка\nПлеер: Enter — пуск выбранного, N / P — следующий / предыдущий'),
+    h('pre', {}, 'C — обрезка кадра мышкой (вкл/выкл)\nПробел — пуск/пауза     ← → — кадр     Shift+← → — секунда\nI / O — начало / конец ролика\nA / B — метки куска     X — вырезать кусок A–B\nF или двойной клик — большой просмотр     Esc — обратно\nF11 — окно во весь экран     Delete — убрать файл из списка\nПлеер: Enter — пуск выбранного, N / P — следующий / предыдущий'),
     h('div', { style: { margin: '6px 0' } }, 'NDI: ', h('b', {}, CAPS.ndi ? 'доступен' : 'недоступен')),
     h('div', { class: 'dim', style: { marginTop: '8px' } }, `NAlley ${window.__ver || ''}`),
     h('div', { class: 'dim', style: { fontSize: '11px', marginTop: '4px' } }, 'NDI® is a registered trademark of Vizrt NDI AB — ndi.video'));

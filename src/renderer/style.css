@@ -235,3 +235,25 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #22363c; border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* обрезка кадра мышкой */
+.croptg { height: 24px; padding: 0 10px; font-size: 12px; }
+.croptg.on { background: var(--acc); color: var(--accText); border-color: var(--acc); font-weight: 600; }
+.crop-layer { position: absolute; z-index: 2; pointer-events: none; }
+.crop-shade { position: absolute; inset: 0; overflow: hidden; }
+.crop-hole { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .58); }
+.crop-layer.tool { pointer-events: auto; cursor: crosshair; }
+.crop-box { position: absolute; outline: 1px solid rgba(255,255,255,.55); }
+.crop-layer.tool .crop-box { outline: 1px solid #fff; cursor: move; }
+.crop-box i { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; background: #fff; border: 1px solid #0b0f11; border-radius: 2px; display: none; }
+.crop-layer.tool .crop-box i { display: block; pointer-events: auto; }
+.crop-box i[data-h="nw"] { left: 0; top: 0; cursor: nwse-resize; } .crop-box i[data-h="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.crop-box i[data-h="ne"] { left: 100%; top: 0; cursor: nesw-resize; } .crop-box i[data-h="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.crop-box i[data-h="se"] { left: 100%; top: 100%; cursor: nwse-resize; } .crop-box i[data-h="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.crop-box i[data-h="sw"] { left: 0; top: 100%; cursor: nesw-resize; } .crop-box i[data-h="w"] { left: 0; top: 50%; cursor: ew-resize; }
+.crop-box .g { position: absolute; display: none; background: rgba(255,255,255,.35); }
+.crop-layer.tool .crop-box .g { display: block; }
+.crop-box .g1, .crop-box .g2 { top: 0; bottom: 0; width: 1px; } .crop-box .g1 { left: 33.33%; } .crop-box .g2 { left: 66.66%; }
+.crop-box .g3, .crop-box .g4 { left: 0; right: 0; height: 1px; } .crop-box .g3 { top: 33.33%; } .crop-box .g4 { top: 66.66%; }
+.crop-size { position: absolute; left: 0; top: -24px; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,.8); color: #fff; font: 600 11.5px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.crop-box.low .crop-size { top: 6px; left: 6px; }

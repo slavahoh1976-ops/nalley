@@ -48,12 +48,21 @@
       <span id="vZoom" class="vzoom"></span>
       <div class="spacer"></div>
       <span id="vNote" class="vnote"></span>
+      <button class="tbtn croptg" id="cropBtn" title="Обрезка кадра мышкой, как в Photoshop: тяните углы и стороны рамки, двигайте её или нарисуйте новую на кадре">✂ Обрезка кадра</button>
       <button class="iconbtn sm" id="bigBtn" title="Большой просмотр (двойной клик по картинке, F)">⛶</button>
     </div>
     <div class="stage" id="stage">
       <div class="checker" id="checker"></div>
       <video id="vid" playsinline preload="auto"></video>
       <img id="img" alt="" hidden>
+      <div class="crop-layer" id="cropLayer" hidden>
+        <div class="crop-shade"><div class="crop-hole" id="cropHole"></div></div>
+        <div class="crop-box" id="cropBox">
+          <span class="crop-size" id="cropSize"></span>
+          <i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i><i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i>
+          <b class="g g1"></b><b class="g g2"></b><b class="g g3"></b><b class="g g4"></b>
+        </div>
+      </div>
       <div class="stage-empty" id="stageEmpty">
         <div class="drop-ico">⬇</div>
         <div>Перетащите сюда видео, картинки или папку</div>
