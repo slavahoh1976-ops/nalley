@@ -110,18 +110,26 @@ jobs:
           name: NAlley-Mac-Mojave-Intel
           path: dist/*.dmg
 
+  # Релиз: тег v<версия из package.json> создаётся здесь же, на GitHub
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac-apple-silicon, mac-mojave-intel]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "tag=v$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          overwrite_files: true
           files: out/*
-          name: NAlley ${{ github.ref_name }}
+          name: NAlley ${{ steps.ver.outputs.tag }}
           body: |
             | Компьютер | Файл |
             |---|---|
