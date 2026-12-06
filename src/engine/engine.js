@@ -162,7 +162,7 @@ const DEFAULT_SETTINGS = {
   codec: 'h264', variant: 'high', container: 'mp4',
   quality: 'high', crf: 18, bitrate: 20, speed: 'medium', hw: false, chunks: 'auto',
   size: { mode: 'source', preset: '1920x1080', w: 1920, h: 1080, percent: 50, fit: 'fit', scaler: 'lanczos', bg: 'black' },
-  crop: { l: 0, t: 0, r: 0, b: 0 },
+  crop: { l: 0, t: 0, r: 0, b: 0 }, cropFit: 'keep',
   rotate: 0, flipH: false, flipV: false,
   fps: 'source', playSpeed: 1, reverse: false,
   fadeIn: 0, fadeOut: 0,
@@ -402,7 +402,14 @@ function buildConvert(job, caps = {}) {
   let w = Math.max(2, sw - cl - cr), h = Math.max(2, sh - ct - cb);
   const rot = ((num(s.rotate, 0) % 360) + 360) % 360;
   if (rot === 90 || rot === 270) [w, h] = [h, w];
-  const size = planSize(w, h, s, codec, alpha);
+  // после обрезки: «Растянуть до исходного» — масштаб обратно до размера исходника (если размер не задан отдельно)
+  let sizeS = s;
+  if (s.cropFit === 'source' && (cl || ct || cr || cb) && (!s.size || s.size.mode === 'source')) {
+    let ow = sw, oh = sh;
+    if (rot === 90 || rot === 270) [ow, oh] = [oh, ow];
+    sizeS = Object.assign({}, s, { size: Object.assign({}, s.size, { mode: 'custom', w: ow, h: oh, fit: 'stretch' }) });
+  }
+  const size = planSize(w, h, sizeS, codec, alpha);
   if (size.aligned) warnings.push(`Размер подогнан до ${size.W}×${size.H} (кодеку нужна кратность ${codec.align}).`);
 
   const srcFps = num(info.fps, 25) || 25;

@@ -237,7 +237,7 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* обрезка кадра мышкой */
-.croptg { height: 24px; padding: 0 10px; font-size: 12px; }
+.croptg { height: 26px; width: 34px; padding: 0; font-size: 16px; line-height: 1; }
 .croptg.on { background: var(--acc); color: var(--accText); border-color: var(--acc); font-weight: 600; }
 .crop-layer { position: absolute; z-index: 2; pointer-events: none; }
 .crop-shade { position: absolute; inset: 0; overflow: hidden; }
@@ -257,3 +257,6 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .crop-box .g3, .crop-box .g4 { left: 0; right: 0; height: 1px; } .crop-box .g3 { top: 33.33%; } .crop-box .g4 { top: 66.66%; }
 .crop-size { position: absolute; left: 0; top: -24px; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,.8); color: #fff; font: 600 11.5px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .crop-box.low .crop-size { top: 6px; left: 6px; }
+.scissors { width: 34px; height: 30px; flex: none; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 17px; line-height: 1; cursor: pointer; }
+.scissors:hover { border-color: var(--acc2); }
+.scissors.on { background: var(--acc); border-color: var(--acc); color: var(--accText); box-shadow: 0 0 10px rgba(57,207,226,.45); }

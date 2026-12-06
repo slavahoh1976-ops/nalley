@@ -487,7 +487,7 @@ function codecSections(s, onChange, o) {
     }
     if (z.mode !== 'source') sz.push(field('Алгоритм масштабирования', sel(z.scaler, [{ v: 'lanczos', t: 'Lanczos — самый чёткий' }, { v: 'bicubic', t: 'Bicubic — мягкий' }, { v: 'bilinear', t: 'Bilinear — быстрый' }, { v: 'neighbor', t: 'Nearest — пиксели без размытия (LED)' }], (val) => { z.scaler = val; onChange(); })));
     const est = estimateSize(s, o.info);
-    if (est) sz.push(h('div', { class: 'summary' }, 'На выходе: ', h('b', {}, `${est.W} × ${est.H}`), est.note ? ' — ' + est.note : ''));
+    if (est) sz.push(h('div', { class: 'summary' }, 'На выходе: ', h('b', { id: 'sizeOut' }, `${est.W} × ${est.H}`), est.note ? ' — ' + est.note : ''));
     out.push(sec('size', 'Размер', ...sz));
   }
 
@@ -499,12 +499,17 @@ function codecSections(s, onChange, o) {
       field('Скорость', sel(String(s.playSpeed), [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => ({ v: String(x), t: x === 1 ? 'Обычная ×1' : '×' + x })), (val) => { s.playSpeed = Number(val); onChange(); }))));
     fr.push(field('Поворот', seg(s.rotate, [[0, '0°'], [90, '90° ↻'], [180, '180°'], [270, '90° ↺']], (val) => { s.rotate = val; onChange(); })));
     fr.push(h('div', { class: 'inline' }, ck('Отразить ⇋', s.flipH, (b) => { s.flipH = b; onChange(); }), ck('Отразить ⇵', s.flipV, (b) => { s.flipV = b; onChange(); }), ck('Реверс ⏪', s.reverse, (b) => { s.reverse = b; onChange(); }, 'Проиграть задом наперёд')));
-    fr.push(h('div', { class: 'inline', style: { marginTop: '8px', justifyContent: 'space-between' } },
-      h('label', { class: 'lbl', style: { margin: 0 } }, 'Обрезать кадр, пикселей (слева / сверху / справа / снизу)')));
-    fr.push(h('div', { class: 'inline', style: { margin: '2px 0 6px' } },
-      h('button', { class: 'btn sm' + (CROP.tool ? '' : ' ghost'), title: 'Рамка обрезки на кадре в превью — тяните мышкой (клавиша C)', onclick: () => { CROP.tool = !CROP.tool; cropLayout(); renderSettings(); } }, CROP.tool ? '✂ Мышкой на кадре: ВКЛ' : '✂ Мышкой на кадре: ВЫКЛ'),
-      (s.crop.l || s.crop.t || s.crop.r || s.crop.b) ? h('button', { class: 'btn sm ghost', onclick: () => { Object.assign(s.crop, { l: 0, t: 0, r: 0, b: 0 }); onChange(); } }, 'Сбросить') : null));
-    fr.push(h('div', { class: 'row4' }, ['l', 't', 'r', 'b'].map((k) => numIn(s.crop[k], (n) => { s.crop[k] = Math.max(0, Math.round(n)); onChange(); }, { min: 0, step: 2 }))));
+    const hasCrop = () => !!(s.crop.l || s.crop.t || s.crop.r || s.crop.b);
+    fr.push(h('div', { class: 'inline', style: { marginTop: '8px', gap: '8px' } },
+      h('button', { class: 'scissors' + (CROP.tool ? ' on' : ''), title: CROP.tool ? 'Обрезка мышкой на кадре: включена (C или Esc — выключить)' : 'Обрезка мышкой на кадре, как в Photoshop (C)', onclick: () => { CROP.tool = !CROP.tool; cropLayout(); renderSettings(); } }, '✂'),
+      h('label', { class: 'lbl', style: { margin: 0, flex: 1 } }, 'Обрезка кадра, px: слева · сверху · справа · снизу'),
+      hasCrop() ? h('button', { class: 'btn sm ghost', title: 'Убрать обрезку', onclick: () => { Object.assign(s.crop, { l: 0, t: 0, r: 0, b: 0 }); onChange(); } }, 'Сбросить') : null));
+    fr.push(h('div', { class: 'row4' }, ['l', 't', 'r', 'b'].map((k) => h('input', { type: 'number', value: s.crop[k], min: 0, step: 2,
+      oninput: (e) => { s.crop[k] = Math.max(0, Math.round(Number(e.target.value) || 0)); updCropCalc(); cropLayout(); },
+      onchange: () => onChange() }))));
+    fr.push(field('После обрезки', seg(s.cropFit || 'keep', [['keep', 'Новый размер'], ['source', 'Растянуть до исходного']], (v) => { s.cropFit = v; onChange(); })));
+    fr.push(h('div', { class: 'summary', id: 'cropCalc' }));
+    setTimeout(updCropCalc, 0);
     fr.push(h('div', { class: 'row2', style: { marginTop: '10px' } },
       field('Появление из чёрного, с', numIn(s.fadeIn, (n) => { s.fadeIn = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 })),
       field('Уход в чёрный, с', numIn(s.fadeOut, (n) => { s.fadeOut = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 }))));
@@ -535,6 +540,28 @@ function codecSections(s, onChange, o) {
   }
   return out;
 }
+function updCropCalc() {
+  const box = document.getElementById('cropCalc');
+  const it = S.mode === 'convert' ? S.convert.items.find((x) => x.id === S.convert.sel) : null;
+  if (!box || !it || !it.info || !it.info.width) { if (box) box.textContent = ''; return; }
+  const s = it.settings, c = s.crop;
+  let sw = it.info.width, sh = it.info.height;
+  if (Math.abs(it.info.rotation || 0) % 180 === 90) [sw, sh] = [sh, sw];
+  const cw = Math.max(0, sw - c.l - c.r), ch = Math.max(0, sh - c.t - c.b);
+  const est = estimateSize(s, it.info);
+  const parts = [h('span', {}, 'Исходник ', h('b', {}, `${sw} × ${sh}`))];
+  if (c.l || c.t || c.r || c.b) parts.push(' → после обрезки ', h('b', {}, `${cw} × ${ch}`));
+  if (est) parts.push(' → на выходе ', h('b', {}, `${est.W} × ${est.H}`));
+  const notes = [];
+  if (cw < 16 || ch < 16) notes.push('обрезано слишком много');
+  if ((c.l || c.t || c.r || c.b) && s.cropFit === 'source') {
+    if (s.size.mode !== 'source') notes.push('размер задан в разделе «Размер» — растягивание до исходного не применяется');
+    else if (cw && ch && Math.abs(cw / ch - sw / sh) > 0.01) notes.push('пропорции картинки изменятся (растяжение)');
+  }
+  box.replaceChildren(...parts, notes.length ? h('div', { class: 'warn', style: { color: 'var(--amber)', marginTop: '4px' } }, notes.join('; ')) : '');
+  const outEl = document.getElementById('sizeOut');
+  if (outEl && est) outEl.textContent = `${est.W} × ${est.H}`;
+}
 function estimateSize(s, info) {
   if (!info || !info.width) return null;
   let w = info.width, hh = info.height;
@@ -542,7 +569,12 @@ function estimateSize(s, info) {
   w -= (s.crop.l || 0) + (s.crop.r || 0); hh -= (s.crop.t || 0) + (s.crop.b || 0);
   if (s.rotate === 90 || s.rotate === 270) [w, hh] = [hh, w];
   const z = s.size; let W = w, H = hh;
-  if (z.mode === 'percent') { W = Math.round(w * z.percent / 100); H = Math.round(hh * z.percent / 100); }
+  const cropped = s.crop.l || s.crop.t || s.crop.r || s.crop.b;
+  if (s.cropFit === 'source' && cropped && z.mode === 'source') {
+    W = info.width; H = info.height;
+    if (Math.abs(info.rotation || 0) % 180 === 90) [W, H] = [H, W];
+    if (s.rotate === 90 || s.rotate === 270) [W, H] = [H, W];
+  } else if (z.mode === 'percent') { W = Math.round(w * z.percent / 100); H = Math.round(hh * z.percent / 100); }
   else if (z.mode === 'preset') [W, H] = z.preset.split('x').map(Number);
   else if (z.mode === 'custom') { W = z.w || Math.round(z.h * w / hh); H = z.h || Math.round(z.w * hh / w); }
   const m = codecById(s.codec).align || 1;
@@ -889,6 +921,9 @@ function cropLayout() {
   Object.assign(box.style, { left: c.l * kx + 'px', top: c.t * ky + 'px', width: bw * kx + 'px', height: bh * ky + 'px' });
   Object.assign($('cropHole').style, { left: box.style.left, top: box.style.top, width: box.style.width, height: box.style.height });
   box.classList.toggle('low', c.t * ky < 26);
+  updCropCalc();
+  const inp = document.querySelectorAll('#settingsBody .row4 input');
+  if (CROP.drag && inp.length === 4) ['l', 't', 'r', 'b'].forEach((k, i) => { inp[i].value = c[k]; });
   $('cropSize').textContent = `${bw} × ${bh}` + (any ? `  ·  слева ${c.l}, сверху ${c.t}` : '  ·  тяните углы или нарисуйте рамку');
 }
 function cropSet(it, l, t, r, b) {
