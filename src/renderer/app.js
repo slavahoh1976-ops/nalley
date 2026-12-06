@@ -502,11 +502,16 @@ function codecSections(s, onChange, o) {
     const hasCrop = () => !!(s.crop.l || s.crop.t || s.crop.r || s.crop.b);
     fr.push(h('div', { class: 'inline', style: { marginTop: '8px', gap: '8px' } },
       h('button', { class: 'scissors' + (CROP.tool ? ' on' : ''), title: CROP.tool ? 'Обрезка мышкой на кадре: включена (C или Esc — выключить)' : 'Обрезка мышкой на кадре, как в Photoshop (C)', onclick: () => { CROP.tool = !CROP.tool; cropLayout(); renderSettings(); } }, '✂'),
-      h('label', { class: 'lbl', style: { margin: 0, flex: 1 } }, 'Обрезка кадра, px: слева · сверху · справа · снизу'),
+      h('label', { class: 'lbl', style: { margin: 0, flex: 1 } }, 'Обрезка кадра, px'),
       hasCrop() ? h('button', { class: 'btn sm ghost', title: 'Убрать обрезку', onclick: () => { Object.assign(s.crop, { l: 0, t: 0, r: 0, b: 0 }); onChange(); } }, 'Сбросить') : null));
-    fr.push(h('div', { class: 'row4' }, ['l', 't', 'r', 'b'].map((k) => h('input', { type: 'number', value: s.crop[k], min: 0, step: 2,
-      oninput: (e) => { s.crop[k] = Math.max(0, Math.round(Number(e.target.value) || 0)); updCropCalc(); cropLayout(); },
-      onchange: () => onChange() }))));
+    const cin = (k, label) => h('label', { class: 'cx-f cx-' + k }, h('span', {}, label),
+      h('input', { type: 'number', value: s.crop[k], min: 0, step: 2, 'data-k': k,
+        oninput: (e) => { s.crop[k] = Math.max(0, Math.round(Number(e.target.value) || 0)); updCropCalc(); cropLayout(); },
+        onchange: () => onChange() }));
+    fr.push(h('div', { class: 'cross' },
+      cin('t', 'Сверху'), cin('l', 'Слева'),
+      h('div', { class: 'cx-frame', id: 'cxFrame' }, h('div', { class: 'cx-in', id: 'cxIn' }, h('b', { id: 'cxSize' }))),
+      cin('r', 'Справа'), cin('b', 'Снизу')));
     fr.push(field('После обрезки', seg(s.cropFit || 'keep', [['keep', 'Новый размер'], ['source', 'Растянуть до исходного']], (v) => { s.cropFit = v; onChange(); })));
     fr.push(h('div', { class: 'summary', id: 'cropCalc' }));
     setTimeout(updCropCalc, 0);
@@ -557,6 +562,14 @@ function updCropCalc() {
   if ((c.l || c.t || c.r || c.b) && s.cropFit === 'source') {
     if (s.size.mode !== 'source') notes.push('размер задан в разделе «Размер» — растягивание до исходного не применяется');
     else if (cw && ch && Math.abs(cw / ch - sw / sh) > 0.01) notes.push('пропорции картинки изменятся (растяжение)');
+  }
+  const fr = document.getElementById('cxFrame'), inn = document.getElementById('cxIn');
+  if (fr && inn) {
+    const FW = 120, FH = Math.round(FW * sh / sw);
+    fr.style.width = FW + 'px'; fr.style.height = Math.min(90, FH) + 'px';
+    const kx = 100 / sw, ky = 100 / sh;
+    Object.assign(inn.style, { left: c.l * kx + '%', top: c.t * ky + '%', right: c.r * kx + '%', bottom: c.b * ky + '%' });
+    document.getElementById('cxSize').textContent = `${cw}×${ch}`;
   }
   box.replaceChildren(...parts, notes.length ? h('div', { class: 'warn', style: { color: 'var(--amber)', marginTop: '4px' } }, notes.join('; ')) : '');
   const outEl = document.getElementById('sizeOut');
@@ -922,8 +935,7 @@ function cropLayout() {
   Object.assign($('cropHole').style, { left: box.style.left, top: box.style.top, width: box.style.width, height: box.style.height });
   box.classList.toggle('low', c.t * ky < 26);
   updCropCalc();
-  const inp = document.querySelectorAll('#settingsBody .row4 input');
-  if (CROP.drag && inp.length === 4) ['l', 't', 'r', 'b'].forEach((k, i) => { inp[i].value = c[k]; });
+  if (CROP.drag) document.querySelectorAll('#settingsBody input[data-k]').forEach((el) => { el.value = c[el.dataset.k]; });
   $('cropSize').textContent = `${bw} × ${bh}` + (any ? `  ·  слева ${c.l}, сверху ${c.t}` : '  ·  тяните углы или нарисуйте рамку');
 }
 function cropSet(it, l, t, r, b) {

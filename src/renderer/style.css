@@ -260,3 +260,12 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .scissors { width: 34px; height: 30px; flex: none; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 17px; line-height: 1; cursor: pointer; }
 .scissors:hover { border-color: var(--acc2); }
 .scissors.on { background: var(--acc); border-color: var(--acc); color: var(--accText); box-shadow: 0 0 10px rgba(57,207,226,.45); }
+/* обрезка кадра крестом: сверху / слева · кадр · справа / снизу */
+.cross { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-areas: ". t ." "l f r" ". b ."; gap: 6px 10px; align-items: center; justify-items: center; margin: 8px 0 10px; }
+.cx-f { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 92px; }
+.cx-f span { font-size: 11px; color: var(--dim); }
+.cx-f input { text-align: center; height: 28px; }
+.cx-t { grid-area: t; } .cx-l { grid-area: l; justify-self: end; } .cx-r { grid-area: r; justify-self: start; } .cx-b { grid-area: b; }
+.cx-frame { grid-area: f; position: relative; width: 120px; height: 68px; background: repeating-linear-gradient(45deg, #2a1418 0 5px, #1a0d10 5px 10px); border: 1px solid #4a2a30; border-radius: 3px; overflow: hidden; }
+.cx-in { position: absolute; background: linear-gradient(135deg, #1f7380, #17545d); outline: 1px solid var(--acc); display: flex; align-items: center; justify-content: center; }
+.cx-in b { font-size: 11px; color: #e9fbfd; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 1px 2px #000; }
