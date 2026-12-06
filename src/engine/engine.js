@@ -164,7 +164,7 @@ const DEFAULT_SETTINGS = {
   size: { mode: 'source', preset: '1920x1080', w: 1920, h: 1080, percent: 50, fit: 'fit', scaler: 'lanczos', bg: 'black' },
   crop: { l: 0, t: 0, r: 0, b: 0 }, cropFit: 'keep',
   rotate: 0, flipH: false, flipV: false,
-  fps: 'source', playSpeed: 1, reverse: false,
+  fps: 'source', fpsMode: 'drop', playSpeed: 1, reverse: false,
   fadeIn: 0, fadeOut: 0,
   audio: { enabled: true, sampleRate: 'source', bitDepth: 16, channels: 'source', bitrate: 256, volume: 0, fadeIn: 0, fadeOut: 0 },
   output: { folder: 'source', name: '' },
@@ -414,7 +414,12 @@ function buildConvert(job, caps = {}) {
 
   const srcFps = num(info.fps, 25) || 25;
   const outFps = s.fps === 'source' || !s.fps ? srcFps : num(s.fps, srcFps);
-  const playSpeed = clamp(num(s.playSpeed, 1), 0.1, 16);
+  const fpsChange = s.fps !== 'source' && !!s.fps && Math.abs(outFps - srcFps) > 0.001;
+  // Способ смены частоты: drop — дублировать/пропускать кадры; blend — смешивание соседних кадров;
+  // mci — интерполяция движения (новые промежуточные кадры); conform — все кадры сохраняются, меняется скорость
+  const fpsMode = fpsChange ? (s.fpsMode || 'drop') : 'drop';
+  const conform = fpsMode === 'conform' ? outFps / srcFps : 1;
+  const playSpeed = clamp(num(s.playSpeed, 1) * conform, 0.1, 64);
   const hasAudio = !!info.hasAudio && s.audio && s.audio.enabled !== false && codec.audio;
 
   // ── вход: быстрый переход к первому оставляемому куску
@@ -454,7 +459,11 @@ function buildConvert(job, caps = {}) {
   if (s.flipV) vf.push('vflip');
   if (s.reverse) { vf.push('reverse'); warnings.push('Реверс держит всё видео в памяти — для длинных роликов нужен большой объём ОЗУ.'); }
   if (Math.abs(playSpeed - 1) > 1e-6) vf.push(`setpts=PTS/${playSpeed}`);
-  if (s.fps !== 'source' && s.fps) vf.push(`fps=${outFps}`);
+  if (fpsChange) {
+    if (fpsMode === 'mci') { vf.push(`minterpolate=fps=${outFps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`); warnings.push('Интерполяция движения считает каждый новый кадр — это в разы дольше обычной конвертации.'); }
+    else if (fpsMode === 'blend') vf.push(`framerate=fps=${outFps}`);
+    else vf.push(`fps=${outFps}`);
+  }
   if (alpha) vf.push('format=rgba');
   vf.push(...size.filters);
   const fi = num(s.fadeIn), fo = num(s.fadeOut);

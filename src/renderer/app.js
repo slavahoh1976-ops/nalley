@@ -497,6 +497,21 @@ function codecSections(s, onChange, o) {
     fr.push(h('div', { class: 'row2' },
       field('Частота кадров', sel(String(s.fps), CAT.FPS_LIST.map((f) => ({ v: String(f), t: f === 'source' ? 'Как в исходнике' : f + ' к/с' })), (val) => { s.fps = val === 'source' ? 'source' : Number(val); onChange(); })),
       field('Скорость', sel(String(s.playSpeed), [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => ({ v: String(x), t: x === 1 ? 'Обычная ×1' : '×' + x })), (val) => { s.playSpeed = Number(val); onChange(); }))));
+    if (s.fps !== 'source') {
+      const src = o.info && o.info.fps ? +(+o.info.fps).toFixed(3) : null;
+      const hints = {
+        drop: 'Кадры повторяются или выбрасываются. Быстро, но движение плавнее не станет.',
+        blend: 'Соседние кадры плавно смешиваются — мягче, чем повтор, почти так же быстро.',
+        mci: 'Полный перерендер: программа рассчитывает движение и рисует новые промежуточные кадры (как Twixtor / «Оптический поток»). Плавно, но в разы дольше.',
+        conform: `Все кадры остаются, меняется скорость: ${src || 'исходные'} → ${s.fps} к/с${src ? ` — ролик станет ${s.fps > src ? 'короче' : 'длиннее'} в ${(Math.max(s.fps, src) / Math.min(s.fps, src)).toFixed(3)} раза` : ''}, звук подстроится. Для кино: 25 ↔ 24.`,
+      };
+      fr.push(field('Как менять частоту кадров', sel(s.fpsMode || 'drop', [
+        { v: 'drop', t: 'Повтор / пропуск кадров (быстро)' },
+        { v: 'blend', t: 'Смешивание кадров' },
+        { v: 'mci', t: 'Интерполяция движения — новые кадры' },
+        { v: 'conform', t: 'Конформ — все кадры, меняется скорость' },
+      ], (val) => { s.fpsMode = val; onChange(); }), hints[s.fpsMode || 'drop']));
+    }
     fr.push(field('Поворот', seg(s.rotate, [[0, '0°'], [90, '90° ↻'], [180, '180°'], [270, '90° ↺']], (val) => { s.rotate = val; onChange(); })));
     fr.push(h('div', { class: 'inline' }, ck('Отразить ⇋', s.flipH, (b) => { s.flipH = b; onChange(); }), ck('Отразить ⇵', s.flipV, (b) => { s.flipV = b; onChange(); }), ck('Реверс ⏪', s.reverse, (b) => { s.reverse = b; onChange(); }, 'Проиграть задом наперёд')));
     const hasCrop = () => !!(s.crop.l || s.crop.t || s.crop.r || s.crop.b);
