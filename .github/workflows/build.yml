@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # страница скачивания и README сборку не запускают
+    paths: ['src/**', 'build/**', 'package.json', '.github/workflows/**']
   workflow_dispatch:
 
 env:
@@ -126,6 +128,16 @@ jobs:
         run: echo "tag=v$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
+      - name: Общий архив (все версии + исходники)
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          P="pack/NAlley-$VER"
+          mkdir -p "$P/Windows" "$P/Mac"
+          cp out/*-Windows-* "$P/Windows/"
+          cp out/*.dmg "$P/Mac/"
+          git archive --format=zip -o "$P/NAlley-sources-$VER.zip" HEAD
+          (cd pack && zip -r -q -0 "../out/NAlley-$VER-all.zip" "NAlley-$VER")
+          ls -la out
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
@@ -142,4 +154,7 @@ jobs:
             | Mac M1 / M2 / M3 / M4 | `NAlley-…-Mac-AppleSilicon.dmg` |
             | Mac Intel, macOS 10.14 Mojave и новее | `NAlley-…-Mac-Mojave-Intel.dmg` |
 
-            На Mac при первом запуске: правый клик по NAlley → «Открыть» → «Открыть».
+            | Всё вместе + исходники | `NAlley-…-all.zip` |
+
+            Страница скачивания: https://slavahoh1976-ops.github.io/nalley/download/
+            На Mac при первом запуске: правый клик по NAlley → «Открыть» → «Открыть». Программа сама проверяет обновления.
