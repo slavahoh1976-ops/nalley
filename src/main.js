@@ -642,11 +642,7 @@ async function selftest(dir) {
     ipcMain.on('selftest:reply', h);
     win.webContents.send('selftest:run', { id, fn, args });
   });
-  const consoleErrs = [];
-  win.webContents.on('console-message', (...a) => {
-    const ev = a[0] || {}, level = typeof a[1] === 'number' ? a[1] : ev.level, msg = typeof a[2] === 'string' ? a[2] : ev.message;
-    if ((level === 3 || level === 'error') && !/api\.github\.com|ERR_|Content Security Policy/.test(String(msg))) consoleErrs.push(String(msg).slice(0, 200));
-  });
+  const consoleErrs = global.__stErrs || [];
   try {
     // 1. ffmpeg и кодеки
     const c = await detectCaps();
@@ -657,7 +653,13 @@ async function selftest(dir) {
     add('NDI модуль', c.ndi, c.ndi ? 'загружен' : c.ndiError, false);
     // 2. интерфейс загрузился, все вкладки открываются без ошибок
     let stt = null;
-    for (let i = 0; i < 100; i++) { try { stt = await ui('state'); if (stt.cat) break; } catch { /* ещё грузится */ } await wait(200); }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 40000) { try { stt = await Promise.race([ui('state'), wait(3000).then(() => { throw new Error('нет ответа'); })]); if (stt.cat) break; } catch { /* ещё грузится */ } await wait(300); }
+    if (!stt) {
+      let title = ''; try { title = await win.webContents.executeJavaScript('document.title + " | api:" + (typeof window.api) + " | CAT:" + (typeof CAT) + " | errs:" + JSON.stringify(window.__errs || null)', true); } catch (e) { title = 'executeJavaScript: ' + e.message; }
+      add('интерфейс отвечает', false, `${win.webContents.getURL()} | ${title} | консоль: ${consoleErrs.join(' || ') || 'пусто'}`);
+      throw new Error('интерфейс не запустился — дальше проверять нечего');
+    }
     add('интерфейс загрузился', stt && stt.cat && stt.tabs.length === 5, stt ? stt.tabs.join(', ') + (stt.errs.length ? ' | ошибки: ' + stt.errs.join(' | ') : '') : 'нет ответа; консоль: ' + consoleErrs.join(' | '));
     try { await ui('modes'); add('все вкладки открываются', true); } catch (e) { add('все вкладки открываются', false, e.message); }
     // 3. тестовый ролик
@@ -743,7 +745,19 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => { if (cfg.maximized !== false) win.maximize(); win.show(); });
-  if (process.env.NALLEY_SELFTEST) win.webContents.once('did-finish-load', () => setTimeout(() => selftest(process.env.NALLEY_SELFTEST), 1500));
+  if (process.env.NALLEY_SELFTEST) {
+    // ошибки интерфейса — с самого начала загрузки
+    const E2 = global.__stErrs = [];
+    win.webContents.on('console-message', (...a) => {
+      const ev = a[0] || {}, level = typeof a[1] === 'number' ? a[1] : ev.level, msg = typeof a[2] === 'string' ? a[2] : ev.message;
+      const src = typeof a[4] === 'string' ? a[4] : ev.sourceId, line = typeof a[3] === 'number' ? a[3] : ev.lineNumber;
+      if ((level === 3 || level === 'error' || level === 2 || level === 'warning') && !/api\.github\.com/.test(String(msg))) E2.push(`${String(msg).slice(0, 220)} @${String(src || '').split(/[\\/]/).pop()}:${line}`);
+    });
+    win.webContents.on('preload-error', (_e, p, err) => E2.push('preload: ' + (err && err.message)));
+    win.webContents.on('did-fail-load', (_e, code, desc, url) => E2.push(`загрузка: ${code} ${desc} ${url}`));
+    win.webContents.on('render-process-gone', (_e, d) => E2.push('интерфейс упал: ' + JSON.stringify(d)));
+    win.webContents.once('did-finish-load', () => setTimeout(() => selftest(process.env.NALLEY_SELFTEST), 1500));
+  }
   win.on('close', (e) => {
     const busy = !process.env.NALLEY_SELFTEST && [...jobs.values()].some((j) => j.proc && !j.canceled);
     if (busy) {

@@ -24,6 +24,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
       - name: ffmpeg (gyan.dev full — HAP, DXV, ProRes, x264, x265)
         shell: pwsh
         run: |
@@ -41,7 +43,7 @@ jobs:
           if node -e "require('@stagetimerio/grandiose')" 2>/dev/null; then echo "NDI-модуль установлен"; else
             npm install @stagetimerio/grandiose@^0.2.0 --no-save --foreground-scripts > ndi-install.log 2>&1 || true
             if node -e "require('@stagetimerio/grandiose')" 2>ndi-req.log; then echo "NDI установлен со второй попытки"; else
-              MSG=$( (tail -30 ndi-install.log; cat ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+              MSG=$( (grep -iE -B2 -A6 "gyp ERR|error C[0-9]|error MSB|ModuleNotFound|distutils|EBADENGINE|fatal|404|ENOENT|ECONN" ndi-install.log | head -60; tail -8 ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
               echo "::warning title=NDI не установился (${{ runner.os }})::$MSG"
             fi
           fi
@@ -89,7 +91,7 @@ jobs:
           if node -e "require('@stagetimerio/grandiose')" 2>/dev/null; then echo "NDI-модуль установлен"; else
             npm install @stagetimerio/grandiose@^0.2.0 --no-save --foreground-scripts > ndi-install.log 2>&1 || true
             if node -e "require('@stagetimerio/grandiose')" 2>ndi-req.log; then echo "NDI установлен со второй попытки"; else
-              MSG=$( (tail -30 ndi-install.log; cat ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+              MSG=$( (grep -iE -B2 -A6 "gyp ERR|error C[0-9]|error MSB|ModuleNotFound|distutils|EBADENGINE|fatal|404|ENOENT|ECONN" ndi-install.log | head -60; tail -8 ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
               echo "::warning title=NDI не установился (${{ runner.os }})::$MSG"
             fi
           fi
@@ -123,7 +125,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 18 }
+        with: { node-version: 20 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
       - name: ffmpeg (evermeet.cx — Intel, macOS 10.13+, с HAP)
         run: |
           mkdir -p vendor/ffmpeg/mac
@@ -148,7 +152,7 @@ jobs:
           if node -e "require('@stagetimerio/grandiose')" 2>/dev/null; then echo "NDI-модуль установлен"; else
             npm install @stagetimerio/grandiose@^0.2.0 --no-save --foreground-scripts > ndi-install.log 2>&1 || true
             if node -e "require('@stagetimerio/grandiose')" 2>ndi-req.log; then echo "NDI установлен со второй попытки"; else
-              MSG=$( (tail -30 ndi-install.log; cat ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+              MSG=$( (grep -iE -B2 -A6 "gyp ERR|error C[0-9]|error MSB|ModuleNotFound|distutils|EBADENGINE|fatal|404|ENOENT|ECONN" ndi-install.log | head -60; tail -8 ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
               echo "::warning title=NDI не установился (${{ runner.os }})::$MSG"
             fi
           fi
