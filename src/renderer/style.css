@@ -288,3 +288,5 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .exact-g { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; background: #0c1618; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
 .exact-t { grid-column: 1 / -1; font-size: 11px; color: var(--acc); }
 .exact .cx-f { width: auto; }
+.crop-block { transition: opacity .15s; }
+.crop-block.off { opacity: .35; pointer-events: none; filter: grayscale(1); }

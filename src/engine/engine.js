@@ -162,7 +162,7 @@ const DEFAULT_SETTINGS = {
   codec: 'h264', variant: 'high', container: 'mp4',
   quality: 'high', crf: 18, bitrate: 20, speed: 'medium', hw: false, chunks: 'auto',
   size: { mode: 'source', preset: '1920x1080', w: 1920, h: 1080, percent: 50, fit: 'fit', scaler: 'lanczos', bg: 'black' },
-  crop: { l: 0, t: 0, r: 0, b: 0 }, cropFit: 'keep',
+  crop: { l: 0, t: 0, r: 0, b: 0 }, cropOn: false, cropFit: 'keep',
   rotate: 0, flipH: false, flipV: false,
   fps: 'source', fpsMode: 'drop', playSpeed: 1, speedMode: 'auto', speedAudio: 'tempo', reverse: false,
   fadeIn: 0, fadeOut: 0,
@@ -397,7 +397,8 @@ function buildConvert(job, caps = {}) {
   // исходный размер с учётом поворота из метаданных телефона
   let sw = num(info.width, 1920), sh = num(info.height, 1080);
   if (Math.abs(num(info.rotation, 0)) % 180 === 90) [sw, sh] = [sh, sw];
-  const c = s.crop || {};
+  // обрезка применяется только когда включена (ножницы); числа при выключенной запоминаются
+  const c = s.cropOn ? (s.crop || {}) : {};
   const cl = num(c.l), ct = num(c.t), cr = num(c.r), cb = num(c.b);
   let w = Math.max(2, sw - cl - cr), h = Math.max(2, sh - ct - cb);
   const rot = ((num(s.rotate, 0) % 360) + 360) % 360;

@@ -542,19 +542,21 @@ function codecSections(s, onChange, o) {
     fr.push(h('div', { class: 'inline' }, ck('Отразить ⇋', s.flipH, (b) => { s.flipH = b; onChange(); }), ck('Отразить ⇵', s.flipV, (b) => { s.flipV = b; onChange(); }), ck('Реверс ⏪', s.reverse, (b) => { s.reverse = b; onChange(); }, 'Проиграть задом наперёд')));
     const hasCrop = () => !!(s.crop.l || s.crop.t || s.crop.r || s.crop.b);
     fr.push(h('div', { class: 'inline', style: { marginTop: '8px', gap: '8px' } },
-      h('button', { class: 'scissors' + (CROP.tool ? ' on' : ''), title: CROP.tool ? 'Обрезка мышкой на кадре: включена (C или Esc — выключить)' : 'Обрезка мышкой на кадре, как в Photoshop (C)', onclick: () => { CROP.tool = !CROP.tool; cropLayout(); renderSettings(); } }, '✂'),
+      h('button', { class: 'scissors' + (s.cropOn ? ' on' : ''), title: s.cropOn ? 'Обрезка включена — нажмите, чтобы выключить (C)' : 'Включить обрезку кадра: числами или мышкой рамкой на кадре (C)', onclick: () => toggleCrop() }, '✂'),
       h('label', { class: 'lbl', style: { margin: 0, flex: 1 } }, 'Обрезка кадра, px'),
-      hasCrop() ? h('button', { class: 'btn sm ghost', title: 'Убрать обрезку', onclick: () => { Object.assign(s.crop, { l: 0, t: 0, r: 0, b: 0 }); onChange(); } }, 'Сбросить') : null));
+      s.cropOn && hasCrop() ? h('button', { class: 'btn sm ghost', title: 'Убрать обрезку', onclick: () => { Object.assign(s.crop, { l: 0, t: 0, r: 0, b: 0 }); onChange(); } }, 'Сбросить') : null));
     const cin = (k, label) => h('label', { class: 'cx-f cx-' + k }, h('span', {}, label),
-      h('input', { type: 'number', value: s.crop[k], min: 0, step: 2, 'data-k': k,
+      h('input', { type: 'number', value: s.crop[k], min: 0, step: 2, 'data-k': k, disabled: !s.cropOn,
         oninput: (e) => { s.crop[k] = Math.max(0, Math.round(Number(e.target.value) || 0)); updCropCalc(); cropLayout(); },
         onchange: () => onChange() }));
-    fr.push(h('div', { class: 'cross' },
+    const cropBlk = h('div', { class: 'crop-block' + (s.cropOn ? '' : ' off'), title: s.cropOn ? null : 'Обрезка выключена — нажмите ✂, чтобы включить' });
+    fr.push(cropBlk);
+    cropBlk.append(h('div', { class: 'cross' },
       cin('t', 'Сверху'), cin('l', 'Слева'),
       h('div', { class: 'cx-frame', id: 'cxFrame' }, h('div', { class: 'cx-in', id: 'cxIn' }, h('b', { id: 'cxSize' }))),
       cin('r', 'Справа'), cin('b', 'Снизу')));
-    fr.push(field('После обрезки', seg(s.cropFit || 'keep', [['keep', 'Новый размер'], ['source', 'Растянуть до исходного']], (v) => { s.cropFit = v; onChange(); })));
-    fr.push(h('div', { class: 'summary', id: 'cropCalc' }));
+    cropBlk.append(field('После обрезки', seg(s.cropFit || 'keep', [['keep', 'Новый размер'], ['source', 'Растянуть до исходного']], (v) => { s.cropFit = v; onChange(); })));
+    cropBlk.append(h('div', { class: 'summary', id: 'cropCalc' }));
     setTimeout(updCropCalc, 0);
     fr.push(h('div', { class: 'row2', style: { marginTop: '10px' } },
       field('Появление из чёрного, с', numIn(s.fadeIn, (n) => { s.fadeIn = Math.max(0, n); onChange(); }, { min: 0, step: 0.25 })),
@@ -590,7 +592,7 @@ function updCropCalc() {
   const box = document.getElementById('cropCalc');
   const it = S.mode === 'convert' ? S.convert.items.find((x) => x.id === S.convert.sel) : null;
   if (!box || !it || !it.info || !it.info.width) { if (box) box.textContent = ''; return; }
-  const s = it.settings, c = s.crop;
+  const s = it.settings, c = s.cropOn ? s.crop : { l: 0, t: 0, r: 0, b: 0 };
   let sw = it.info.width, sh = it.info.height;
   if (Math.abs(it.info.rotation || 0) % 180 === 90) [sw, sh] = [sh, sw];
   const cw = Math.max(0, sw - c.l - c.r), ch = Math.max(0, sh - c.t - c.b);
@@ -620,10 +622,11 @@ function estimateSize(s, info) {
   if (!info || !info.width) return null;
   let w = info.width, hh = info.height;
   if (Math.abs(info.rotation || 0) % 180 === 90) [w, hh] = [hh, w];
-  w -= (s.crop.l || 0) + (s.crop.r || 0); hh -= (s.crop.t || 0) + (s.crop.b || 0);
+  const cc = s.cropOn ? s.crop : { l: 0, t: 0, r: 0, b: 0 };
+  w -= (cc.l || 0) + (cc.r || 0); hh -= (cc.t || 0) + (cc.b || 0);
   if (s.rotate === 90 || s.rotate === 270) [w, hh] = [hh, w];
   const z = s.size; let W = w, H = hh;
-  const cropped = s.crop.l || s.crop.t || s.crop.r || s.crop.b;
+  const cropped = cc.l || cc.t || cc.r || cc.b;
   if (s.cropFit === 'source' && cropped && z.mode === 'source') {
     W = info.width; H = info.height;
     if (Math.abs(info.rotation || 0) % 180 === 90) [W, H] = [H, W];
@@ -941,7 +944,14 @@ window.addEventListener('resize', () => V.refreshImage());
 // ───────────────────────── обрезка кадра мышкой (как в Photoshop) ─────────────────────────
 // Рамка в пикселях исходника. Включается кнопкой «✂ Обрезка кадра» (по умолчанию выключено);
 // если обрезка задана — лишнее затемняется на кадре всегда.
-const CROP = { tool: false, drag: null };
+const CROP = { drag: null };
+const cropOnNow = () => { const it = cropItem(); return !!(it && it.settings.cropOn); };
+function toggleCrop(v) {
+  const it = S.mode === 'convert' ? S.convert.items.find((x) => x.id === S.convert.sel) : null;
+  if (!it) return;
+  it.settings.cropOn = v == null ? !it.settings.cropOn : v;
+  store.set('lastSettings', it.settings); cropLayout(); renderSettings(); refreshItem(it);
+}
 function cropItem() { return S.mode === 'convert' && V.kind === 'video' && V.item && V.item.settings ? V.item : null; }
 function srcDims(it) {
   let w = it.info.width || vid.videoWidth, hh = it.info.height || vid.videoHeight;
@@ -960,14 +970,14 @@ function contentRect() {
 function cropLayout() {
   const it = cropItem();
   $('cropBtn').hidden = !it;
-  $('cropBtn').classList.toggle('on', CROP.tool && !!it);
+  $('cropBtn').classList.toggle('on', !!it && !!it.settings.cropOn);
   const L = $('cropLayer');
   if (!it) { L.hidden = true; return; }
   const c = it.settings.crop, rect = contentRect();
   const any = c.l || c.t || c.r || c.b;
-  if (!rect || (!any && !CROP.tool)) { L.hidden = true; return; }
+  if (!rect || !it.settings.cropOn) { L.hidden = true; return; }
   L.hidden = false;
-  L.classList.toggle('tool', CROP.tool);
+  L.classList.toggle('tool', true);
   Object.assign(L.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
   const d = srcDims(it), kx = rect.w / d.w, ky = rect.h / d.h;
   const box = $('cropBox');
@@ -995,7 +1005,7 @@ function cropSet(it, l, t, r, b) {
     return { x: clamp((e.clientX - rect.left) / rect.width, 0, 1) * d.w, y: clamp((e.clientY - rect.top) / rect.height, 0, 1) * d.h };
   };
   L.addEventListener('mousedown', (e) => {
-    const it = cropItem(); if (!it || !CROP.tool || e.button !== 0) return;
+    const it = cropItem(); if (!it || !it.settings.cropOn || e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     const p = toSrc(e), c = it.settings.crop, d = srcDims(it);
     const hnd = e.target.dataset && e.target.dataset.h;
@@ -1036,7 +1046,7 @@ function cropSet(it, l, t, r, b) {
     store.set('lastSettings', it.settings); renderSettings(); refreshItem(it);
   });
 })();
-$('cropBtn').onclick = () => { CROP.tool = !CROP.tool; cropLayout(); renderSettings(); };
+$('cropBtn').onclick = () => toggleCrop();
 window.addEventListener('resize', cropLayout);
 
 // ───────────────────────── видеовыход и NDI ─────────────────────────
@@ -1393,8 +1403,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'b' || k === 'и') setB();
   else if (k === 'x' || k === 'ч') doCut();
   else if (k === 'f' || k === 'а') toggleBig();
-  else if (k === 'c' || k === 'с') $('cropBtn').hidden || $('cropBtn').click();
-  else if (e.key === 'Escape') { if (CROP.tool) { CROP.tool = false; cropLayout(); renderSettings(); } else if (S.big) toggleBig(false); }
+  else if (k === 'c' || k === 'с') { if (S.mode === 'convert') toggleCrop(); }
+  else if (e.key === 'Escape') { if (cropOnNow() && CROP.drag) { CROP.drag = null; } else if (S.big) toggleBig(false); }
   else if (e.key === 'F11') api.toggleFullscreen();
   else if (e.key === 'Delete' || e.key === 'Backspace') { const st = cur(); if (st && st.sel) removeItem(st.sel); }
   else if (S.mode === 'player' && e.key === 'Enter') { const p = S.player; playIndex(p.items.findIndex((x) => x.id === p.sel)); }
