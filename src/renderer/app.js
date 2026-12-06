@@ -1191,6 +1191,88 @@ window.addEventListener('keydown', (e) => {
   else if (S.mode === 'player' && (e.key === 'PageUp' || k === 'p')) playIndex(S.player.idx - 1);
 });
 
+// ───────────────────────── обновление (как в «Генераторе масок») ─────────────────────────
+// Проверка последнего выпуска на GitHub: при запуске, каждые 15 минут и при возврате в окно (не чаще раза в 2 минуты).
+// Кнопка «⟳ версия» мигает, если вышла новая. Обновить: программа скачивает выпуск (проверка SHA-256), ставит и перезапускается.
+const UPD_REPO = 'slavahoh1976-ops/nalley';
+let APP_VER = '0.0.0', updInfo = null, updLast = 0, updBusy = false, updAsked = false;
+const vNum = (v) => String(v || '').replace(/^v/i, '').split(/[.\s]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
+const newer = (a, b) => { const x = vNum(a), y = vNum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+function verUi() {
+  const b = $('verBtn');
+  $('verNo').textContent = vNum(APP_VER).join('.');
+  b.classList.toggle('has-upd', !!updInfo);
+  b.title = updInfo ? `Доступна версия ${updInfo.ver} — нажмите, чтобы обновить${updInfo.notes ? '\n' + updInfo.notes : ''}` : `NAlley ${vNum(APP_VER).join('.')} — нажмите, чтобы проверить обновления`;
+}
+async function fetchUpd() {
+  const r = await fetch(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status === 404 ? 'выпусков пока нет' : 'GitHub ответил ' + r.status);
+  const j = await r.json(), ver = String(j.tag_name || '').replace(/^v/i, '');
+  if (!newer(ver, APP_VER)) return null;
+  const kind = api.updateKind ? await api.updateKind() : 'web';
+  const pick = (re) => (j.assets || []).find((a) => re.test(a.name));
+  const a = kind === 'setup' ? pick(/-Windows-Setup\.exe$/i)
+    : kind === 'portable' ? pick(/-Windows-Portable\.zip$/i)
+      : kind === 'mac-arm' ? pick(/-Mac-AppleSilicon\.zip$/i) || pick(/-Mac-AppleSilicon\.dmg$/i)
+        : kind === 'mac-intel' ? pick(/-Mac-Mojave-Intel\.zip$/i) || pick(/-Mac-Mojave-Intel\.dmg$/i) : null;
+  const notes = String(j.body || '').split('\n').map((x) => x.trim()).filter((x) => x && !/^\||^На Mac|^\*\*/.test(x)).slice(0, 6).join('\n').slice(0, 600);
+  return { ver, kind, notes, url: a ? a.browser_download_url : j.html_url, name: a ? a.name : '', sha256: a && /^sha256:/.test(a.digest || '') ? a.digest.slice(7) : '', page: j.html_url };
+}
+async function pollUpdate(force, startup) {
+  if (updBusy || (!force && Date.now() - updLast < 12e4)) return;
+  updLast = Date.now();
+  try { updInfo = await fetchUpd(); } catch { return; }
+  verUi();
+  const busy = S.queue.some((j) => j.status === 'run');
+  if (startup && updInfo && !busy && !updAsked && store.get('updLater', '') !== updInfo.ver + '|' + new Date().toDateString()) { updAsked = true; askUpdate(); }
+}
+function askUpdate() {
+  const u = updInfo; if (!u) return;
+  const busy = S.queue.filter((j) => j.status === 'run' || j.status === 'wait').length;
+  const how = u.kind === 'web' ? 'Откроется страница выпуска на GitHub.'
+    : /\.dmg$/i.test(u.name) ? 'Новая версия скачается и откроется — перетащите NAlley в «Программы».'
+      : 'NAlley скачает новую версию, установит её и перезапустится.';
+  modal((box, close) => {
+    box.append(h('h2', {}, `Доступна версия ${u.ver}`),
+      h('p', {}, `У вас ${vNum(APP_VER).join('.')}.`),
+      u.notes ? h('pre', {}, u.notes) : null,
+      h('p', {}, how),
+      busy ? h('p', { class: 'warn', style: { color: 'var(--amber)' } }, `Сейчас в очереди ${busy} — конвертация остановится, недоделанные файлы удалятся.`) : null,
+      h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px' } },
+        h('button', { class: 'btn ghost', onclick: () => { store.set('updLater', u.ver + '|' + new Date().toDateString()); close(); } }, 'Позже'),
+        h('button', { class: 'btn', onclick: () => { close(); runUpdate(); } }, 'Обновить')));
+  });
+}
+async function checkUpdate() {
+  updLast = 0;
+  toast('Проверяю обновления…', '', 1500);
+  try { updInfo = await fetchUpd(); } catch (e) { toast('Не удалось проверить обновления: ' + (e && e.message || e), 'err'); return; }
+  verUi();
+  if (!updInfo) { toast(`Установлена последняя версия — ${vNum(APP_VER).join('.')}`, 'ok'); return; }
+  askUpdate();
+}
+async function runUpdate() {
+  const u = updInfo; if (!u || updBusy) return;
+  if (!api.update || !u.name) {
+    modal((box) => box.append(h('h2', {}, `Версия ${u.ver}`), h('p', {}, 'Скачайте её со страницы выпуска:'), h('a', { href: u.page, target: '_blank', rel: 'noopener', style: { color: 'var(--acc)' } }, u.page)));
+    return;
+  }
+  updBusy = true;
+  const b = $('verBtn'), say = (t) => { $('verNo').textContent = t; };
+  b.disabled = true; b.classList.remove('has-upd');
+  const off = api.onUpdateProgress((p) => say(p >= 0 ? `Скачиваю… ${Math.round(p * 100)}%` : 'Скачиваю…'));
+  try {
+    const res = await api.update({ url: u.url, name: u.name, sha256: u.sha256 });
+    off();
+    if (res === 'mac-dmg') say('Открыт DMG — перетащите в «Программы»');
+    else if (res === 'mac-manual' || res === 'portable-manual') {
+      updBusy = false; b.disabled = false; verUi();
+      toast(res === 'mac-manual' ? 'Новая версия открыта в Finder — перетащите её в «Программы» с заменой.' : 'Нет прав на папку программы — новая версия открыта в Проводнике, скопируйте её на место старой.', '', 12000);
+    } else say('Устанавливаю, NAlley перезапустится…');
+  } catch (e) { off(); updBusy = false; b.disabled = false; verUi(); toast('Обновление не удалось: ' + (e && e.message || e), 'err', 10000); }
+}
+$('verBtn').onclick = () => (updInfo ? askUpdate() : checkUpdate());
+
 // ───────────────────────── настройки программы ─────────────────────────
 $('gearBtn').onclick = () => modal((box, close) => {
   const rows = [];
@@ -1200,6 +1282,7 @@ $('gearBtn').onclick = () => modal((box, close) => {
     h('div', { style: { margin: '6px 0' } }, 'Видеокарта для H.264/H.265: ', h('b', {}, Object.values(CAPS.hw).join(', ') || 'не найдена (кодирование процессором)')),
     h('div', { class: 'row', style: { display: 'flex', gap: '8px', margin: '10px 0' } },
       h('button', { class: 'btn', onclick: async () => { const f = await api.chooseFolder('Папка, где лежат ffmpeg и ffprobe'); if (!f) return; await api.setCfg({ ffmpegDir: f }); CAPS = await api.recheck(); close(); toast(CAPS.ok ? 'ffmpeg подключён: ' + CAPS.version : CAPS.error, CAPS.ok ? 'ok' : 'err'); renderSettings(); } }, 'Указать свой ffmpeg…'),
+      h('button', { class: 'btn ghost', onclick: () => { close(); checkUpdate(); } }, '⟳ Проверить обновления'),
       h('button', { class: 'btn ghost', onclick: async () => { await api.setCfg({ ffmpegDir: '' }); CAPS = await api.recheck(); close(); renderSettings(); toast('Используется встроенный ffmpeg'); } }, 'Встроенный ffmpeg')),
     h('h2', { style: { marginTop: '14px' } }, 'Кодеки в этой сборке'), h('table', { class: 'codecs-tbl' }, rows),
     h('h2', { style: { marginTop: '14px' } }, 'Горячие клавиши'),
@@ -1223,4 +1306,9 @@ $('gearBtn').onclick = () => modal((box, close) => {
   ps.onchange = () => { S.parallel = ps.value; store.set('parallel', S.parallel); pump(); };
   if (!CAPS.ok) modal((box) => box.append(h('h2', {}, 'Не найден ffmpeg'), h('p', {}, CAPS.error), h('p', { class: 'dim' }, 'Обычно ffmpeg встроен в программу. Если вы запускаете из исходников — положите ffmpeg и ffprobe в папку vendor/ffmpeg или укажите их через ⚙.')));
   renderList(); renderSettings(); V.drawTimeline();
+  APP_VER = r.version || '0.0.0'; verUi();
+  setTimeout(() => pollUpdate(true, true), 3000);
+  setInterval(() => pollUpdate(true), 9e5);
+  window.addEventListener('focus', () => pollUpdate(false));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollUpdate(false); });
 })();

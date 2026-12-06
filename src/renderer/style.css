@@ -20,16 +20,27 @@ body.darwin .topbar { padding-left: 84px; }
 .logo-img { width: 28px; height: 28px; display: block; }
 .logo { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--acc), #2a6ff0); position: relative; }
 .logo::after { content: ''; position: absolute; left: 8px; top: 6px; border-left: 8px solid #04161a; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
-.tabs { display: flex; background: var(--acc3); border-radius: var(--r); padding: 2px; gap: 2px; }
-.tabs button { border: 0; background: transparent; padding: 6px 16px; border-radius: 4px; cursor: pointer; color: #cfeff3; }
-.tabs button:hover { background: rgba(57, 207, 226, .15); }
-.tabs button.on { background: var(--acc); color: var(--accText); font-weight: 600; }
+.tabs { display: flex; gap: 3px; padding: 4px; background: #0d1b1f; border: 1px solid #1f3a41; border-radius: 11px; box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
+.tabs button { position: relative; display: flex; align-items: center; gap: 8px; white-space: nowrap; border: 0; background: transparent; height: 32px; padding: 0 15px 0 12px; border-radius: 8px; cursor: pointer; color: #93b9bf; font-weight: 500; letter-spacing: .1px; transition: background .15s, color .15s, box-shadow .15s; }
+.tabs button svg { width: 17px; height: 17px; flex: none; opacity: .85; }
+.tabs button:hover { background: rgba(57, 207, 226, .10); color: #e8fbfd; }
+.tabs button:hover svg { opacity: 1; }
+.tabs button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.tabs button.on { background: linear-gradient(180deg, #5fe3f0 0%, #31c3d6 100%); color: #03191d; font-weight: 650; box-shadow: 0 3px 12px rgba(57, 207, 226, .35), inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 0 rgba(0,0,0,.15); }
+.tabs button.on svg { opacity: 1; }
+.tabs button.on .badge { background: #03191d; color: var(--amber); }
+@media (max-width: 1320px) { .tabs .tl { display: none; } .tabs button { padding: 0 11px; } }
+.verbtn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel2); color: var(--dim); font: 600 12.5px var(--font); font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
+.verbtn:hover { color: var(--text); border-color: var(--acc2); }
+.verbtn.has-upd { color: #fff; border-color: var(--acc); background: #10302d; animation: updBlink 1.2s ease-in-out infinite; }
+.verbtn:disabled { cursor: default; animation: none; }
+@keyframes updBlink { 50% { background: var(--acc); color: var(--accText); } }
 .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--amber); color: #1b1300; font-size: 11px; line-height: 18px; text-align: center; }
 .iconbtn { width: 32px; height: 30px; border: 1px solid var(--line); background: var(--panel2); border-radius: var(--r); cursor: pointer; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; }
 .iconbtn:hover { border-color: var(--acc2); }
 .iconbtn.sm { width: 28px; height: 24px; font-size: 13px; }
 .outctl { position: relative; }
-.outbtn { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel2); cursor: pointer; }
+.outbtn { display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 6px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel2); cursor: pointer; }
 .outbtn .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim2); }
 .outbtn.live { border-color: var(--red); }
 .outbtn.live .dot { background: var(--red); box-shadow: 0 0 8px var(--red); }

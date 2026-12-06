@@ -43,7 +43,7 @@ jobs:
 
   # ─────────── Mac Apple Silicon (M1–M4), macOS 11+ ───────────
   mac-apple-silicon:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -63,11 +63,13 @@ jobs:
         run: |
           EV=$(node -p "require('electron/package.json').version")
           npx @electron/rebuild -f -w @stagetimerio/grandiose -v $EV -a arm64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
-      - run: npx electron-builder --mac dmg --arm64 --publish never
+      - run: npx electron-builder --mac dmg zip --arm64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Mac-AppleSilicon
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*.zip
 
   # ─────────── Mac Intel, начиная с Mojave 10.14 ───────────
   # Новые Electron на Mojave не запускаются, поэтому здесь Electron 26 — последний, который работает на 10.14.
@@ -101,14 +103,16 @@ jobs:
         run: |
           npx @electron/rebuild -f -w @stagetimerio/grandiose -v 26.6.10 -a x64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
       - run: >
-          npx electron-builder --mac dmg --x64 --publish never
+          npx electron-builder --mac dmg zip --x64 --publish never
           -c.electronVersion=26.6.10
           -c.mac.minimumSystemVersion=10.14
           -c.mac.artifactName='NAlley-${version}-Mac-Mojave-Intel.${ext}'
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Mac-Mojave-Intel
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*.zip
 
   # Релиз: тег v<версия из package.json> создаётся здесь же, на GitHub
   release:

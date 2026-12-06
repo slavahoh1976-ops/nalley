@@ -1,6 +1,6 @@
 // NAlley — главный процесс Electron
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu, net } = require('electron');
 const { spawn, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -363,6 +363,151 @@ async function startNdi(cfg) {
   return { ok: true };
 }
 
+
+// ─────────────── ОБНОВЛЕНИЕ (как в «Генераторе масок» и «Срочном ТЗ») ───────────────
+// Последний выпуск — на GitHub Releases. Windows с установкой: тихая установка поверх и перезапуск.
+// Windows без установки (ZIP): распаковка, замена папки после выхода и перезапуск.
+// Mac: ZIP — замена программы на месте и перезапуск. Файл сверяется по SHA-256.
+const UPD_REPO = 'slavahoh1976-ops/nalley';
+const MAC = process.platform === 'darwin';
+function updateKind() {
+  if (MAC) return process.arch === 'arm64' ? 'mac-arm' : 'mac-intel';
+  const dir = path.dirname(process.execPath);
+  try { if (fs.readdirSync(dir).some((f) => /^Uninstall .*\.exe$/i.test(f))) return 'setup'; } catch { /* */ }
+  return 'portable';
+}
+function dlNode(url, tmp, onProg, hops) {
+  const https = require('https');
+  return new Promise((res, rej) => {
+    const rq = https.get(url, { headers: { 'User-Agent': 'NAlley/' + app.getVersion(), Accept: 'application/octet-stream' }, timeout: 30000 }, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        r.resume();
+        if ((hops || 0) > 6) return rej(new Error('слишком много переадресаций'));
+        return dlNode(new URL(r.headers.location, url).toString(), tmp, onProg, (hops || 0) + 1).then(res, rej);
+      }
+      if (r.statusCode !== 200) { r.resume(); return rej(new Error('ответ сервера ' + r.statusCode + ' (' + new URL(url).host + ')')); }
+      const total = +r.headers['content-length'] || 0, out = fs.createWriteStream(tmp);
+      let got = 0, last = 0;
+      r.on('data', (d) => { got += d.length; const now = Date.now(); if (onProg && now - last > 200) { last = now; onProg(total ? got / total : -1); } });
+      r.on('error', rej); out.on('error', rej);
+      out.on('finish', () => (total && got !== total ? rej(new Error('файл скачался не целиком')) : res(got)));
+      r.pipe(out);
+    });
+    rq.on('timeout', () => rq.destroy(new Error('нет ответа от сервера')));
+    rq.on('error', rej);
+  });
+}
+async function dlElectron(url, tmp, onProg) {
+  const r = await net.fetch(url, { redirect: 'follow', credentials: 'omit', headers: { 'User-Agent': 'NAlley/' + app.getVersion() } });
+  if (!r.ok) throw new Error('ответ сервера ' + r.status);
+  const total = +r.headers.get('content-length') || 0, out = fs.createWriteStream(tmp), rd = r.body.getReader();
+  let got = 0, last = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    if (!out.write(Buffer.from(value))) await new Promise((res) => out.once('drain', res));
+    got += value.length;
+    const now = Date.now();
+    if (onProg && now - last > 200) { last = now; onProg(total ? got / total : -1); }
+  }
+  await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
+  if (total && got !== total) throw new Error('файл скачался не целиком');
+}
+async function download(url, dest, onProg) {
+  const tmp = dest + '.part';
+  try { await dlNode(url, tmp, onProg); }
+  catch (e1) {
+    try { await dlElectron(url, tmp, onProg); }
+    catch (e2) { fs.rmSync(tmp, { force: true }); throw new Error('не скачалось: ' + (e1.message || e1) + '; вторая попытка: ' + (e2.message || e2)); }
+  }
+  fs.renameSync(tmp, dest);
+  if (onProg) onProg(1);
+  return dest;
+}
+function sha256File(f) {
+  return new Promise((res, rej) => { const h = crypto.createHash('sha256'), st = fs.createReadStream(f); st.on('data', (d) => h.update(d)); st.on('end', () => res(h.digest('hex'))); st.on('error', rej); });
+}
+async function checkSha(f, want) {
+  if (!/^[0-9a-f]{64}$/i.test(want || '')) return;
+  if ((await sha256File(f)).toLowerCase() !== want.toLowerCase()) { fs.rmSync(f, { force: true }); throw new Error('файл повреждён при скачивании (не сошлась контрольная сумма) — попробуйте ещё раз'); }
+}
+const runCmd = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { windowsHide: true, maxBuffer: 16 << 20 }, (err, so, se) => (err ? rej(new Error(String(se || err.message).trim())) : res(so))));
+const q = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+
+// Mac: программа сейчас — …/NAlley.app; новая из ZIP встаёт на её место после выхода и запускается
+async function macInstallZip(zip) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nalley-upd-'));
+  await runCmd('/usr/bin/ditto', ['-x', '-k', zip, dir]);
+  const neu = fs.readdirSync(dir).filter((n) => n.endsWith('.app')).map((n) => path.join(dir, n))[0];
+  if (!neu) throw new Error('в архиве нет программы');
+  const cur = path.resolve(app.getPath('exe'), '..', '..', '..');
+  let canWrite = /\.app$/.test(cur) && !cur.startsWith('/Volumes/');
+  try { fs.accessSync(path.dirname(cur), fs.constants.W_OK); fs.accessSync(cur, fs.constants.W_OK); } catch { canWrite = false; }
+  if (!canWrite) { shell.showItemInFolder(neu); return 'mac-manual'; }
+  const sh = path.join(dir, 'install.sh');
+  fs.writeFileSync(sh, [
+    '#!/bin/sh',
+    'while kill -0 ' + process.pid + ' 2>/dev/null; do sleep 0.3; done',
+    'rm -rf ' + q(cur + '.old'),
+    'mv ' + q(cur) + ' ' + q(cur + '.old') + ' && /usr/bin/ditto ' + q(neu) + ' ' + q(cur) + ' && rm -rf ' + q(cur + '.old') + ' || { rm -rf ' + q(cur) + '; mv ' + q(cur + '.old') + ' ' + q(cur) + '; }',
+    '/usr/bin/xattr -dr com.apple.quarantine ' + q(cur) + ' 2>/dev/null',
+    '/usr/bin/open ' + q(cur),
+    'rm -rf ' + q(dir),
+  ].join('\n') + '\n', { mode: 0o755 });
+  spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.quit(), 400);
+  return 'mac';
+}
+// Windows без установки: новая версия из ZIP заменяет папку программы после выхода
+async function winPortableZip(zip) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nalley-upd-'));
+  const ps = (x) => "'" + String(x).replace(/'/g, "''") + "'";
+  await runCmd('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath ${ps(zip)} -DestinationPath ${ps(dir)} -Force`]);
+  let src = dir;
+  if (!fs.existsSync(path.join(src, 'NAlley.exe'))) {
+    const sub = fs.readdirSync(dir).map((n) => path.join(dir, n)).find((p) => fs.existsSync(path.join(p, 'NAlley.exe')));
+    if (!sub) throw new Error('в архиве нет NAlley.exe');
+    src = sub;
+  }
+  const appDir = path.dirname(process.execPath);
+  let canWrite = true;
+  try { const t = path.join(appDir, '.nalley-write-test'); fs.writeFileSync(t, '1'); fs.rmSync(t); } catch { canWrite = false; }
+  if (!canWrite) { shell.openPath(src); return 'portable-manual'; }
+  const exe = path.join(appDir, path.basename(process.execPath));
+  const cmd = path.join(dir, 'install.cmd');
+  fs.writeFileSync(cmd, [
+    '@echo off',
+    'chcp 65001 >nul',
+    ':wait',
+    `tasklist /FI "PID eq ${process.pid}" | find "${process.pid}" >nul && (timeout /t 1 /nobreak >nul & goto wait)`,
+    `robocopy "${src}" "${appDir}" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS >nul`,
+    `start "" "${exe}"`,
+    `rmdir /s /q "${src}"`,
+  ].join('\r\n') + '\r\n');
+  spawn('cmd.exe', ['/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  setTimeout(() => app.quit(), 500);
+  return 'portable';
+}
+async function runUpdate(e, u) {
+  const name = String(u && u.name || '').replace(/[\\/:*?"<>|]/g, '_'), url = String(u && u.url || '');
+  if (!new RegExp('^https://github\\.com/' + UPD_REPO.replace('/', '\\/') + '/releases/download/').test(url) || !name) throw new Error('неверная ссылка обновления');
+  const prog = (p) => { try { e.sender.send('upd:progress', p); } catch { /* окно закрыто */ } };
+  for (const j of jobs.values()) { try { j.canceled = true; j.proc && j.proc.kill('SIGKILL'); } catch { /* */ } }
+  const kind = updateKind();
+  if (MAC) {
+    if (/\.zip$/i.test(name)) { const f = await download(url, path.join(os.tmpdir(), name), prog); await checkSha(f, u.sha256); return macInstallZip(f); }
+    const f = await download(url, path.join(app.getPath('downloads'), name), prog);
+    await checkSha(f, u.sha256); await shell.openPath(f); return 'mac-dmg';
+  }
+  if (kind === 'portable') { const f = await download(url, path.join(os.tmpdir(), name), prog); await checkSha(f, u.sha256); return winPortableZip(f); }
+  // с установкой: тихая установка поверх (в ту же папку), после неё программа запускается сама
+  const f = await download(url, path.join(os.tmpdir(), name), prog);
+  await checkSha(f, u.sha256);
+  spawn(f, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.quit(), 500);
+  return 'setup';
+}
+
 // ─────────────── IPC ───────────────
 function setupIpc() {
   ipcMain.handle('app:init', async () => {
@@ -373,6 +518,8 @@ function setupIpc() {
       presets: readJSON(PRESETS_FILE(), []),
     };
   });
+  ipcMain.handle('upd:kind', () => updateKind());
+  ipcMain.handle('upd:run', (e, u) => runUpdate(e, u));
   ipcMain.handle('app:recheck', async () => { caps = null; return detectCaps(); });
   ipcMain.handle('cfg:set', (_, patch) => { cfg = Object.assign(cfg, patch); writeJSON(CFG_FILE(), cfg); return cfg; });
   ipcMain.handle('presets:save', (_, list) => { writeJSON(PRESETS_FILE(), list); return true; });
@@ -442,6 +589,7 @@ function setupIpc() {
   });
   ipcMain.handle('shell:show', (_, p) => { if (p) shell.showItemInFolder(p.includes('%') ? path.dirname(p) : p); });
   ipcMain.handle('shell:open', (_, p) => shell.openPath(p));
+  ipcMain.handle('shell:external', (_, u) => { if (/^https:\/\/github\.com\/slavahoh1976-ops\/nalley\//.test(String(u))) shell.openExternal(String(u)); });
 
   ipcMain.handle('displays:list', () => {
     const primary = screen.getPrimaryDisplay().id;
@@ -492,6 +640,8 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => {
   cfg = readJSON(CFG_FILE(), {});
   if (process.platform === 'darwin') {
