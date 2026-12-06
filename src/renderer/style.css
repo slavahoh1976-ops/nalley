@@ -237,7 +237,7 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* обрезка кадра мышкой */
-.croptg { height: 26px; width: 34px; padding: 0; font-size: 16px; line-height: 1; }
+.croptg { height: 26px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
 .croptg.on { background: var(--acc); color: var(--accText); border-color: var(--acc); font-weight: 600; }
 .crop-layer { position: absolute; z-index: 2; pointer-events: none; }
 .crop-shade { position: absolute; inset: 0; overflow: hidden; }
