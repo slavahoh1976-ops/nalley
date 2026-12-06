@@ -632,8 +632,21 @@ async function selftest(dir) {
     app.exit(out.ok ? 0 : 1);
   };
   setTimeout(() => { add('время', false, 'самопроверка не уложилась в 8 минут'); done(); }, 8 * 60000);
-  const js = (code) => win.webContents.executeJavaScript(code, true);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // команды интерфейсу — через IPC (без executeJavaScript: не зависит от защиты страницы)
+  let rid = 0;
+  const ui = (fn, ...args) => new Promise((res, rej) => {
+    const id = ++rid;
+    const h = (_e, r) => { if (r.id !== id) return; ipcMain.removeListener('selftest:reply', h); clearTimeout(t); r.ok ? res(r.v) : rej(new Error(fn + ': ' + r.err)); };
+    const t = setTimeout(() => { ipcMain.removeListener('selftest:reply', h); rej(new Error(fn + ': интерфейс не ответил')); }, fn === 'convert' ? 420000 : 20000);
+    ipcMain.on('selftest:reply', h);
+    win.webContents.send('selftest:run', { id, fn, args });
+  });
+  const consoleErrs = [];
+  win.webContents.on('console-message', (...a) => {
+    const ev = a[0] || {}, level = typeof a[1] === 'number' ? a[1] : ev.level, msg = typeof a[2] === 'string' ? a[2] : ev.message;
+    if ((level === 3 || level === 'error') && !/api\.github\.com|ERR_|Content Security Policy/.test(String(msg))) consoleErrs.push(String(msg).slice(0, 200));
+  });
   try {
     // 1. ffmpeg и кодеки
     const c = await detectCaps();
@@ -643,9 +656,10 @@ async function selftest(dir) {
     add('видеокарта', true, JSON.stringify(c.hw), false);
     add('NDI модуль', c.ndi, c.ndi ? 'загружен' : c.ndiError, false);
     // 2. интерфейс загрузился, все вкладки открываются без ошибок
-    for (let i = 0; i < 100 && !(await js('typeof CAT !== "undefined" && !!CAT')); i++) await wait(200);
-    add('интерфейс загрузился', await js('!!CAT && document.querySelectorAll("#tabs button").length === 5'), await js('[...document.querySelectorAll("#tabs button")].map(b => b.textContent.trim()).join(", ")'));
-    await js('for (const m of ["slides","merge","queue","player","convert"]) setMode(m); true');
+    let stt = null;
+    for (let i = 0; i < 100; i++) { try { stt = await ui('state'); if (stt.cat) break; } catch { /* ещё грузится */ } await wait(200); }
+    add('интерфейс загрузился', stt && stt.cat && stt.tabs.length === 5, stt ? stt.tabs.join(', ') + (stt.errs.length ? ' | ошибки: ' + stt.errs.join(' | ') : '') : 'нет ответа; консоль: ' + consoleErrs.join(' | '));
+    try { await ui('modes'); add('все вкладки открываются', true); } catch (e) { add('все вкладки открываются', false, e.message); }
     // 3. тестовый ролик
     const T = path.join(TMP, 'selftest'); fs.rmSync(T, { recursive: true, force: true }); fs.mkdirSync(T, { recursive: true });
     const clip = path.join(T, 'Тест клип.mp4');
@@ -669,20 +683,8 @@ async function selftest(dir) {
       ['VP9 Alpha', { codec: 'vp9', variant: 'alpha', speed: 'veryfast' }, 'vp9'],
       ['Обрезка + замедление (дорисовка)', { codec: 'h264', speed: 'veryfast', cropOn: true, crop: { l: 40, t: 20, r: 40, b: 20 }, playSpeed: 0.5, speedMode: 'mci' }, 'h264'],
     ];
-    const res = await js(`(async () => {
-      S.parallel = '2';
-      await addPaths([${JSON.stringify(clip)}], 'convert');
-      for (let i = 0; i < 50 && !(S.convert.items[0] && S.convert.items[0].info); i++) await new Promise(r => setTimeout(r, 100));
-      const base = S.convert.items[0];
-      if (!base || !base.info) return { err: 'файл не добавился' };
-      const specs = ${JSON.stringify(jobsSpec)};
-      S.convert.items = specs.map(([n, s], i) => Object.assign(clone(base), { id: 'st' + i, outName: 'out ' + n, settings: fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), s, { size: Object.assign(clone(CAT.DEFAULT_SETTINGS.size), s.size || {}), crop: Object.assign({ l: 0, t: 0, r: 0, b: 0 }, s.crop || {}) })), checked: true }));
-      const before = S.player.items.length;
-      enqueueConvert();
-      for (let i = 0; i < 1200 && S.queue.some(j => j.status === 'wait' || j.status === 'run'); i++) await new Promise(r => setTimeout(r, 250));
-      await new Promise(r => setTimeout(r, 1500));
-      return { jobs: S.queue.map(j => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.player.items.length - before };
-    })()`);
+    let res;
+    try { res = await ui('convert', clip, jobsSpec.map(([n, st]) => [n, st])); } catch (e) { res = { err: e.message }; }
     if (res.err) add('очередь', false, res.err);
     else {
       for (let i = 0; i < jobsSpec.length; i++) {
@@ -723,7 +725,9 @@ async function selftest(dir) {
       await stopNdi();
     }
     // 8. ошибки страницы
-    const errs = await js('window.__errs || []');
+    let errs = [];
+    try { errs = (await ui('state')).errs; } catch (e) { errs = [e.message]; }
+    errs = errs.concat(consoleErrs);
     add('нет ошибок в интерфейсе', !errs.length, errs.join(' | '));
   } catch (e) { add('самопроверка', false, e && e.stack || e); }
   done();

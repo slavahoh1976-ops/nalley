@@ -1520,6 +1520,32 @@ $('gearBtn').onclick = () => modal((box, close) => {
     h('div', { class: 'dim', style: { fontSize: '11px', marginTop: '4px' } }, 'NDI® is a registered trademark of Vizrt NDI AB — ndi.video'));
 });
 
+
+// ───────────────────────── самопроверка (команды из главного процесса) ─────────────────────────
+const SELFTEST = {
+  state: () => ({ cat: !!CAT, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim()), errs: window.__errs.slice() }),
+  modes: () => { for (const m of ['slides', 'merge', 'queue', 'player', 'convert']) setMode(m); return S.mode; },
+  async convert(clip, specs) {
+    S.parallel = '2';
+    await addPaths([clip], 'convert');
+    for (let i = 0; i < 100 && !(S.convert.items[0] && S.convert.items[0].info); i++) await new Promise((r) => setTimeout(r, 100));
+    const base = S.convert.items[0];
+    if (!base || !base.info) throw new Error('файл не добавился в список');
+    S.convert.items = specs.map(([n, st], i) => Object.assign(clone(base), { id: 'st' + i, outName: 'out ' + n, checked: true,
+      settings: fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), st, { size: Object.assign(clone(CAT.DEFAULT_SETTINGS.size), st.size || {}), crop: Object.assign({ l: 0, t: 0, r: 0, b: 0 }, st.crop || {}) })) }));
+    const before = S.player.items.length;
+    enqueueConvert();
+    for (let i = 0; i < 1600 && S.queue.some((j) => j.status === 'wait' || j.status === 'run'); i++) await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 2000));
+    return { jobs: S.queue.map((j) => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.player.items.length - before };
+  },
+};
+if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
+  let r;
+  try { r = { ok: true, v: await SELFTEST[fn](...(args || [])) }; } catch (e) { r = { ok: false, err: String(e && e.stack || e) }; }
+  api.selftestReply(Object.assign({ id }, r));
+});
+
 // ───────────────────────── запуск ─────────────────────────
 (async function boot() {
   const r = await api.init();

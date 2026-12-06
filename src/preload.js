@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('api', {
   update: (u) => ipcRenderer.invoke('upd:run', { url: String(u.url), name: String(u.name), sha256: String(u.sha256 || '') }),
   onUpdateProgress: on('upd:progress'),
   openExternal: (url) => ipcRenderer.invoke('shell:external', url),
+  onSelftest: on('selftest:run'),
+  selftestReply: (r) => ipcRenderer.send('selftest:reply', r),
   toggleFullscreen: () => ipcRenderer.send('win:fullscreen'),
   onJobStarted: on('job:started'),
   onJobProgress: on('job:progress'),

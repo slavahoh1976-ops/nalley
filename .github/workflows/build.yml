@@ -35,6 +35,16 @@ jobs:
           $enc = vendor/ffmpeg/win/ffmpeg.exe -hide_banner -encoders
           foreach ($e in 'hap','dxv','prores_ks','libx264','libx265','libvpx-vp9','libsvtav1') { if ($enc -match " $e ") { "есть $e" } else { Write-Warning "нет кодировщика $e" } }
       - run: npm install --no-audit --no-fund
+      - name: NDI — проверка установки
+        shell: bash
+        run: |
+          if node -e "require('@stagetimerio/grandiose')" 2>/dev/null; then echo "NDI-модуль установлен"; else
+            npm install @stagetimerio/grandiose@^0.2.0 --no-save --foreground-scripts > ndi-install.log 2>&1 || true
+            if node -e "require('@stagetimerio/grandiose')" 2>ndi-req.log; then echo "NDI установлен со второй попытки"; else
+              MSG=$( (tail -30 ndi-install.log; cat ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+              echo "::warning title=NDI не установился (${{ runner.os }})::$MSG"
+            fi
+          fi
       - name: NDI под Electron
         shell: bash
         run: |
@@ -73,6 +83,16 @@ jobs:
           vendor/ffmpeg/mac/ffmpeg -hide_banner -version | head -1
           vendor/ffmpeg/mac/ffmpeg -hide_banner -encoders | grep -E " (hap|dxv|prores_ks|libx264|libx265|hevc_videotoolbox) " || true
       - run: npm install --no-audit --no-fund
+      - name: NDI — проверка установки
+        shell: bash
+        run: |
+          if node -e "require('@stagetimerio/grandiose')" 2>/dev/null; then echo "NDI-модуль установлен"; else
+            npm install @stagetimerio/grandiose@^0.2.0 --no-save --foreground-scripts > ndi-install.log 2>&1 || true
+            if node -e "require('@stagetimerio/grandiose')" 2>ndi-req.log; then echo "NDI установлен со второй попытки"; else
+              MSG=$( (tail -30 ndi-install.log; cat ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+              echo "::warning title=NDI не установился (${{ runner.os }})::$MSG"
+            fi
+          fi
       - name: NDI под Electron
         run: |
           EV=$(node -p "require('electron/package.json').version")
@@ -122,6 +142,16 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm install --no-audit --no-fund --save-dev electron@26.6.10
+      - name: NDI — проверка установки
+        shell: bash
+        run: |
+          if node -e "require('@stagetimerio/grandiose')" 2>/dev/null; then echo "NDI-модуль установлен"; else
+            npm install @stagetimerio/grandiose@^0.2.0 --no-save --foreground-scripts > ndi-install.log 2>&1 || true
+            if node -e "require('@stagetimerio/grandiose')" 2>ndi-req.log; then echo "NDI установлен со второй попытки"; else
+              MSG=$( (tail -30 ndi-install.log; cat ndi-req.log) | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+              echo "::warning title=NDI не установился (${{ runner.os }})::$MSG"
+            fi
+          fi
       - name: NDI под Electron 26
         run: |
           npx @electron/rebuild -f -w @stagetimerio/grandiose -v 26.6.10 -a x64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
