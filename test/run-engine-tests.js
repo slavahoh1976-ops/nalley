@@ -92,7 +92,7 @@ conv('Resize fill square', { codec: 'h264', speed: 'veryfast', size: { mode: 'pr
 conv('Resize stretch neighbor', { codec: 'hap', size: { mode: 'custom', w: 500, h: 300, fit: 'stretch', scaler: 'neighbor' } }, null, { w: 500, h: 300 });
 conv('Odd size -> HAP align4', { codec: 'hap', variant: 'hap' }, null, { w: 1280, h: 720 }, odd, { duration: 4, width: 1278, height: 718, fps: 30 });
 conv('Odd size -> H264 even', { codec: 'h264', speed: 'veryfast' }, null, { w: 1278, h: 718 }, odd, { duration: 4, width: 1278, height: 718, fps: 30 });
-conv('Crop+rotate90+flip', { codec: 'h264', speed: 'veryfast', crop: { l: 100, r: 100, t: 40, b: 40 }, rotate: 90, flipH: true }, null, { w: 1000, h: 1720 });
+conv('Crop+rotate90+flip', { codec: 'h264', speed: 'veryfast', cropOn: true, crop: { l: 100, r: 100, t: 40, b: 40 }, rotate: 90, flipH: true }, null, { w: 1000, h: 1720 });
 conv('Speed x2 + fps 50 + fades', { codec: 'h264', speed: 'veryfast', playSpeed: 2, fps: 50, fadeIn: 1, fadeOut: 1 }, null, { dur: 5 });
 conv('Slow x0.25', { codec: 'h264', speed: 'veryfast', playSpeed: 0.25 }, { in: 0, out: 2 }, { dur: 8 });
 conv('Reverse', { codec: 'h264', speed: 'veryfast', reverse: true }, { in: 0, out: 3 }, { dur: 3 });
