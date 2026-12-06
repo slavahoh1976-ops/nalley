@@ -496,7 +496,33 @@ function codecSections(s, onChange, o) {
     const fr = [];
     fr.push(h('div', { class: 'row2' },
       field('Частота кадров', sel(String(s.fps), CAT.FPS_LIST.map((f) => ({ v: String(f), t: f === 'source' ? 'Как в исходнике' : f + ' к/с' })), (val) => { s.fps = val === 'source' ? 'source' : Number(val); onChange(); })),
-      field('Скорость', sel(String(s.playSpeed), [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => ({ v: String(x), t: x === 1 ? 'Обычная ×1' : '×' + x })), (val) => { s.playSpeed = Number(val); onChange(); }))));
+      field('Скорость', sel(String(s.playSpeed), [0.1, 0.2, 0.25, 0.33, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => ({ v: String(x), t: x === 1 ? 'Обычная ×1' : (x < 1 ? 'Замедление ×' : 'Ускорение ×') + x })), (val) => { s.playSpeed = Number(val); onChange(); }))));
+    if (Number(s.playSpeed) !== 1) {
+      const slow = Number(s.playSpeed) < 1;
+      const opts = slow ? [
+        { v: 'auto', t: 'Авто — дорисовка кадров' },
+        { v: 'mci', t: 'Дорисовка кадров (плавный слоу-мо)' },
+        { v: 'blend', t: 'Смешивание кадров' },
+        { v: 'simple', t: 'Повтор кадров (рывками)' },
+      ] : [
+        { v: 'auto', t: 'Авто — размытие движения' },
+        { v: 'blur', t: 'Размытие движения (motion blur)' },
+        { v: 'blend', t: 'Смешивание кадров' },
+        { v: 'simple', t: 'Пропуск кадров' },
+      ];
+      let m = s.speedMode || 'auto';
+      if (!opts.some((x) => x.v === m)) m = 'auto';
+      const eff = m === 'auto' ? (slow ? 'mci' : 'blur') : m;
+      const hints = {
+        mci: 'Программа рассчитывает движение и дорисовывает недостающие кадры — замедление плавное, без рывков, как Twixtor / «Оптический поток». Считается в разы дольше.',
+        blend: 'Соседние кадры плавно перетекают друг в друга. Быстро, мягче повтора.',
+        simple: slow ? 'Каждый кадр просто повторяется — видны рывки. Самый быстрый способ.' : 'Лишние кадры выбрасываются. Быстро, движение может дёргаться.',
+        blur: 'Пропущенные кадры смешиваются в шлейф, как у камеры с длинной выдержкой — ускорение выглядит естественно.',
+      };
+      fr.push(field(slow ? 'Как замедлять' : 'Как ускорять', sel(m, opts, (val) => { s.speedMode = val; onChange(); }), hints[eff]));
+      if (!(o.info && !o.info.hasAudio)) fr.push(field('Звук при смене скорости', seg(s.speedAudio || 'tempo', [['tempo', 'Сохранять тон'], ['pitch', 'Как плёнка']], (val) => { s.speedAudio = val; onChange(); }),
+        (s.speedAudio || 'tempo') === 'pitch' ? (slow ? 'Звук станет ниже и медленнее, как замедленная плёнка.' : 'Звук станет выше, как ускоренная плёнка.') : 'Голос и музыка звучат в своей тональности, меняется только темп.'));
+    }
     if (s.fps !== 'source') {
       const src = o.info && o.info.fps ? +(+o.info.fps).toFixed(3) : null;
       const hints = {

@@ -1,7 +1,7 @@
 {
   "name": "nalley",
   "productName": "NAlley",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "NAlley — конвертер видео: DXV, HAP, ProRes, H.264/H.265, VP9, AV1 — обрезка, склейка, видео из картинок, плеер с видеовыходом",
   "main": "src/main.js",
   "author": "slavahoh1976",

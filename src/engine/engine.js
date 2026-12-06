@@ -164,7 +164,7 @@ const DEFAULT_SETTINGS = {
   size: { mode: 'source', preset: '1920x1080', w: 1920, h: 1080, percent: 50, fit: 'fit', scaler: 'lanczos', bg: 'black' },
   crop: { l: 0, t: 0, r: 0, b: 0 }, cropFit: 'keep',
   rotate: 0, flipH: false, flipV: false,
-  fps: 'source', fpsMode: 'drop', playSpeed: 1, reverse: false,
+  fps: 'source', fpsMode: 'drop', playSpeed: 1, speedMode: 'auto', speedAudio: 'tempo', reverse: false,
   fadeIn: 0, fadeOut: 0,
   audio: { enabled: true, sampleRate: 'source', bitDepth: 16, channels: 'source', bitrate: 256, volume: 0, fadeIn: 0, fadeOut: 0 },
   output: { folder: 'source', name: '' },
@@ -458,10 +458,19 @@ function buildConvert(job, caps = {}) {
   if (s.flipH) vf.push('hflip');
   if (s.flipV) vf.push('vflip');
   if (s.reverse) { vf.push('reverse'); warnings.push('Реверс держит всё видео в памяти — для длинных роликов нужен большой объём ОЗУ.'); }
-  if (Math.abs(playSpeed - 1) > 1e-6) vf.push(`setpts=PTS/${playSpeed}`);
-  if (fpsChange) {
-    if (fpsMode === 'mci') { vf.push(`minterpolate=fps=${outFps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`); warnings.push('Интерполяция движения считает каждый новый кадр — это в разы дольше обычной конвертации.'); }
-    else if (fpsMode === 'blend') vf.push(`framerate=fps=${outFps}`);
+  // Скорость и частота: время сдвигаем setpts, кадры под новую частоту строит выбранный способ.
+  // speedMode: simple — повтор/пропуск; blend — смешивание; mci — дорисовка кадров (интерполяция движения);
+  // blur — размытие движения при ускорении (пропущенные кадры смешиваются в шлейф)
+  const retime = Math.abs(playSpeed - 1) > 1e-6;
+  // «Авто»: замедление — дорисовка кадров, ускорение — размытие движения
+  let sm = s.speedMode || 'auto';
+  if (sm === 'auto') sm = playSpeed < 1 ? 'mci' : 'blur';
+  const method = retime ? sm : (fpsMode === 'conform' ? 'drop' : fpsMode);
+  if (retime && method === 'blur' && playSpeed > 1.01) vf.push(`tmix=frames=${clamp(Math.round(playSpeed), 2, 16)}`);
+  if (retime) vf.push(`setpts=PTS/${r3(playSpeed)}`);
+  if (retime || fpsChange) {
+    if (method === 'mci') { vf.push(`minterpolate=fps=${outFps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`); warnings.push('Дорисовка кадров считает каждый новый кадр — это в разы дольше обычной конвертации.'); }
+    else if (method === 'blend') vf.push(`framerate=fps=${outFps}`);
     else vf.push(`fps=${outFps}`);
   }
   if (alpha) vf.push('format=rgba');
@@ -478,7 +487,13 @@ function buildConvert(job, caps = {}) {
   if (hasAudio) {
     const af = [];
     const au = s.audio || {};
-    if (Math.abs(playSpeed - 1) > 1e-6) af.push(...atempoChain(playSpeed));
+    if (Math.abs(playSpeed - 1) > 1e-6) {
+      if (s.speedAudio === 'pitch') {
+        // как плёнка: быстрее — выше, медленнее — ниже
+        const sr = num(info.sampleRate, 48000) || 48000;
+        af.push(`asetrate=${Math.round(sr * playSpeed)}`, `aresample=${sr}`);
+      } else af.push(...atempoChain(playSpeed));
+    }
     if (s.reverse) af.push('areverse');
     if (num(au.volume)) af.push(`volume=${num(au.volume)}dB`);
     const afi = num(au.fadeIn) || fi, afo = num(au.fadeOut) || fo;
