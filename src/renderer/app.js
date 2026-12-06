@@ -1,6 +1,10 @@
 'use strict';
 /* NAlley — интерфейс */
 const api = window.api;
+// ошибки страницы собираются для самопроверки
+window.__errs = [];
+window.addEventListener('error', (e) => window.__errs.push(String(e.message || e)));
+window.addEventListener('unhandledrejection', (e) => window.__errs.push('promise: ' + String(e.reason && e.reason.message || e.reason)));
 let CAT = null, CAPS = null, USER_PRESETS = [], PLATFORM = '';
 
 // ───────────────────────── утилиты ─────────────────────────
@@ -1389,6 +1393,7 @@ window.addEventListener('drop', (e) => {
 
 // ───────────────────────── клавиши ─────────────────────────
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('modal').hidden && e.target.matches('input, select, textarea')) { $('modal').hidden = true; return; }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyD') { e.preventDefault(); if (S.out.open) { closeOut(); toast('Выход выключен (Ctrl+Shift+D)'); } return; }
   if (e.target.matches('input, select, textarea')) return;
   const k = e.key.toLowerCase();
@@ -1404,6 +1409,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'x' || k === 'ч') doCut();
   else if (k === 'f' || k === 'а') toggleBig();
   else if (k === 'c' || k === 'с') { if (S.mode === 'convert') toggleCrop(); }
+  else if (e.key === 'Escape' && !$('modal').hidden) { $('modal').hidden = true; }
+  else if (e.key === 'Escape' && !$('outMenu').hidden) { $('outMenu').hidden = true; }
   else if (e.key === 'Escape') { if (cropOnNow() && CROP.drag) { CROP.drag = null; } else if (S.big) toggleBig(false); }
   else if (e.key === 'F11') api.toggleFullscreen();
   else if (e.key === 'Delete' || e.key === 'Backspace') { const st = cur(); if (st && st.sel) removeItem(st.sel); }

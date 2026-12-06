@@ -619,6 +619,116 @@ function setupIpc() {
   ipcMain.on('win:fullscreen', () => { if (win) win.setFullScreen(!win.isFullScreen()); });
 }
 
+
+// ─────────────── САМОПРОВЕРКА (для автосборки) ───────────────
+// NALLEY_SELFTEST=<папка>: программа запускается, проверяет ffmpeg, интерфейс, конвертацию через очередь,
+// выход на экран и NDI, пишет selftest.json и закрывается (код 0 — всё важное работает).
+async function selftest(dir) {
+  const out = { ok: false, version: app.getVersion(), electron: process.versions.electron, platform: process.platform + '-' + process.arch, checks: [] };
+  const add = (name, ok, info, important = true) => { out.checks.push({ name, ok: !!ok, info: info == null ? '' : String(info).slice(0, 300), important }); };
+  const done = () => {
+    out.ok = out.checks.filter((c) => c.important).every((c) => c.ok);
+    try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'selftest.json'), JSON.stringify(out, null, 1)); } catch { /* */ }
+    app.exit(out.ok ? 0 : 1);
+  };
+  setTimeout(() => { add('время', false, 'самопроверка не уложилась в 8 минут'); done(); }, 8 * 60000);
+  const js = (code) => win.webContents.executeJavaScript(code, true);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    // 1. ffmpeg и кодеки
+    const c = await detectCaps();
+    add('ffmpeg найден', c.ok, c.ok ? c.version + ' · ' + c.ffmpeg : c.error);
+    for (const e of ['hap', 'dxv', 'prores_ks', 'libx264', 'libx265', 'libvpx-vp9', 'qtrle', 'png']) add('кодек ' + e, (c.encoders || []).includes(e), '', e !== 'dxv' || true);
+    add('кодек libsvtav1', (c.encoders || []).includes('libsvtav1'), '', false);
+    add('видеокарта', true, JSON.stringify(c.hw), false);
+    add('NDI модуль', c.ndi, c.ndi ? 'загружен' : c.ndiError, false);
+    // 2. интерфейс загрузился, все вкладки открываются без ошибок
+    for (let i = 0; i < 100 && !(await js('typeof CAT !== "undefined" && !!CAT')); i++) await wait(200);
+    add('интерфейс загрузился', await js('!!CAT && document.querySelectorAll("#tabs button").length === 5'), await js('[...document.querySelectorAll("#tabs button")].map(b => b.textContent.trim()).join(", ")'));
+    await js('for (const m of ["slides","merge","queue","player","convert"]) setMode(m); true');
+    // 3. тестовый ролик
+    const T = path.join(TMP, 'selftest'); fs.rmSync(T, { recursive: true, force: true }); fs.mkdirSync(T, { recursive: true });
+    const clip = path.join(T, 'Тест клип.mp4');
+    let r = await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=3', '-f', 'lavfi', '-i', 'sine=d=3', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', clip]);
+    add('тестовый ролик', !r.err, r.stderr);
+    for (let i = 0; i < 3; i++) {
+      const img = path.join(T, `кадр ${i}.png`);
+      await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${['red', 'green', 'blue'][i]}@0.7:s=400x300,format=rgba`, '-frames:v', '1', img]);
+    }
+    const info = await probe(clip);
+    add('ffprobe читает ролик', info.width === 640 && info.duration > 2.5, `${info.width}x${info.height} ${info.duration}s ${info.vcodec}`);
+    // 4. конвертация через интерфейс и очередь (как пользователь)
+    const jobsSpec = [
+      ['HAP', { codec: 'hap', variant: 'hap' }, 'hap'],
+      ['HAP Alpha', { codec: 'hap', variant: 'hap_alpha' }, 'hap'],
+      ['HAP Q', { codec: 'hap', variant: 'hap_q' }, 'hap'],
+      ['DXV', { codec: 'dxv', variant: 'dxt1' }, 'dxv'],
+      ['ProRes 4444 Alpha', { codec: 'prores', variant: '4a' }, 'prores'],
+      ['H.264', { codec: 'h264', variant: 'high', speed: 'veryfast' }, 'h264'],
+      ['H.265', { codec: 'hevc', variant: 'main', speed: 'veryfast' }, 'hevc'],
+      ['VP9 Alpha', { codec: 'vp9', variant: 'alpha', speed: 'veryfast' }, 'vp9'],
+      ['Обрезка + замедление (дорисовка)', { codec: 'h264', speed: 'veryfast', cropOn: true, crop: { l: 40, t: 20, r: 40, b: 20 }, playSpeed: 0.5, speedMode: 'mci' }, 'h264'],
+    ];
+    const res = await js(`(async () => {
+      S.parallel = '2';
+      await addPaths([${JSON.stringify(clip)}], 'convert');
+      for (let i = 0; i < 50 && !(S.convert.items[0] && S.convert.items[0].info); i++) await new Promise(r => setTimeout(r, 100));
+      const base = S.convert.items[0];
+      if (!base || !base.info) return { err: 'файл не добавился' };
+      const specs = ${JSON.stringify(jobsSpec)};
+      S.convert.items = specs.map(([n, s], i) => Object.assign(clone(base), { id: 'st' + i, outName: 'out ' + n, settings: fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), s, { size: Object.assign(clone(CAT.DEFAULT_SETTINGS.size), s.size || {}), crop: Object.assign({ l: 0, t: 0, r: 0, b: 0 }, s.crop || {}) })), checked: true }));
+      const before = S.player.items.length;
+      enqueueConvert();
+      for (let i = 0; i < 1200 && S.queue.some(j => j.status === 'wait' || j.status === 'run'); i++) await new Promise(r => setTimeout(r, 250));
+      await new Promise(r => setTimeout(r, 1500));
+      return { jobs: S.queue.map(j => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.player.items.length - before };
+    })()`);
+    if (res.err) add('очередь', false, res.err);
+    else {
+      for (let i = 0; i < jobsSpec.length; i++) {
+        const [name, , want] = jobsSpec[i], j = res.jobs[i] || {};
+        let ok = j.st === 'done', inf = j.err;
+        if (ok) { const p2 = await probe(j.out); ok = p2.vcodec === want || (want === 'dxv' && /dxv/.test(p2.vcodec)); inf = `${p2.vcodec} ${p2.tag || ''} ${p2.width}x${p2.height} ${(+p2.duration).toFixed(2)}s`; }
+        add('конвертация ' + name, ok, inf || j.st, name !== 'DXV' || (c.encoders || []).includes('dxv'));
+      }
+      add('готовые ролики попали в плеер', res.player >= jobsSpec.length - 1, `добавлено ${res.player}`);
+    }
+    // 5. слайдшоу и склейка напрямую через движок
+    const slideOut = path.join(T, 'слайдшоу.mp4');
+    const sb = E.buildSlideshow({ images: [0, 1, 2].map((i) => ({ path: path.join(T, `кадр ${i}.png`) })), slide: { duration: 1, w: 640, h: 360, transition: { enabled: true, type: 'fade', duration: 0.4 } }, settings: { codec: 'h264', speed: 'veryfast' }, output: slideOut }, caps);
+    r = await run(FF, sb.args.filter((a) => a !== '-progress' && a !== 'pipe:1'));
+    add('слайдшоу с переходами', !r.err && fs.existsSync(slideOut), r.err ? r.stderr.slice(-200) : `${(await probe(slideOut)).duration}s`);
+    const mergeOut = path.join(T, 'склейка.mov');
+    const mb = E.buildMerge({ clips: [{ input: clip, info }, { input: clip, info, trim: { in: 1, out: 2.5 } }], merge: { transition: { enabled: true, type: 'wipeleft', duration: 0.5 } }, settings: { codec: 'prores', variant: '0' }, output: mergeOut }, caps);
+    r = await run(FF, mb.args.filter((a) => a !== '-progress' && a !== 'pipe:1'));
+    add('склейка двух роликов', !r.err && fs.existsSync(mergeOut), r.err ? r.stderr.slice(-200) : `${(await probe(mergeOut)).duration}s`);
+    // 6. выход на экран
+    const d0 = screen.getPrimaryDisplay();
+    openOutput(d0.id, { fit: 'contain' });
+    await wait(2500);
+    add('выход на экран открылся', !!(outWin && !outWin.isDestroyed() && outWin.isVisible()), outWin && !outWin.isDestroyed() ? JSON.stringify(outWin.getBounds()) + ' / дисплей ' + JSON.stringify(d0.bounds) : 'нет окна', false);
+    add('Ctrl+Shift+D зарегистрирован', globalShortcut.isRegistered('CommandOrControl+Shift+D'), '', false);
+    if (outWin && !outWin.isDestroyed()) {
+      outWin.webContents.send('output:cmd', { type: 'test', on: true }); await wait(500);
+      outWin.webContents.send('output:cmd', { type: 'fit', fit: 'exact', rect: { w: 320, h: 180, x: 10, y: 10 } }); await wait(300);
+      outWin.close();
+    }
+    await wait(800);
+    add('выход закрылся', !outWin, '', false);
+    // 7. NDI
+    if (c.ndi) {
+      const nr = await startNdi({ name: 'NAlley самопроверка', w: 640, h: 360, fps: 25 });
+      await wait(3000);
+      add('NDI-выход отдаёт кадры', nr.ok && !!ndi.frame, nr.ok ? (ndi.frame ? `${ndi.frame.w}x${ndi.frame.h}` : 'нет кадров') : nr.error, false);
+      await stopNdi();
+    }
+    // 8. ошибки страницы
+    const errs = await js('window.__errs || []');
+    add('нет ошибок в интерфейсе', !errs.length, errs.join(' | '));
+  } catch (e) { add('самопроверка', false, e && e.stack || e); }
+  done();
+}
+
 function createWindow() {
   const wa = screen.getPrimaryDisplay().workArea;
   win = new BrowserWindow({
@@ -629,8 +739,9 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => { if (cfg.maximized !== false) win.maximize(); win.show(); });
+  if (process.env.NALLEY_SELFTEST) win.webContents.once('did-finish-load', () => setTimeout(() => selftest(process.env.NALLEY_SELFTEST), 1500));
   win.on('close', (e) => {
-    const busy = [...jobs.values()].some((j) => j.proc && !j.canceled);
+    const busy = !process.env.NALLEY_SELFTEST && [...jobs.values()].some((j) => j.proc && !j.canceled);
     if (busy) {
       const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Остановить и выйти', 'Отмена'], defaultId: 1, cancelId: 1, message: 'Идёт конвертация. Остановить её и закрыть программу?' });
       if (r === 1) { e.preventDefault(); return; }

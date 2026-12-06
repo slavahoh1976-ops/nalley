@@ -5,7 +5,7 @@ on:
     branches: [main]
     tags: ['v*']
     # страница скачивания и README сборку не запускают
-    paths: ['src/**', 'build/**', 'package.json', '.github/workflows/**']
+    paths: ['src/**', 'build/**', 'scripts/**', 'package.json', '.github/workflows/**']
   workflow_dispatch:
 
 env:
@@ -41,6 +41,13 @@ jobs:
           EV=$(node -p "require('electron/package.json').version")
           npx @electron/rebuild -f -w @stagetimerio/grandiose -v $EV -a x64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
       - run: npx electron-builder --win --x64 --publish never
+      - name: Самопроверка программы (Windows)
+        shell: pwsh
+        run: |
+          $env:NALLEY_SELFTEST = "$env:RUNNER_TEMP\selftest"
+          $p = Start-Process -FilePath "dist\win-unpacked\NAlley.exe" -PassThru
+          if (-not $p.WaitForExit(540000)) { $p.Kill(); Write-Warning "самопроверка зависла" }
+          node scripts/selftest-report.js "$env:RUNNER_TEMP\selftest" Windows
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Windows
@@ -71,6 +78,15 @@ jobs:
           EV=$(node -p "require('electron/package.json').version")
           npx @electron/rebuild -f -w @stagetimerio/grandiose -v $EV -a arm64 || { echo "::warning::NDI не собрался — версия будет без NDI"; npm uninstall @stagetimerio/grandiose; }
       - run: npx electron-builder --mac dmg zip --arm64 --publish never
+      - name: Самопроверка программы (Mac Apple Silicon)
+        run: |
+          APP=$(ls -d dist/mac*/NAlley.app | head -1); echo "$APP"
+          export NALLEY_SELFTEST="$RUNNER_TEMP/selftest"
+          "$APP/Contents/MacOS/NAlley" & PID=$!
+          for i in $(seq 1 540); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null || true
+          echo "Минимальная macOS: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+          node scripts/selftest-report.js "$RUNNER_TEMP/selftest" "Mac Apple Silicon"
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Mac-AppleSilicon
@@ -114,6 +130,15 @@ jobs:
           -c.electronVersion=26.6.10
           -c.mac.minimumSystemVersion=10.14
           -c.mac.artifactName='NAlley-${version}-Mac-Mojave-Intel.${ext}'
+      - name: Самопроверка программы (Mac Intel (Mojave))
+        run: |
+          APP=$(ls -d dist/mac*/NAlley.app | head -1); echo "$APP"
+          export NALLEY_SELFTEST="$RUNNER_TEMP/selftest"
+          "$APP/Contents/MacOS/NAlley" & PID=$!
+          for i in $(seq 1 540); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null || true
+          echo "Минимальная macOS: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+          node scripts/selftest-report.js "$RUNNER_TEMP/selftest" "Mac Intel (Mojave)"
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Mac-Mojave-Intel
