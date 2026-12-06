@@ -1,6 +1,6 @@
 'use strict';
 /* NAlley — интерфейс */
-const api = window.api;
+// `api` — глобальное имя от моста Electron (contextBridge); своё объявление здесь запрещено (оно неизменяемое)
 // ошибки страницы собираются для самопроверки
 window.__errs = [];
 window.addEventListener('error', (e) => window.__errs.push(String(e.message || e)));

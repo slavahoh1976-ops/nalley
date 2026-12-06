@@ -19,7 +19,10 @@ concurrency:
 jobs:
   # ─────────── Windows: установщик + без установки (zip) ───────────
   windows:
-    runs-on: windows-latest
+    # Visual Studio 2022 — node-gyp не находит VS 2026 на windows-latest (нужно для NDI)
+    runs-on: windows-2022
+    env:
+      npm_config_msvs_version: '2022'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
