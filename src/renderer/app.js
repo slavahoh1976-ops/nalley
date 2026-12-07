@@ -140,7 +140,8 @@ async function probeMany(paths, onEach) {
   });
   await Promise.all(workers);
 }
-async function addPaths(paths, target) {
+async function addPaths(paths, target, opt = {}) {
+  const autoplay = opt.autoplay !== false;
   paths = await api.expand(paths);
   if (!paths.length) return;
   const imgs = paths.filter((p) => IMG_RE.test(p));
@@ -164,7 +165,9 @@ async function addPaths(paths, target) {
     return it;
   });
   st.items.push(...items);
-  if (!st.sel) st.sel = items[0].id;
+  // как в Alley: перетащил — сразу показываем и запускаем первый новый файл
+  if (!st.sel || autoplay) st.sel = items[0].id;
+  let started = false;
   renderList();
   await probeMany(list, (p, info) => {
     const it = items.find((x) => x.path === p && x.loading);
@@ -173,7 +176,11 @@ async function addPaths(paths, target) {
     if (info.error || (!info.width && !info.isImage)) { it.error = info.error || 'Не видео'; it.info = info; }
     else { it.info = info; it.thumb = info.thumb; }
     renderList();
-    if (st.sel === it.id && S.mode === mode) selectItem(it.id, true);
+    if (st.sel === it.id && S.mode === mode && !it.error) {
+      if (autoplay && mode === 'player' && !started) { started = true; playIndex(st.items.indexOf(it)); }
+      else selectItem(it.id, true, autoplay && !started && mode !== 'player');
+      started = true;
+    }
   });
   const bad = items.filter((x) => x.error);
   if (bad.length) toast(`Не удалось прочитать: ${bad.map((b) => baseName(b.path)).join(', ')}`, 'err');
@@ -295,7 +302,7 @@ function removeItem(id) {
   if (st.sel === id) { st.sel = st.items[Math.min(i, st.items.length - 1)] ? st.items[Math.min(i, st.items.length - 1)].id : null; if (st.sel) selectItem(st.sel, true); else V.clear(); }
   renderList(); renderSettings();
 }
-function selectItem(id, force) {
+function selectItem(id, force, autoplay) {
   const st = cur();
   if (st.sel === id && !force && V.item && V.item.id === id) return;
   st.sel = id;
@@ -304,7 +311,7 @@ function selectItem(id, force) {
   if (!it) return;
   if (S.mode === 'slides') V.showImage(it);
   else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик */ if (S.player.idx < 0) V.showVideo(it, { autoplay: false }); }
-  else if (it.info && !it.error) V.showVideo(it, { autoplay: false });
+  else if (it.info && !it.error) V.showVideo(it, { autoplay: !!autoplay });
   if (S.mode === 'convert') renderSettings();
 }
 function renderFoot() {
@@ -728,52 +735,99 @@ function mergeDims() {
 }
 
 // ───────────────────────── просмотр (колонка 3) ─────────────────────────
-const vid = $('vid'), img = $('img');
+const img = $('img');
+// Видео играет либо встроенный декодер окна (H.264, VP9, AV1 — аппаратно, быстрее всего),
+// либо движок NAlley на ffmpeg (любые кодеки и контейнеры: HAP, DXV, ProRes, HEVC, MPEG-2, DNxHD…), прямо с диска.
+const vEl = $('vid');
+const ffCanvas = h('canvas', { id: 'ffc', class: 'ffc', hidden: true });
+vEl.after(ffCanvas);
+const FP = new FFPlayer(ffCanvas, { server: null, audio: 'play' });
+const NATIVE = { h264: /^yuvj?420p$/, vp8: /./, vp9: /^yuva?420p$/, av1: /^yuv420p$/ };
+function canNative(info) {
+  if (!info || !info.vcodec) return false;
+  const re = NATIVE[info.vcodec];
+  return !!re && re.test(info.pix || 'yuv420p') && /\.(mp4|m4v|mov|webm|mkv)$/i.test(info.path || '');
+}
+const vid = {
+  backend: 'native', _rate: 1, _rev: false,
+  get m() { return this.backend === 'ff' ? FP : vEl; },
+  get el() { return this.backend === 'ff' ? ffCanvas : vEl; },
+  get currentTime() { return this.m.currentTime; }, set currentTime(t) { this.m.currentTime = t; },
+  get paused() { return this.m.paused; }, get ended() { return this.m.ended; },
+  get duration() { return this.m.duration; },
+  get videoWidth() { return this.m.videoWidth; }, get videoHeight() { return this.m.videoHeight; },
+  get volume() { return vEl.volume; }, set volume(v) { vEl.volume = v; FP.volume = v; },
+  get playbackRate() { return this._rate; },
+  set playbackRate(r) { this._rate = r; vEl.playbackRate = r; FP.playbackRate = r; out('rate', { rate: r }); },
+  get reverse() { return this._rev; },
+  set reverse(b) {
+    this._rev = !!b;
+    // назад встроенный декодер не умеет — переходим на движок NAlley с того же кадра
+    if (b && this.backend === 'native' && this.info && this.info.path) { const t = vEl.currentTime, was = !vEl.paused; this.useFF(this.info, t, was); }
+    FP.reverse = this._rev; out('reverse', { on: this._rev });
+  },
+  play() { return this.m.play(); }, pause() { this.m.pause(); },
+  getBoundingClientRect() { return this.el.getBoundingClientRect(); },
+  set hidden(b) { vEl.hidden = b || this.backend !== 'native'; ffCanvas.hidden = b || this.backend !== 'ff'; },
+  setAlphaBg(on) { const bg = on ? 'repeating-conic-gradient(#262626 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px' : ''; vEl.style.background = bg; ffCanvas.style.background = bg; },
+  addEventListener(type, fn) {
+    vEl.addEventListener(type, (e) => { if (this.backend === 'native') fn(e); });
+    FP.addEventListener(type, (e) => { if (this.backend === 'ff') fn(e); });
+  },
+  // открыть файл с диска (info.path) или временный url (предпросмотр)
+  open(info, url) {
+    this.info = info || null;
+    if (info && info.path && FP.opt.server && !canNative(info)) return this.useFF(info, 0, false);
+    FP.destroy(); this.backend = 'native'; this.hidden = false;
+    vEl.defaultPlaybackRate = this._rate; vEl.src = url || (info && info.url) || ''; vEl.playbackRate = this._rate;
+    if (this._rev && info && info.path && FP.opt.server) this.reverse = true;
+  },
+  useFF(info, t, play) {
+    vEl.pause(); vEl.removeAttribute('src'); vEl.load();
+    this.backend = 'ff'; this.hidden = false;
+    FP.playbackRate = this._rate; FP.reverse = this._rev;
+    FP.load(info);
+    if (t) FP.currentTime = t;
+    if (play) FP.play();
+    out('load', V.outMsg ? V.outMsg() : {});
+  },
+  close() { vEl.pause(); vEl.removeAttribute('src'); vEl.load(); FP.destroy(); this.info = null; this.backend = 'native'; this.hidden = false; },
+};
+
 const V = {
-  item: null, kind: null, A: null, B: null, usingProxy: false, raf: 0, lastSync: 0,
+  item: null, kind: null, A: null, B: null, raf: 0, lastSync: 0,
   get trim() { return this.item && this.item.trim; },
   get duration() { return (this.item && this.item.info && this.item.info.duration) || vid.duration || 0; },
   get fps() { return (this.item && this.item.info && this.item.info.fps) || 25; },
   clear() {
-    this.item = null; this.kind = null; vid.removeAttribute('src'); vid.load(); img.hidden = true; img.removeAttribute('src');
+    this.item = null; this.kind = null; vid.close(); img.hidden = true; img.removeAttribute('src');
     vid.hidden = false; $('vTitle').textContent = 'Перетащите файлы в окно'; $('vZoom').textContent = ''; $('vNote').textContent = '';
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
     this.drawTimeline(); out('clear'); setTimeout(cropLayout, 0);
   },
   async showVideo(it, { autoplay = false, start = null } = {}) {
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
-    this.item = it; this.kind = 'video'; this.A = this.B = null; this.usingProxy = false;
+    this.item = it; this.kind = 'video'; this.A = this.B = null;
     img.hidden = true; vid.hidden = false;
     $('vTitle').textContent = baseName(it.path);
     $('vNote').textContent = '';
-    vid.classList.toggle('alpha', !!(it.info && it.info.alpha));
     $('checker').style.display = 'none';
-    vid.style.background = it.info && it.info.alpha ? 'repeating-conic-gradient(#262626 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px' : '';
-    const url = it.playUrl || (it.info && it.info.url);
+    vid.setAlphaBg(!!(it.info && it.info.alpha));
     this._autoplay = autoplay;
     this._start = start != null ? start : (S.mode === 'player' ? 0 : (it.trim && it.trim.in) || 0);
-    vid.src = url;
-    out('load', { url, alpha: !!(it.info && it.info.alpha), autoplay });
+    vid.open(Object.assign({ path: it.path }, it.info), it.info && it.info.url);
+    out('load', this.outMsg(autoplay));
     this.drawTimeline();
   },
-  async fallbackProxy() {
-    const it = this.item;
-    if (!it || this.usingProxy || !it.path) return;
-    this.usingProxy = true;
-    const mode = S.mode === 'player' ? 'player' : 'preview';
-    $('stageBusy').hidden = false; $('busyText').textContent = mode === 'player' ? 'Этот кодек браузер не играет — готовлю копию для плеера…' : 'Готовлю просмотр (HAP / DXV / ProRes)…';
-    const r = await api.proxy(it.path, mode, !!(it.info && it.info.alpha));
-    $('stageBusy').hidden = true;
-    if (this.item !== it) return;
-    if (!r.ok) { $('vNote').textContent = 'Просмотр недоступен: ' + (r.error || ''); return; }
-    it.playUrl = r.url;
-    $('vNote').textContent = mode === 'player' ? '' : 'просмотр — облегчённая копия';
-    vid.src = r.url;
-    out('load', { url: r.url, alpha: !!(it.info && it.info.alpha), autoplay: this._autoplay });
+  // что отправить на видеовыход и в NDI: файл с диска и как его играть
+  outMsg(autoplay) {
+    const info = vid.info || (this.item && this.item.info) || {};
+    return { engine: vid.backend, url: vid.backend === 'native' ? vEl.currentSrc || info.url : '', info: info.path ? Object.assign({}, info) : null,
+      alpha: !!info.alpha, autoplay: autoplay == null ? !vid.paused : autoplay, t: vid.currentTime || 0, rate: vid.playbackRate, reverse: vid.reverse };
   },
   showImage(it) {
     this.item = it; this.kind = 'image'; setTimeout(cropLayout, 0);
-    vid.pause(); vid.hidden = true; img.hidden = true;
+    vid.pause(); vid.hidden = true; img.hidden = true; FP.clear();
     $('vTitle').textContent = baseName(it.path); $('vNote').textContent = '';
     this.refreshImage();
     out('image', { url: it.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
@@ -797,13 +851,13 @@ const V = {
   playUrl(url, title) {
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
     this.item = { id: 'preview', path: '', info: { url, duration: 0, fps: 25 }, trim: null };
-    this.kind = 'video'; vid.hidden = false; img.hidden = true; vid.style.background = '';
+    this.kind = 'video'; img.hidden = true; vid.setAlphaBg(false);
     $('vTitle').textContent = title; $('vNote').textContent = 'предпросмотр';
     this._autoplay = true; this._start = 0;
-    vid.src = url;
-    out('load', { url, autoplay: true });
+    vid.open(null, url);
+    out('load', this.outMsg(true));
   },
-  toggle() { if (this.kind !== 'video' || !vid.src) return; if (vid.paused) { if (atTrimEnd()) vid.currentTime = (this.trim && this.trim.in) || 0; vid.play().catch(() => {}); } else vid.pause(); },
+  toggle() { if (this.kind !== 'video' || (!vid.info && !vEl.currentSrc)) return; if (vid.paused) { if (atTrimEnd()) vid.currentTime = (this.trim && this.trim.in) || 0; vid.play().catch(() => {}); } else vid.pause(); },
   seek(t) { if (this.kind !== 'video') return; vid.currentTime = clamp(t, 0, this.duration || vid.duration || 0); out('seek', { t: vid.currentTime }); this.drawHead(); },
   step(n) { vid.pause(); this.seek(vid.currentTime + n / this.fps); },
 
@@ -873,10 +927,11 @@ vid.addEventListener('loadedmetadata', () => {
   if (V._start) vid.currentTime = V._start;
   if (V._autoplay) vid.play().catch(() => {});
   V.drawTimeline();
-  // звук есть, а картинки нет (например HEVC/ProRes на Windows) — делаем копию для просмотра
-  if (!vid.videoWidth && V.item && V.item.path && V.item.info && V.item.info.width && !V.usingProxy) V.fallbackProxy();
+  // встроенный декодер открыл файл, но картинки нет — молча переходим на движок NAlley
+  if (vid.backend === 'native' && !vEl.videoWidth && vid.info && vid.info.path && vid.info.width && FP.opt.server) vid.useFF(vid.info, V._start || 0, V._autoplay);
 });
-vid.addEventListener('error', () => { if (V.item && V.item.path && !V.usingProxy) V.fallbackProxy(); });
+vEl.addEventListener('error', () => { if (vid.backend === 'native' && vid.info && vid.info.path && FP.opt.server) vid.useFF(vid.info, V._start || 0, V._autoplay); });
+FP.addEventListener('error', (e) => { if (vid.backend === 'ff') $('vNote').textContent = 'Не удалось прочитать файл: ' + (e.message || ''); });
 vid.addEventListener('play', () => { out('play', { t: vid.currentTime }); V.drawHead(); if (S.mode === 'player') renderFoot(); });
 vid.addEventListener('pause', () => { out('pause', { t: vid.currentTime }); V.drawHead(); if (S.mode === 'player') renderFoot(); });
 vid.addEventListener('seeked', () => out('seek', { t: vid.currentTime }));
@@ -938,6 +993,15 @@ $('bResetTrim').onclick = () => { const t = V.trim; if (!t) return; t.in = 0; t.
 $('bPlay').onclick = () => V.toggle();
 $('bPrevFrame').onclick = () => V.step(-1);
 $('bNextFrame').onclick = () => V.step(1);
+$('bRev').onclick = () => {
+  if (V.kind !== 'video') return;
+  vid.reverse = !vid.reverse;
+  $('bRev').classList.toggle('on', vid.reverse);
+  if (vid.paused) vid.play();
+};
+$('speedSel').onchange = (e) => { vid.playbackRate = Number(e.target.value); store.set('rate', vid.playbackRate); };
+$('bFull').onclick = () => { const st = $('stage'); if (document.fullscreenElement) document.exitFullscreen(); else if (st.requestFullscreen) st.requestFullscreen().catch(() => toggleBig(true)); };
+document.addEventListener('fullscreenchange', () => { $('bFull').classList.toggle('on', !!document.fullscreenElement); setTimeout(() => { FP._redraw(); cropLayout(); }, 100); });
 $('vol').oninput = (e) => { vid.volume = Number(e.target.value); store.set('vol', vid.volume); };
 vid.volume = store.get('vol', 0.8); $('vol').value = vid.volume;
 $('bigBtn').onclick = () => toggleBig();
@@ -1056,7 +1120,7 @@ window.addEventListener('resize', cropLayout);
 // ───────────────────────── видеовыход и NDI ─────────────────────────
 function out(type, data = {}) { if (S.out.open || S.ndi.on) api.outputCmd(Object.assign({ type }, data)); }
 function resendCurrent() {
-  if (V.kind === 'video' && vid.currentSrc) out('load', { url: vid.currentSrc, alpha: !!(V.item && V.item.info && V.item.info.alpha), autoplay: !vid.paused, t: vid.currentTime });
+  if (V.kind === 'video' && (vid.info || vEl.currentSrc)) out('load', V.outMsg());
   else if (V.kind === 'image' && V.item) out('image', { url: V.item.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
   if (S.out.black) out('black', { on: true });
 }
@@ -1291,7 +1355,7 @@ api.onJobDone((d) => {
   if (d.ok) {
     j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size;
     // готовый ролик сразу в плеер (кроме PNG-кадров и GIF)
-    if (j.output && !/PNG$|\.gif$/i.test(j.output) && !S.player.items.some((x) => x.path === j.output)) addPaths([j.output], 'player').then(() => { if (S.mode === 'player') renderList(); });
+    if (j.output && !/PNG$|\.gif$/i.test(j.output) && !S.player.items.some((x) => x.path === j.output)) addPaths([j.output], 'player', { autoplay: false }).then(() => { if (S.mode === 'player') renderList(); });
   }
   else if (d.canceled) { j.status = 'canceled'; }
   else { j.status = 'error'; j.error = d.error; toast(`Ошибка: ${j.title}`, 'err'); }
@@ -1408,6 +1472,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'b' || k === 'и') setB();
   else if (k === 'x' || k === 'ч') doCut();
   else if (k === 'f' || k === 'а') toggleBig();
+  else if (k === 'r' || k === 'к') $('bRev').click();
+  else if (e.key === 'Enter' && e.altKey) $('bFull').click();
   else if (k === 'c' || k === 'с') { if (S.mode === 'convert') toggleCrop(); }
   else if (e.key === 'Escape' && !$('modal').hidden) { $('modal').hidden = true; }
   else if (e.key === 'Escape' && !$('outMenu').hidden) { $('outMenu').hidden = true; }
@@ -1509,7 +1575,7 @@ $('gearBtn').onclick = () => modal((box, close) => {
     h('div', {}, CAPS.ok ? h('span', {}, 'ffmpeg ', h('b', {}, CAPS.version), h('div', { class: 'dim', style: { fontSize: '12px', wordBreak: 'break-all' } }, CAPS.ffmpeg)) : h('span', { class: 'no' }, CAPS.error)),
     h('div', { style: { margin: '6px 0' } }, 'Видеокарта для H.264/H.265: ', h('b', {}, Object.values(CAPS.hw).join(', ') || 'не найдена (кодирование процессором)')),
     h('div', { class: 'row', style: { display: 'flex', gap: '8px', margin: '10px 0' } },
-      h('button', { class: 'btn', onclick: async () => { const f = await api.chooseFolder('Папка, где лежат ffmpeg и ffprobe'); if (!f) return; await api.setCfg({ ffmpegDir: f }); CAPS = await api.recheck(); close(); toast(CAPS.ok ? 'ffmpeg подключён: ' + CAPS.version : CAPS.error, CAPS.ok ? 'ok' : 'err'); renderSettings(); } }, 'Указать свой ffmpeg…'),
+      h('button', { class: 'btn', onclick: async () => { const f = await api.chooseFolder('Папка, где лежит ffmpeg'); if (!f) return; await api.setCfg({ ffmpegDir: f }); CAPS = await api.recheck(); close(); toast(CAPS.ok ? 'ffmpeg подключён: ' + CAPS.version : CAPS.error, CAPS.ok ? 'ok' : 'err'); renderSettings(); } }, 'Указать свой ffmpeg…'),
       h('button', { class: 'btn ghost', onclick: () => { close(); checkUpdate(); } }, '⟳ Проверить обновления'),
       h('button', { class: 'btn ghost', onclick: async () => { await api.setCfg({ ffmpegDir: '' }); CAPS = await api.recheck(); close(); renderSettings(); toast('Используется встроенный ffmpeg'); } }, 'Встроенный ffmpeg')),
     h('h2', { style: { marginTop: '14px' } }, 'Кодеки в этой сборке'), h('table', { class: 'codecs-tbl' }, rows),
@@ -1539,6 +1605,25 @@ const SELFTEST = {
     await new Promise((r) => setTimeout(r, 2000));
     return { jobs: S.queue.map((j) => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.player.items.length - before };
   },
+  // плеер: файл с диска запускается сразу, идёт вперёд, ×2 и назад
+  async play(file) {
+    const W = (ms) => new Promise((r) => setTimeout(r, ms));
+    setMode('player');
+    const t0 = performance.now();
+    await addPaths([file], 'player');
+    let start = 0;
+    for (let i = 0; i < 100; i++) { if (!vid.paused && vid.currentTime > 0.05) { start = Math.round(performance.now() - t0); break; } await W(50); }
+    const r = { backend: vid.backend, start, err: '' };
+    if (!start) { r.err = 'не запустилось само'; return r; }
+    const a = vid.currentTime; await W(600); r.fwd = +(vid.currentTime - a).toFixed(2);
+    vid.playbackRate = 2; await W(200); const b = vid.currentTime; await W(500); r.x2 = +(vid.currentTime - b).toFixed(2);
+    vid.playbackRate = 1;
+    const mid = Math.max(1, (vid.duration || 3) * 0.8); vid.currentTime = mid; await W(300);
+    vid.reverse = true; vid.play(); await W(400); const c = vid.currentTime; await W(700); r.rev = +(vid.currentTime - c).toFixed(2);
+    vid.reverse = false; vid.pause();
+    r.frames = vid.backend === 'ff' ? FP.framesDrawn : -1;
+    return r;
+  },
 };
 if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   let r;
@@ -1558,8 +1643,10 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   ps.append(h('option', { value: 'auto' }, `Авто (${clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4)})`), ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: String(n) }, n === 1 ? '1 — по очереди' : String(n))));
   ps.value = String(S.parallel);
   ps.onchange = () => { S.parallel = ps.value; store.set('parallel', S.parallel); pump(); };
-  if (!CAPS.ok) modal((box) => box.append(h('h2', {}, 'Не найден ffmpeg'), h('p', {}, CAPS.error), h('p', { class: 'dim' }, 'Обычно ffmpeg встроен в программу. Если вы запускаете из исходников — положите ffmpeg и ffprobe в папку vendor/ffmpeg или укажите их через ⚙.')));
+  if (!CAPS.ok) modal((box) => box.append(h('h2', {}, 'Не найден ffmpeg'), h('p', {}, CAPS.error), h('p', { class: 'dim' }, 'Обычно ffmpeg встроен в программу. Если вы запускаете из исходников — положите ffmpeg в папку vendor/ffmpeg или укажите их через ⚙.')));
   renderList(); renderSettings(); V.drawTimeline();
+  try { FP.opt.server = api.frameServer ? await api.frameServer() : null; } catch { FP.opt.server = null; }
+  { const rt = store.get('rate', 1); if (rt !== 1) { vid.playbackRate = rt; $('speedSel').value = String(rt); } }
   APP_VER = r.version || '0.0.0'; verUi();
   setTimeout(() => pollUpdate(true, true), 3000);
   setInterval(() => pollUpdate(true), 9e5);

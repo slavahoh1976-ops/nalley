@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.invoke('shell:external', url),
   onSelftest: on('selftest:run'),
   selftestReply: (r) => ipcRenderer.send('selftest:reply', r),
+  frameServer: () => ipcRenderer.invoke('ffs:info'),
   toggleFullscreen: () => ipcRenderer.send('win:fullscreen'),
   onJobStarted: on('job:started'),
   onJobProgress: on('job:progress'),

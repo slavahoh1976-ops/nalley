@@ -35,7 +35,7 @@ jobs:
           curl.exe -L --retry 3 -o ffmpeg.7z https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z
           7z x ffmpeg.7z -offtmp -y | Out-Null
           New-Item -ItemType Directory -Force vendor/ffmpeg/win | Out-Null
-          Get-ChildItem fftmp -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination vendor/ffmpeg/win
+          Get-ChildItem fftmp -Recurse -Include ffmpeg.exe | Copy-Item -Destination vendor/ffmpeg/win
           vendor/ffmpeg/win/ffmpeg.exe -hide_banner -version | Select-Object -First 1
           $enc = vendor/ffmpeg/win/ffmpeg.exe -hide_banner -encoders
           foreach ($e in 'hap','dxv','prores_ks','libx264','libx265','libvpx-vp9','libsvtav1') { if ($enc -match " $e ") { "есть $e" } else { Write-Warning "нет кодировщика $e" } }
@@ -63,6 +63,14 @@ jobs:
           $p = Start-Process -FilePath "dist\win-unpacked\NAlley.exe" -PassThru
           if (-not $p.WaitForExit(540000)) { $p.Kill(); Write-Warning "самопроверка зависла" }
           node scripts/selftest-report.js "$env:RUNNER_TEMP\selftest" Windows
+      - name: Из чего складывается вес
+        shell: bash
+        continue-on-error: true
+        run: |
+          R=$(du -sh vendor/ffmpeg/* 2>/dev/null | tr '\t\n' ' ;'); echo "::notice::ffmpeg: $R"
+          N=$(du -ah node_modules/@stagetimerio/grandiose 2>/dev/null | sort -rh | head -8 | tr '\t\n' ' ;'); echo "::notice::NDI: $N"
+          A=$(find dist -maxdepth 4 \( -name '*.asar' -o -name 'app.asar.unpacked' -o -name 'locales' -o -name '*.pak' -o -name '*.dll' -o -name 'NAlley.exe' -o -name 'Electron Framework.framework' \) -exec du -sh {} + 2>/dev/null | sort -rh | head -12 | tr '\t\n' ' ;'); echo "::notice::состав: $A"
+          F=$(ls -la dist/*.exe dist/*.zip dist/*.dmg 2>/dev/null | awk '{printf "%s %.1fMB; ", $NF, $5/1048576}'); echo "::notice::файлы: $F"
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Windows
@@ -80,7 +88,7 @@ jobs:
       - name: ffmpeg (martin-riedl.de arm64)
         run: |
           mkdir -p vendor/ffmpeg/mac
-          for b in ffmpeg ffprobe; do
+          for b in ffmpeg; do
             curl -L --retry 3 -o $b.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$b.zip"
             unzip -o $b.zip -d vendor/ffmpeg/mac
           done
@@ -112,6 +120,14 @@ jobs:
           kill $PID 2>/dev/null || true
           echo "Минимальная macOS: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
           node scripts/selftest-report.js "$RUNNER_TEMP/selftest" "Mac Apple Silicon"
+      - name: Из чего складывается вес
+        shell: bash
+        continue-on-error: true
+        run: |
+          R=$(du -sh vendor/ffmpeg/* 2>/dev/null | tr '\t\n' ' ;'); echo "::notice::ffmpeg: $R"
+          N=$(du -ah node_modules/@stagetimerio/grandiose 2>/dev/null | sort -rh | head -8 | tr '\t\n' ' ;'); echo "::notice::NDI: $N"
+          A=$(find dist -maxdepth 4 \( -name '*.asar' -o -name 'app.asar.unpacked' -o -name 'locales' -o -name '*.pak' -o -name '*.dll' -o -name 'NAlley.exe' -o -name 'Electron Framework.framework' \) -exec du -sh {} + 2>/dev/null | sort -rh | head -12 | tr '\t\n' ' ;'); echo "::notice::состав: $A"
+          F=$(ls -la dist/*.exe dist/*.zip dist/*.dmg 2>/dev/null | awk '{printf "%s %.1fMB; ", $NF, $5/1048576}'); echo "::notice::файлы: $F"
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Mac-AppleSilicon
@@ -134,7 +150,7 @@ jobs:
       - name: ffmpeg (evermeet.cx — Intel, macOS 10.13+, с HAP)
         run: |
           mkdir -p vendor/ffmpeg/mac
-          for b in ffmpeg ffprobe; do
+          for b in ffmpeg; do
             URL=$(curl -s https://evermeet.cx/ffmpeg/info/$b/release | python3 -c "import sys,json;print(json.load(sys.stdin)['download']['zip']['url'])" 2>/dev/null || true)
             [ -z "$URL" ] && URL="https://evermeet.cx/ffmpeg/$b-9.1.zip"
             echo "$b ← $URL"
@@ -176,6 +192,14 @@ jobs:
           kill $PID 2>/dev/null || true
           echo "Минимальная macOS: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
           node scripts/selftest-report.js "$RUNNER_TEMP/selftest" "Mac Intel (Mojave)"
+      - name: Из чего складывается вес
+        shell: bash
+        continue-on-error: true
+        run: |
+          R=$(du -sh vendor/ffmpeg/* 2>/dev/null | tr '\t\n' ' ;'); echo "::notice::ffmpeg: $R"
+          N=$(du -ah node_modules/@stagetimerio/grandiose 2>/dev/null | sort -rh | head -8 | tr '\t\n' ' ;'); echo "::notice::NDI: $N"
+          A=$(find dist -maxdepth 4 \( -name '*.asar' -o -name 'app.asar.unpacked' -o -name 'locales' -o -name '*.pak' -o -name '*.dll' -o -name 'NAlley.exe' -o -name 'Electron Framework.framework' \) -exec du -sh {} + 2>/dev/null | sort -rh | head -12 | tr '\t\n' ' ;'); echo "::notice::состав: $A"
+          F=$(ls -la dist/*.exe dist/*.zip dist/*.dmg 2>/dev/null | awk '{printf "%s %.1fMB; ", $NF, $5/1048576}'); echo "::notice::файлы: $F"
       - uses: actions/upload-artifact@v4
         with:
           name: NAlley-Mac-Mojave-Intel
@@ -203,16 +227,7 @@ jobs:
           if [ "$TOP" = "${TAG#v}" ]; then echo "latest=true" >> $GITHUB_OUTPUT; else echo "latest=false" >> $GITHUB_OUTPUT; echo "::warning::$TAG старее опубликованного $CUR — не помечаю последним"; fi
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
-      - name: Общий архив (все версии + исходники)
-        run: |
-          VER=$(node -p "require('./package.json').version")
-          P="pack/NAlley-$VER"
-          mkdir -p "$P/Windows" "$P/Mac"
-          cp out/*-Windows-* "$P/Windows/"
-          cp out/*.dmg "$P/Mac/"
-          git archive --format=zip -o "$P/NAlley-sources-$VER.zip" HEAD
-          (cd pack && zip -r -q -0 "../out/NAlley-$VER-all.zip" "NAlley-$VER")
-          ls -la out
+      - run: ls -la out
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
@@ -228,8 +243,6 @@ jobs:
             | Windows — без установки | `NAlley-…-Windows-Portable.zip` → распаковать и запустить `NAlley.exe` |
             | Mac M1 / M2 / M3 / M4 | `NAlley-…-Mac-AppleSilicon.dmg` |
             | Mac Intel, macOS 10.14 Mojave и новее | `NAlley-…-Mac-Mojave-Intel.dmg` |
-
-            | Всё вместе + исходники | `NAlley-…-all.zip` |
 
             Страница скачивания: https://slavahoh1976-ops.github.io/nalley/download/
             На Mac при первом запуске: правый клик по NAlley → «Открыть» → «Открыть». Программа сама проверяет обновления.

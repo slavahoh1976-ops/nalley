@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; media-src 'self' file: blob:; img-src 'self' file: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; media-src 'self' file: blob:; connect-src 'self' http://127.0.0.1:*; img-src 'self' file: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Видеовыход</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
@@ -17,11 +17,13 @@
 </head>
 <body>
 <video id="v" muted playsinline preload="auto"></video>
+<canvas id="ffc" style="position:absolute;inset:0;width:100%;height:100%;display:none"></canvas>
 <img id="i" alt="" hidden>
 <div id="frame"><img alt=""></div>
 <canvas id="test"></canvas>
 <div id="black"></div>
 <div id="label"></div>
+<script src="ffplayer.js"></script>
 <script src="output.js"></script>
 </body>
 </html>

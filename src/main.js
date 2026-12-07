@@ -8,6 +8,8 @@ const os = require('os');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const E = require('./engine/engine');
+const { createFrameServer } = require('./ffserve');
+let FFS = null, FFS_READY = null; // сервер кадров плеера
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 let win = null;
@@ -50,10 +52,10 @@ const run = (bin, args, opts = {}) => new Promise((resolve) => {
   execFile(bin, args, { maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...opts }, (err, stdout, stderr) => resolve({ err, stdout: String(stdout || ''), stderr: String(stderr || '') }));
 });
 
-let FF = 'ffmpeg', FP = 'ffprobe';
+let FF = 'ffmpeg';
 let caps = null;
 async function detectCaps() {
-  FF = findBin('ffmpeg'); FP = findBin('ffprobe');
+  FF = findBin('ffmpeg');
   const v = await run(FF, ['-hide_banner', '-version']);
   if (v.err) { caps = { ok: false, ffmpeg: FF, error: 'ffmpeg не найден. Укажите папку с ffmpeg в настройках (⚙).', encoders: [], hw: {}, ndi: !!loadNdi(), ndiError: ndiErr }; return caps; }
   const enc = await run(FF, ['-hide_banner', '-encoders']);
@@ -74,7 +76,7 @@ async function detectCaps() {
   const usable = new Set(encoders);
   if (!hevcAlpha) usable.delete('hevc_videotoolbox');
   caps = {
-    ok: true, ffmpeg: FF, ffprobe: FP,
+    ok: true, ffmpeg: FF,
     version: (v.stdout.split('\n')[0] || '').replace('ffmpeg version ', '').split(' ')[0],
     encoders: [...usable], hw, ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
   };
@@ -82,46 +84,77 @@ async function detectCaps() {
 }
 
 // ─────────────── информация о файле ───────────────
+// Сведения о файле читаем самим ffmpeg (отдельный ffprobe не нужен — программа легче вдвое по ffmpeg)
+const CODEC_NAMES = {
+  h264: 'H.264 / AVC', hevc: 'H.265 / HEVC', prores: 'Apple ProRes', hap: 'HAP', dxv: 'Resolume DXV', vp8: 'VP8', vp9: 'VP9', av1: 'AV1',
+  qtrle: 'QuickTime Animation', png: 'PNG', mjpeg: 'Motion JPEG', gif: 'GIF', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4 Part 2', dnxhd: 'Avid DNxHD/HR',
+  cfhd: 'GoPro CineForm', rawvideo: 'без сжатия', webp: 'WebP', tiff: 'TIFF', bmp: 'BMP', jpeg2000: 'JPEG 2000', ffv1: 'FFV1', theora: 'Theora', wmv3: 'WMV9', vc1: 'VC-1',
+};
+// делим строку по запятым верхнего уровня (запятые в скобках не считаются)
+function topSplit(str) {
+  const out = []; let depth = 0, cur = '';
+  for (const ch of str) {
+    if (ch === '(' || ch === '[') depth++; else if (ch === ')' || ch === ']') depth--;
+    if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+function parseFfInfo(t) {
+  const lines = t.split(/\r?\n/);
+  const inp = t.match(/Input #0, (.+?), from /);
+  const fmt = inp ? inp[1] : '';
+  const d = t.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  let v = null, a = null, inV = false;
+  for (const ln of lines) {
+    const sm = ln.match(/^\s*Stream #0:\d+.*?: (Video|Audio|Subtitle|Data|Attachment): (.*)$/);
+    if (sm) {
+      inV = false;
+      if (sm[1] === 'Video' && !v && !/\(attached pic\)/.test(sm[2])) {
+        const parts = topSplit(sm[2]);
+        const c0 = parts[0] || '';
+        const tag = (c0.match(/\((\w[\w ]{0,3}) \/ 0x[0-9A-Fa-f]+\)/) || [])[1] || '';
+        const pixPart = parts.find((x, i) => i > 0 && /^[a-z][a-z0-9_]*(\(|$)/.test(x) && !/^\d/.test(x)) || '';
+        const size = parts.map((x) => x.match(/^(\d{1,5})x(\d{1,5})/)).find(Boolean);
+        const num = (re) => { const m = sm[2].match(re); if (!m) return 0; return parseFloat(m[1]) * (m[2] === 'k' ? 1000 : 1); };
+        v = { codec: (c0.match(/^(\w+)/) || [])[1] || '', tag: tag.trim(), pix: pixPart.replace(/\(.*$/, ''),
+          width: size ? +size[1] : 0, height: size ? +size[2] : 0,
+          fps: num(/([\d.]+)(k?) fps/) || num(/([\d.]+)(k?) tbr/), alphaMeta: false, rotation: 0 };
+        inV = true;
+      } else if (sm[1] === 'Audio' && !a) {
+        const parts = topSplit(sm[2]);
+        const hz = sm[2].match(/(\d+) Hz/);
+        const lay = parts[2] || '';
+        const ch = /^mono/.test(lay) ? 1 : /^stereo/.test(lay) ? 2 : (lay.match(/^(\d+) channels/) || [])[1] ? +lay.match(/^(\d+) channels/)[1]
+          : (lay.match(/^(\d+)\.(\d)/) ? (+RegExp.$1) + (+RegExp.$2) : 2);
+        a = { codec: (parts[0].match(/^(\w+)/) || [])[1] || '', sr: hz ? +hz[1] : 0, ch };
+      }
+      continue;
+    }
+    if (inV && v) {
+      if (/^\s*alpha_mode\s*:\s*1/i.test(ln)) v.alphaMeta = true;
+      const rot = ln.match(/displaymatrix: rotation of (-?[\d.]+) degrees/);
+      if (rot) v.rotation = -Math.round(+rot[1]);
+      const rt = ln.match(/^\s*rotate\s*:\s*(-?\d+)/);
+      if (rt) v.rotation = +rt[1];
+    }
+  }
+  return { fmt, duration: d ? (+d[1]) * 3600 + (+d[2]) * 60 + (+d[3]) : 0, v, a };
+}
 async function probe(file) {
   const st = fs.statSync(file);
-  const r = await run(FP, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]);
-  let j = null;
-  if (!r.err) { try { j = JSON.parse(r.stdout); } catch { j = null; } }
-  if (!j) return probeFallback(file, st);
-  const v = (j.streams || []).find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
-  const a = (j.streams || []).find((s) => s.codec_type === 'audio');
-  const frac = (x) => { if (!x) return 0; const [n, d] = String(x).split('/').map(Number); return d ? n / d : n; };
-  let rotation = 0;
-  if (v) {
-    if (v.tags && v.tags.rotate) rotation = Number(v.tags.rotate) || 0;
-    for (const sd of v.side_data_list || []) if (sd.rotation != null) rotation = -Number(sd.rotation) || 0;
-  }
-  const fmt = j.format || {};
+  const r = await run(FF, ['-hide_banner', '-i', file], { timeout: 30000 });
+  const { fmt, duration, v, a } = parseFfInfo(r.stderr);
   return {
     path: file, name: path.basename(file), size: st.size, mtime: st.mtimeMs,
-    container: fmt.format_long_name || fmt.format_name || '',
-    duration: Number(fmt.duration) || (v && Number(v.duration)) || 0,
-    width: v ? v.width : 0, height: v ? v.height : 0,
-    fps: v ? (frac(v.avg_frame_rate) || frac(v.r_frame_rate)) : 0,
-    vcodec: v ? v.codec_name : '', vcodecLong: v ? (v.codec_long_name || v.codec_name) : '',
-    tag: v ? v.codec_tag_string : '', pix: v ? v.pix_fmt : '',
-    alpha: v ? /^(yuva|rgba|bgra|argb|abgr|gbrap|ya|pal8)/.test(v.pix_fmt || '') || /^(Hap5|HapA|HapM)$/.test(v.codec_tag_string || '') || !!(v.tags && (v.tags.alpha_mode === '1' || v.tags.ALPHA_MODE === '1')) : false,
-    rotation,
-    hasAudio: !!a, acodec: a ? a.codec_name : '', sampleRate: a ? Number(a.sample_rate) : 0, channels: a ? a.channels : 0,
-    isImage: !!v && (/image2|png_pipe|jpeg_pipe|webp_pipe|tiff_pipe|bmp_pipe/.test(fmt.format_name || '') || (fmt.duration == null && Number(v.nb_frames || 1) <= 1)),
-    url: pathToFileURL(file).href,
-  };
-}
-async function probeFallback(file, st) {
-  const r = await run(FF, ['-hide_banner', '-i', file]);
-  const t = r.stderr;
-  const d = t.match(/Duration: (\d+):(\d+):([\d.]+)/);
-  const vm = t.match(/Video: (\w+)[^\n]*?, (\d{2,5})x(\d{2,5})[^\n]*?([\d.]+) (?:fps|tbr)/);
-  return {
-    path: file, name: path.basename(file), size: st.size, mtime: st.mtimeMs, container: '',
-    duration: d ? (+d[1]) * 3600 + (+d[2]) * 60 + (+d[3]) : 0,
-    width: vm ? +vm[2] : 0, height: vm ? +vm[3] : 0, fps: vm ? +vm[4] : 25,
-    vcodec: vm ? vm[1] : '', vcodecLong: vm ? vm[1] : '', hasAudio: /Audio: /.test(t), rotation: 0,
+    container: fmt, duration,
+    width: v ? v.width : 0, height: v ? v.height : 0, fps: v ? v.fps : 0,
+    vcodec: v ? v.codec : '', vcodecLong: v ? (CODEC_NAMES[v.codec] || v.codec) : '',
+    tag: v ? v.tag : '', pix: v ? v.pix : '',
+    alpha: v ? /^(yuva|rgba|bgra|argb|abgr|gbrap|ya|pal8)/.test(v.pix) || /^(Hap5|HapA|HapM)$/.test(v.tag) || v.alphaMeta : false,
+    rotation: v ? v.rotation : 0,
+    hasAudio: !!a, acodec: a ? a.codec : '', sampleRate: a ? a.sr : 0, channels: a ? a.ch : 0,
+    isImage: !!v && (/image2|_pipe/.test(fmt) || !/Duration: \d/.test(r.stderr)),
     url: pathToFileURL(file).href,
   };
 }
@@ -520,6 +553,7 @@ function setupIpc() {
       presets: readJSON(PRESETS_FILE(), []),
     };
   });
+  ipcMain.handle('ffs:info', async () => { try { await FFS_READY; } catch { /* */ } return FFS ? { port: FFS.port, token: FFS.token } : null; });
   ipcMain.handle('upd:kind', () => updateKind());
   ipcMain.handle('upd:run', (e, u) => runUpdate(e, u));
   ipcMain.handle('app:recheck', async () => { caps = null; return detectCaps(); });
@@ -672,7 +706,7 @@ async function selftest(dir) {
       await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${['red', 'green', 'blue'][i]}@0.7:s=400x300,format=rgba`, '-frames:v', '1', img]);
     }
     const info = await probe(clip);
-    add('ffprobe читает ролик', info.width === 640 && info.duration > 2.5, `${info.width}x${info.height} ${info.duration}s ${info.vcodec}`);
+    add('ffmpeg читает сведения о ролике', info.width === 640 && info.duration > 2.5, `${info.width}x${info.height} ${info.duration}s ${info.vcodec}`);
     // 4. конвертация через интерфейс и очередь (как пользователь)
     const jobsSpec = [
       ['HAP', { codec: 'hap', variant: 'hap' }, 'hap'],
@@ -696,6 +730,15 @@ async function selftest(dir) {
         add('конвертация ' + name, ok, inf || j.st, name !== 'DXV' || (c.encoders || []).includes('dxv'));
       }
       add('готовые ролики попали в плеер', res.player >= jobsSpec.length - 1, `добавлено ${res.player}`);
+      // плеер играет готовые файлы прямо с диска — любые кодеки
+      for (const nm of ['HAP Alpha', 'DXV', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
+        const k = jobsSpec.findIndex(([n]) => n === nm), j = k >= 0 && res.jobs[k];
+        if (!j || j.st !== 'done') continue;
+        let p;
+        try { p = await ui('play', j.out); } catch (e) { p = { err: e.message }; }
+        const ok = !p.err && p.fwd > 0.3 && p.x2 > p.fwd * 0.9 && p.rev < -0.2;
+        add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? 'движок NAlley' : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с, назад ${p.rev}с`);
+      }
     }
     // 5. слайдшоу и склейка напрямую через движок
     const slideOut = path.join(T, 'слайдшоу.mp4');
@@ -783,6 +826,8 @@ app.whenReady().then(() => {
     ]));
   } else Menu.setApplicationMenu(null);
   setupIpc();
+  if (!caps) detectCaps().catch(() => {});
+  FFS_READY = createFrameServer(() => FF).then((sv) => { FFS = sv; }).catch(() => {});
   createWindow();
   const notify = (kind, d) => { if (win && !win.isDestroyed()) win.webContents.send('displays:changed', { kind, label: d && (d.label || `${d.bounds.width}×${d.bounds.height}`) }); };
   screen.on('display-added', (_e, d) => notify('added', d));
@@ -798,6 +843,7 @@ app.whenReady().then(() => {
 });
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => {
+  if (FFS) FFS.close();
   // чистим прокси и превью старше недели
   try {
     const week = Date.now() - 7 * 864e5;

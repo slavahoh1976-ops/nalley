@@ -7,41 +7,57 @@ const test = document.getElementById('test');
 const label = document.getElementById('label');
 let fit = 'contain';
 let pendingSeek = null;
+let rateBase = 1;
 let wantPlay = false;
 const NDI = new URLSearchParams(location.search).get('ndi') === '1';
+// Звук в NDI: и встроенный декодер, и движок NAlley подключаются к одному узлу захвата
+let actx = null, capture = null;
+function ndiAudio() {
+  if (actx) return capture;
+  try {
+    actx = new AudioContext({ sampleRate: 48000 });
+    const proc = actx.createScriptProcessor(1024, 2, 2);
+    const mute = actx.createGain(); mute.gain.value = 0;
+    proc.connect(mute); mute.connect(actx.destination);
+    proc.onaudioprocess = (e) => {
+      const ib = e.inputBuffer, n = ib.length, ch = ib.numberOfChannels;
+      const out = new Float32Array(n * ch);
+      for (let c = 0; c < ch; c++) out.set(ib.getChannelData(c), c * n);
+      window.api.ndiAudio({ sr: ib.sampleRate, ch, n, data: out });
+    };
+    capture = proc;
+  } catch (err) { capture = null; }
+  return capture;
+}
 if (NDI) {
-  // в NDI-окне звук не играет в колонки, а уходит в сеть вместе с картинкой
   v.muted = false;
-  let ctx = null;
-  const startAudio = () => {
-    if (ctx) return;
-    try {
-      ctx = new AudioContext({ sampleRate: 48000 });
-      const src = ctx.createMediaElementSource(v);
-      const proc = ctx.createScriptProcessor(1024, 2, 2);
-      const mute = ctx.createGain(); mute.gain.value = 0;
-      src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-      proc.onaudioprocess = (e) => {
-        const ib = e.inputBuffer, n = ib.length, ch = ib.numberOfChannels;
-        const out = new Float32Array(n * ch);
-        for (let c = 0; c < ch; c++) out.set(ib.getChannelData(c), c * n);
-        window.api.ndiAudio({ sr: ib.sampleRate, ch, n, data: out });
-      };
-    } catch (err) { /* без звука */ }
-  };
-  v.addEventListener('play', startAudio);
+  let wired = false;
+  v.addEventListener('play', () => { if (wired) return; const cap = ndiAudio(); if (!cap) return; try { actx.createMediaElementSource(v).connect(cap); wired = true; } catch { /* */ } });
 }
 
 let exact = null; // { w, h, x, y } — в пикселях экрана
+const ffc = document.getElementById('ffc');
+let FP = null, engine = 'native', srv = null;
+async function ff() {
+  if (!FP) {
+    srv = srv || await window.api.frameServer();
+    FP = new FFPlayer(ffc, { server: srv, audio: NDI ? 'node' : 'none', actx: NDI ? (ndiAudio(), actx) : undefined, audioNode: NDI ? capture : undefined });
+  }
+  return FP;
+}
+const media = () => (engine === 'ff' && FP ? FP : v);
 function applyFit() {
   const im = frame.querySelector('img');
   if (fit === 'exact' && exact) {
     // точный размер и положение от левого верхнего угла (пиксели экрана → CSS)
     const k = window.devicePixelRatio || 1;
     const st = { left: exact.x / k + 'px', top: exact.y / k + 'px', width: exact.w / k + 'px', height: exact.h / k + 'px', right: 'auto', bottom: 'auto', objectFit: 'fill' };
-    Object.assign(v.style, st); Object.assign(im.style, st); im.style.position = 'absolute';
+    Object.assign(v.style, st); Object.assign(ffc.style, st); Object.assign(im.style, st); im.style.position = 'absolute';
+    if (FP) { FP.fit = 'fill'; FP._redraw(); }
   } else {
-    for (const el of [v, im]) { el.style.left = el.style.top = el.style.right = el.style.bottom = ''; el.style.width = el.style.height = ''; el.style.objectFit = fit; }
+    for (const el of [v, im, ffc]) { el.style.left = el.style.top = el.style.right = el.style.bottom = ''; el.style.width = el.style.height = ''; el.style.objectFit = fit; }
+    ffc.style.width = ffc.style.height = '100%';
+    if (FP) { FP.fit = fit; FP._redraw(); }
     im.style.position = '';
   }
 }
@@ -72,12 +88,22 @@ window.api.onOutputCmd((m) => {
   switch (m.type) {
     case 'init': fit = m.fit || 'contain'; exact = m.rect || null; applyFit(); showLabel(m.label || 'Видеовыход'); break;
     case 'load':
-      frame.style.display = 'none'; v.style.display = '';
+      frame.style.display = 'none';
       wantPlay = !!m.autoplay; pendingSeek = m.t || 0;
-      v.src = m.url;
+      if (m.engine === 'ff' && m.info) {
+        engine = 'ff'; v.pause(); v.removeAttribute('src'); v.load(); v.style.display = 'none'; ffc.style.display = 'block';
+        ff().then((p) => {
+          p.fit = fit === 'exact' ? 'fill' : fit; p.playbackRate = m.rate || 1; p.reverse = !!m.reverse;
+          p.load(m.info); if (pendingSeek) p.currentTime = pendingSeek; pendingSeek = null;
+          if (wantPlay) p.play();
+        });
+      } else {
+        engine = 'native'; if (FP) FP.destroy(); ffc.style.display = 'none'; v.style.display = '';
+        v.defaultPlaybackRate = m.rate || 1; v.src = m.url || '';
+      }
       break;
     case 'image': {
-      v.pause(); v.style.display = 'none';
+      media().pause(); v.style.display = 'none'; ffc.style.display = 'none';
       frame.style.display = 'block';
       frame.style.background = m.bg === 'transparent' ? '#000' : (m.bg || '#000');
       const im = frame.querySelector('img');
@@ -86,22 +112,29 @@ window.api.onOutputCmd((m) => {
       applyFitIfExact();
       break;
     }
-    case 'play': if (m.t != null) v.currentTime = m.t; wantPlay = true; v.play().catch(() => {}); break;
-    case 'pause': wantPlay = false; v.pause(); if (m.t != null) v.currentTime = m.t; break;
-    case 'seek': if (Math.abs(v.currentTime - m.t) > 0.04) v.currentTime = m.t; break;
+    case 'play': { const x = media(); if (m.t != null && Math.abs(x.currentTime - m.t) > 0.1) x.currentTime = m.t; wantPlay = true; const r = x.play(); if (r && r.catch) r.catch(() => {}); break; }
+    case 'pause': { const x = media(); wantPlay = false; x.pause(); if (m.t != null) x.currentTime = m.t; break; }
+    case 'seek': { const x = media(); if (Math.abs(x.currentTime - m.t) > 0.04) x.currentTime = m.t; break; }
+    case 'rate': rateBase = m.rate || 1; if (engine === 'ff' && FP) FP.playbackRate = rateBase; else v.playbackRate = rateBase; break;
+    case 'reverse': if (engine === 'ff' && FP) FP.reverse = m.on; break;
     case 'sync': {
-      // мягкая подстройка: маленький разрыв — скоростью, большой — перемоткой
+      if (engine === 'ff' && FP) {
+        // движок NAlley перезапускает поток при перемотке, поэтому подтягиваемся только при заметном расхождении
+        if (Math.abs(m.t - FP.currentTime) > 0.3) FP.currentTime = m.t;
+        if (m.playing && FP.paused) FP.play();
+        break;
+      }
       const d = m.t - v.currentTime;
-      if (Math.abs(d) > 0.4) { v.currentTime = m.t + 0.05; v.playbackRate = 1; }
-      else if (Math.abs(d) > 0.04) v.playbackRate = d > 0 ? 1.05 : 0.95;
-      else v.playbackRate = 1;
+      if (Math.abs(d) > 0.4) { v.currentTime = m.t + 0.05; v.playbackRate = rateBase; }
+      else if (Math.abs(d) > 0.04) v.playbackRate = rateBase * (d > 0 ? 1.05 : 0.95);
+      else v.playbackRate = rateBase;
       if (m.playing && v.paused) v.play().catch(() => {});
       break;
     }
     case 'fit': fit = m.fit; exact = m.rect || exact; applyFit(); break;
     case 'black': black.classList.toggle('on', !!m.on); break;
     case 'test': test.style.display = m.on ? 'block' : 'none'; if (m.on) drawTest(); break;
-    case 'clear': v.removeAttribute('src'); v.load(); frame.style.display = 'none'; break;
+    case 'clear': v.removeAttribute('src'); v.load(); if (FP) FP.destroy(); frame.style.display = 'none'; break;
   }
 });
 v.addEventListener('loadedmetadata', () => {

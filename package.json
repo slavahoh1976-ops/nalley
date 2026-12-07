@@ -1,7 +1,7 @@
 {
   "name": "nalley",
   "productName": "NAlley",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "description": "NAlley — конвертер видео: DXV, HAP, ProRes, H.264/H.265, VP9, AV1 — обрезка, склейка, видео из картинок, плеер с видеовыходом",
   "main": "src/main.js",
   "author": "slavahoh1976",
@@ -30,7 +30,16 @@
     "files": [
       "src/**/*",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!**/*.md",
+      "!**/test/**",
+      "!**/docs/**",
+      "!**/*.d.ts",
+      "!**/src/*.cc",
+      "!**/src/*.h",
+      "!**/binding.gyp",
+      "!**/scripts/**"
     ],
     "asarUnpack": [
       "**/node_modules/@stagetimerio/grandiose/dist/**"
@@ -41,8 +50,8 @@
         "from": "vendor/ffmpeg/${os}",
         "to": "ffmpeg",
         "filter": [
-          "ffmpeg*",
-          "ffprobe*"
+          "ffmpeg",
+          "ffmpeg.exe"
         ]
       }
     ],
@@ -71,6 +80,11 @@
       "hardenedRuntime": false,
       "minimumSystemVersion": "11.0",
       "artifactName": "NAlley-${version}-Mac-AppleSilicon.${ext}"
-    }
+    },
+    "compression": "maximum",
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ]
   }
 }
