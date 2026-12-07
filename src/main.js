@@ -12,6 +12,8 @@ const { createFrameServer } = require('./ffserve');
 let FFS = null, FFS_READY = null; // сервер кадров плеера
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// компьютеры без видеокарты: картинка плеера всё равно рисуется (программный WebGL)
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 let win = null;
 let outWin = null;
 let outDisplayId = null;
@@ -794,7 +796,7 @@ function createWindow() {
     win.webContents.on('console-message', (...a) => {
       const ev = a[0] || {}, level = typeof a[1] === 'number' ? a[1] : ev.level, msg = typeof a[2] === 'string' ? a[2] : ev.message;
       const src = typeof a[4] === 'string' ? a[4] : ev.sourceId, line = typeof a[3] === 'number' ? a[3] : ev.lineNumber;
-      if ((level === 3 || level === 'error' || level === 2 || level === 'warning') && !/api\.github\.com/.test(String(msg))) E2.push(`${String(msg).slice(0, 220)} @${String(src || '').split(/[\\/]/).pop()}:${line}`);
+      if ((level === 3 || level === 'error' || level === 2 || level === 'warning') && !/api\.github\.com|WebGL|GL Driver|GroupMarkerNotSet|swiftshader/i.test(String(msg))) E2.push(`${String(msg).slice(0, 220)} @${String(src || '').split(/[\\/]/).pop()}:${line}`);
     });
     win.webContents.on('preload-error', (_e, p, err) => E2.push('preload: ' + (err && err.message)));
     win.webContents.on('did-fail-load', (_e, code, desc, url) => E2.push(`загрузка: ${code} ${desc} ${url}`));

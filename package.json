@@ -39,7 +39,17 @@
       "!**/src/*.cc",
       "!**/src/*.h",
       "!**/binding.gyp",
-      "!**/scripts/**"
+      "!**/scripts/**",
+      "!**/grandiose/ndi/**",
+      "!**/grandiose/src/**",
+      "!**/grandiose/build/Release/obj/**",
+      "!**/*.pdb",
+      "!**/*.iobj",
+      "!**/*.ipdb",
+      "!**/*.exp",
+      "!**/*.lib",
+      "!**/*.tlog/**",
+      "!**/*.obj"
     ],
     "asarUnpack": [
       "**/node_modules/@stagetimerio/grandiose/dist/**"
