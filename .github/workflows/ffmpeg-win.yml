@@ -1,0 +1,67 @@
+# Лёгкий ffmpeg для Windows: только то, что нужно NAlley (≈ в 3–4 раза меньше сборки «full»).
+# Собирается редко (по кнопке или при изменении этого файла) и кладётся в служебный выпуск ffmpeg-win.
+name: ffmpeg для Windows (лёгкий)
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/ffmpeg-win.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils tar xz zip
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-x264 mingw-w64-ucrt-x86_64-x265 mingw-w64-ucrt-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-svt-av1 mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-snappy
+            mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-ffnvcodec-headers mingw-w64-ucrt-x86_64-amf-headers
+            mingw-w64-ucrt-x86_64-libvpl mingw-w64-ucrt-x86_64-ntldd
+      - name: Исходники ffmpeg (последний выпуск)
+        run: |
+          V=$(curl -s https://ffmpeg.org/releases/ | grep -o 'ffmpeg-[0-9][0-9.]*\.tar\.xz' | sort -V | tail -1)
+          echo "версия: $V"
+          curl -L --retry 3 -o src.tar.xz "https://ffmpeg.org/releases/$V"
+          mkdir src && tar xf src.tar.xz -C src --strip-components=1
+      - name: Сборка
+        run: |
+          cd src
+          ./configure --prefix=/tmp/ff --enable-gpl --enable-version3 --extra-version=NAlley \
+            --disable-debug --disable-doc --disable-ffplay --disable-ffprobe --disable-shared --enable-static \
+            --pkg-config-flags=--static --extra-ldflags=-static --extra-cflags=-O2 \
+            --enable-libx264 --enable-libx265 --enable-libvpx --enable-libsvtav1 --enable-libopus --enable-libsnappy --enable-zlib \
+            --enable-ffnvcodec --enable-nvenc --enable-amf --enable-libvpl --enable-mediafoundation --enable-d3d11va --enable-dxva2 \
+            || { tail -60 ffbuild/config.log; exit 1; }
+          make -j4 ffmpeg
+          strip ffmpeg.exe
+          mkdir -p ../out && cp ffmpeg.exe ../out/
+      - name: Зависимости (если какая-то библиотека осталась внешней)
+        run: |
+          cd out
+          ntldd -R ffmpeg.exe | grep -i ucrt64 | awk '{print $3}' | tr '\\' '/' | while read d; do cp "$(cygpath -u "$d")" . ; done || true
+          ls -la
+          ./ffmpeg.exe -hide_banner -version | head -1
+          for e in hap dxv prores_ks libx264 libx265 libvpx-vp9 libsvtav1 qtrle png libopus aac h264_nvenc hevc_nvenc h264_qsv h264_amf h264_mf; do
+            ./ffmpeg.exe -hide_banner -encoders | grep -q " $e " && echo "✓ $e" || echo "::warning::нет кодера $e"
+          done
+          ./ffmpeg.exe -hide_banner -v error -f lavfi -i testsrc2=s=320x240:d=1 -c:v hap -format hap_alpha -pix_fmt rgba t.mov
+          ./ffmpeg.exe -hide_banner -v error -i t.mov -f null - && echo "✓ HAP пишет и читает"
+          rm -f t.mov
+          SZ=$(du -ch * | tail -1 | cut -f1); echo "::notice::лёгкий ffmpeg: $SZ"
+          zip -9 ../ffmpeg-win.zip *
+      - name: В служебный выпуск ffmpeg-win
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ffmpeg-win >/dev/null 2>&1 || gh release create ffmpeg-win --prerelease --latest=false --title "ffmpeg для сборки (служебный)" --notes "Лёгкий ffmpeg для Windows-версии NAlley. Не для скачивания пользователями."
+          gh release upload ffmpeg-win ffmpeg-win.zip --clobber
