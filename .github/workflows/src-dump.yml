@@ -1,0 +1,15 @@
+# Служебное: исходники декодера/кодировщика DXV из ffmpeg (для своей записи DXV High Quality)
+name: исходники DXV
+on:
+  push:
+    paths: ['.github/workflows/src-dump.yml']
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          V=$(curl -sL https://ffmpeg.org/releases/ | grep -o 'ffmpeg-[0-9][0-9.]*\.tar\.xz' | sort -V | tail -1)
+          curl -fL -o s.tar.xz "https://ffmpeg.org/releases/$V" && mkdir s && tar xf s.tar.xz -C s --strip-components=1
+          mkdir out && cp s/libavcodec/dxv*.c s/libavcodec/texturedsp*.c s/libavcodec/texturedsp*.h s/libavcodec/hapenc.c s/libavcodec/hap.h s/libavcodec/lzf.c out/ 2>/dev/null; ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: dxv-src, path: out }
