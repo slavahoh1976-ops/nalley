@@ -413,6 +413,18 @@ function updateKind() {
   try { if (fs.readdirSync(dir).some((f) => /^Uninstall .*\.exe$/i.test(f))) return 'setup'; } catch { /* */ }
   return 'portable';
 }
+// Сведения о последнем выпуске берёт сама программа (не окно): так проверку не блокируют правила безопасности окна
+function latestRelease() {
+  const https = require('https');
+  return new Promise((res) => {
+    const rq = https.get(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { 'User-Agent': 'NAlley/' + app.getVersion(), Accept: 'application/vnd.github+json' }, timeout: 20000 }, (r) => {
+      let b = ''; r.setEncoding('utf8'); r.on('data', (d) => { b += d; });
+      r.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { /* */ } res({ status: r.statusCode, json: j }); });
+    });
+    rq.on('timeout', () => rq.destroy(new Error('нет ответа от GitHub')));
+    rq.on('error', (e) => res({ status: 0, error: e.message }));
+  });
+}
 function dlNode(url, tmp, onProg, hops) {
   const https = require('https');
   return new Promise((res, rej) => {
@@ -557,6 +569,7 @@ function setupIpc() {
   });
   ipcMain.handle('ffs:info', async () => { try { await FFS_READY; } catch { /* */ } return FFS ? { port: FFS.port, token: FFS.token } : null; });
   ipcMain.handle('upd:kind', () => updateKind());
+  ipcMain.handle('upd:latest', () => latestRelease());
   ipcMain.handle('upd:run', (e, u) => runUpdate(e, u));
   ipcMain.handle('app:recheck', async () => { caps = null; return detectCaps(); });
   ipcMain.handle('cfg:set', (_, patch) => { cfg = Object.assign(cfg, patch); writeJSON(CFG_FILE(), cfg); return cfg; });
@@ -771,6 +784,9 @@ async function selftest(dir) {
       add('NDI-выход отдаёт кадры', nr.ok && !!ndi.frame, nr.ok ? (ndi.frame ? `${ndi.frame.w}x${ndi.frame.h}` : 'нет кадров') : nr.error, false);
       await stopNdi();
     }
+    // 7б. проверка обновлений (как из кнопки версии)
+    { let u; try { u = await ui('upd'); } catch (e) { u = { err: e.message }; }
+      add('проверка обновлений видит выпуск', !u.err && !!u.ver && !!u.name, u.err || `${u.ver} → ${u.name || 'нет файла для ' + u.kind}${u.sha ? ' (sha256 есть)' : ''}`); }
     // 8. ошибки страницы
     let errs = [];
     try { errs = (await ui('state')).errs; } catch (e) { errs = [e.message]; }
@@ -796,7 +812,7 @@ function createWindow() {
     win.webContents.on('console-message', (...a) => {
       const ev = a[0] || {}, level = typeof a[1] === 'number' ? a[1] : ev.level, msg = typeof a[2] === 'string' ? a[2] : ev.message;
       const src = typeof a[4] === 'string' ? a[4] : ev.sourceId, line = typeof a[3] === 'number' ? a[3] : ev.lineNumber;
-      if ((level === 3 || level === 'error' || level === 2 || level === 'warning') && !/api\.github\.com|WebGL|GL Driver|GroupMarkerNotSet|swiftshader/i.test(String(msg))) E2.push(`${String(msg).slice(0, 220)} @${String(src || '').split(/[\\/]/).pop()}:${line}`);
+      if ((level === 3 || level === 'error' || level === 2 || level === 'warning') && !/WebGL|GL Driver|GroupMarkerNotSet|swiftshader/i.test(String(msg))) E2.push(`${String(msg).slice(0, 220)} @${String(src || '').split(/[\\/]/).pop()}:${line}`);
     });
     win.webContents.on('preload-error', (_e, p, err) => E2.push('preload: ' + (err && err.message)));
     win.webContents.on('did-fail-load', (_e, code, desc, url) => E2.push(`загрузка: ${code} ${desc} ${url}`));

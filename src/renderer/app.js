@@ -1499,9 +1499,18 @@ function verUi() {
   b.title = updInfo ? `Доступна версия ${updInfo.ver} — нажмите, чтобы обновить${updInfo.notes ? '\n' + updInfo.notes : ''}` : `NAlley ${vNum(APP_VER).join('.')} — нажмите, чтобы проверить обновления`;
 }
 async function fetchUpd() {
-  const r = await fetch(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
-  if (!r.ok) throw new Error(r.status === 404 ? 'выпусков пока нет' : 'GitHub ответил ' + r.status);
-  const j = await r.json(), ver = String(j.tag_name || '').replace(/^v/i, '');
+  let j;
+  if (api.latestRelease) {
+    const r = await api.latestRelease();
+    if (r.error) throw new Error('нет связи с GitHub (' + r.error + ')');
+    if (r.status !== 200 || !r.json) throw new Error(r.status === 404 ? 'выпусков пока нет' : 'GitHub ответил ' + r.status);
+    j = r.json;
+  } else {
+    const r = await fetch(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status === 404 ? 'выпусков пока нет' : 'GitHub ответил ' + r.status);
+    j = await r.json();
+  }
+  const ver = String(j.tag_name || '').replace(/^v/i, '');
   if (!newer(ver, APP_VER)) return null;
   const kind = api.updateKind ? await api.updateKind() : 'web';
   const pick = (re) => (j.assets || []).find((a) => re.test(a.name));
@@ -1605,6 +1614,7 @@ const SELFTEST = {
     await new Promise((r) => setTimeout(r, 2000));
     return { jobs: S.queue.map((j) => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.player.items.length - before };
   },
+  async upd() { const keep = APP_VER; APP_VER = '0.0.1'; try { const u = await fetchUpd(); return u ? { ver: u.ver, name: u.name, kind: u.kind, sha: !!u.sha256 } : { err: 'выпуск не найден' }; } finally { APP_VER = keep; } },
   // плеер: файл с диска запускается сразу, идёт вперёд, ×2 и назад
   async play(file) {
     const W = (ms) => new Promise((r) => setTimeout(r, ms));

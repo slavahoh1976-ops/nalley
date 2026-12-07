@@ -20,7 +20,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            make diffutils tar xz zip
+            make diffutils tar xz zip curl
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-x264 mingw-w64-ucrt-x86_64-x265 mingw-w64-ucrt-x86_64-libvpx
             mingw-w64-ucrt-x86_64-svt-av1 mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-snappy
@@ -28,9 +28,10 @@ jobs:
             mingw-w64-ucrt-x86_64-libvpl mingw-w64-ucrt-x86_64-ntldd
       - name: Исходники ffmpeg (последний выпуск)
         run: |
-          V=$(curl -s https://ffmpeg.org/releases/ | grep -o 'ffmpeg-[0-9][0-9.]*\.tar\.xz' | sort -V | tail -1)
+          V=$(curl -sL https://ffmpeg.org/releases/ | grep -o 'ffmpeg-[0-9][0-9.]*\.tar\.xz' | sort -V | tail -1)
+          [ -z "$V" ] && V=ffmpeg-8.0.tar.xz
           echo "версия: $V"
-          curl -L --retry 3 -o src.tar.xz "https://ffmpeg.org/releases/$V"
+          curl -fL --retry 3 -o src.tar.xz "https://ffmpeg.org/releases/$V"
           mkdir src && tar xf src.tar.xz -C src --strip-components=1
       - name: Сборка
         run: |

@@ -29,13 +29,24 @@ jobs:
         with: { node-version: 20 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: ffmpeg (gyan.dev full — HAP, DXV, ProRes, x264, x265)
+      - name: ffmpeg (свой лёгкий из выпуска ffmpeg-win; если его нет — gyan.dev full)
         shell: pwsh
         run: |
-          curl.exe -L --retry 3 -o ffmpeg.7z https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z
-          7z x ffmpeg.7z -offtmp -y | Out-Null
           New-Item -ItemType Directory -Force vendor/ffmpeg/win | Out-Null
-          Get-ChildItem fftmp -Recurse -Include ffmpeg.exe | Copy-Item -Destination vendor/ffmpeg/win
+          $light = $false
+          curl.exe -fL --retry 3 -o light.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ffmpeg-win/ffmpeg-win.zip"
+          if ($LASTEXITCODE -eq 0) {
+            7z x light.zip -ovendor/ffmpeg/win -y | Out-Null
+            $e = vendor/ffmpeg/win/ffmpeg.exe -hide_banner -encoders
+            if (($e -match ' hap ') -and ($e -match ' libx264 ') -and ($e -match ' dxv ')) { $light = $true; "::notice::ffmpeg: лёгкая сборка NAlley" }
+            else { Remove-Item vendor/ffmpeg/win/* -Force }
+          }
+          if (-not $light) {
+            curl.exe -L --retry 3 -o ffmpeg.7z https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z
+            7z x ffmpeg.7z -offtmp -y | Out-Null
+            Get-ChildItem fftmp -Recurse -Include ffmpeg.exe | Copy-Item -Destination vendor/ffmpeg/win
+            "::warning::ffmpeg: лёгкой сборки нет — взят gyan full"
+          }
           vendor/ffmpeg/win/ffmpeg.exe -hide_banner -version | Select-Object -First 1
           $enc = vendor/ffmpeg/win/ffmpeg.exe -hide_banner -encoders
           foreach ($e in 'hap','dxv','prores_ks','libx264','libx265','libvpx-vp9','libsvtav1') { if ($enc -match " $e ") { "есть $e" } else { Write-Warning "нет кодировщика $e" } }

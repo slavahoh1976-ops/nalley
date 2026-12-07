@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('api', {
   ndiAudio: (a) => ipcRenderer.send('ndi:audio', a),
   onNdiStatus: on('ndi:status'),
   updateKind: () => ipcRenderer.invoke('upd:kind'),
+  latestRelease: () => ipcRenderer.invoke('upd:latest'),
   update: (u) => ipcRenderer.invoke('upd:run', { url: String(u.url), name: String(u.name), sha256: String(u.sha256 || '') }),
   onUpdateProgress: on('upd:progress'),
   openExternal: (url) => ipcRenderer.invoke('shell:external', url),
