@@ -71,11 +71,23 @@ function createFrameServer(getFfmpeg) {
     procs.add(proc);
     let err = '';
     proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
-    proc.stdout.pipe(res); // поток с обратным давлением: ffmpeg ждёт, пока плеер не заберёт кадры
+    let sent = 0;
+    proc.stdout.on('data', (d) => { sent += d.length; });
+    proc.stdout.pipe(res, { end: false }); // поток с обратным давлением: ffmpeg ждёт, пока плеер не заберёт кадры
     const kill = () => { try { proc.kill('SIGKILL'); } catch { /* уже завершён */ } };
     req.on('close', kill);
     res.on('close', kill);
-    proc.on('close', () => { procs.delete(proc); if (!res.writableEnded) res.end(); });
+    proc.on('close', (code) => {
+      procs.delete(proc);
+      if (res.writableEnded) return;
+      // ffmpeg ничего не выдал — отдаём плееру настоящую причину
+      if (!sent && !res.headersSent && u.pathname === '/v') {
+        res.statusCode = 500; res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        const why = err.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(-3).join(' · ');
+        return res.end('ffmpeg не выдал ни одного кадра' + (why ? ': ' + why : code ? ` (код ${code})` : ''));
+      }
+      res.end();
+    });
     proc.on('error', (e) => { procs.delete(proc); if (!res.headersSent) res.statusCode = 500; res.end(String(e.message)); });
   });
   return new Promise((resolve) => {

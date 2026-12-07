@@ -87,13 +87,15 @@
     }
     async *_frames(url, signal, alpha) {
       const r = await fetch(url, { signal, cache: 'no-store' });
-      if (!r.ok) throw new Error(await r.text());
+      const nearEnd = (this.duration || 0) - (+new URL(url).searchParams.get('ss') || 0) <= 1;
+      if (!r.ok) { const t = await r.text(); if (nearEnd && r.status === 500) return; throw new Error(t); }
       const w = +r.headers.get('X-W'), h = +r.headers.get('X-H'), fb = +r.headers.get('X-Frame-Bytes');
       const rd = r.body.getReader();
-      let cur = new Uint8Array(fb), off = 0;
+      let cur = new Uint8Array(fb), off = 0, got = 0;
       for (;;) {
         const { done, value } = await rd.read();
-        if (done) break;
+        if (done) { if (!got && !signal.aborted && !nearEnd) throw new Error('ffmpeg не выдал ни одного кадра'); break; }
+        got += value.length;
         let p = 0;
         while (p < value.length) {
           const n = Math.min(fb - off, value.length - p);

@@ -47,6 +47,7 @@ async function ff() {
 }
 const media = () => (engine === 'ff' && FP ? FP : v);
 function applyFit() {
+  if (test.style.display === 'block') setTimeout(drawTest, 0);
   const im = frame.querySelector('img');
   if (fit === 'exact' && exact) {
     // точный размер и положение от левого верхнего угла (пиксели экрана → CSS)
@@ -65,9 +66,17 @@ function showLabel(text, ms = 2500) {
   label.textContent = text; label.style.opacity = 1;
   clearTimeout(showLabel.t); showLabel.t = setTimeout(() => { label.style.opacity = 0; }, ms);
 }
+// Тестовая таблица — временная замена сигнала: стоит там же и такого же размера, как картинка
+// (в режиме «Точно» — по заданным ширине/высоте и смещению), и подписана настоящим разрешением в пикселях.
 function drawTest() {
-  const W = test.width = window.innerWidth * devicePixelRatio;
-  const H = test.height = window.innerHeight * devicePixelRatio;
+  const k = window.devicePixelRatio || 1;
+  const OW = Math.round(window.innerWidth * k), OH = Math.round(window.innerHeight * k);
+  const ex = fit === 'exact' && exact;
+  const W = test.width = ex ? Math.max(1, Math.round(exact.w)) : OW;
+  const H = test.height = ex ? Math.max(1, Math.round(exact.h)) : OH;
+  Object.assign(test.style, ex
+    ? { left: exact.x / k + 'px', top: exact.y / k + 'px', width: exact.w / k + 'px', height: exact.h / k + 'px', right: 'auto', bottom: 'auto' }
+    : { left: '0', top: '0', width: '100%', height: '100%', right: '', bottom: '' });
   const c = test.getContext('2d');
   const bars = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'];
   bars.forEach((col, i) => { c.fillStyle = col; c.fillRect(i * W / 7, 0, W / 7 + 1, H * 0.67); });
@@ -76,12 +85,18 @@ function drawTest() {
   const step = Math.max(16, Math.round(Math.min(W, H) / 12));
   for (let x = 0.5; x < W; x += step) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
   for (let y = 0.5; y < H; y += step) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
-  c.strokeStyle = '#fff'; c.lineWidth = 4; c.strokeRect(2, 2, W - 4, H - 4);
+  c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, Math.round(Math.min(W, H) / 270)); c.strokeRect(c.lineWidth / 2, c.lineWidth / 2, W - c.lineWidth, H - c.lineWidth);
   c.beginPath(); c.arc(W / 2, H / 2, Math.min(W, H) * 0.4, 0, Math.PI * 2); c.stroke();
   c.beginPath(); c.moveTo(0, 0); c.lineTo(W, H); c.moveTo(W, 0); c.lineTo(0, H); c.stroke();
-  c.fillStyle = 'rgba(0,0,0,.75)'; c.fillRect(W / 2 - W * 0.17, H / 2 - H * 0.07, W * 0.34, H * 0.14);
-  c.fillStyle = '#fff'; c.font = `600 ${Math.round(H * 0.06)}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillText(`${Math.round(W)} × ${Math.round(H)}`, W / 2, H / 2);
+  const fs1 = Math.max(12, Math.round(Math.min(H * 0.07, W * 0.045))), fs2 = Math.max(10, Math.round(fs1 * 0.42));
+  const lines2 = ex ? [`смещение ${Math.round(exact.x)}, ${Math.round(exact.y)} · выход ${OW} × ${OH}`] : [NDI ? 'NDI' : 'выход на экран'];
+  c.font = `600 ${fs1}px sans-serif`;
+  const bw = Math.min(W * 0.9, Math.max(c.measureText(`${W} × ${H}`).width, (c.font = `500 ${fs2}px sans-serif`, c.measureText(lines2[0]).width)) + fs1 * 1.2);
+  const bh = fs1 * 1.25 + fs2 * 1.6;
+  c.fillStyle = 'rgba(0,0,0,.78)'; c.fillRect(W / 2 - bw / 2, H / 2 - bh / 2, bw, bh);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#fff'; c.font = `600 ${fs1}px sans-serif`; c.fillText(`${W} × ${H}`, W / 2, H / 2 - fs2 * 0.6);
+  c.fillStyle = '#39cfe2'; c.font = `500 ${fs2}px sans-serif`; c.fillText(lines2[0], W / 2, H / 2 + fs1 * 0.55);
 }
 
 window.api.onOutputCmd((m) => {
@@ -133,7 +148,7 @@ window.api.onOutputCmd((m) => {
     }
     case 'fit': fit = m.fit; exact = m.rect || exact; applyFit(); break;
     case 'black': black.classList.toggle('on', !!m.on); break;
-    case 'test': test.style.display = m.on ? 'block' : 'none'; if (m.on) drawTest(); break;
+    case 'test': test.style.display = m.on ? 'block' : 'none'; if (m.on) { label.style.opacity = 0; drawTest(); } break;
     case 'clear': v.removeAttribute('src'); v.load(); if (FP) FP.destroy(); frame.style.display = 'none'; break;
   }
 });

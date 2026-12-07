@@ -370,9 +370,20 @@ async function startNdi(cfg) {
     webPreferences: { offscreen: true, preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   ndi.win.webContents.setFrameRate(Math.ceil(cfg.fps));
+  let fixed = 0;
   ndi.win.webContents.on('paint', (_e, _dirty, image) => {
     const sz = image.getSize();
-    if (sz.width && sz.height) ndi.frame = { w: sz.width, h: sz.height, buf: image.toBitmap() };
+    if (!sz.width || !sz.height) return;
+    // масштаб экрана Windows/Mac (125 %, 150 %, Retina) меняет размер кадра — подгоняем окно, чтобы NDI шёл ровно в заданном разрешении
+    if ((sz.width !== cfg.w || sz.height !== cfg.h) && fixed < 3 && ndi.win && !ndi.win.isDestroyed()) {
+      fixed++;
+      const [cw, ch] = ndi.win.getContentSize();
+      ndi.win.setContentSize(Math.max(1, Math.round(cw * cfg.w / sz.width)), Math.max(1, Math.round(ch * cfg.h / sz.height)));
+      return;
+    }
+    let img = image;
+    if (sz.width !== cfg.w || sz.height !== cfg.h) img = image.resize({ width: cfg.w, height: cfg.h, quality: 'good' });
+    ndi.frame = { w: cfg.w, h: cfg.h, buf: img.toBitmap() };
   });
   ndi.win.webContents.once('did-finish-load', () => {
     ndi.win.webContents.send('output:cmd', { type: 'init', label: 'NDI: ' + cfg.name, fit: cfg.fit });
@@ -782,6 +793,24 @@ async function selftest(dir) {
       const nr = await startNdi({ name: 'NAlley самопроверка', w: 640, h: 360, fps: 25 });
       await wait(3000);
       add('NDI-выход отдаёт кадры', nr.ok && !!ndi.frame, nr.ok ? (ndi.frame ? `${ndi.frame.w}x${ndi.frame.h}` : 'нет кадров') : nr.error, false);
+      // что именно уходит в NDI: размер, тестовая таблица, видео через движок NAlley
+      const px = (fx, fy) => { const f = ndi.frame; if (!f) return [0, 0, 0]; const i = (Math.floor(fy * (f.h - 1)) * f.w + Math.floor(fx * (f.w - 1))) * 4; return [f.buf[i + 2], f.buf[i + 1], f.buf[i]]; };
+      const lit = (p) => p[0] + p[1] + p[2] > 60;
+      if (nr.ok && ndi.win) {
+        add('NDI: размер кадра как задан', !!ndi.frame && ndi.frame.w === 640 && ndi.frame.h === 360, ndi.frame ? `${ndi.frame.w}x${ndi.frame.h}` : 'нет кадров');
+        ndi.win.webContents.send('output:cmd', { type: 'test', on: true }); await wait(800);
+        const tp = px(0.07, 0.3);
+        add('NDI: тестовая таблица видна', lit(tp), 'пиксель ' + tp.join(','));
+        ndi.win.webContents.send('output:cmd', { type: 'test', on: false });
+        const k = res && !res.err ? jobsSpec.findIndex(([n]) => n === 'HAP') : -1, j = k >= 0 && res.jobs[k];
+        if (j && j.st === 'done') {
+          const inf = await probe(j.out);
+          ndi.win.webContents.send('output:cmd', { type: 'load', engine: 'ff', info: inf, autoplay: true, t: 0, rate: 1 });
+          await wait(2500);
+          const a = px(0.25, 0.25), b = px(0.75, 0.6);
+          add('NDI: видео HAP идёт через движок NAlley', lit(a) || lit(b), `пиксели ${a.join(',')} / ${b.join(',')}`);
+        }
+      }
       await stopNdi();
     }
     // 7б. проверка обновлений (как из кнопки версии)

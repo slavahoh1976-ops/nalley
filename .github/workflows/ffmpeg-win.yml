@@ -32,10 +32,10 @@ jobs:
           [ -z "$V" ] && V=ffmpeg-8.0.tar.xz
           echo "версия: $V"
           curl -fL --retry 3 -o src.tar.xz "https://ffmpeg.org/releases/$V"
-          mkdir src && tar xf src.tar.xz -C src --strip-components=1
+          mkdir ffsrc && tar xf src.tar.xz -C ffsrc --strip-components=1
       - name: Сборка
         run: |
-          cd src
+          cd ffsrc
           ./configure --prefix=/tmp/ff --enable-gpl --enable-version3 --extra-version=NAlley \
             --disable-debug --disable-doc --disable-ffplay --disable-ffprobe --disable-shared --enable-static \
             --pkg-config-flags=--static --extra-ldflags=-static --extra-cflags=-O2 \
