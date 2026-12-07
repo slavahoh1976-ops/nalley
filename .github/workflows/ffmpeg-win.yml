@@ -38,7 +38,7 @@ jobs:
           cd ffsrc
           ./configure --prefix=/tmp/ff --enable-gpl --enable-version3 --extra-version=NAlley \
             --disable-debug --disable-doc --disable-ffplay --disable-ffprobe --disable-shared --enable-static \
-            --pkg-config-flags=--static --extra-ldflags=-static --extra-cflags=-O2 \
+            --pkg-config-flags=--static --extra-ldflags="-static -static-libgcc -static-libstdc++ -Wl,--allow-multiple-definition" --extra-cflags=-O2 \
             --enable-libx264 --enable-libx265 --enable-libvpx --enable-libsvtav1 --enable-libopus --enable-libsnappy --enable-zlib \
             --enable-ffnvcodec --enable-nvenc --enable-amf --enable-mediafoundation --enable-d3d11va --enable-dxva2 \
             || { tail -60 ffbuild/config.log; exit 1; }
