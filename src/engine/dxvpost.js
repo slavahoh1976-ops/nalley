@@ -132,7 +132,7 @@ function convert(sfd, fileSize, dst, o) {
     if (!stbl) continue;
     if (video && stsd) {
       const fmt = buf.toString('latin1', stsd.start + stsd.hdr + 12, stsd.start + stsd.hdr + 16);
-      if (fmt !== o.from) video = false;
+      if (o.from && fmt !== o.from) video = false;
     }
     tracks.push({ trak: t, stbl, stsd, video, ...sampleTable(buf, stbl) });
   }
@@ -259,4 +259,4 @@ function hapQToHapM(src, alphaRaw, dst, w, h) {
   } finally { fs.closeSync(afd); }
 }
 
-module.exports = { hapAlphaToDxv, hapFrameToDxv, hapQToHapM, bc4 };
+module.exports = { hapAlphaToDxv, hapFrameToDxv, hapQToHapM, bc4, remux };

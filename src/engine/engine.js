@@ -11,12 +11,11 @@ const CODECS = [
     containers: ['mov'], align: 4, audio: 'pcm', quality: false,
     variants: [
       { id: 'dxt1', name: 'Normal Quality, No Alpha', alpha: false, encoder: 'dxv' },
-      { id: 'hq', name: 'High Quality, No Alpha', alpha: false, encoder: null,
-        blocked: 'ffmpeg пока умеет кодировать DXV только в Normal Quality без альфы. Для альфы в Resolume используйте HAP Alpha.' },
+      // High Quality (YCoCg): кадры кодирует сам NAlley (src/engine/dxvhq.js), ffmpeg даёт RGBA
+      { id: 'hq', name: 'High Quality, No Alpha', alpha: false, encoder: 'rawvideo', post: 'dxv-hq' },
       // DXT5 с альфой: текстуру делает кодировщик HAP Alpha, NAlley перекладывает её в DXV 3 (src/engine/dxvpost.js)
       { id: 'nqa', name: 'Normal Quality, With Alpha', alpha: true, encoder: 'hap', post: 'dxv-alpha' },
-      { id: 'hqa', name: 'High Quality, With Alpha', alpha: true, encoder: null,
-        blocked: 'DXV High Quality с альфой кодирует только сам Resolume Alley. Замена: HAP → Hap Alpha.' },
+      { id: 'hqa', name: 'High Quality, With Alpha', alpha: true, encoder: 'rawvideo', post: 'dxv-hq' },
     ],
   },
   {
@@ -178,9 +177,10 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 // дальше не пускает («Function not implemented»). Снимаем пометку и переводим в RGB точной формулой.
 // Плоскости декодера ffmpeg: [0] Y, [1] Cg, [2] Co (полный диапазон, середина 128); после mergeplanes: G=Y, B=Cg, R=Co.
 function ycgcoFix(alpha) {
-  return 'setparams=colorspace=unknown:range=pc,' + (alpha
+  // range=tv на входе — чтобы преобразование 4:2:0 → 4:4:4 не трогало значения; на выходе RGB полного диапазона
+  return 'setparams=colorspace=unknown:range=tv,' + (alpha
     ? "format=yuva444p,mergeplanes=0x00010203:gbrap,geq=r='clip(g(X,Y)+r(X,Y)-b(X,Y),0,255)':g='clip(g(X,Y)+b(X,Y)-128,0,255)':b='clip(g(X,Y)-r(X,Y)-b(X,Y)+256,0,255)':a='alpha(X,Y)'"
-    : "format=yuv444p,mergeplanes=0x000102:gbrp,geq=r='clip(g(X,Y)+r(X,Y)-b(X,Y),0,255)':g='clip(g(X,Y)+b(X,Y)-128,0,255)':b='clip(g(X,Y)-r(X,Y)-b(X,Y)+256,0,255)'");
+    : "format=yuv444p,mergeplanes=0x000102:gbrp,geq=r='clip(g(X,Y)+r(X,Y)-b(X,Y),0,255)':g='clip(g(X,Y)+b(X,Y)-128,0,255)':b='clip(g(X,Y)-r(X,Y)-b(X,Y)+256,0,255)'") + ',setparams=range=pc';
 }
 function findCodec(id) { return CODECS.find((c) => c.id === id) || CODECS[0]; }
 function findVariant(codec, id) { return codec.variants.find((v) => v.id === id) || codec.variants[0]; }
@@ -293,7 +293,8 @@ function videoEncoderArgs(codec, variant, s, ctx) {
   };
   switch (codec.id) {
     case 'dxv':
-      if (variant.post === 'dxv-alpha') a.push('-c:v', 'hap', '-format', 'hap_alpha', '-compressor', 'none', '-chunks', '1', '-pix_fmt', 'rgba');
+      if (variant.post === 'dxv-hq') a.push('-c:v', 'rawvideo', '-pix_fmt', 'rgb24'); // заглушка: настоящие кадры пишет NAlley
+      else if (variant.post === 'dxv-alpha') a.push('-c:v', 'hap', '-format', 'hap_alpha', '-compressor', 'none', '-chunks', '1', '-pix_fmt', 'rgba');
       else a.push('-c:v', 'dxv', '-pix_fmt', 'rgba');
       break;
     case 'hap': {
@@ -486,6 +487,7 @@ function buildConvert(job, caps = {}) {
   if (alpha) vf.push('format=rgba');
   vf.push(...size.filters);
   // DXV с альфой: после ffmpeg кадры перекладываются в DXV (поля до кратности 16 добавит src/engine/dxvpost.js)
+  if (variant.post === 'dxv-alpha') vf.push('format=gbrap,premultiply=inplace=1,format=rgba'); // DXV DXT5: цвет домножен на альфу
   const post = variant.post ? { kind: variant.post, show: { w: size.W, h: size.H } } : null;
   const fi = num(s.fadeIn), fo = num(s.fadeOut);
   if (fi > 0) vf.push(`fade=t=in:st=0:d=${fi}${alpha ? ':alpha=1' : ''}`);

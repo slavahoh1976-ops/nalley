@@ -281,6 +281,21 @@ async function startJob(spec) {
   if (!built.post && spec.settings) { const vr = (E.findCodec(spec.settings.codec).variants || []).find((x) => x.id === spec.settings.variant); if (vr && vr.post) built.post = { kind: vr.post, show: { w: built.width, h: built.height } }; }
   const mid = built.post ? out.output + '.part.mov' : null;
   if (mid) args[args.length - 1] = mid;
+  // DXV High Quality: ffmpeg пишет заглушку (маленькие кадры + звук) и отдаёт настоящие кадры RGBA фоновому потоку NAlley
+  let hq = null;
+  if (built.post && built.post.kind === 'dxv-hq') {
+    const gi = args.indexOf('-filter_complex');
+    if (gi < 0 || !args[gi + 1].includes('[vout]')) { send('job:done', { ok: false, error: 'DXV HQ: не удалось подготовить кадры' }); jobs.delete(id); return; }
+    const { Worker } = require('worker_threads');
+    const wpath = path.join(__dirname, 'engine', 'dxvhq-worker.js').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+    const packets = out.output + '.dxv.part';
+    const alphaV = !!(E.findCodec('dxv').variants.find((x) => x.id === spec.settings.variant) || {}).alpha;
+    hq = { packets, worker: new Worker(wpath, { workerData: { w: built.width, h: built.height, alpha: alphaV, packets } }) };
+    hq.done = new Promise((res) => hq.worker.on('message', (m) => { if (m.type === 'listening') hq.port(m.port); else res(m); }).on('error', (e) => res({ type: 'error', message: e.message })));
+    const port = await new Promise((res) => { hq.port = res; });
+    args[gi + 1] = args[gi + 1].replace('[vout]', '[vpre]') + ';[vpre]split[vbig][vsm];[vsm]scale=16:16,setsar=1[vout];[vbig]format=rgba[vraw]';
+    args.push('-map', '[vraw]', '-f', 'rawvideo', '-pix_fmt', 'rgba', `tcp://127.0.0.1:${port}`);
+  }
   // Hap Q Alpha: вторым выходом ffmpeg пишет альфу кадров (серый, без сжатия)
   const alphaRaw = built.post && built.post.kind === 'hapm' ? out.output + '.alpha.raw' : null;
   if (alphaRaw) {
@@ -296,12 +311,23 @@ async function startJob(spec) {
     if (res.ok) {
       try {
         const P = require('./engine/dxvpost.js');
-        if (alphaRaw) P.hapQToHapM(mid, alphaRaw, out.output, built.width, built.height);
+        if (hq) {
+          const r = await hq.done;
+          if (r.type !== 'done') throw new Error(r.message || 'кадры не записаны');
+          const pfd = fs.openSync(hq.packets, 'r');
+          try {
+            P.remux(mid, out.output, { from: null, to: 'DXD3', name: 'Resolume DXV', show: { w: built.width, h: built.height }, frame: (_d, i) => {
+              if (i >= r.sizes.length) throw new Error(`кадров меньше, чем нужно (${r.sizes.length})`);
+              const b = Buffer.alloc(r.sizes[i]); fs.readSync(pfd, b, 0, b.length, r.offs[i]); return b;
+            } });
+          } finally { fs.closeSync(pfd); }
+        } else if (alphaRaw) P.hapQToHapM(mid, alphaRaw, out.output, built.width, built.height);
         else P.hapAlphaToDxv(mid, out.output, built.post.show);
       }
       catch (e) { res.ok = false; res.error = 'DXV: ' + e.message; }
     }
-    try { fs.rmSync(mid, { force: true }); if (alphaRaw) fs.rmSync(alphaRaw, { force: true }); } catch { /* */ }
+    if (hq && !res.ok) { try { hq.worker.terminate(); } catch { /* */ } }
+    try { fs.rmSync(mid, { force: true }); if (alphaRaw) fs.rmSync(alphaRaw, { force: true }); if (hq) fs.rmSync(hq.packets, { force: true }); } catch { /* */ }
   }
   if (!res.ok) {
     // убираем недописанный файл
@@ -810,6 +836,8 @@ async function selftest(dir) {
       ['HAP Q Alpha', { codec: 'hap', variant: 'hap_q_alpha' }, 'hap'],
       ['DXV', { codec: 'dxv', variant: 'dxt1' }, 'dxv'],
       ['DXV Alpha', { codec: 'dxv', variant: 'nqa' }, 'dxv'],
+      ['DXV HQ', { codec: 'dxv', variant: 'hq' }, 'dxv'],
+      ['DXV HQ Alpha', { codec: 'dxv', variant: 'hqa' }, 'dxv'],
       ['ProRes 4444 Alpha', { codec: 'prores', variant: '4a' }, 'prores'],
       ['H.264', { codec: 'h264', variant: 'high', speed: 'veryfast' }, 'h264'],
       ['H.265', { codec: 'hevc', variant: 'main', speed: 'veryfast' }, 'hevc'],
@@ -828,7 +856,7 @@ async function selftest(dir) {
       }
       add('готовые ролики попали в плеер', res.player >= jobsSpec.length - 1, `добавлено ${res.player}`);
       // плеер играет готовые файлы прямо с диска — любые кодеки
-      for (const nm of ['HAP Alpha', 'HAP Q Alpha', 'DXV', 'DXV Alpha', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
+      for (const nm of ['HAP Alpha', 'HAP Q Alpha', 'DXV', 'DXV Alpha', 'DXV HQ', 'DXV HQ Alpha', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
         const k = jobsSpec.findIndex(([n]) => n === nm), j = k >= 0 && res.jobs[k];
         if (!j || j.st !== 'done') continue;
         let p;
