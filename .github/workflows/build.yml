@@ -150,6 +150,7 @@ jobs:
   # Новые Electron на Mojave не запускаются, поэтому здесь Electron 26 — последний, который работает на 10.14.
   mac-mojave-intel:
     runs-on: macos-15-intel
+    permissions: { contents: write }
     env:
       MACOSX_DEPLOYMENT_TARGET: '10.14'
     steps:
@@ -158,16 +159,24 @@ jobs:
         with: { node-version: 20 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: ffmpeg (evermeet.cx — Intel, macOS 10.13+, с HAP)
+      - name: ffmpeg (evermeet.cx — Intel, macOS 10.13+, с HAP; копия хранится в служебном выпуске)
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p vendor/ffmpeg/mac
-          for b in ffmpeg; do
-            URL=$(curl -s https://evermeet.cx/ffmpeg/info/$b/release | python3 -c "import sys,json;print(json.load(sys.stdin)['download']['zip']['url'])" 2>/dev/null || true)
-            [ -z "$URL" ] && URL="https://evermeet.cx/ffmpeg/$b-9.1.zip"
-            echo "$b ← $URL"
-            curl -L --retry 3 -o $b.zip "$URL"
-            unzip -o $b.zip -d vendor/ffmpeg/mac
-          done
+          # сначала своя копия (evermeet бывает очень медленным), потом сам evermeet
+          if curl -fL --retry 3 --max-time 300 -o ffmpeg.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/ffmpeg-mac-intel/ffmpeg.zip"; then
+            echo "::notice::ffmpeg Intel: своя копия"
+          else
+            URL=$(curl -s --max-time 30 https://evermeet.cx/ffmpeg/info/ffmpeg/release | python3 -c "import sys,json;print(json.load(sys.stdin)['download']['zip']['url'])" 2>/dev/null || true)
+            [ -z "$URL" ] && URL="https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip"
+            echo "ffmpeg ← $URL"
+            curl -fL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 600 -o ffmpeg.zip "$URL"
+            gh release view ffmpeg-mac-intel >/dev/null 2>&1 || gh release create ffmpeg-mac-intel --prerelease --latest=false --title "ffmpeg для сборки Mac Intel (служебный)" --notes "Копия ffmpeg с evermeet.cx для сборки NAlley. Не для скачивания пользователями." || true
+            gh release upload ffmpeg-mac-intel ffmpeg.zip --clobber || true
+          fi
+          unzip -o ffmpeg.zip -d vendor/ffmpeg/mac
           chmod +x vendor/ffmpeg/mac/*; xattr -cr vendor/ffmpeg/mac || true
           vendor/ffmpeg/mac/ffmpeg -hide_banner -version | head -1
           otool -l vendor/ffmpeg/mac/ffmpeg | grep -A3 -E "LC_VERSION_MIN_MACOSX|LC_BUILD_VERSION" | head -8
