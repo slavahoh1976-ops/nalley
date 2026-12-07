@@ -17,7 +17,8 @@ jobs:
           FIX=$(node -p "require('./src/engine/engine.js').ycgcoFix(false)")
           echo "FIX=$FIX"
           # синтетика: RGB → плоскости Y, Co, Cg (как у DXV HQ) с пометкой ycgco в контейнере
-          "$F" -hide_banner -v error -f lavfi -i testsrc2=s=320x180:d=1 -vf "format=gbrp,geq=g='(r(X,Y)+2*g(X,Y)+b(X,Y))/4':b='(r(X,Y)-b(X,Y))/2+128':r='(-r(X,Y)+2*g(X,Y)-b(X,Y))/4+128',mergeplanes=0x000102:yuv444p,format=yuv420p" -color_range pc -colorspace ycgco -c:v ffv1 -y y.mkv; echo "синтетика: $?"
+          "$F" -hide_banner -v error -f lavfi -i testsrc2=s=320x180:d=1 -vf "format=gbrp,geq=g='(r(X,Y)+2*g(X,Y)+b(X,Y))/4':b='(r(X,Y)-b(X,Y))/2+128':r='(-r(X,Y)+2*g(X,Y)-b(X,Y))/4+128',mergeplanes=0x000102:yuv444p,format=yuv420p" -c:v ffv1 -y y0.mkv; echo "синтетика: $?"
+          "$F" -hide_banner -v error -i y0.mkv -c copy -color_range pc -colorspace ycgco -y y.mkv; echo "пометка: $?"
           "$F" -hide_banner -i y.mkv 2>&1 | grep Stream
           echo "=== как было (prores)"; "$F" -hide_banner -v error -i y.mkv -vf scale=320:180 -c:v prores_ks -y a.mov 2>&1 | tail -2
           echo "=== с обходом (prores)"; "$F" -hide_banner -v error -i y.mkv -vf "$FIX,scale=320:180" -c:v prores_ks -pix_fmt yuv422p10le -y b.mov 2>&1 | tail -2; echo "код $?"
