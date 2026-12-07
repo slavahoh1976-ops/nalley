@@ -42,7 +42,7 @@ jobs:
             --enable-libx264 --enable-libx265 --enable-libvpx --enable-libsvtav1 --enable-libopus --enable-libsnappy --enable-zlib \
             --enable-ffnvcodec --enable-nvenc --enable-amf --enable-mediafoundation --enable-d3d11va --enable-dxva2 \
             || { tail -60 ffbuild/config.log; exit 1; }
-          make -j4 ffmpeg
+          make -j4
           strip ffmpeg.exe
           mkdir -p ../out && cp ffmpeg.exe ../out/
       - name: Зависимости (если какая-то библиотека осталась внешней)
