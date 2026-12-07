@@ -277,9 +277,20 @@ async function startJob(spec) {
     for (const f of built.files) fs.writeFileSync(path.join(tmpDir, f.name), f.content);
   }
   const args = built.args.map((a) => a.replace(/\{\{tmp:([^}]+)\}\}/g, (_, n) => path.join(tmpDir, n)));
+  // DXV с альфой и т. п.: ffmpeg пишет промежуточный файл, NAlley перекладывает кадры в итоговый
+  if (!built.post && spec.settings) { const vr = (E.findCodec(spec.settings.codec).variants || []).find((x) => x.id === spec.settings.variant); if (vr && vr.post) built.post = { kind: vr.post, show: { w: built.width, h: built.height } }; }
+  const mid = built.post ? out.output + '.part.mov' : null;
+  if (mid) args[args.length - 1] = mid;
   send('job:started', { output: out.reveal, width: built.width, height: built.height, duration: built.duration, warnings: built.warnings, command: 'ffmpeg ' + args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ') });
   const res = await runFfmpeg(id, args, built.duration, (p) => send('job:progress', p));
   fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (mid) {
+    if (res.ok) {
+      try { require('./engine/dxvpost.js').hapAlphaToDxv(mid, out.output, built.post.show); }
+      catch (e) { res.ok = false; res.error = 'DXV: ' + e.message; }
+    }
+    try { fs.rmSync(mid, { force: true }); } catch { /* */ }
+  }
   if (!res.ok) {
     // убираем недописанный файл
     try {
@@ -672,6 +683,10 @@ function setupIpc() {
     const tmpDir = path.join(TMP, 'job_' + id);
     if (built.files.length) { fs.mkdirSync(tmpDir, { recursive: true }); for (const f of built.files) fs.writeFileSync(path.join(tmpDir, f.name), f.content); }
     const args = built.args.map((a) => a.replace(/\{\{tmp:([^}]+)\}\}/g, (_, n) => path.join(tmpDir, n)));
+  // DXV с альфой и т. п.: ffmpeg пишет промежуточный файл, NAlley перекладывает кадры в итоговый
+  if (!built.post && spec.settings) { const vr = (E.findCodec(spec.settings.codec).variants || []).find((x) => x.id === spec.settings.variant); if (vr && vr.post) built.post = { kind: vr.post, show: { w: built.width, h: built.height } }; }
+  const mid = built.post ? out.output + '.part.mov' : null;
+  if (mid) args[args.length - 1] = mid;
     jobs.set(id, {});
     const r = await runFfmpeg(id, args, built.duration, (p) => win && win.webContents.send('preview:progress', p));
     jobs.delete(id);
@@ -773,6 +788,7 @@ async function selftest(dir) {
       ['HAP Alpha', { codec: 'hap', variant: 'hap_alpha' }, 'hap'],
       ['HAP Q', { codec: 'hap', variant: 'hap_q' }, 'hap'],
       ['DXV', { codec: 'dxv', variant: 'dxt1' }, 'dxv'],
+      ['DXV Alpha', { codec: 'dxv', variant: 'nqa' }, 'dxv'],
       ['ProRes 4444 Alpha', { codec: 'prores', variant: '4a' }, 'prores'],
       ['H.264', { codec: 'h264', variant: 'high', speed: 'veryfast' }, 'h264'],
       ['H.265', { codec: 'hevc', variant: 'main', speed: 'veryfast' }, 'hevc'],
@@ -791,7 +807,7 @@ async function selftest(dir) {
       }
       add('готовые ролики попали в плеер', res.player >= jobsSpec.length - 1, `добавлено ${res.player}`);
       // плеер играет готовые файлы прямо с диска — любые кодеки
-      for (const nm of ['HAP Alpha', 'DXV', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
+      for (const nm of ['HAP Alpha', 'DXV', 'DXV Alpha', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
         const k = jobsSpec.findIndex(([n]) => n === nm), j = k >= 0 && res.jobs[k];
         if (!j || j.st !== 'done') continue;
         let p;

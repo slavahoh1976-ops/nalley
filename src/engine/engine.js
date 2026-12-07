@@ -13,8 +13,8 @@ const CODECS = [
       { id: 'dxt1', name: 'Normal Quality, No Alpha', alpha: false, encoder: 'dxv' },
       { id: 'hq', name: 'High Quality, No Alpha', alpha: false, encoder: null,
         blocked: 'ffmpeg пока умеет кодировать DXV только в Normal Quality без альфы. Для альфы в Resolume используйте HAP Alpha.' },
-      { id: 'nqa', name: 'Normal Quality, With Alpha', alpha: true, encoder: null,
-        blocked: 'DXV с альфой кодирует только сам Resolume Alley. Замена с альфой: HAP → Hap Alpha (Resolume играет его так же на видеокарте).' },
+      // DXT5 с альфой: текстуру делает кодировщик HAP Alpha, NAlley перекладывает её в DXV 3 (src/engine/dxvpost.js)
+      { id: 'nqa', name: 'Normal Quality, With Alpha', alpha: true, encoder: 'hap', post: 'dxv-alpha' },
       { id: 'hqa', name: 'High Quality, With Alpha', alpha: true, encoder: null,
         blocked: 'DXV High Quality с альфой кодирует только сам Resolume Alley. Замена: HAP → Hap Alpha.' },
     ],
@@ -293,7 +293,8 @@ function videoEncoderArgs(codec, variant, s, ctx) {
   };
   switch (codec.id) {
     case 'dxv':
-      a.push('-c:v', 'dxv', '-pix_fmt', 'rgba');
+      if (variant.post === 'dxv-alpha') a.push('-c:v', 'hap', '-format', 'hap_alpha', '-compressor', 'none', '-chunks', '1', '-pix_fmt', 'rgba');
+      else a.push('-c:v', 'dxv', '-pix_fmt', 'rgba');
       break;
     case 'hap': {
       const fmt = variant.id;
@@ -483,6 +484,8 @@ function buildConvert(job, caps = {}) {
   }
   if (alpha) vf.push('format=rgba');
   vf.push(...size.filters);
+  // DXV с альфой: после ffmpeg кадры перекладываются в DXV (поля до кратности 16 добавит src/engine/dxvpost.js)
+  const post = variant.post ? { kind: variant.post, show: { w: size.W, h: size.H } } : null;
   const fi = num(s.fadeIn), fo = num(s.fadeOut);
   if (fi > 0) vf.push(`fade=t=in:st=0:d=${fi}${alpha ? ':alpha=1' : ''}`);
   if (fo > 0) vf.push(`fade=t=out:st=${r3(Math.max(0, outDur - fo))}:d=${fo}${alpha ? ':alpha=1' : ''}`);
@@ -522,7 +525,7 @@ function buildConvert(job, caps = {}) {
   args.push('-progress', 'pipe:1', '-stats_period', '0.25');
   args.push(job.output);
 
-  return { args, duration: outDur, width: size.W, height: size.H, fps: outFps, container, warnings };
+  return { args, duration: outDur, width: size.W, height: size.H, fps: outFps, container, warnings, post };
 }
 
 // ─────────────────────────── Видео из картинок ───────────────────────────
