@@ -221,7 +221,7 @@ function uniquePath(p) {
 }
 function safeName(n) { return String(n || 'video').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'video'; }
 
-function resolveOutput(spec) {
+function resolveOutput(spec, dims) {
   const ext = E.outputExt(spec.settings);
   const firstInput = spec.input || (spec.images && spec.images[0] && spec.images[0].path) || (spec.clips && spec.clips[0] && spec.clips[0].input) || app.getPath('videos');
   const dir = spec.outFolder && spec.outFolder !== 'source' ? spec.outFolder : path.dirname(firstInput);
@@ -233,7 +233,8 @@ function resolveOutput(spec) {
     return { output: path.join(folder, base + '_%05d.png'), reveal: folder };
   }
   let out = path.join(dir, `${base}.${ext}`);
-  if (spec.input && path.resolve(out) === path.resolve(spec.input)) out = path.join(dir, `${base} конверт.${ext}`);
+  // то же имя, что у исходника: дописываем новое разрешение (латиницей), например «logo_1920x1080.mov»
+  if (spec.input && path.resolve(out) === path.resolve(spec.input)) out = path.join(dir, `${base}_${dims && dims.w ? `${dims.w}x${dims.h}` : 'new'}.${ext}`);
   out = spec.overwrite ? out : uniquePath(out);
   return { output: out, reveal: out };
 }
@@ -244,11 +245,10 @@ async function startJob(spec) {
   const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, Object.assign({ id }, data)); };
   let built, out;
   try {
-    out = resolveOutput(spec);
-    const job = Object.assign({}, spec, { output: out.output });
-    if (spec.kind === 'slideshow') built = E.buildSlideshow(job, caps);
-    else if (spec.kind === 'merge') built = E.buildMerge(job, caps);
-    else built = E.buildConvert(job, caps);
+    const build = (o) => { const job = Object.assign({}, spec, { output: o }); return spec.kind === 'slideshow' ? E.buildSlideshow(job, caps) : spec.kind === 'merge' ? E.buildMerge(job, caps) : E.buildConvert(job, caps); };
+    const probeBuilt = build(path.join(os.tmpdir(), 'nalley-plan.' + E.outputExt(spec.settings)));
+    out = resolveOutput(spec, { w: probeBuilt.width, h: probeBuilt.height });
+    built = build(out.output);
   } catch (e) {
     send('job:done', { ok: false, error: e.message });
     return;
@@ -434,6 +434,23 @@ function latestRelease() {
     });
     rq.on('timeout', () => rq.destroy(new Error('нет ответа от GitHub')));
     rq.on('error', (e) => res({ status: 0, error: e.message }));
+  }).then((r) => (r.status === 200 && r.json ? r : latestByPage().then((x) => x || r)));
+}
+// Запасной путь, если API GitHub не отвечает или ограничил запросы (403): страница «последний выпуск»
+// переадресует на тег, а имена файлов у нас постоянные.
+function latestByPage() {
+  const https = require('https');
+  return new Promise((res) => {
+    const rq = https.get(`https://github.com/${UPD_REPO}/releases/latest`, { headers: { 'User-Agent': 'NAlley/' + app.getVersion() }, timeout: 20000 }, (r) => {
+      r.resume();
+      const m = String(r.headers.location || '').match(/\/tag\/(v?[\d.]+)/);
+      if (!m) return res(null);
+      const tag = m[1], ver = tag.replace(/^v/, ''), base = `https://github.com/${UPD_REPO}/releases/download/${tag}/`;
+      const names = ['Windows-Setup.exe', 'Windows-Portable.zip', 'Mac-AppleSilicon.zip', 'Mac-AppleSilicon.dmg', 'Mac-Mojave-Intel.zip', 'Mac-Mojave-Intel.dmg'].map((x) => `NAlley-${ver}-${x}`);
+      res({ status: 200, json: { tag_name: tag, body: '', html_url: `https://github.com/${UPD_REPO}/releases/tag/${tag}`, assets: names.map((n) => ({ name: n, browser_download_url: base + n })) } });
+    });
+    rq.on('timeout', () => rq.destroy());
+    rq.on('error', () => res(null));
   });
 }
 function dlNode(url, tmp, onProg, hops) {

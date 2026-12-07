@@ -50,7 +50,7 @@
       "!**/*.lib",
       "!**/*.tlog/**",
       "!**/*.obj",
-      "!**/grandiose/dist/*.dll"
+      "!**/grandiose/build/**"
     ],
     "asarUnpack": [
       "**/node_modules/@stagetimerio/grandiose/dist/**"

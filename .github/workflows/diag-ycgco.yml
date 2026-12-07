@@ -1,0 +1,26 @@
+# Временная диагностика: как свежий ffmpeg (gyan 9.x) обходится с кадрами YCoCg (DXV3 High Quality)
+name: диагностика YCoCg
+on:
+  push:
+    paths: ['.github/workflows/diag-ycgco.yml']
+jobs:
+  t:
+    runs-on: windows-2022
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: |
+          curl -sL -o ff.7z https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z && 7z x ff.7z -off -y >/dev/null
+          F=$(find ff -name ffmpeg.exe | head -1); echo "F=$F" >> $GITHUB_ENV; "$F" -version | head -1
+      - run: |
+          set +e
+          # исходник: RGB → YCoCg yuv420p (как отдаёт декодер DXV YCG6)
+          "$F" -hide_banner -v error -f lavfi -i testsrc2=s=320x180:d=1 -vf "format=gbrp,colorspace=all=bt709:space=ycgco:range=pc:format=yuv420p,setparams=colorspace=ycgco:range=pc" -c:v ffv1 -y y.mkv; echo "make: $?"
+          "$F" -hide_banner -i y.mkv 2>&1 | grep Stream
+          t() { echo "=== $1"; "$F" -hide_banner -v error -i y.mkv -vf "$2" -c:v prores_ks -profile:v 0 -y o.mov 2>&1 | tail -3; echo "код $?"; "$F" -hide_banner -v error -f lavfi -i "testsrc2=s=320x180:d=1,format=yuv422p10le[a];movie=o.mov,format=yuv422p10le[b];[a][b]psnr" -f null - 2>&1 | tail -1; "$F" -hide_banner -i o.mov -i y.mkv -lavfi "[0:v]format=yuv420p[a];[1:v]setparams=colorspace=bt709,format=yuv420p[b];[a][b]psnr" -f null - 2>&1 | grep -o "average:[0-9.inf]*" ; }
+          t "как сейчас" "scale=320:180,format=yuv422p10le"
+          t "colorspace фильтр" "colorspace=ispace=ycgco:iprimaries=bt709:itrc=bt709:irange=pc:all=bt709:range=tv:format=yuv422p10,scale=320:180,format=yuv422p10le"
+          t "setparams 709" "setparams=colorspace=bt709,scale=320:180,format=yuv422p10le"
+          t "через gbrp" "colorspace=ispace=ycgco:iprimaries=bt709:itrc=bt709:irange=pc:all=bt709:format=yuv444p,scale=320:180,format=yuv422p10le"
+          echo "=== плеер как сейчас"; "$F" -hide_banner -v error -i y.mkv -vf "fps=25,scale=320:180:flags=bilinear,format=yuv420p" -f rawvideo -y r.raw; echo "код $? размер $(stat -c %s r.raw 2>/dev/null)"
+          echo "=== плеер colorspace"; "$F" -hide_banner -v error -i y.mkv -vf "colorspace=ispace=ycgco:iprimaries=bt709:itrc=bt709:irange=pc:all=bt709:range=tv:format=yuv420p,fps=25,scale=320:180:flags=bilinear,format=yuv420p" -f rawvideo -y r.raw; echo "код $? размер $(stat -c %s r.raw 2>/dev/null)"
+          echo "=== эскиз jpg"; "$F" -hide_banner -v error -i y.mkv -frames:v 1 -vf scale=160:-2 -y th.jpg; echo "код $?"
