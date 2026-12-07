@@ -25,7 +25,7 @@ jobs:
             mingw-w64-ucrt-x86_64-x264 mingw-w64-ucrt-x86_64-x265 mingw-w64-ucrt-x86_64-libvpx
             mingw-w64-ucrt-x86_64-svt-av1 mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-snappy
             mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-ffnvcodec-headers mingw-w64-ucrt-x86_64-amf-headers
-            mingw-w64-ucrt-x86_64-libvpl mingw-w64-ucrt-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-ntldd
       - name: Исходники ffmpeg (последний выпуск)
         run: |
           V=$(curl -sL https://ffmpeg.org/releases/ | grep -o 'ffmpeg-[0-9][0-9.]*\.tar\.xz' | sort -V | tail -1)
@@ -40,7 +40,7 @@ jobs:
             --disable-debug --disable-doc --disable-ffplay --disable-ffprobe --disable-shared --enable-static \
             --pkg-config-flags=--static --extra-ldflags=-static --extra-cflags=-O2 \
             --enable-libx264 --enable-libx265 --enable-libvpx --enable-libsvtav1 --enable-libopus --enable-libsnappy --enable-zlib \
-            --enable-ffnvcodec --enable-nvenc --enable-amf --enable-libvpl --enable-mediafoundation --enable-d3d11va --enable-dxva2 \
+            --enable-ffnvcodec --enable-nvenc --enable-amf --enable-mediafoundation --enable-d3d11va --enable-dxva2 \
             || { tail -60 ffbuild/config.log; exit 1; }
           make -j4 ffmpeg
           strip ffmpeg.exe
@@ -51,7 +51,7 @@ jobs:
           ntldd -R ffmpeg.exe | grep -i ucrt64 | awk '{print $3}' | tr '\\' '/' | while read d; do cp "$(cygpath -u "$d")" . ; done || true
           ls -la
           ./ffmpeg.exe -hide_banner -version | head -1
-          for e in hap dxv prores_ks libx264 libx265 libvpx-vp9 libsvtav1 qtrle png libopus aac h264_nvenc hevc_nvenc h264_qsv h264_amf h264_mf; do
+          for e in hap dxv prores_ks libx264 libx265 libvpx-vp9 libsvtav1 qtrle png libopus aac h264_nvenc hevc_nvenc h264_amf h264_mf; do
             ./ffmpeg.exe -hide_banner -encoders | grep -q " $e " && echo "✓ $e" || echo "::warning::нет кодера $e"
           done
           ./ffmpeg.exe -hide_banner -v error -f lavfi -i testsrc2=s=320x240:d=1 -c:v hap -format hap_alpha -pix_fmt rgba t.mov
