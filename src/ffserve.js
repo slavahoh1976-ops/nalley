@@ -24,9 +24,10 @@ function videoArgs(q) {
   const ss = Math.max(0, num(q.ss, 0)), dur = num(q.dur, 0), fps = Math.max(1, num(q.fps, 25));
   const w = even(num(q.w, 640)), h = even(num(q.h, 360)), step = Math.max(1, Math.round(num(q.step, 1)));
   const n = Math.max(0, Math.round(num(q.n, 0)));
-  const vf = [`fps=${fps}`];
+  // DXV High Quality (YCoCg): снимаем пометку, плоскости Y/Co/Cg уходят в плеер как есть — цвет считает видеокарта
+  const vf = q.ycgco === '1' ? ['setparams=colorspace=unknown:range=pc', `fps=${fps}`] : [`fps=${fps}`];
   if (step > 1) vf.push(`framestep=${step}`);
-  vf.push(`scale=${w}:${h}:flags=bilinear`);
+  vf.push(q.ycgco === '1' ? `scale=${w}:${h}:flags=bilinear:in_range=pc:out_range=pc` : `scale=${w}:${h}:flags=bilinear`);
   if (q.rev === '1') vf.push('reverse');
   vf.push(`format=${q.alpha === '1' ? 'yuva420p' : 'yuv420p'}`);
   const a = ['-hide_banner', '-v', 'error', '-nostdin'];

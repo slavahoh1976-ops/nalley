@@ -1,26 +1,29 @@
-# Временная диагностика: как свежий ffmpeg (gyan 9.x) обходится с кадрами YCoCg (DXV3 High Quality)
+# Временная диагностика: DXV High Quality (YCoCg) в свежем ffmpeg (gyan 9.x) и наш обход
 name: диагностика YCoCg
 on:
   push:
-    paths: ['.github/workflows/diag-ycgco.yml']
+    paths: ['.github/workflows/diag-ycgco.yml', 'src/engine/engine.js']
 jobs:
   t:
     runs-on: windows-2022
     defaults: { run: { shell: bash } }
     steps:
+      - uses: actions/checkout@v4
       - run: |
           curl -sL -o ff.7z https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z && 7z x ff.7z -off -y >/dev/null
           F=$(find ff -name ffmpeg.exe | head -1); echo "F=$F" >> $GITHUB_ENV; "$F" -version | head -1
       - run: |
           set +e
-          # исходник: RGB → YCoCg yuv420p (как отдаёт декодер DXV YCG6)
-          "$F" -hide_banner -v error -f lavfi -i testsrc2=s=320x180:d=1 -vf "format=gbrp,colorspace=all=bt709:space=ycgco:range=pc:format=yuv420p,setparams=colorspace=ycgco:range=pc" -c:v ffv1 -y y.mkv; echo "make: $?"
+          FIX=$(node -p "require('./src/engine/engine.js').ycgcoFix(false)")
+          echo "FIX=$FIX"
+          # синтетика: RGB → плоскости Y, Co, Cg (как у DXV HQ) с пометкой ycgco в контейнере
+          "$F" -hide_banner -v error -f lavfi -i testsrc2=s=320x180:d=1 -vf "format=gbrp,geq=g='(r(X,Y)+2*g(X,Y)+b(X,Y))/4':b='(r(X,Y)-b(X,Y))/2+128':r='(-r(X,Y)+2*g(X,Y)-b(X,Y))/4+128',mergeplanes=0x000102:yuv444p,format=yuv420p" -color_range pc -colorspace ycgco -c:v ffv1 -y y.mkv; echo "синтетика: $?"
           "$F" -hide_banner -i y.mkv 2>&1 | grep Stream
-          t() { echo "=== $1"; "$F" -hide_banner -v error -i y.mkv -vf "$2" -c:v prores_ks -profile:v 0 -y o.mov 2>&1 | tail -3; echo "код $?"; "$F" -hide_banner -v error -f lavfi -i "testsrc2=s=320x180:d=1,format=yuv422p10le[a];movie=o.mov,format=yuv422p10le[b];[a][b]psnr" -f null - 2>&1 | tail -1; "$F" -hide_banner -i o.mov -i y.mkv -lavfi "[0:v]format=yuv420p[a];[1:v]setparams=colorspace=bt709,format=yuv420p[b];[a][b]psnr" -f null - 2>&1 | grep -o "average:[0-9.inf]*" ; }
-          t "как сейчас" "scale=320:180,format=yuv422p10le"
-          t "colorspace фильтр" "colorspace=ispace=ycgco:iprimaries=bt709:itrc=bt709:irange=pc:all=bt709:range=tv:format=yuv422p10,scale=320:180,format=yuv422p10le"
-          t "setparams 709" "setparams=colorspace=bt709,scale=320:180,format=yuv422p10le"
-          t "через gbrp" "colorspace=ispace=ycgco:iprimaries=bt709:itrc=bt709:irange=pc:all=bt709:format=yuv444p,scale=320:180,format=yuv422p10le"
-          echo "=== плеер как сейчас"; "$F" -hide_banner -v error -i y.mkv -vf "fps=25,scale=320:180:flags=bilinear,format=yuv420p" -f rawvideo -y r.raw; echo "код $? размер $(stat -c %s r.raw 2>/dev/null)"
-          echo "=== плеер colorspace"; "$F" -hide_banner -v error -i y.mkv -vf "colorspace=ispace=ycgco:iprimaries=bt709:itrc=bt709:irange=pc:all=bt709:range=tv:format=yuv420p,fps=25,scale=320:180:flags=bilinear,format=yuv420p" -f rawvideo -y r.raw; echo "код $? размер $(stat -c %s r.raw 2>/dev/null)"
-          echo "=== эскиз jpg"; "$F" -hide_banner -v error -i y.mkv -frames:v 1 -vf scale=160:-2 -y th.jpg; echo "код $?"
+          echo "=== как было (prores)"; "$F" -hide_banner -v error -i y.mkv -vf scale=320:180 -c:v prores_ks -y a.mov 2>&1 | tail -2
+          echo "=== с обходом (prores)"; "$F" -hide_banner -v error -i y.mkv -vf "$FIX,scale=320:180" -c:v prores_ks -pix_fmt yuv422p10le -y b.mov 2>&1 | tail -2; echo "код $?"
+          "$F" -hide_banner -f lavfi -i testsrc2=s=320x180:d=1 -i b.mov -lavfi "[0:v]format=yuv444p[a];[1:v]format=yuv444p[b];[a][b]psnr" -f null - 2>&1 | grep -o "PSNR.*"
+          echo "=== с обходом (HAP)"; "$F" -hide_banner -v error -i y.mkv -vf "$FIX,scale=320:180" -c:v hap -y c.mov 2>&1 | tail -2; echo "код $?"
+          echo "=== эскиз"; "$F" -hide_banner -v error -i y.mkv -frames:v 1 -vf "$FIX,scale=160:-2" -y th.jpg; echo "код $?"
+          echo "=== плеер (пометку снять, плоскости как есть)"; "$F" -hide_banner -v error -i y.mkv -an -vf "setparams=colorspace=unknown:range=pc,fps=25,scale=320:180:flags=bilinear:in_range=pc:out_range=pc,format=yuv420p" -f rawvideo -y r.raw; echo "код $? размер $(stat -c %s r.raw)"
+          "$F" -hide_banner -v error -f rawvideo -pix_fmt yuv420p -s 320x180 -i r.raw -vf "format=yuv444p,mergeplanes=0x000102:gbrp,geq=r='g(X,Y)+b(X,Y)-r(X,Y)':g='g(X,Y)+r(X,Y)-128':b='g(X,Y)-b(X,Y)-r(X,Y)+256'" -f rawvideo -pix_fmt rgb24 -y r.rgb
+          "$F" -hide_banner -f lavfi -i testsrc2=s=320x180:d=1 -f rawvideo -pix_fmt rgb24 -s 320x180 -i r.rgb -lavfi "[0:v]format=rgb24[a];[1:v]format=rgb24[b];[a][b]psnr" -f null - 2>&1 | grep -o "PSNR.*"

@@ -143,6 +143,22 @@ function parseFfInfo(t) {
   }
   return { fmt, duration: d ? (+d[1]) * 3600 + (+d[2]) * 60 + (+d[3]) : 0, v, a };
 }
+// Вариант DXV виден только в самих кадрах: ищем метку первого кадра в начале файла
+function dxvKind(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(1 << 20);
+    for (let pos = 0, i = 0; i < 24; i++, pos += buf.length - 8) {
+      const n = fs.readSync(fd, buf, 0, buf.length, pos);
+      if (n <= 0) break;
+      const b = buf.subarray(0, n);
+      for (const [tag, kind] of [['6GCY', 'ycg6'], ['01GY', 'yg10'], ['5TXD', 'dxt5'], ['1TXD', 'dxt1']]) if (b.indexOf(tag) >= 0) return kind;
+      if (n < buf.length) break;
+    }
+  } catch { /* */ } finally { if (fd) try { fs.closeSync(fd); } catch { /* */ } }
+  return '';
+}
 async function probe(file) {
   const st = fs.statSync(file);
   const r = await run(FF, ['-hide_banner', '-i', file], { timeout: 30000 });
@@ -155,6 +171,7 @@ async function probe(file) {
     tag: v ? v.tag : '', pix: v ? v.pix : '',
     alpha: v ? /^(yuva|rgba|bgra|argb|abgr|gbrap|ya|pal8)/.test(v.pix) || /^(Hap5|HapA|HapM)$/.test(v.tag) || v.alphaMeta : false,
     rotation: v ? v.rotation : 0,
+    ...(v && v.codec === 'dxv' ? (() => { const k = dxvKind(file); return k === 'ycg6' ? { ycgco: true, alpha: false, dxv: 'HQ' } : k === 'yg10' ? { ycgco: true, alpha: true, dxv: 'HQ' } : k ? { dxv: k === 'dxt5' ? 'Normal α' : 'Normal', alpha: k === 'dxt5' } : {}; })() : {}),
     hasAudio: !!a, acodec: a ? a.codec : '', sampleRate: a ? a.sr : 0, channels: a ? a.ch : 0,
     isImage: !!v && (/image2|_pipe/.test(fmt) || !/Duration: \d/.test(r.stderr)),
     url: pathToFileURL(file).href,
@@ -167,7 +184,7 @@ async function thumbnail(info) {
   if (!fs.existsSync(out)) {
     const at = info.duration > 2 ? Math.min(1, info.duration / 3) : 0;
     await run(FF, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', info.path, '-frames:v', '1',
-      '-vf', 'scale=360:-2:flags=bicubic', '-q:v', '4', out]);
+      '-vf', (info.ycgco ? E.ycgcoFix(!!info.alpha) + ',' : '') + 'scale=360:-2:flags=bicubic', '-q:v', '4', out]);
   }
   return fs.existsSync(out) ? pathToFileURL(out).href + '?v=' + key.slice(0, 6) : '';
 }

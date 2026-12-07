@@ -4,12 +4,14 @@
    Интерфейс похож на <video>: play(), pause(), currentTime, duration, paused, playbackRate, volume, события. */
 (function (root) {
   const VS = 'attribute vec2 p;varying vec2 uv;void main(){uv=vec2((p.x+1.)*.5,1.-(p.y+1.)*.5);gl_Position=vec4(p,0.,1.);}';
-  const FS = 'precision mediump float;varying vec2 uv;uniform sampler2D ty,tu,tv,ta;uniform float hasA;uniform mat3 m;' +
-    'void main(){vec3 yuv=vec3(texture2D(ty,uv).r-.0627451,texture2D(tu,uv).r-.5019608,texture2D(tv,uv).r-.5019608);' +
+  const FS = 'precision mediump float;varying vec2 uv;uniform sampler2D ty,tu,tv,ta;uniform float hasA,yo;uniform mat3 m;' +
+    'void main(){vec3 yuv=vec3(texture2D(ty,uv).r-yo,texture2D(tu,uv).r-.5019608,texture2D(tv,uv).r-.5019608);' +
     'vec3 rgb=clamp(m*yuv,0.,1.);float a=hasA>.5?texture2D(ta,uv).r:1.;gl_FragColor=vec4(rgb*a,a);}';
   // столбцы матрицы: при Y, при U, при V (ограниченный диапазон)
   const M709 = [1.1644, 1.1644, 1.1644, 0, -0.2132, 2.1124, 1.7927, -0.5329, 0];
   const M601 = [1.1644, 1.1644, 1.1644, 0, -0.3918, 2.0172, 1.596, -0.813, 0];
+  // DXV High Quality: Y, Co, Cg полного диапазона → R = Y+Co−Cg, G = Y+Cg, B = Y−Co−Cg
+  const MYCOCG = [1, 1, 1, 1, 0, -1, -1, 1, -1];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
   let sharedCtx = null;
@@ -44,7 +46,7 @@
         for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
         gl.uniform1i(gl.getUniformLocation(pr, n), i); return t;
       });
-      this.uA = gl.getUniformLocation(pr, 'hasA'); this.uM = gl.getUniformLocation(pr, 'm');
+      this.uA = gl.getUniformLocation(pr, 'hasA'); this.uM = gl.getUniformLocation(pr, 'm'); this.uYo = gl.getUniformLocation(pr, 'yo');
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     }
     _viewport(gl, W, H) {
@@ -66,7 +68,9 @@
       up(0, w, h, 0, w * h); up(1, w >> 1, h >> 1, w * h, q); up(2, w >> 1, h >> 1, w * h + q, q);
       if (alpha) up(3, w, h, w * h + 2 * q, w * h);
       gl.uniform1f(this.uA, alpha ? 1 : 0);
-      gl.uniformMatrix3fv(this.uM, false, (this.videoHeight || h) >= 700 ? M709 : M601);
+      const yc = !!(this.info && this.info.ycgco);
+      gl.uniform1f(this.uYo, yc ? 0 : 0.0627451);
+      gl.uniformMatrix3fv(this.uM, false, yc ? MYCOCG : (this.videoHeight || h) >= 700 ? M709 : M601);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       this.last = f; this.framesDrawn++;
     }
@@ -82,7 +86,7 @@
       return { w: Math.max(2, Math.round(vw * k / 2) * 2), h: Math.max(2, Math.round(vh * k / 2) * 2) };
     }
     _url(kind, q) {
-      const s = this.opt.server, u = new URLSearchParams(Object.assign({ tok: s.token, p: this.info.path }, q));
+      const s = this.opt.server, u = new URLSearchParams(Object.assign({ tok: s.token, p: this.info.path }, this.info.ycgco ? { ycgco: 1 } : {}, q));
       return `http://127.0.0.1:${s.port}/${kind}?${u}`;
     }
     async *_frames(url, signal, alpha) {

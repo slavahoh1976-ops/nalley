@@ -240,7 +240,7 @@ function itemEl(it, i) {
   else {
     if (info.duration) th.append(h('span', { class: 'dur' }, fmtTime(info.duration, false)));
     meta.append(h('b', {}, baseName(it.path)),
-      h('div', {}, (info.vcodecLong || info.vcodec || '').replace(/\s*\(.*$/, '') + (info.tag && info.tag !== '[0][0][0][0]' ? ` (${info.tag})` : '')),
+      h('div', {}, (info.vcodecLong || info.vcodec || '').replace(/\s*\(.*$/, '') + (info.tag && info.tag !== '[0][0][0][0]' ? ` (${info.tag})` : '') + (info.dxv ? ' · ' + info.dxv : '')),
       h('div', {}, `${info.width} × ${info.height}  ${info.fps ? (+info.fps).toFixed(info.fps % 1 ? 2 : 0) + ' FPS' : ''}`),
       h('div', {}, `${info.duration ? fmtTime(info.duration) : ''}${info.size ? ', ' + fmtSize(info.size) : ''}${info.hasAudio ? ' · 🔈' : ''}${info.alpha ? ' · α' : ''}`));
     const tr = trimInfo(it);

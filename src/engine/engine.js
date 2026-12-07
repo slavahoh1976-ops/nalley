@@ -176,6 +176,14 @@ const r3 = (n) => Math.round(n * 1000) / 1000;
 const alignUp = (n, m) => (m > 1 ? Math.ceil(n / m) * m : Math.round(n));
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 
+// DXV High Quality (YCoCg): декодер ffmpeg отдаёт кадры с пометкой YCoCg, а свежий ffmpeg такие кадры
+// дальше не пускает («Function not implemented»). Снимаем пометку и переводим в RGB точной формулой.
+// Плоскости декодера: Y, Co, Cg (полный диапазон, середина 128).
+function ycgcoFix(alpha) {
+  return 'setparams=colorspace=unknown:range=pc,' + (alpha
+    ? "format=yuva444p,mergeplanes=0x00010203:gbrap,geq=r='g(X,Y)+b(X,Y)-r(X,Y)':g='g(X,Y)+r(X,Y)-128':b='g(X,Y)-b(X,Y)-r(X,Y)+256':a='alpha(X,Y)'"
+    : "format=yuv444p,mergeplanes=0x000102:gbrp,geq=r='g(X,Y)+b(X,Y)-r(X,Y)':g='g(X,Y)+r(X,Y)-128':b='g(X,Y)-b(X,Y)-r(X,Y)+256'");
+}
 function findCodec(id) { return CODECS.find((c) => c.id === id) || CODECS[0]; }
 function findVariant(codec, id) { return codec.variants.find((v) => v.id === id) || codec.variants[0]; }
 
@@ -452,6 +460,7 @@ function buildConvert(job, caps = {}) {
   }
 
   const vf = [];
+  if (info.ycgco) vf.push(ycgcoFix(!!info.alpha));
   if (cl || ct || cr || cb) vf.push(`crop=${sw - cl - cr}:${sh - ct - cb}:${cl}:${ct}`);
   if (rot === 90) vf.push('transpose=1');
   else if (rot === 180) vf.push('transpose=1,transpose=1');
@@ -696,6 +705,7 @@ function buildMerge(job, caps = {}) {
       v = `c${i}v`; a = `c${i}a`;
     }
     const f = alpha ? ['format=rgba'] : [];
+    if (c.info && c.info.ycgco) f.unshift(ycgcoFix(!!c.info.alpha));
     if (mg.fit === 'fill') f.push(`scale=${W}:${H}:force_original_aspect_ratio=increase:flags=${mg.scaler}`, `crop=${W}:${H}`);
     else if (mg.fit === 'stretch') f.push(`scale=${W}:${H}:flags=${mg.scaler}`);
     else f.push(`scale=${W}:${H}:force_original_aspect_ratio=decrease:flags=${mg.scaler}`, `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=${pad}`);
@@ -805,5 +815,5 @@ const PRESETS = [
 
 module.exports = {
   CODECS, QUALITY_LEVELS, SPEEDS, SIZE_PRESETS, FPS_LIST, TRANSITIONS, DEFAULT_SETTINGS, PRESETS,
-  buildConvert, buildSlideshow, buildMerge, buildProxy, keptRanges, mergeSettings, outputExt, findCodec, findVariant,
+  buildConvert, buildSlideshow, buildMerge, ycgcoFix, buildProxy, keptRanges, mergeSettings, outputExt, findCodec, findVariant,
 };
