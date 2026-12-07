@@ -101,6 +101,8 @@ function defaultSettings() { return Object.assign(clone(CAT.DEFAULT_SETTINGS), c
 
 // ───────────────────────── кодеки ─────────────────────────
 const codecById = (id) => CAT.CODECS.find((c) => c.id === id) || CAT.CODECS[0];
+// в списках показываем только то, что эта сборка умеет (DXV и HAP — всегда: их варианты добавляются)
+function variantShown(cd, v) { return variantOk(v) || cd.id === 'dxv' || cd.id === 'hap'; }
 function variantOk(v) { return !v.blocked && v.encoder && CAPS.encoders.includes(v.encoder); }
 function variantWhy(v) {
   if (v.blocked) return v.blocked;
@@ -450,6 +452,7 @@ function codecSections(s, onChange, o) {
   // ── Видео
   const groups = [];
   for (const cd of CAT.CODECS) {
+    if (cd.id !== s.codec && !cd.variants.some((x) => variantShown(cd, x))) continue;
     let g = groups.find((x) => x.group === cd.group);
     if (!g) { g = { group: cd.group, items: [] }; groups.push(g); }
     g.items.push({ v: cd.id, t: cd.name + (codecOk(cd) ? '' : ' — нет в ffmpeg') });
@@ -457,7 +460,7 @@ function codecSections(s, onChange, o) {
   const vid = [presetRow(s, onChange)];
   vid.push(field('Кодек', sel(s.codec, groups, (val) => { s.codec = val; s.variant = null; fixSettings(s); onChange(); })));
   const why = variantWhy(v);
-  vid.push(field('Формат', sel(s.variant, c.variants.map((x) => ({ v: x.id, t: x.name + (variantOk(x) ? '' : ' (недоступно)') })), (val) => { s.variant = val; onChange(); }), null, why || null));
+  vid.push(field('Формат', sel(s.variant, c.variants.filter((x) => x.id === s.variant || variantShown(c, x)).map((x) => ({ v: x.id, t: x.name + (variantOk(x) ? '' : ' (недоступно)') })), (val) => { s.variant = val; onChange(); }), null, why || null));
   if (c.containers.length > 1 && !v.onlyMov) vid.push(field('Контейнер (тип файла)', seg(s.container, c.containers.map((x) => [x, '.' + x]), (val) => { s.container = val; onChange(); })));
   if (c.quality) {
     vid.push(field('Качество', sel(s.quality, CAT.QUALITY_LEVELS.map((q) => ({ v: q.id, t: q.name })), (val) => { s.quality = val; onChange(); })));
@@ -1579,7 +1582,7 @@ $('verBtn').onclick = () => (updInfo ? askUpdate() : checkUpdate());
 // ───────────────────────── настройки программы ─────────────────────────
 $('gearBtn').onclick = () => modal((box, close) => {
   const rows = [];
-  for (const c of CAT.CODECS) for (const v of c.variants) rows.push(h('tr', {}, h('td', {}, c.name), h('td', {}, v.name), h('td', { class: variantOk(v) ? 'ok' : 'no' }, variantOk(v) ? 'есть' : 'нет')));
+  for (const c of CAT.CODECS) for (const v of c.variants) if (variantShown(c, v)) rows.push(h('tr', {}, h('td', {}, c.name), h('td', {}, v.name), h('td', { class: variantOk(v) ? 'ok' : 'no' }, variantOk(v) ? 'есть' : 'нет')));
   box.append(h('h2', {}, 'Настройки'),
     h('div', {}, CAPS.ok ? h('span', {}, 'ffmpeg ', h('b', {}, CAPS.version), h('div', { class: 'dim', style: { fontSize: '12px', wordBreak: 'break-all' } }, CAPS.ffmpeg)) : h('span', { class: 'no' }, CAPS.error)),
     h('div', { style: { margin: '6px 0' } }, 'Видеокарта для H.264/H.265: ', h('b', {}, Object.values(CAPS.hw).join(', ') || 'не найдена (кодирование процессором)')),

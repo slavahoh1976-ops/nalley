@@ -10,8 +10,8 @@
   // столбцы матрицы: при Y, при U, при V (ограниченный диапазон)
   const M709 = [1.1644, 1.1644, 1.1644, 0, -0.2132, 2.1124, 1.7927, -0.5329, 0];
   const M601 = [1.1644, 1.1644, 1.1644, 0, -0.3918, 2.0172, 1.596, -0.813, 0];
-  // DXV High Quality: Y, Co, Cg полного диапазона → R = Y+Co−Cg, G = Y+Cg, B = Y−Co−Cg
-  const MYCOCG = [1, 1, 1, 1, 0, -1, -1, 1, -1];
+  // DXV High Quality: плоскости Y, Cg (U), Co (V) полного диапазона → R = Y+Co−Cg, G = Y+Cg, B = Y−Co−Cg
+  const MYCOCG = [1, 1, 1, -1, 1, -1, 1, 0, -1];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
   let sharedCtx = null;

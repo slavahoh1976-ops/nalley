@@ -51,8 +51,6 @@ const CODECS = [
       { id: 'high', name: 'High Profile (лучшее качество)', alpha: false, encoder: 'libx264', profile: 'high' },
       { id: 'main', name: 'Main Profile (ТВ, старые плееры)', alpha: false, encoder: 'libx264', profile: 'main' },
       { id: 'baseline', name: 'Baseline (максимальная совместимость)', alpha: false, encoder: 'libx264', profile: 'baseline' },
-      { id: 'alpha', name: 'С альфой', alpha: true, encoder: null,
-        blocked: 'Формат H.264 не умеет прозрачность. С альфой: H.265 Alpha (Mac), VP9 Alpha (WebM), ProRes 4444 + Alpha, HAP Alpha.' },
     ],
   },
   {
@@ -178,11 +176,11 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 
 // DXV High Quality (YCoCg): декодер ffmpeg отдаёт кадры с пометкой YCoCg, а свежий ffmpeg такие кадры
 // дальше не пускает («Function not implemented»). Снимаем пометку и переводим в RGB точной формулой.
-// Плоскости декодера: Y, Co, Cg (полный диапазон, середина 128).
+// Плоскости декодера ffmpeg: [0] Y, [1] Cg, [2] Co (полный диапазон, середина 128); после mergeplanes: G=Y, B=Cg, R=Co.
 function ycgcoFix(alpha) {
   return 'setparams=colorspace=unknown:range=pc,' + (alpha
-    ? "format=yuva444p,mergeplanes=0x00010203:gbrap,geq=r='g(X,Y)+b(X,Y)-r(X,Y)':g='g(X,Y)+r(X,Y)-128':b='g(X,Y)-b(X,Y)-r(X,Y)+256':a='alpha(X,Y)'"
-    : "format=yuv444p,mergeplanes=0x000102:gbrp,geq=r='g(X,Y)+b(X,Y)-r(X,Y)':g='g(X,Y)+r(X,Y)-128':b='g(X,Y)-b(X,Y)-r(X,Y)+256'");
+    ? "format=yuva444p,mergeplanes=0x00010203:gbrap,geq=r='clip(g(X,Y)+r(X,Y)-b(X,Y),0,255)':g='clip(g(X,Y)+b(X,Y)-128,0,255)':b='clip(g(X,Y)-r(X,Y)-b(X,Y)+256,0,255)':a='alpha(X,Y)'"
+    : "format=yuv444p,mergeplanes=0x000102:gbrp,geq=r='clip(g(X,Y)+r(X,Y)-b(X,Y),0,255)':g='clip(g(X,Y)+b(X,Y)-128,0,255)':b='clip(g(X,Y)-r(X,Y)-b(X,Y)+256,0,255)'");
 }
 function findCodec(id) { return CODECS.find((c) => c.id === id) || CODECS[0]; }
 function findVariant(codec, id) { return codec.variants.find((v) => v.id === id) || codec.variants[0]; }
