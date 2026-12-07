@@ -26,8 +26,8 @@ const CODECS = [
       { id: 'hap', name: 'Hap (Normal Quality, No Alpha)', alpha: false, encoder: 'hap' },
       { id: 'hap_alpha', name: 'Hap Alpha (With Alpha)', alpha: true, encoder: 'hap' },
       { id: 'hap_q', name: 'Hap Q (High Quality, No Alpha)', alpha: false, encoder: 'hap' },
-      { id: 'hap_q_alpha', name: 'Hap Q Alpha (High Quality, With Alpha)', alpha: true, encoder: null,
-        blocked: 'Hap Q Alpha ffmpeg не кодирует. Для альфы используйте Hap Alpha или ProRes 4444 + Alpha.' },
+      // Hap Q Alpha: ffmpeg делает Hap Q и отдельно альфу, NAlley собирает кадры HapM (src/engine/dxvpost.js)
+      { id: 'hap_q_alpha', name: 'Hap Q Alpha (High Quality, With Alpha)', alpha: true, encoder: 'hap', post: 'hapm' },
     ],
   },
   {
@@ -297,6 +297,7 @@ function videoEncoderArgs(codec, variant, s, ctx) {
       else a.push('-c:v', 'dxv', '-pix_fmt', 'rgba');
       break;
     case 'hap': {
+      if (variant.post === 'hapm') { a.push('-c:v', 'hap', '-format', 'hap_q', '-compressor', 'none', '-chunks', '1', '-pix_fmt', 'rgba'); break; }
       const fmt = variant.id;
       a.push('-c:v', 'hap', '-format', fmt, '-compressor', 'snappy');
       let chunks = s.chunks === 'auto' || !s.chunks ? 0 : num(s.chunks, 1);

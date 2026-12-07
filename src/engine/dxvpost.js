@@ -99,10 +99,14 @@ function topAtoms(fd, fileSize) {
   return out;
 }
 function hapAlphaToDxv(src, dst, show) {
-  const sfd = fs.openSync(src, 'r');
-  try { return convert(sfd, fs.fstatSync(sfd).size, dst, show); } finally { fs.closeSync(sfd); }
+  return remux(src, dst, { from: 'Hap5', to: 'DXD3', name: 'Resolume DXV', show, frame: (data) => hapFrameToDxv(data, show) });
 }
-function convert(sfd, fileSize, dst, show) {
+function remux(src, dst, o) {
+  const sfd = fs.openSync(src, 'r');
+  try { return convert(sfd, fs.fstatSync(sfd).size, dst, o); } finally { fs.closeSync(sfd); }
+}
+function convert(sfd, fileSize, dst, o) {
+  const show = o.show;
   const top = topAtoms(sfd, fileSize);
   const m = top.find((a) => a.type === 'moov');
   const f = top.find((a) => a.type === 'ftyp');
@@ -128,7 +132,7 @@ function convert(sfd, fileSize, dst, show) {
     if (!stbl) continue;
     if (video && stsd) {
       const fmt = buf.toString('latin1', stsd.start + stsd.hdr + 12, stsd.start + stsd.hdr + 16);
-      if (fmt !== 'Hap5') video = false;
+      if (fmt !== o.from) video = false;
     }
     tracks.push({ trak: t, stbl, stsd, video, ...sampleTable(buf, stbl) });
   }
@@ -148,18 +152,19 @@ function convert(sfd, fileSize, dst, show) {
     for (const tr of tracks) { tr.newOffs = new Array(tr.sizes.length); tr.newSizes = tr.sizes.slice(); }
     for (const s of all) {
       let data = Buffer.alloc(s.sz); fs.readSync(sfd, data, 0, s.sz, s.off);
-      if (s.tr.video) data = hapFrameToDxv(data, show);
+      if (s.tr.video) data = o.frame(data, s.i);
       s.tr.newOffs[s.i] = pos; s.tr.newSizes[s.i] = data.length;
       write(data);
     }
     mh.writeBigUInt64BE(BigInt(pos - mdatStart), 8);
     fs.writeSync(fd, mh, 0, 16, mdatStart);
-    write(rebuildMoov(buf, moov, tracks, show));
+    write(rebuildMoov(buf, moov, tracks, o));
   } finally { fs.closeSync(fd); }
 }
 
 // новый moov: в каждой дорожке «один кадр — один кусок», адреса 64-битные; у видео — DXD3 и настоящий размер
-function rebuildMoov(buf, moov, tracks, show) {
+function rebuildMoov(buf, moov, tracks, o) {
+  const show = o.show;
   const rebuild = (a, tr) => {
     if (a.type === 'stbl' && tr) {
       const parts = [];
@@ -180,9 +185,9 @@ function rebuildMoov(buf, moov, tracks, show) {
         } else if (k.type === 'stsd' && tr.video) {
           const b = Buffer.from(buf.subarray(k.start + k.hdr, k.end));
           // запись описания: [8 версия/число][4 размер][4 код]… ширина/высота на 32+8, имя компрессора на 50+8
-          b.write('DXD3', 12, 'latin1');
+          b.write(o.to, 12, 'latin1');
           if (show && show.w) { b.writeUInt16BE(show.w, 8 + 32); b.writeUInt16BE(show.h, 8 + 34); }
-          const name = 'Resolume DXV'; b.fill(0, 8 + 50, 8 + 82); b[8 + 50] = name.length; b.write(name, 8 + 51, 'latin1');
+          const name = o.name; b.fill(0, 8 + 50, 8 + 82); b[8 + 50] = name.length; b.write(name, 8 + 51, 'latin1');
           parts.push(box('stsd', b));
         } else parts.push(buf.subarray(k.start, k.end));
       }
@@ -203,4 +208,55 @@ function rebuildMoov(buf, moov, tracks, show) {
   return rebuild(moov, null);
 }
 
-module.exports = { hapAlphaToDxv, hapFrameToDxv };
+// ── Hap Q Alpha (HapM): кадр Hap Q (YCoCg DXT5) + альфа BC4 в одном кадре
+// альфа: по 4×4 пикселя → 8 байт (две опорные величины и 16 индексов по 3 бита)
+function bc4(alpha, w, h) {
+  const bw = Math.ceil(w / 4), bh = Math.ceil(h / 4), out = Buffer.alloc(bw * bh * 8), v = new Uint8Array(16);
+  let o = 0;
+  for (let by = 0; by < bh; by++) {
+    for (let bx = 0; bx < bw; bx++, o += 8) {
+      let mn = 255, mx = 0;
+      for (let y = 0; y < 4; y++) {
+        const yy = Math.min(h - 1, by * 4 + y) * w;
+        for (let x = 0; x < 4; x++) { const a = alpha[yy + Math.min(w - 1, bx * 4 + x)]; v[y * 4 + x] = a; if (a < mn) mn = a; if (a > mx) mx = a; }
+      }
+      out[o] = mx; out[o + 1] = mn;
+      if (mx === mn) continue; // все индексы 0 → значение mx
+      let bits = 0n;
+      const span = mx - mn;
+      for (let i = 0; i < 16; i++) {
+        const s = Math.round(((mx - v[i]) * 7) / span); // 0 = mx … 7 = mn
+        const code = s === 0 ? 0 : s === 7 ? 1 : s + 1;
+        bits |= BigInt(code) << BigInt(3 * i);
+      }
+      for (let k = 0; k < 6; k++) out[o + 2 + k] = Number((bits >> BigInt(8 * k)) & 0xffn);
+    }
+  }
+  return out;
+}
+function section(type, data) {
+  if (data.length < 0x1000000) { const h = Buffer.alloc(4); h.writeUIntLE(data.length, 0, 3); h[3] = type; return Buffer.concat([h, data]); }
+  const h = Buffer.alloc(8); h[3] = type; h.writeUInt32LE(data.length, 4); return Buffer.concat([h, data]);
+}
+function hapPayload(fr) {
+  let size = fr[0] | (fr[1] << 8) | (fr[2] << 16), hdr = 4;
+  if (size === 0) { size = fr.readUInt32LE(4); hdr = 8; }
+  return { type: fr[3], data: fr.subarray(hdr, hdr + size) };
+}
+/** src: MOV с Hap Q (compressor none, chunks 1); alphaRaw: файл с альфой (gray, w×h на кадр); dst: MOV с HapM */
+function hapQToHapM(src, alphaRaw, dst, w, h) {
+  const afd = fs.openSync(alphaRaw, 'r');
+  const fsz = w * h, a = Buffer.alloc(fsz);
+  try {
+    return remux(src, dst, { from: 'HapY', to: 'HapM', name: 'Hap Q Alpha', show: null, frame: (data, i) => {
+      const q = hapPayload(data);
+      if (q.type !== 0xaf) throw new Error(`неожиданный кадр Hap Q (тип 0x${q.type.toString(16)})`);
+      const n = fs.readSync(afd, a, 0, fsz, i * fsz);
+      if (n < fsz) a.fill(255, n);
+      // 0x0D — несколько текстур; внутри: 0xAF — Hap Q без сжатия, 0xA1 — альфа BC4 без сжатия
+      return section(0x0d, Buffer.concat([section(0xaf, q.data), section(0xa1, bc4(a, w, h))]));
+    } });
+  } finally { fs.closeSync(afd); }
+}
+
+module.exports = { hapAlphaToDxv, hapFrameToDxv, hapQToHapM, bc4 };

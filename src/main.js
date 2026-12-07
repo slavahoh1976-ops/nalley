@@ -281,15 +281,27 @@ async function startJob(spec) {
   if (!built.post && spec.settings) { const vr = (E.findCodec(spec.settings.codec).variants || []).find((x) => x.id === spec.settings.variant); if (vr && vr.post) built.post = { kind: vr.post, show: { w: built.width, h: built.height } }; }
   const mid = built.post ? out.output + '.part.mov' : null;
   if (mid) args[args.length - 1] = mid;
+  // Hap Q Alpha: вторым выходом ffmpeg пишет альфу кадров (серый, без сжатия)
+  const alphaRaw = built.post && built.post.kind === 'hapm' ? out.output + '.alpha.raw' : null;
+  if (alphaRaw) {
+    const gi = args.indexOf('-filter_complex');
+    if (gi < 0 || !args[gi + 1].includes('[vout]')) { send('job:done', { ok: false, error: 'Hap Q Alpha: не удалось подготовить альфу' }); jobs.delete(id); return; }
+    args[gi + 1] = args[gi + 1].replace('[vout]', '[vpre]') + ';[vpre]split[vout][vsa];[vsa]alphaextract,format=gray[valpha]';
+    args.push('-map', '[valpha]', '-f', 'rawvideo', '-y', alphaRaw);
+  }
   send('job:started', { output: out.reveal, width: built.width, height: built.height, duration: built.duration, warnings: built.warnings, command: 'ffmpeg ' + args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ') });
   const res = await runFfmpeg(id, args, built.duration, (p) => send('job:progress', p));
   fs.rmSync(tmpDir, { recursive: true, force: true });
   if (mid) {
     if (res.ok) {
-      try { require('./engine/dxvpost.js').hapAlphaToDxv(mid, out.output, built.post.show); }
+      try {
+        const P = require('./engine/dxvpost.js');
+        if (alphaRaw) P.hapQToHapM(mid, alphaRaw, out.output, built.width, built.height);
+        else P.hapAlphaToDxv(mid, out.output, built.post.show);
+      }
       catch (e) { res.ok = false; res.error = 'DXV: ' + e.message; }
     }
-    try { fs.rmSync(mid, { force: true }); } catch { /* */ }
+    try { fs.rmSync(mid, { force: true }); if (alphaRaw) fs.rmSync(alphaRaw, { force: true }); } catch { /* */ }
   }
   if (!res.ok) {
     // убираем недописанный файл
@@ -687,6 +699,14 @@ function setupIpc() {
   if (!built.post && spec.settings) { const vr = (E.findCodec(spec.settings.codec).variants || []).find((x) => x.id === spec.settings.variant); if (vr && vr.post) built.post = { kind: vr.post, show: { w: built.width, h: built.height } }; }
   const mid = built.post ? out.output + '.part.mov' : null;
   if (mid) args[args.length - 1] = mid;
+  // Hap Q Alpha: вторым выходом ffmpeg пишет альфу кадров (серый, без сжатия)
+  const alphaRaw = built.post && built.post.kind === 'hapm' ? out.output + '.alpha.raw' : null;
+  if (alphaRaw) {
+    const gi = args.indexOf('-filter_complex');
+    if (gi < 0 || !args[gi + 1].includes('[vout]')) { send('job:done', { ok: false, error: 'Hap Q Alpha: не удалось подготовить альфу' }); jobs.delete(id); return; }
+    args[gi + 1] = args[gi + 1].replace('[vout]', '[vpre]') + ';[vpre]split[vout][vsa];[vsa]alphaextract,format=gray[valpha]';
+    args.push('-map', '[valpha]', '-f', 'rawvideo', '-y', alphaRaw);
+  }
     jobs.set(id, {});
     const r = await runFfmpeg(id, args, built.duration, (p) => win && win.webContents.send('preview:progress', p));
     jobs.delete(id);
@@ -787,6 +807,7 @@ async function selftest(dir) {
       ['HAP', { codec: 'hap', variant: 'hap' }, 'hap'],
       ['HAP Alpha', { codec: 'hap', variant: 'hap_alpha' }, 'hap'],
       ['HAP Q', { codec: 'hap', variant: 'hap_q' }, 'hap'],
+      ['HAP Q Alpha', { codec: 'hap', variant: 'hap_q_alpha' }, 'hap'],
       ['DXV', { codec: 'dxv', variant: 'dxt1' }, 'dxv'],
       ['DXV Alpha', { codec: 'dxv', variant: 'nqa' }, 'dxv'],
       ['ProRes 4444 Alpha', { codec: 'prores', variant: '4a' }, 'prores'],
@@ -807,7 +828,7 @@ async function selftest(dir) {
       }
       add('готовые ролики попали в плеер', res.player >= jobsSpec.length - 1, `добавлено ${res.player}`);
       // плеер играет готовые файлы прямо с диска — любые кодеки
-      for (const nm of ['HAP Alpha', 'DXV', 'DXV Alpha', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
+      for (const nm of ['HAP Alpha', 'HAP Q Alpha', 'DXV', 'DXV Alpha', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
         const k = jobsSpec.findIndex(([n]) => n === nm), j = k >= 0 && res.jobs[k];
         if (!j || j.st !== 'done') continue;
         let p;
