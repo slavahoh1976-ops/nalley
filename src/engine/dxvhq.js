@@ -2,7 +2,7 @@
 // Формат кадра повторяет то, что читает декодер DXV (libavcodec/dxv.c, LGPL):
 //   заголовок 12 байт: метка («6GCY» / «01GY»), версия 3.0, флаг «без сжатия» = 0, размер;
 //   яркость Y — текстура BC4 (YG10: BC5 = Y + альфа), цветность Co/Cg — BC5 в половинном размере.
-// Текстуры упакованы «кодами операций»: 3 — блок записан как есть, 1 — повтор предыдущего блока.
+// Текстуры упакованы «кодами операций»: серии повторов, ссылки на уже встречавшиеся блоки и блоки как есть.
 // Таблица кодов хранится без сжатия (флаг 0). Это законная, но не самая плотная форма записи.
 'use strict';
 
@@ -87,33 +87,62 @@ function encodeFrame(rgba, w, h, alpha) {
   return Buffer.concat([hd, body]);
 }
 
-// одна текстура из 8-байтных блоков (Y у YCG6): первый блок как есть, дальше по коду на блок
-function packOne(tex) {
-  const n = tex.length / 8, ops = Buffer.alloc(n - 1), data = [tex.subarray(0, 8)];
-  for (let i = 1; i < n; i++) {
-    const cur = tex.subarray(i * 8, i * 8 + 8);
-    if (cur.equals(tex.subarray((i - 1) * 8, i * 8))) ops[i - 1] = 1; else { ops[i - 1] = 3; data.push(cur); }
-  }
-  const d = Buffer.concat(data);
-  const hd = Buffer.alloc(8); hd.writeUInt32LE(8 + d.length, 0); hd.writeUInt32LE(ops.length, 4);
-  return Buffer.concat([hd, d, opsBlock(ops)]);
-}
-// две чередующиеся половины по 8 байт (BC5: Y+альфа или Co+Cg): первые 16 байт как есть
-function packTwo(tex) {
-  const n = tex.length / 16, ops0 = Buffer.alloc(n - 1), ops1 = Buffer.alloc(n - 1), data = [tex.subarray(0, 16)];
-  for (let i = 1; i < n; i++) {
-    for (const [half, ops] of [[0, ops0], [8, ops1]]) {
-      const cur = tex.subarray(i * 16 + half, i * 16 + half + 8);
-      if (cur.equals(tex.subarray((i - 1) * 16 + half, (i - 1) * 16 + half + 8))) ops[i - 1] = 1; else { ops[i - 1] = 3; data.push(cur); }
+// Упаковка потока 8-байтных блоков кодами операций декодера DXV:
+//   0 — повтор предыдущего блока серией (от 4 блоков), 1 — повтор предыдущего,
+//   2 — копия блока, встречавшегося раньше (до 65536 блоков назад), 3 — блок как есть.
+// Возвращает коды (по одному на блок, кроме блоков внутри серии) и данные к каждому блоку.
+function packStream(tex, stride, at, n) {
+  const ops = [], data = new Array(n), last = new Map();
+  const key = (i) => tex.toString('latin1', i * stride + at, i * stride + at + 8);
+  const same = (i, j) => tex.compare(tex, i * stride + at, i * stride + at + 8, j * stride + at, j * stride + at + 8) === 0;
+  last.set(key(0), 0);
+  for (let i = 1; i < n;) {
+    if (same(i, i - 1)) {
+      let r = 1;
+      while (i + r < n && same(i + r, i + r - 1)) r++;
+      if (r >= 4) {
+        let v = r - 4;
+        if (v < 255) data[i] = Buffer.from([v]);
+        else {
+          const parts = [255]; v -= 255;
+          while (v >= 0xffff) { parts.push(0xff, 0xff); v -= 0xffff; }
+          parts.push(v & 255, v >> 8);
+          data[i] = Buffer.from(parts);
+        }
+        ops.push(0);
+      } else for (let k = 0; k < r; k++) ops.push(1);
+      i += r;
+      continue;
     }
+    const k = key(i), j = last.get(k);
+    if (j !== undefined && i - j - 1 <= 0xffff) {
+      const b = Buffer.alloc(2); b.writeUInt16LE(i - j - 1, 0); data[i] = b; ops.push(2);
+    } else { data[i] = tex.subarray(i * stride + at, i * stride + at + 8); ops.push(3); }
+    last.set(k, i);
+    i++;
   }
-  const d = Buffer.concat(data);
-  const hd = Buffer.alloc(12); hd.writeUInt32LE(12 + d.length, 0); hd.writeUInt32LE(ops0.length, 4); hd.writeUInt32LE(ops1.length, 8);
-  return Buffer.concat([hd, d, opsBlock(ops0), opsBlock(ops1)]);
+  return { ops: Buffer.from(ops), data };
+}
+// одна текстура из 8-байтных блоков (Y у YCG6): первый блок как есть
+function packOne(tex) {
+  const n = tex.length / 8, st = packStream(tex, 8, 0, n);
+  const d = Buffer.concat([tex.subarray(0, 8), ...st.data.filter(Boolean)]);
+  const hd = Buffer.alloc(8); hd.writeUInt32LE(8 + d.length, 0); hd.writeUInt32LE(st.ops.length, 4);
+  return Buffer.concat([hd, d, opsBlock(st.ops)]);
+}
+// две чередующиеся половины по 8 байт (BC5: Y+альфа или Co+Cg): первые 16 байт как есть,
+// дальше декодер берёт данные по очереди: половина 0, половина 1 для каждого блока
+function packTwo(tex) {
+  const n = tex.length / 16, s0 = packStream(tex, 16, 0, n), s1 = packStream(tex, 16, 8, n);
+  const parts = [tex.subarray(0, 16)];
+  for (let i = 1; i < n; i++) { if (s0.data[i]) parts.push(s0.data[i]); if (s1.data[i]) parts.push(s1.data[i]); }
+  const d = Buffer.concat(parts);
+  const hd = Buffer.alloc(12); hd.writeUInt32LE(12 + d.length, 0); hd.writeUInt32LE(s0.ops.length, 4); hd.writeUInt32LE(s1.ops.length, 8);
+  return Buffer.concat([hd, d, opsBlock(s0.ops), opsBlock(s1.ops)]);
 }
 // таблица кодов: если все одинаковые — 2 байта (флаг 1 + значение), иначе как есть (флаг 0)
 function opsBlock(ops) {
-  if (!ops.length) return Buffer.from([1, 3]);
+  if (!ops.length) return Buffer.from([1, 3]); // пустая таблица
   let same = true;
   for (let i = 1; i < ops.length; i++) if (ops[i] !== ops[0]) { same = false; break; }
   return same ? Buffer.from([1, ops[0]]) : Buffer.concat([Buffer.from([0]), ops]);
