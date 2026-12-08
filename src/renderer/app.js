@@ -1024,12 +1024,6 @@ $('bPlay').onclick = () => V.toggle();
 $('bStop').onclick = () => stopPlay();
 $('bPrevFrame').onclick = () => V.step(-1);
 $('bNextFrame').onclick = () => V.step(1);
-$('bRev').onclick = () => {
-  if (V.kind !== 'video') return;
-  vid.reverse = !vid.reverse;
-  $('bRev').classList.toggle('on', vid.reverse);
-  if (vid.paused) vid.play();
-};
 $('speedSel').onchange = (e) => { vid.playbackRate = Number(e.target.value); store.set('rate', vid.playbackRate); };
 $('bFull').onclick = () => { const st = $('stage'); if (document.fullscreenElement) document.exitFullscreen(); else if (st.requestFullscreen) st.requestFullscreen().catch(() => toggleBig(true)); };
 document.addEventListener('fullscreenchange', () => { $('bFull').classList.toggle('on', !!document.fullscreenElement); setTimeout(() => { FP._redraw(); cropLayout(); }, 100); });
@@ -1522,7 +1516,6 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'b' || k === 'и') setB();
   else if (k === 'x' || k === 'ч') doCut();
   else if (k === 'f' || k === 'а') toggleBig();
-  else if (k === 'r' || k === 'к') $('bRev').click();
   else if (k === 's' || k === 'ы') stopPlay();
   else if (e.key === 'Enter' && e.altKey) $('bFull').click();
   else if (k === 'c' || k === 'с') { if (S.mode === 'convert') toggleCrop(); }
@@ -1664,7 +1657,7 @@ const HELP = [
 <li><b>Частота кадров и скорость</b> с настоящей перерисовкой кадров (дорисовка движения, смешивание).</li>
 <li><b>Ролик из картинок</b> (PNG, JPG…) — длительность каждой картинки и переходы.</li>
 <li><b>Склейка</b> нескольких роликов в один.</li>
-<li><b>Плеер</b> всех кодеков и контейнеров: сразу запускается, скорость, воспроизведение назад, во весь экран.</li>
+<li><b>Плеер</b> всех кодеков и контейнеров: сразу запускается, скорость, во весь экран, стоп.</li>
 <li><b>Видеовыход</b> на второй монитор, проектор или LED-процессор — с точным размером и положением.</li>
 <li><b>NDI</b> — вывод картинки и звука в сеть (Resolume, vMix, OBS).</li>
 <li><b>Автообновление</b> на Windows и Mac.</li>
@@ -1754,7 +1747,6 @@ const HELP = [
 <ul>
 <li>${K('Пробел')} — пуск/пауза; ${K('←')} ${K('→')} — кадр; ${K('Shift')}+${K('←')} ${K('→')} — секунда.</li>
 <li><b>Скорость</b> — от ×0.25 до ×8.</li>
-<li><b>⏪ Назад</b> или ${K('R')} — воспроизведение задом наперёд.</li>
 <li><b>⛶</b> или ${K('Alt')}+${K('Enter')} — во весь экран.</li>
 <li><b>■ Стоп</b> или ${K('S')} — остановить и вернуть в начало; выход гаснет (затемнение), пока не запустите ролик снова.</li>
 <li>${K('Enter')} — запустить выбранный ролик, ${K('N')} / ${K('P')} — следующий / предыдущий.</li>
@@ -1794,7 +1786,6 @@ const HELP = [
 <tr><td>${K('I')} / ${K('O')}</td><td>Начало / конец ролика</td></tr>
 <tr><td>${K('A')} / ${K('B')} / ${K('X')}</td><td>Метки куска и вырезать кусок</td></tr>
 <tr><td>${K('C')}</td><td>Обрезка кадра мышкой (вкл/выкл)</td></tr>
-<tr><td>${K('R')}</td><td>Воспроизведение назад</td></tr>
 <tr><td>${K('S')}</td><td>Стоп: остановить и в начало (в плеере выход гаснет)</td></tr>
 <tr><td>${K('F')} или двойной клик</td><td>Большой просмотр (${K('Esc')} — обратно)</td></tr>
 <tr><td>${K('Alt')}+${K('Enter')}</td><td>Просмотр во весь экран</td></tr>
@@ -1884,9 +1875,7 @@ const SELFTEST = {
     const a = vid.currentTime; await W(600); r.fwd = +(vid.currentTime - a).toFixed(2);
     vid.playbackRate = 2; await W(200); const b = vid.currentTime; await W(500); r.x2 = +(vid.currentTime - b).toFixed(2);
     vid.playbackRate = 1;
-    const mid = Math.max(1, (vid.duration || 3) * 0.8); vid.currentTime = mid; await W(300);
-    vid.reverse = true; vid.play(); await W(400); const c = vid.currentTime; await W(700); r.rev = +(vid.currentTime - c).toFixed(2);
-    vid.reverse = false; vid.pause();
+    vid.pause();
     r.frames = vid.backend === 'ff' ? FP.framesDrawn : -1;
     return r;
   },
