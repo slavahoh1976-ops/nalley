@@ -376,6 +376,25 @@ function colorPick(value, onchange, allowTransparent) {
     isCustom ? h('input', { type: 'color', value: value, onchange: (e) => onchange(e.target.value) }) : null);
 }
 
+// Сброс настроек конвертирования к заводским (папка сохранения не трогается; обрезка по времени остаётся)
+function freshSettings(old, extra) {
+  const n = fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), extra || {}));
+  if (old && old.output) n.output = clone(old.output);
+  return n;
+}
+function resetBtn(onReset, many) {
+  return h('button', { class: 'btn sm ghost resetbtn', title: 'Вернуть заводские настройки: кодек, качество, размер, обрезку кадра, частоту, скорость, звук', onclick: () => {
+    if (!many) { onReset(false); toast('Настройки сброшены', 'ok'); return; }
+    modal((box, close) => {
+      box.append(h('h2', {}, 'Сбросить настройки конвертирования?'),
+        h('p', {}, 'Кодек, формат, качество, размер, обрезка кадра, частота, скорость и звук вернутся к заводским. Папка сохранения и обрезка по времени останутся.'),
+        h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px' } },
+          h('button', { class: 'btn ghost', onclick: close }, 'Отмена'),
+          h('button', { class: 'btn', onclick: () => { close(); onReset(true); toast('Настройки всех файлов сброшены', 'ok'); } }, 'У всех файлов'),
+          h('button', { class: 'btn primary', onclick: () => { close(); onReset(false); toast('Настройки сброшены', 'ok'); } }, 'Только у этого')));
+    });
+  } }, '↺ Сбросить настройки');
+}
 function renderSettings() {
   setTimeout(cropLayout, 0);
   const body = $('settingsBody');
@@ -385,25 +404,29 @@ function renderSettings() {
     const it = S.convert.items.find((x) => x.id === S.convert.sel);
     body.append(h('div', { class: 'title-main' }, 'Настройки конвертации'));
     if (!it) { body.append(h('div', { class: 'subtitle' }, 'Добавьте файлы слева или перетащите их в окно')); return; }
-    body.append(h('div', { class: 'subtitle' }, baseName(it.path)));
     const ch = () => { store.set('lastSettings', it.settings); renderSettings(); refreshItem(it); };
+    const reset = (all) => {
+      for (const x of all ? S.convert.items : [it]) x.settings = freshSettings(x.settings);
+      store.set('lastSettings', freshSettings(it.settings)); renderList(); renderSettings(); cropLayout();
+    };
+    body.append(h('div', { class: 'title-row' }, h('div', { class: 'subtitle' }, baseName(it.path)), resetBtn(reset, S.convert.items.length > 1)));
     body.append(...codecSections(it.settings, ch, { size: true, frame: true, audio: true, info: it.info }));
     body.append(outputSection(it.settings, it, ch));
     body.append(h('div', { class: 'row2', style: { marginTop: '12px' } },
       h('button', { class: 'btn ghost', onclick: () => { for (const x of S.convert.items) { x.settings = clone(it.settings); } renderList(); toast('Настройки применены ко всем файлам'); } }, 'Применить ко всем'),
-      h('button', { class: 'btn ghost', onclick: () => { it.settings = fixSettings(clone(CAT.DEFAULT_SETTINGS)); ch(); } }, 'Сбросить')));
+      h('button', { class: 'btn ghost', onclick: () => reset(false) }, 'Сбросить')));
   } else if (S.mode === 'slides') {
     const st = S.slides;
     if (!st.settings) st.settings = fixSettings(Object.assign(defaultSettings(), { codec: 'h264', variant: 'high' }));
     const ch = () => { renderSettings(); renderFoot(); V.refreshImage(); };
-    body.append(h('div', { class: 'title-main' }, 'Видео из картинок'), ...slideSection(st.cfg, ch));
+    body.append(h('div', { class: 'title-main' }, 'Видео из картинок'), h('div', { class: 'title-row end' }, resetBtn(() => { st.settings = freshSettings(st.settings, { codec: 'h264', variant: 'high' }); ch(); })), ...slideSection(st.cfg, ch));
     body.append(...codecSections(st.settings, ch, { size: false, frame: false, audio: false }));
     body.append(outputSection(st.settings, st, ch));
   } else if (S.mode === 'merge') {
     const st = S.merge;
     if (!st.settings) st.settings = fixSettings(defaultSettings());
     const ch = () => { renderSettings(); renderFoot(); };
-    body.append(h('div', { class: 'title-main' }, 'Склейка роликов в один'), h('div', { class: 'subtitle' }, 'Порядок — перетаскиванием в списке. Каждый ролик можно обрезать на таймлайне.'), mergeSection(st.cfg, ch));
+    body.append(h('div', { class: 'title-main' }, 'Склейка роликов в один'), h('div', { class: 'subtitle' }, 'Порядок — перетаскиванием в списке. Каждый ролик можно обрезать на таймлайне.'), h('div', { class: 'title-row end' }, resetBtn(() => { st.settings = freshSettings(st.settings); ch(); })), mergeSection(st.cfg, ch));
     body.append(...codecSections(st.settings, ch, { size: false, frame: false, audio: true, fades: true }));
     body.append(outputSection(st.settings, st, ch));
   }
