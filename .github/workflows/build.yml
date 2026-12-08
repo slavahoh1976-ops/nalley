@@ -247,7 +247,16 @@ jobs:
           if [ "$TOP" = "${TAG#v}" ]; then echo "latest=true" >> $GITHUB_OUTPUT; else echo "latest=false" >> $GITHUB_OUTPUT; echo "::warning::$TAG старее опубликованного $CUR — не помечаю последним"; fi
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
-      - run: ls -la out
+      - name: Общий архив (все версии + исходники)
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          P="pack/NAlley-$VER"
+          mkdir -p "$P/Windows" "$P/Mac"
+          cp out/*-Windows-* "$P/Windows/"
+          cp out/*.dmg "$P/Mac/"
+          git archive --format=zip -o "$P/NAlley-sources-$VER.zip" HEAD
+          (cd pack && zip -r -q -0 "../out/NAlley-$VER-all.zip" "NAlley-$VER")
+          ls -la out
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}

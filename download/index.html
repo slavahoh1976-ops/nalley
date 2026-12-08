@@ -78,6 +78,7 @@
   </section>
 
   <p class="note">ffmpeg уже встроен — ставить ничего не нужно. Программа сама проверяет обновления: кнопка «⟳» с номером версии вверху мигает, если вышла новая, — нажмите, и NAlley скачает её и перезапустится.</p>
+  <p class="note"><a id="dlAll" href="https://github.com/slavahoh1976-ops/nalley/releases/latest">Все версии и исходники одним архивом (<span id="allInfo">последняя версия</span>)</a>: Windows (установщик и без установки), Mac (Apple Silicon и Intel) и исходники.</p>
   <p class="note" id="verNote">Версия <span id="ver">1.0.0</span>. <a href="https://github.com/slavahoh1976-ops/nalley/releases">Все выпуски</a>. NDI® — зарегистрированная торговая марка Vizrt NDI AB.</p>
   <p class="note">© 2026 Khokhryakov Viatcheslav</p>
 </main>
@@ -96,6 +97,8 @@
       set("dlMacIntel", "szMacIntel", /-Mac-Mojave-Intel\.dmg$/);
       set("dlSetup", "szSetup", /-Windows-Setup\.exe$/);
       set("dlPortable", "szPortable", /-Windows-Portable\.zip$/);
+      var z = set("dlAll", null, /-all\.zip$/);
+      if (z) document.getElementById("allInfo").textContent = ver + ", " + mb(z);
       if (ver) document.getElementById("ver").textContent = ver;
     })
     .catch(function () {});
