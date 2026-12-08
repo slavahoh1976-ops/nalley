@@ -1530,7 +1530,8 @@ async function pollUpdate(force, startup) {
   try { updInfo = await fetchUpd(); } catch { return; }
   verUi();
   const busy = S.queue.some((j) => j.status === 'run');
-  if (startup && updInfo && !busy && !updAsked && store.get('updLater', '') !== updInfo.ver + '|' + new Date().toDateString()) { updAsked = true; askUpdate(); }
+  // предлагаем сразу, как только нашлась новая версия — и при запуске, и во время работы (раз на каждую версию; «Позже» — до завтра)
+  if (updInfo && !busy && updAsked !== updInfo.ver && store.get('updLater', '') !== updInfo.ver + '|' + new Date().toDateString()) { updAsked = updInfo.ver; askUpdate(); }
 }
 function askUpdate() {
   const u = updInfo; if (!u) return;
@@ -1662,7 +1663,7 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   { const rt = store.get('rate', 1); if (rt !== 1) { vid.playbackRate = rt; $('speedSel').value = String(rt); } }
   APP_VER = r.version || '0.0.0'; verUi();
   setTimeout(() => pollUpdate(true, true), 3000);
-  setInterval(() => pollUpdate(true), 9e5);
+  setInterval(() => pollUpdate(true), 3e5);
   window.addEventListener('focus', () => pollUpdate(false));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollUpdate(false); });
 })();
