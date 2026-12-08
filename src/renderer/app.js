@@ -820,6 +820,8 @@ const vid = {
   close() { vEl.pause(); vEl.removeAttribute('src'); vEl.load(); FP.destroy(); this.info = null; this.backend = 'native'; this.hidden = false; },
 };
 
+// что сейчас в просмотре программы — по этому ключу выход сверяет, тот ли ролик он показывает
+function outKey() { const info = vid.info || (V.item && V.item.info) || {}; return info.path || (vid.backend === 'native' ? vEl.getAttribute('src') || '' : ''); }
 const V = {
   item: null, kind: null, A: null, B: null, raf: 0, lastSync: 0,
   get trim() { return this.item && this.item.trim; },
@@ -848,7 +850,9 @@ const V = {
   // что отправить на видеовыход и в NDI: файл с диска и как его играть
   outMsg(autoplay) {
     const info = vid.info || (this.item && this.item.info) || {};
-    return { engine: vid.backend, url: vid.backend === 'native' ? vEl.currentSrc || info.url : '', info: info.path ? Object.assign({}, info) : null,
+    // адрес берём тот, что только что назначен: currentSrc обновляется не сразу и мог отдать ПРЕДЫДУЩИЙ ролик
+    const url = vid.backend === 'native' ? vEl.getAttribute('src') || vEl.currentSrc || info.url : '';
+    return { engine: vid.backend, url, info: info.path ? Object.assign({}, info) : null, key: outKey(),
       alpha: !!info.alpha, autoplay: autoplay == null ? !vid.paused : autoplay, t: vid.currentTime || 0, rate: vid.playbackRate, reverse: vid.reverse };
   },
   showImage(it) {
@@ -975,7 +979,7 @@ function tick() {
     }
     V.drawHead();
     const now = performance.now();
-    if (now - V.lastSync > 500) { V.lastSync = now; out('sync', { t: vid.currentTime, playing: true }); }
+    if (now - V.lastSync > 500) { V.lastSync = now; out('sync', { t: vid.currentTime, playing: true, key: outKey() }); }
   }
   requestAnimationFrame(tick);
 }
@@ -1145,6 +1149,8 @@ window.addEventListener('resize', cropLayout);
 
 // ───────────────────────── видеовыход и NDI ─────────────────────────
 function out(type, data = {}) { if (S.out.open || S.ndi.on) api.outputCmd(Object.assign({ type }, data)); }
+let outAskT = 0;
+api.onOutputState((st) => { if (st && st.need === 'load' && Date.now() - outAskT > 800) { outAskT = Date.now(); resendCurrent(); } });
 function resendCurrent() {
   if (V.kind === 'video' && (vid.info || vEl.currentSrc)) out('load', V.outMsg());
   else if (V.kind === 'image' && V.item) out('image', { url: V.item.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
@@ -1830,6 +1836,10 @@ const SELFTEST = {
     return { jobs: S.queue.map((j) => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.player.items.length - before };
   },
   async upd() { const keep = APP_VER; APP_VER = '0.0.1'; try { const u = await fetchUpd(); return u ? { ver: u.ver, name: u.name, kind: u.kind, sha: !!u.sha256 } : { err: 'выпуск не найден' }; } finally { APP_VER = keep; } },
+  // выход: открыть так же, как из меню (без вопроса про свой экран)
+  async outOpen() { const ds = await api.displays(); const d = ds.find((x) => x.primary) || ds[0]; const r = await api.openOutput(d.id, { fit: 'contain' }); if (r.ok) { S.out.open = true; S.out.display = d.id; S.out.info = d; updateOutBtn(); } return r.ok; },
+  // запустить ролик в плеере программы (как двойной клик) и вернуть ключ того, что в просмотре
+  async playOnly(file) { setMode('player'); await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 1500)); return { key: outKey(), playing: !vid.paused }; },
   // плеер: файл с диска запускается сразу, идёт вперёд, ×2 и назад
   async play(file) {
     const W = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -9,6 +9,7 @@ let fit = 'contain';
 let pendingSeek = null;
 let rateBase = 1;
 let wantPlay = false;
+let curKey = '', askT = 0; // какой ролик сейчас на выходе (путь файла или адрес)
 const NDI = new URLSearchParams(location.search).get('ndi') === '1';
 // Звук в NDI: и встроенный декодер, и движок NAlley подключаются к одному узлу захвата
 let actx = null, capture = null;
@@ -104,7 +105,7 @@ window.api.onOutputCmd((m) => {
     case 'init': fit = m.fit || 'contain'; exact = m.rect || null; applyFit(); showLabel(m.label || 'Видеовыход'); break;
     case 'load':
       frame.style.display = 'none';
-      wantPlay = !!m.autoplay; pendingSeek = m.t || 0;
+      wantPlay = !!m.autoplay; pendingSeek = m.t || 0; curKey = m.key || '';
       if (m.engine === 'ff' && m.info) {
         engine = 'ff'; v.pause(); v.removeAttribute('src'); v.load(); v.style.display = 'none'; ffc.style.display = 'block';
         ff().then((p) => {
@@ -118,6 +119,7 @@ window.api.onOutputCmd((m) => {
       }
       break;
     case 'image': {
+      curKey = 'img:' + (m.url || '');
       media().pause(); v.style.display = 'none'; ffc.style.display = 'none';
       frame.style.display = 'block';
       frame.style.background = m.bg === 'transparent' ? '#000' : (m.bg || '#000');
@@ -133,6 +135,8 @@ window.api.onOutputCmd((m) => {
     case 'rate': rateBase = m.rate || 1; if (engine === 'ff' && FP) FP.playbackRate = rateBase; else v.playbackRate = rateBase; break;
     case 'reverse': if (engine === 'ff' && FP) FP.reverse = m.on; break;
     case 'sync': {
+      // программа играет другой ролик — просим прислать его (выход всегда повторяет просмотр программы)
+      if (m.key && m.key !== curKey) { if (Date.now() - askT > 1000) { askT = Date.now(); window.api.outputState({ need: 'load', key: m.key }); } break; }
       if (engine === 'ff' && FP) {
         // движок NAlley перезапускает поток при перемотке, поэтому подтягиваемся только при заметном расхождении
         if (Math.abs(m.t - FP.currentTime) > 0.3) FP.currentTime = m.t;
@@ -149,7 +153,7 @@ window.api.onOutputCmd((m) => {
     case 'fit': fit = m.fit; exact = m.rect || exact; applyFit(); break;
     case 'black': black.classList.toggle('on', !!m.on); break;
     case 'test': test.style.display = m.on ? 'block' : 'none'; if (m.on) { label.style.opacity = 0; drawTest(); } break;
-    case 'clear': v.removeAttribute('src'); v.load(); if (FP) FP.destroy(); frame.style.display = 'none'; break;
+    case 'clear': curKey = ''; v.removeAttribute('src'); v.load(); if (FP) FP.destroy(); frame.style.display = 'none'; break;
   }
 });
 v.addEventListener('loadedmetadata', () => {

@@ -871,6 +871,21 @@ async function selftest(dir) {
         add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? 'движок NAlley' : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с, назад ${p.rev}с`);
       }
     }
+    // 4б. выход повторяет просмотр программы: переключаем ролики в плеере — на выходе тот же ролик
+    if (res && !res.err) {
+      let okOpen = false;
+      try { okOpen = await ui('outOpen'); } catch { /* */ }
+      if (okOpen && outWin && !outWin.isDestroyed()) {
+        for (const nm of ['H.264', 'HAP Alpha', 'H.264', 'DXV HQ']) {
+          const k = jobsSpec.findIndex(([n]) => n === nm), j = k >= 0 && res.jobs[k];
+          if (!j || j.st !== 'done') continue;
+          let p = {}, key = '';
+          try { p = await ui('playOnly', j.out); await wait(1200); key = await outWin.webContents.executeJavaScript('curKey'); } catch (e) { p = { err: e.message }; }
+          add('выход переключился вслед за плеером: ' + nm, !p.err && key === p.key, p.err || `в программе «${path.basename(p.key || '')}», на выходе «${path.basename(key || '')}»`);
+        }
+        outWin.close(); await wait(800);
+      }
+    }
     // 5. слайдшоу и склейка напрямую через движок
     const slideOut = path.join(T, 'слайдшоу.mp4');
     const sb = E.buildSlideshow({ images: [0, 1, 2].map((i) => ({ path: path.join(T, `кадр ${i}.png`) })), slide: { duration: 1, w: 640, h: 360, transition: { enabled: true, type: 'fade', duration: 0.4 } }, settings: { codec: 'h264', speed: 'veryfast' }, output: slideOut }, caps);
