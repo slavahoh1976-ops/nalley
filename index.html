@@ -330,6 +330,8 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .title-row .subtitle { margin: 0; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .resetbtn { flex: none; white-space: nowrap; }
 
+.row4 { display: grid; grid-template-columns: 1fr 1.4fr 1fr 1fr; gap: 6px; }
+
 .demo-note{min-width:0;flex:1 1 0;font-size:12px;color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
@@ -410,6 +412,7 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
       <div class="controls">
         <button class="cbtn" id="bPrevFrame" title="Кадр назад (←)">◀︎|</button>
         <button class="cbtn round" id="bPlay" title="Пуск / пауза (пробел)">▶</button>
+        <button class="cbtn" id="bStop" title="Стоп — остановить и вернуть в начало (S); в плеере выход гаснет">■</button>
         <button class="cbtn" id="bNextFrame" title="Кадр вперёд (→)">|▶︎</button>
         <span class="tc" id="tc">00:00.00</span><span class="tc dim" id="tcDur">/ 00:00.00</span>
         <div class="spacer"></div>
@@ -1752,7 +1755,7 @@ const V = {
     vid.open(null, url);
     out('load', this.outMsg(true));
   },
-  toggle() { if (this.kind !== 'video' || (!vid.info && !vEl.currentSrc)) return; if (vid.paused) { if (atTrimEnd()) vid.currentTime = (this.trim && this.trim.in) || 0; vid.play().catch(() => {}); } else vid.pause(); },
+  toggle() { if (S.mode === 'player' && S.player.idx < 0 && S.player.items.length) { playIndex(Math.max(0, S.player.items.findIndex((x) => x.id === S.player.sel))); return; } if (this.kind !== 'video' || (!vid.info && !vEl.currentSrc)) return; if (vid.paused) { if (atTrimEnd()) vid.currentTime = (this.trim && this.trim.in) || 0; vid.play().catch(() => {}); } else vid.pause(); },
   seek(t) { if (this.kind !== 'video') return; vid.currentTime = clamp(t, 0, this.duration || vid.duration || 0); out('seek', { t: vid.currentTime }); this.drawHead(); },
   step(n) { vid.pause(); this.seek(vid.currentTime + n / this.fps); },
 
@@ -1886,6 +1889,7 @@ function doCut() {
 $('bSetIn').onclick = setIn; $('bSetOut').onclick = setOut; $('bA').onclick = setA; $('bB').onclick = setB; $('bCut').onclick = doCut;
 $('bResetTrim').onclick = () => { const t = V.trim; if (!t) return; t.in = 0; t.out = null; t.cuts = []; V.A = V.B = null; afterTrim(); };
 $('bPlay').onclick = () => V.toggle();
+$('bStop').onclick = () => stopPlay();
 $('bPrevFrame').onclick = () => V.step(-1);
 $('bNextFrame').onclick = () => V.step(1);
 $('bRev').onclick = () => {
@@ -2136,15 +2140,30 @@ function playerPanel() {
   const playing = p.idx >= 0 && p.items[p.idx];
   return h('div', {},
     h('div', { class: 'dim', style: { marginBottom: '6px', textAlign: 'center' } }, playing ? `▶ ${p.idx + 1}. ${baseName(playing.path)}` : 'Двойной клик по ролику — запустить'),
-    h('div', { class: 'row3', style: { marginBottom: '6px' } },
-      h('button', { class: 'btn ghost', onclick: () => playIndex(p.idx > 0 ? p.idx - 1 : p.items.length - 1) }, '⏮'),
+    h('div', { class: 'row4', style: { marginBottom: '6px' } },
+      h('button', { class: 'btn ghost', title: 'Предыдущий (P)', onclick: () => playIndex(p.idx > 0 ? p.idx - 1 : p.items.length - 1) }, '⏮'),
       h('button', { class: 'btn primary', style: { padding: '7px' }, onclick: () => { if (p.idx < 0) playIndex(Math.max(0, p.items.findIndex((x) => x.id === p.sel))); else V.toggle(); } }, vid.paused || p.idx < 0 ? '▶ Пуск' : '❚❚ Пауза'),
-      h('button', { class: 'btn ghost', onclick: () => playIndex(p.idx + 1 < p.items.length ? p.idx + 1 : 0) }, '⏭')),
+      h('button', { class: 'btn ghost', title: 'Стоп — остановить, в начало, выход гаснет (S)', disabled: p.idx < 0, onclick: stopPlay }, '■ Стоп'),
+      h('button', { class: 'btn ghost', title: 'Следующий (N)', onclick: () => playIndex(p.idx + 1 < p.items.length ? p.idx + 1 : 0) }, '⏭')),
     h('div', { class: 'player-opts' },
       field('Повтор', sel(p.loop, [{ v: 'off', t: 'Без повтора' }, { v: 'one', t: 'Повтор ролика' }, { v: 'all', t: 'Повтор плейлиста' }], (v) => { p.loop = v; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
       field('После ролика', sel(p.auto ? 'next' : 'stop', [{ v: 'next', t: 'Следующий' }, { v: 'stop', t: 'Стоп' }], (v) => { p.auto = v === 'next'; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
       field('Пауза между, с', numIn(p.gap, (n) => { p.gap = Math.max(0, n); store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); }, { min: 0, step: 0.5 })),
       field('Выход', h('button', { class: 'btn ' + (S.out.open || S.ndi.on ? 'danger' : ''), onclick: (e) => { e.stopPropagation(); $('outMenu').hidden = false; renderOutMenu(); } }, S.out.open || S.ndi.on ? 'Выход включён…' : 'Экран / NDI…'))));
+}
+// Стоп: остановить и вернуть в начало; в плеере — снять «в эфире» и погасить выход (затемнение)
+function stopPlay() {
+  clearTimeout(gapTimer);
+  if (V.kind === 'video') {
+    vid.pause();
+    const t0 = S.mode === 'player' ? 0 : (V.trim && V.trim.in) || 0;
+    vid.currentTime = t0; out('pause', { t: t0 }); V.drawHead();
+  }
+  if (S.mode === 'player') {
+    S.player.idx = -1;
+    out('black', { on: true, auto: true });
+    renderList(); renderFoot();
+  }
 }
 function playIndex(i) {
   const p = S.player;
@@ -2153,6 +2172,8 @@ function playIndex(i) {
   const it = p.items[i];
   if (!it.info || it.error) { toast('Этот файл не воспроизводится', 'err'); return; }
   p.idx = i; p.sel = it.id;
+  clearTimeout(gapTimer);
+  out('black', { on: S.out.black });
   if (it.info.isImage) V.showImage({ id: it.id, path: it.path, url: it.info.url });
   else V.showVideo(it, { autoplay: true, start: 0 });
   renderList();
@@ -2370,6 +2391,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'x' || k === 'ч') doCut();
   else if (k === 'f' || k === 'а') toggleBig();
   else if (k === 'r' || k === 'к') $('bRev').click();
+  else if (k === 's' || k === 'ы') stopPlay();
   else if (e.key === 'Enter' && e.altKey) $('bFull').click();
   else if (k === 'c' || k === 'с') { if (S.mode === 'convert') toggleCrop(); }
   else if (e.key === 'Escape' && !$('modal').hidden) { $('modal').hidden = true; }
@@ -2602,6 +2624,7 @@ const HELP = [
 <li><b>Скорость</b> — от ×0.25 до ×8.</li>
 <li><b>⏪ Назад</b> или ${K('R')} — воспроизведение задом наперёд.</li>
 <li><b>⛶</b> или ${K('Alt')}+${K('Enter')} — во весь экран.</li>
+<li><b>■ Стоп</b> или ${K('S')} — остановить и вернуть в начало; выход гаснет (затемнение), пока не запустите ролик снова.</li>
 <li>${K('Enter')} — запустить выбранный ролик, ${K('N')} / ${K('P')} — следующий / предыдущий.</li>
 </ul>
 <h4>Плейлист</h4>
@@ -2640,6 +2663,7 @@ const HELP = [
 <tr><td>${K('A')} / ${K('B')} / ${K('X')}</td><td>Метки куска и вырезать кусок</td></tr>
 <tr><td>${K('C')}</td><td>Обрезка кадра мышкой (вкл/выкл)</td></tr>
 <tr><td>${K('R')}</td><td>Воспроизведение назад</td></tr>
+<tr><td>${K('S')}</td><td>Стоп: остановить и в начало (в плеере выход гаснет)</td></tr>
 <tr><td>${K('F')} или двойной клик</td><td>Большой просмотр (${K('Esc')} — обратно)</td></tr>
 <tr><td>${K('Alt')}+${K('Enter')}</td><td>Просмотр во весь экран</td></tr>
 <tr><td>${K('F11')}</td><td>Окно программы во весь экран</td></tr>
@@ -2703,8 +2727,18 @@ const SELFTEST = {
   async upd() { const keep = APP_VER; APP_VER = '0.0.1'; try { const u = await fetchUpd(); return u ? { ver: u.ver, name: u.name, kind: u.kind, sha: !!u.sha256 } : { err: 'выпуск не найден' }; } finally { APP_VER = keep; } },
   // выход: открыть так же, как из меню (без вопроса про свой экран)
   async outOpen() { const ds = await api.displays(); const d = ds.find((x) => x.primary) || ds[0]; const r = await api.openOutput(d.id, { fit: 'contain' }); if (r.ok) { S.out.open = true; S.out.display = d.id; S.out.info = d; updateOutBtn(); } return r.ok; },
+  // плейлист из нескольких роликов: запуск первого, дальше плеер идёт сам
+  async playlist(files) {
+    setMode('player'); const p = S.player;
+    p.items = []; p.idx = -1; p.sel = null; renderList();
+    await addPaths(files, 'player', { autoplay: false });
+    p.loop = 'all'; p.auto = true; p.gap = 0;
+    playIndex(0); return p.items.length;
+  },
+  now: () => ({ key: outKey(), idx: S.player.idx, playing: !vid.paused, t: vid.currentTime }),
+  stop: () => { stopPlay(); return { idx: S.player.idx, playing: !vid.paused, t: vid.currentTime }; },
   // запустить ролик в плеере программы (как двойной клик) и вернуть ключ того, что в просмотре
-  async playOnly(file) { setMode('player'); await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 1500)); return { key: outKey(), playing: !vid.paused }; },
+  async playOnly(file) { setMode('player'); S.player.auto = false; S.player.loop = 'off'; await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 400)); return { key: outKey(), playing: !vid.paused }; },
   // плеер: файл с диска запускается сразу, идёт вперёд, ×2 и назад
   async play(file) {
     const W = (ms) => new Promise((r) => setTimeout(r, ms));

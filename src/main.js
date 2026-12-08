@@ -850,12 +850,16 @@ async function selftest(dir) {
       ['VP9 Alpha', { codec: 'vp9', variant: 'alpha', speed: 'veryfast' }, 'vp9'],
       ['Обрезка + замедление (дорисовка)', { codec: 'h264', speed: 'veryfast', cropOn: true, crop: { l: 40, t: 20, r: 40, b: 20 }, playSpeed: 0.5, speedMode: 'mci' }, 'h264'],
     ];
-    let res;
+    let res = null; // результаты очереди
+    // путь файла, который реально играет окно выхода
+    const outPath = (np) => { try { return np.engine === 'ff' ? path.normalize(np.path || '') : np.src && np.src.startsWith('file:') ? path.normalize(require('url').fileURLToPath(np.src)) : ''; } catch { return ''; } };
+    // задание по имени выходного файла «out <название>.<расширение>» (номера могут сдвинуться, если кодека нет в сборке)
+    const jobBy = (nm) => (res && res.jobs || []).find((x) => x.out && path.basename(x.out).replace(/\.[^.]+$/, '') === 'out ' + nm);
     try { res = await ui('convert', clip, jobsSpec.map(([n, st]) => [n, st])); } catch (e) { res = { err: e.message }; }
     if (res.err) add('очередь', false, res.err);
     else {
       for (let i = 0; i < jobsSpec.length; i++) {
-        const [name, , want] = jobsSpec[i], j = res.jobs[i] || {};
+        const [name, , want] = jobsSpec[i], j = jobBy(name) || {};
         let ok = j.st === 'done', inf = j.err;
         if (ok) { const p2 = await probe(j.out); ok = p2.vcodec === want || (want === 'dxv' && /dxv/.test(p2.vcodec)); inf = `${p2.vcodec} ${p2.tag || ''} ${p2.width}x${p2.height} ${(+p2.duration).toFixed(2)}s`; }
         add('конвертация ' + name, ok, inf || j.st, name !== 'DXV' || (c.encoders || []).includes('dxv'));
@@ -863,7 +867,7 @@ async function selftest(dir) {
       add('готовые ролики попали в плеер', res.player >= jobsSpec.length - 1, `добавлено ${res.player}`);
       // плеер играет готовые файлы прямо с диска — любые кодеки
       for (const nm of ['HAP Alpha', 'HAP Q Alpha', 'DXV', 'DXV Alpha', 'DXV HQ', 'DXV HQ Alpha', 'ProRes 4444 Alpha', 'H.265', 'H.264']) {
-        const k = jobsSpec.findIndex(([n]) => n === nm), j = k >= 0 && res.jobs[k];
+        const j = jobBy(nm);
         if (!j || j.st !== 'done') continue;
         let p;
         try { p = await ui('play', j.out); } catch (e) { p = { err: e.message }; }
@@ -876,12 +880,40 @@ async function selftest(dir) {
       let okOpen = false;
       try { okOpen = await ui('outOpen'); } catch { /* */ }
       if (okOpen && outWin && !outWin.isDestroyed()) {
-        for (const nm of ['H.264', 'HAP Alpha', 'H.264', 'DXV HQ']) {
-          const k = jobsSpec.findIndex(([n]) => n === nm), j = k >= 0 && res.jobs[k];
+        // по очереди: свой файл H.264 → исходник (тоже H.264, разные файлы подряд) → HAP → DXV HQ → снова H.264
+        const seq = [['H.264', jobBy('H.264')], ['исходник', { st: 'done', out: clip }], ['HAP Alpha', jobBy('HAP Alpha')], ['DXV HQ', jobBy('DXV HQ')], ['H.264', jobBy('H.264')]];
+        for (const [nm, j] of seq) {
           if (!j || j.st !== 'done') continue;
-          let p = {}, key = '';
-          try { p = await ui('playOnly', j.out); await wait(1200); key = await outWin.webContents.executeJavaScript('curKey'); } catch (e) { p = { err: e.message }; }
-          add('выход переключился вслед за плеером: ' + nm, !p.err && key === p.key, p.err || `в программе «${path.basename(p.key || '')}», на выходе «${path.basename(key || '')}»`);
+          let p = {}, a = {}, b = {};
+          try {
+            p = await ui('playOnly', j.out); await wait(500);
+            a = await outWin.webContents.executeJavaScript('nowPlaying()'); await wait(600);
+            b = await outWin.webContents.executeJavaScript('nowPlaying()');
+          } catch (e) { p = { err: e.message }; }
+          const key = outPath(b), moving = (b.t || 0) > (a.t || 0) + 0.2;
+          add('выход переключился вслед за плеером: ' + nm, !p.err && key === path.normalize(p.key || '') && moving,
+            p.err || `в программе «${path.basename(p.key || '')}», на выходе «${path.basename(key || '')}» (${b.engine}), идёт: ${moving ? 'да' : 'нет'} ${(+a.t || 0).toFixed(2)}→${(+b.t || 0).toFixed(2)}`);
+        }
+        // плейлист из нескольких роликов: плеер переходит сам, выход идёт следом за каждым
+        const pl = [jobBy('H.264') && jobBy('H.264').out, clip, jobBy('HAP Alpha') && jobBy('HAP Alpha').out, jobBy('ProRes 4444 Alpha') && jobBy('ProRes 4444 Alpha').out].filter(Boolean);
+        if (pl.length >= 2) {
+          let n = 0;
+          try { n = await ui('playlist', pl); } catch { /* */ }
+          const seen = new Set(), bad = []; let samples = 0;
+          for (let i = 0; i < 22; i++) {
+            await wait(500);
+            let a = {}, b = '';
+            try { a = await ui('now'); b = outPath(await outWin.webContents.executeJavaScript('nowPlaying()')); } catch { continue; }
+            samples++; if (a.key) seen.add(a.key);
+            if (a.key && path.normalize(a.key) !== b) bad.push(i); else bad.length = bad.length && i - bad[bad.length - 1] > 2 ? 0 : bad.length;
+          }
+          // допускаем короткое расхождение в момент смены ролика (до 1 с), но не дольше
+          let worst = 0, run = 0, prev = -9; for (const i of bad) { run = i === prev + 1 ? run + 1 : 1; prev = i; worst = Math.max(worst, run); }
+          add('плейлист: плеер сам переходит к следующему', seen.size >= 2, `роликов ${n}, сыграно разных: ${seen.size}`);
+          add('плейлист: выход идёт за плеером', worst <= 2, `замеров ${samples}, самое долгое расхождение ${worst * 0.5} с`);
+          let st = {}; try { st = await ui('stop'); await wait(700); } catch { /* */ }
+          const blk = await outWin.webContents.executeJavaScript("document.getElementById('black').classList.contains('on')").catch(() => null);
+          add('кнопка «Стоп»: плеер стоит, в начале, выход погашен', st.idx === -1 && !st.playing && st.t < 0.1 && blk !== false, `idx ${st.idx}, играет ${st.playing}, t ${(+st.t || 0).toFixed(2)}, затемнение ${blk}`);
         }
         outWin.close(); await wait(800);
       }
@@ -922,7 +954,7 @@ async function selftest(dir) {
         const tp = px(0.07, 0.3);
         add('NDI: тестовая таблица видна', lit(tp), 'пиксель ' + tp.join(','));
         ndi.win.webContents.send('output:cmd', { type: 'test', on: false });
-        const k = res && !res.err ? jobsSpec.findIndex(([n]) => n === 'HAP') : -1, j = k >= 0 && res.jobs[k];
+        const j = res && !res.err ? jobBy('HAP') : null;
         if (j && j.st === 'done') {
           const inf = await probe(j.out);
           ndi.win.webContents.send('output:cmd', { type: 'load', engine: 'ff', info: inf, autoplay: true, t: 0, rate: 1 });

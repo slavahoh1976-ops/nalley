@@ -47,6 +47,8 @@ async function ff() {
   return FP;
 }
 const media = () => (engine === 'ff' && FP ? FP : v);
+// что на самом деле играет выход (для самопроверки): файл движка NAlley или адрес встроенного декодера
+function nowPlaying() { const x = media(); return engine === 'ff' ? { engine, path: FP && FP.info ? FP.info.path : '', t: FP ? FP.currentTime : 0, frames: FP ? FP.framesDrawn : 0 } : { engine, src: v.currentSrc || '', t: v.currentTime, frames: -1 }; }
 function applyFit() {
   if (test.style.display === 'block') setTimeout(drawTest, 0);
   const im = frame.querySelector('img');

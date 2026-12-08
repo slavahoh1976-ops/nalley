@@ -321,3 +321,5 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .title-row.end { justify-content: flex-end; }
 .title-row .subtitle { margin: 0; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .resetbtn { flex: none; white-space: nowrap; }
+
+.row4 { display: grid; grid-template-columns: 1fr 1.4fr 1fr 1fr; gap: 6px; }
