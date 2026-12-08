@@ -2064,6 +2064,9 @@ async function renderOutMenu() {
   m.append(h('div', { class: 'hint dim', style: { marginTop: '6px' } }, 'Если выход закрыл программу — Ctrl+Shift+D (⌘+Shift+D на Mac) или Esc выключит его.'));
   m.append(ndiBlock());
 }
+// NDI может идти в любом разрешении: готовые размеры или своё (чётные числа, 16…7680)
+const NDI_SIZES = ['1280x720', '1920x1080', '2560x1440', '3840x2160', '1080x1920'];
+const ndiEven = (v) => Math.max(16, Math.min(7680, Math.round((Number(v) || 0) / 2) * 2));
 function ndiBlock() {
   const n = S.ndi;
   const box = h('div', { class: 'ndi' }, h('h4', { style: { marginTop: '12px' } }, 'NDI — вывод в сеть'));
@@ -2078,14 +2081,25 @@ function ndiBlock() {
       h('span', { class: n.on ? 'ok' : 'dim' }, n.on ? `${n.fullName || n.name} · приёмников: ${n.conns}` : 'выключен')),
     h('div', { class: 'row2', style: { marginTop: '8px' } },
       field('Имя источника', h('input', { type: 'text', value: n.name, onchange: (e) => { n.name = e.target.value.trim() || 'NAlley'; saveNdi(); restart(); } })),
-      field('Разрешение', sel(n.size, ['1280x720', '1920x1080', '2560x1440', '3840x2160', '1080x1920'].map((x) => ({ v: x, t: x.replace('x', '×') })), (v) => { n.size = v; saveNdi(); restart(); }))),
+      field('Разрешение', sel(!n.custom && NDI_SIZES.includes(n.size) ? n.size : 'custom', NDI_SIZES.map((x) => ({ v: x, t: x.replace('x', '×') })).concat([{ v: 'custom', t: 'Своё…' }]), (v) => {
+        if (v === 'custom') n.custom = true; // свои числа начинаются с текущего размера
+        else { n.size = v; n.custom = false; }
+        saveNdi(); restart(); if (!$('outMenu').hidden) renderOutMenu();
+      }))),
+    n.custom || !NDI_SIZES.includes(n.size) ? (() => {
+      const [cw, chh] = n.size.split('x').map(Number);
+      const setSz = (w, hh) => { w = ndiEven(w); hh = ndiEven(hh); n.size = `${w}x${hh}`; n.custom = true; saveNdi(); restart(); if (!$('outMenu').hidden) renderOutMenu(); };
+      return h('div', { class: 'row2' },
+        field('Ширина, px', numIn(cw, (v) => setSz(v, cw), { min: 16, max: 7680, step: 2 })),
+        field('Высота, px', numIn(chh, (v) => setSz(cw, v), { min: 16, max: 7680, step: 2 })));
+    })() : null,
     h('div', { class: 'row2' },
       field('Кадров/с', sel(String(n.fps), [24, 25, 29.97, 30, 50, 59.94, 60].map((x) => ({ v: String(x), t: String(x) })), (v) => { n.fps = Number(v); saveNdi(); restart(); })),
       field('Вписывание', sel(n.fit, [{ v: 'contain', t: 'Вписать' }, { v: 'cover', t: 'Заполнить' }, { v: 'fill', t: 'Растянуть' }], (v) => { n.fit = v; saveNdi(); out('fit', { fit: v, target: 'ndi' }); }))),
     h('div', { class: 'hint dim' }, 'Звук идёт в NDI вместе с картинкой. Источник виден в Resolume, vMix, OBS, NDI Studio Monitor в этой же сети.'));
   return box;
 }
-function saveNdi() { store.set('ndi', { name: S.ndi.name, size: S.ndi.size, fps: S.ndi.fps, fit: S.ndi.fit }); }
+function saveNdi() { store.set('ndi', { name: S.ndi.name, size: S.ndi.size, custom: !!S.ndi.custom, fps: S.ndi.fps, fit: S.ndi.fit }); }
 async function startNdi() {
   const [w, hh] = S.ndi.size.split('x').map(Number);
   const r = await api.ndiStart({ name: S.ndi.name, w, h: hh, fps: S.ndi.fps, fit: S.ndi.fit });
@@ -2639,7 +2653,7 @@ const HELP = [
 </ul>
 <h4>NDI — вывод в сеть</h4>
 <ul>
-<li>«Включить NDI», имя источника, разрешение, кадры в секунду и вписывание.</li>
+<li>«Включить NDI», имя источника, разрешение (готовое или <b>«Своё…»</b> — любая ширина и высота, чётные числа от 16 до 7680), кадры в секунду и вписывание.</li>
 <li>Картинка и звук видны в Resolume, vMix, OBS, NDI Studio Monitor в той же сети. Показывается число подключённых приёмников.</li>
 <li>Экран и NDI можно включать одновременно.</li>
 </ul>`],

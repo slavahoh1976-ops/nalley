@@ -432,6 +432,9 @@ async function startNdi(cfg) {
   if (!lib) return { ok: false, error: 'Модуль NDI не загрузился: ' + ndiErr };
   await stopNdi();
   cfg = Object.assign({ name: 'NAlley', w: 1920, h: 1080, fps: 25, fit: 'contain' }, cfg);
+  // любое разрешение: чётное, от 16 до 7680 пикселей
+  const ev = (v, d) => Math.max(16, Math.min(7680, Math.round((Number(v) || d) / 2) * 2));
+  cfg.w = ev(cfg.w, 1920); cfg.h = ev(cfg.h, 1080);
   ndi.cfg = cfg;
   try { ndi.sender = await lib.send({ name: cfg.name, clockVideo: false, clockAudio: false }); }
   catch (e) { return { ok: false, error: 'NDI не запустился: ' + e.message }; }
