@@ -293,3 +293,26 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .cbtn.on { background: var(--acc); color: var(--accText); }
 .speedsel { width: auto; height: 30px; border-radius: 15px; padding: 0 26px 0 12px; background-color: var(--acc3); font-variant-numeric: tabular-nums; }
 .stage:fullscreen { background: #000; }
+
+/* ── Инструкция ── */
+.helpbtn { color: var(--text); }
+.modal-box.help { width: min(980px, 94vw); height: min(760px, 88vh); max-height: none; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.help-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.help-head h2 { margin: 0; font-size: 17px; flex: 1; }
+.help-body { flex: 1; display: flex; min-height: 0; }
+.help-nav { width: 210px; flex: none; border-right: 1px solid var(--line); padding: 10px 8px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.help-nav button { text-align: left; background: none; border: 0; color: var(--dim); font: 500 13px var(--font); padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.help-nav button:hover { color: var(--text); background: var(--panel); }
+.help-nav button.on { color: #fff; background: #12393a; box-shadow: inset 3px 0 0 var(--acc); }
+.help-page { flex: 1; overflow: auto; padding: 16px 22px 24px; line-height: 1.55; font-size: 13.5px; }
+.help-page h3 { margin: 0 0 10px; font-size: 16px; color: #fff; }
+.help-page h4 { margin: 16px 0 6px; font-size: 13.5px; color: var(--acc); text-transform: none; letter-spacing: 0; }
+.help-page p { margin: 0 0 8px; }
+.help-page ul, .help-page ol { margin: 0 0 8px; padding-left: 20px; }
+.help-page li { margin: 3px 0; }
+.help-page b { color: #fff; }
+.help-page table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 12.5px; }
+.help-page td, .help-page th { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.help-page th { color: var(--dim); font-weight: 600; }
+.help-page kbd { display: inline-block; min-width: 18px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: #0b1618; font: 600 11.5px var(--mono, monospace); color: #fff; text-align: center; }
+.help-page .tip { border-left: 3px solid var(--acc); background: #0d2224; padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; }

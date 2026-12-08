@@ -302,6 +302,29 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .speedsel { width: auto; height: 30px; border-radius: 15px; padding: 0 26px 0 12px; background-color: var(--acc3); font-variant-numeric: tabular-nums; }
 .stage:fullscreen { background: #000; }
 
+/* ── Инструкция ── */
+.helpbtn { color: var(--text); }
+.modal-box.help { width: min(980px, 94vw); height: min(760px, 88vh); max-height: none; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.help-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.help-head h2 { margin: 0; font-size: 17px; flex: 1; }
+.help-body { flex: 1; display: flex; min-height: 0; }
+.help-nav { width: 210px; flex: none; border-right: 1px solid var(--line); padding: 10px 8px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.help-nav button { text-align: left; background: none; border: 0; color: var(--dim); font: 500 13px var(--font); padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.help-nav button:hover { color: var(--text); background: var(--panel); }
+.help-nav button.on { color: #fff; background: #12393a; box-shadow: inset 3px 0 0 var(--acc); }
+.help-page { flex: 1; overflow: auto; padding: 16px 22px 24px; line-height: 1.55; font-size: 13.5px; }
+.help-page h3 { margin: 0 0 10px; font-size: 16px; color: #fff; }
+.help-page h4 { margin: 16px 0 6px; font-size: 13.5px; color: var(--acc); text-transform: none; letter-spacing: 0; }
+.help-page p { margin: 0 0 8px; }
+.help-page ul, .help-page ol { margin: 0 0 8px; padding-left: 20px; }
+.help-page li { margin: 3px 0; }
+.help-page b { color: #fff; }
+.help-page table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 12.5px; }
+.help-page td, .help-page th { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.help-page th { color: var(--dim); font-weight: 600; }
+.help-page kbd { display: inline-block; min-width: 18px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: #0b1618; font: 600 11.5px var(--mono, monospace); color: #fff; text-align: center; }
+.help-page .tip { border-left: 3px solid var(--acc); background: #0d2224; padding: 8px 12px; border-radius: 0 6px 6px 0; margin: 10px 0; }
+
 .demo-note{min-width:0;flex:1 1 0;font-size:12px;color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
@@ -321,6 +344,7 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
     <button id="outBtn" class="outbtn" title="Вывод картинки на второй дисплей / проектор / LED-процессор"><i class="dot"></i><span id="outLabel">Видеовыход: выкл</span></button>
     <div id="outMenu" class="popover" hidden></div>
   </div>
+  <button id="helpBtn" class="verbtn helpbtn" type="button" title="Описание программы, возможности и как пользоваться">Инструкция</button>
   <button id="verBtn" class="verbtn" type="button" title="Версия — нажмите, чтобы проверить обновления"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="verNo"></span></button>
   <button id="gearBtn" class="iconbtn" title="Настройки программы">⚙</button>
 </header>
@@ -2318,6 +2342,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape' && !$('outMenu').hidden) { $('outMenu').hidden = true; }
   else if (e.key === 'Escape') { if (cropOnNow() && CROP.drag) { CROP.drag = null; } else if (S.big) toggleBig(false); }
   else if (e.key === 'F11') api.toggleFullscreen();
+  else if (e.key === 'F1') { e.preventDefault(); openHelp(); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { const st = cur(); if (st && st.sel) removeItem(st.sel); }
   else if (S.mode === 'player' && e.key === 'Enter') { const p = S.player; playIndex(p.items.findIndex((x) => x.id === p.sel)); }
   else if (S.mode === 'player' && (e.key === 'PageDown' || k === 'n')) playIndex(S.player.idx + 1);
@@ -2435,6 +2460,193 @@ $('gearBtn').onclick = () => modal((box, close) => {
     h('div', { class: 'dim', style: { fontSize: '11px', marginTop: '4px' } }, 'NDI® is a registered trademark of Vizrt NDI AB — ndi.video'));
 });
 
+
+// ───────────────────────── Инструкция: описание, возможности, как пользоваться ─────────────────────────
+const K = (...keys) => keys.map((k) => `<kbd>${k}</kbd>`).join('+');
+const HELP = [
+  ['about', 'О программе', `
+<h3>NAlley — конвертер и плеер для видеопультов</h3>
+<p>NAlley готовит видео для медиасерверов и LED-экранов и сразу его показывает. По духу похож на Resolume Alley: перетащили файл — он играет; выбрали кодек — получили ролик, который Resolume, Arena, Avenue и другие системы проигрывают на видеокарте без рывков.</p>
+<h4>Что умеет</h4>
+<ul>
+<li><b>Конвертация</b> в DXV 3 (все четыре варианта), HAP (все четыре), Apple ProRes (все варианты, с альфой), H.264, H.265, VP9, QuickTime Animation, PNG-последовательность и GIF.</li>
+<li><b>Несколько файлов сразу</b> — по очереди или параллельно, сколько позволяет компьютер.</li>
+<li><b>Обрезка</b>: начало, конец и вырезание кусков из середины.</li>
+<li><b>Кадр</b>: новый размер, обрезка кадра мышкой, вписывание или растягивание.</li>
+<li><b>Частота кадров и скорость</b> с настоящей перерисовкой кадров (дорисовка движения, смешивание).</li>
+<li><b>Ролик из картинок</b> (PNG, JPG…) — длительность каждой картинки и переходы.</li>
+<li><b>Склейка</b> нескольких роликов в один.</li>
+<li><b>Плеер</b> всех кодеков и контейнеров: сразу запускается, скорость, воспроизведение назад, во весь экран.</li>
+<li><b>Видеовыход</b> на второй монитор, проектор или LED-процессор — с точным размером и положением.</li>
+<li><b>NDI</b> — вывод картинки и звука в сеть (Resolume, vMix, OBS).</li>
+<li><b>Автообновление</b> на Windows и Mac.</li>
+</ul>
+<div class="tip">Готовый файл сразу сохраняется на диск рядом с исходником и сразу попадает в плеер — его можно тут же проверить или вывести на экран.</div>`],
+  ['start', 'Быстрый старт', `
+<h3>Быстрый старт за минуту</h3>
+<ol>
+<li>Перетащите видео в окно (или «+ Добавить»). Ролик сразу начнёт играть в просмотре.</li>
+<li>Справа выберите <b>Кодек</b> и <b>Формат</b> — например «DXV 3 → High Quality, With Alpha» или «HAP → Hap Q».</li>
+<li>При необходимости задайте размер, обрезку, частоту кадров.</li>
+<li>Нажмите <b>«В очередь: N файлов»</b> (или «Конвертировать этот файл»). Задания уходят в <b>Очередь</b>.</li>
+<li>Готовый файл появится рядом с исходником и в <b>Плеере</b>. Если имя совпадает с исходником, к нему допишется разрешение, например <i>logo_1920x1080.mov</i>.</li>
+</ol>
+<div class="tip">Не знаете, что выбрать? Для Resolume: <b>DXV 3</b> или <b>HAP</b>. Для монтажа: <b>ProRes</b>. Для телефона, сайта, телевизора: <b>H.264</b>.</div>`],
+  ['convert', 'Конвертация', `
+<h3>Конвертация</h3>
+<h4>Обрезка по времени</h4>
+<ul>
+<li>${K('I')} / ${K('O')} — начало и конец ролика (или кнопки под шкалой).</li>
+<li>${K('A')} / ${K('B')} — метки куска, ${K('X')} — вырезать кусок A–B из середины. Кусков может быть несколько.</li>
+</ul>
+<h4>Размер кадра</h4>
+<ul>
+<li>Готовые размеры (HD, 4K, вертикальные) или свои ширина и высота; можно задать только одну сторону.</li>
+<li>Как поместить картинку: <b>вписать</b> (поля), <b>заполнить</b> (обрезать лишнее), <b>растянуть</b>.</li>
+<li>Размер подстраивается под требования кодека (например, HAP и DXV — кратно 4), итог виден сразу.</li>
+</ul>
+<h4>Обрезка кадра мышкой</h4>
+<p>Кнопка <b>«✂ Обрезка кадра»</b> на просмотре или ${K('C')}. Тяните рамку прямо на кадре или вводите отступы слева, справа, сверху и снизу. Можно оставить вырезанную часть в её размере или растянуть до исходного разрешения — размер итогового кадра считается сразу.</p>
+<h4>Частота кадров</h4>
+<p>Новая частота с режимом пересчёта: пропуск/повтор кадров, смешивание или <b>дорисовка движения</b> — кадры между существующими рисуются заново, движение становится плавным.</p>
+<h4>Скорость</h4>
+<p>Ускорение и замедление, в том числе с дорисовкой кадров (особенно полезно при замедлении). Звук — с сохранением высоты тона, растянутый или выключенный. Есть воспроизведение задом наперёд.</p>
+<h4>Качество</h4>
+<p>Для сжимающих кодеков — уровень качества от «максимум» до «маленький файл». Если есть подходящая видеокарта, H.264/H.265 можно кодировать ею — в разы быстрее.</p>
+<h4>Пресеты</h4>
+<p>Готовые наборы настроек и свои пресеты: сохраните настройки один раз и применяйте к любым файлам.</p>`],
+  ['codecs', 'Кодеки и форматы', `
+<h3>Кодеки и форматы</h3>
+<table>
+<tr><th>Кодек</th><th>Варианты</th><th>Для чего</th></tr>
+<tr><td><b>DXV 3</b></td><td>Normal / High Quality, без альфы и с альфой</td><td>Resolume Arena/Avenue: играет на видеокарте, много слоёв одновременно. High Quality — чище цвет и градиенты.</td></tr>
+<tr><td><b>HAP</b></td><td>Hap, Hap Alpha, Hap Q, Hap Q Alpha</td><td>Resolume, TouchDesigner, Millumin, MadMapper, vMix и другие медиасерверы. Hap Q — выше качество.</td></tr>
+<tr><td><b>Apple ProRes</b></td><td>422 Proxy, LT, 422, HQ, 4444, 4444 XQ (+ альфа)</td><td>Монтаж и цветокоррекция, передача мастер-файлов.</td></tr>
+<tr><td><b>H.264</b></td><td>High, Main, Baseline</td><td>Самый совместимый: телефоны, сайты, телевизоры, соцсети.</td></tr>
+<tr><td><b>H.265 / HEVC</b></td><td>8 и 10 бит</td><td>Вдвое меньше файл при том же качестве; 10 бит — для HDR и градиентов.</td></tr>
+<tr><td><b>VP9 (WebM)</b></td><td>без альфы / с альфой</td><td>Сайты и браузерная графика с прозрачностью.</td></tr>
+<tr><td><b>QuickTime Animation</b></td><td>RGB / RGBA</td><td>Без потерь, с альфой, для старых систем.</td></tr>
+<tr><td><b>PNG-последовательность</b></td><td>RGB / RGBA</td><td>Кадры картинками без потерь — для графики и титров.</td></tr>
+<tr><td><b>GIF</b></td><td>256 цветов</td><td>Короткие анимации для мессенджеров и сайтов.</td></tr>
+</table>
+<p>Варианты «с альфой» сохраняют прозрачность. В списке показываются только те варианты, которые умеет ваша сборка (например, AV1 доступен не на всех Mac).</p>
+<div class="tip">Файлы DXV из NAlley пока крупнее, чем из Alley: текстуры упакованы проще. Resolume такие файлы поддерживает.</div>`],
+  ['slides', 'Из картинок', `
+<h3>Ролик из картинок</h3>
+<ol>
+<li>Вкладка <b>«Из картинок»</b> — перетащите PNG, JPG, TIFF и другие картинки.</li>
+<li>Порядок меняется перетаскиванием в списке.</li>
+<li>Задайте длительность каждой картинки (общую или свою для каждой).</li>
+<li>Переходы — включить или выключить, выбрать вид и длительность.</li>
+<li>Размер кадра, частота, кодек — как при обычной конвертации. Можно добавить звук.</li>
+<li>Нажмите <b>«В очередь»</b>.</li>
+</ol>
+<p>Прозрачность PNG сохраняется, если выбран кодек с альфой.</p>`],
+  ['merge', 'Склейка', `
+<h3>Склейка роликов</h3>
+<ol>
+<li>Вкладка <b>«Склейка»</b> — добавьте ролики и расставьте их по порядку.</li>
+<li>Выберите общий размер кадра и способ вписывания разных роликов.</li>
+<li>Выберите кодек и нажмите <b>«Склеить в один»</b>. Получится один файл.</li>
+</ol>
+<p>Ролики могут быть разных размеров, частот и кодеков — NAlley приведёт их к одному виду.</p>`],
+  ['queue', 'Очередь', `
+<h3>Очередь</h3>
+<ul>
+<li>Все задания собираются во вкладке <b>«Очередь»</b>. Статус: <b style="color:var(--acc)">в работе</b>, <b style="color:var(--green)">готово</b>, <b style="color:var(--red)">ошибка</b> (с причиной).</li>
+<li><b>Одновременно</b> — сколько заданий выполнять сразу. «Авто» подбирает по числу ядер процессора.</li>
+<li>«Пауза очереди» — новые задания не начинаются; «Убрать готовые» чистит список.</li>
+<li>У задания с ошибкой есть кнопка «повторить».</li>
+</ul>
+<div class="tip">Готовые файлы сразу сохраняются на диск и добавляются в Плеер — можно проверять, не дожидаясь всей очереди.</div>`],
+  ['player', 'Плеер', `
+<h3>Плеер</h3>
+<p>Играет все кодеки и контейнеры, как VLC: DXV, HAP, ProRes, H.264/265, VP9, AV1, Animation, MXF, MKV и другие. Файл читается прямо с диска и запускается сразу, как только вы его положили.</p>
+<h4>Управление</h4>
+<ul>
+<li>${K('Пробел')} — пуск/пауза; ${K('←')} ${K('→')} — кадр; ${K('Shift')}+${K('←')} ${K('→')} — секунда.</li>
+<li><b>Скорость</b> — от ×0.25 до ×8.</li>
+<li><b>⏪ Назад</b> или ${K('R')} — воспроизведение задом наперёд.</li>
+<li><b>⛶</b> или ${K('Alt')}+${K('Enter')} — во весь экран.</li>
+<li>${K('Enter')} — запустить выбранный ролик, ${K('N')} / ${K('P')} — следующий / предыдущий.</li>
+</ul>
+<h4>Плейлист</h4>
+<ul>
+<li><b>Повтор</b>: без повтора, повтор ролика, повтор плейлиста.</li>
+<li><b>После ролика</b>: следующий или стоп; <b>пауза между</b> роликами в секундах.</li>
+<li>Играющий ролик отмечен «В ЭФИРЕ».</li>
+</ul>`],
+  ['output', 'Видеовыход и NDI', `
+<h3>Видеовыход и NDI</h3>
+<h4>Экран</h4>
+<ol>
+<li>Нажмите кнопку <b>«Выход»</b> вверху справа. Показаны все подключённые дисплеи с разрешением, масштабом и частотой.</li>
+<li>Выберите дисплей — на нём откроется картинка во весь экран. Кнопка выхода загорится <b style="color:var(--green)">зелёным</b>.</li>
+<li>Как разместить картинку: <b>Вписать</b>, <b>Заполнить</b>, <b>Растянуть</b> или <b>Точно</b> — ширина, высота и положение от левого верхнего угла в пикселях экрана (удобно для LED-процессоров).</li>
+</ol>
+<ul>
+<li><b>Затемнить</b> — чёрный экран, ролик продолжает идти.</li>
+<li><b>Тестовая таблица</b> — временно вместо сигнала: стоит там же и такого же размера, подписана реальным разрешением.</li>
+<li><b>Выключить экран</b> — ${K('Ctrl')}+${K('Shift')}+${K('D')} (на Mac ${K('⌘')}+${K('Shift')}+${K('D')}) работает, даже если выход закрыл окно программы.</li>
+</ul>
+<h4>NDI — вывод в сеть</h4>
+<ul>
+<li>«Включить NDI», имя источника, разрешение, кадры в секунду и вписывание.</li>
+<li>Картинка и звук видны в Resolume, vMix, OBS, NDI Studio Monitor в той же сети. Показывается число подключённых приёмников.</li>
+<li>Экран и NDI можно включать одновременно.</li>
+</ul>`],
+  ['keys', 'Горячие клавиши', `
+<h3>Горячие клавиши</h3>
+<table>
+<tr><td>${K('Пробел')}</td><td>Пуск / пауза</td></tr>
+<tr><td>${K('←')} ${K('→')}</td><td>Кадр назад / вперёд</td></tr>
+<tr><td>${K('Shift')}+${K('←')} ${K('→')}</td><td>Секунда назад / вперёд</td></tr>
+<tr><td>${K('Home')} / ${K('End')}</td><td>В начало / в конец</td></tr>
+<tr><td>${K('I')} / ${K('O')}</td><td>Начало / конец ролика</td></tr>
+<tr><td>${K('A')} / ${K('B')} / ${K('X')}</td><td>Метки куска и вырезать кусок</td></tr>
+<tr><td>${K('C')}</td><td>Обрезка кадра мышкой (вкл/выкл)</td></tr>
+<tr><td>${K('R')}</td><td>Воспроизведение назад</td></tr>
+<tr><td>${K('F')} или двойной клик</td><td>Большой просмотр (${K('Esc')} — обратно)</td></tr>
+<tr><td>${K('Alt')}+${K('Enter')}</td><td>Просмотр во весь экран</td></tr>
+<tr><td>${K('F11')}</td><td>Окно программы во весь экран</td></tr>
+<tr><td>${K('Delete')}</td><td>Убрать файл из списка</td></tr>
+<tr><td>${K('Enter')} / ${K('N')} / ${K('P')}</td><td>Плеер: пуск выбранного / следующий / предыдущий</td></tr>
+<tr><td>${K('Ctrl')}+${K('Shift')}+${K('D')}</td><td>Выключить видеовыход</td></tr>
+<tr><td>${K('Esc')}</td><td>Закрыть окно или меню</td></tr>
+</table>
+<p class="dim">Клавиши работают и в русской раскладке.</p>`],
+  ['update', 'Обновления', `
+<h3>Обновления</h3>
+<ul>
+<li>Программа проверяет новые версии сама каждые несколько минут и сразу предлагает обновиться.</li>
+<li>Номер версии — вверху справа (⟳). Нажмите на него, чтобы проверить вручную.</li>
+<li>Windows с установкой — тихо ставится поверх и перезапускается. Без установки — заменяет файлы в своей папке. Mac — заменяет приложение (или открывает образ DMG).</li>
+<li>Каждый файл проверяется по контрольной сумме перед установкой.</li>
+</ul>
+<p>Все версии: страница скачивания — slavahoh1976-ops.github.io/nalley/download</p>`],
+];
+function openHelp(page) {
+  modal((box, close) => {
+    box.classList.add('help');
+    const pageEl = h('div', { class: 'help-page' });
+    const nav = h('nav', { class: 'help-nav' });
+    const show = (id) => {
+      const it = HELP.find((x) => x[0] === id) || HELP[0];
+      pageEl.innerHTML = it[2]; pageEl.scrollTop = 0;
+      nav.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === it[0]));
+      store.set('helpPage', it[0]);
+    };
+    for (const [id, title] of HELP) nav.append(h('button', { 'data-id': id, onclick: () => show(id) }, title));
+    box.append(
+      h('div', { class: 'help-head' }, h('h2', {}, `Инструкция · NAlley ${vNum(APP_VER).join('.')}`), h('button', { class: 'btn ghost sm', onclick: close }, 'Закрыть')),
+      h('div', { class: 'help-body' }, nav, pageEl));
+    show(page || store.get('helpPage', 'about'));
+  });
+  // класс окна помощи снимаем при следующем открытии другого окна
+  const off = new MutationObserver(() => { if ($('modal').hidden) { $('modalBox').classList.remove('help'); off.disconnect(); } });
+  off.observe($('modal'), { attributes: true, attributeFilter: ['hidden'] });
+}
+$('helpBtn').onclick = () => openHelp();
 
 // ───────────────────────── самопроверка (команды из главного процесса) ─────────────────────────
 const SELFTEST = {
