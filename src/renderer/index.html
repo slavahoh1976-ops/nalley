@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; img-src 'self' file: data: blob:; media-src 'self' file: blob:; connect-src 'self' http://127.0.0.1:* https://api.github.com; style-src 'self' 'unsafe-inline'; script-src 'self'">
-<title>NAlley</title>
+<title>VLP</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="mode-convert">
 <header class="topbar">
-  <div class="brand"><img class="logo-img" src="logo.svg" alt="">NAlley</div>
+  <div class="brand"><img class="logo-img" src="vlp-icon.png" alt="">VLP</div>
   <nav class="tabs" id="tabs">
     <button data-mode="convert" class="on" title="Конвертация"><span class="tl">Конвертация</span></button>
     <button data-mode="slides" title="Из картинок"><span class="tl">Из картинок</span></button>
@@ -66,9 +66,8 @@
         </div>
       </div>
       <div class="stage-empty" id="stageEmpty">
-        <div class="drop-ico">⬇</div>
-        <div>Перетащите сюда видео, картинки или папку</div>
-        <div class="dim">или нажмите «+ Добавить» слева</div>
+        <img class="splash-logo" src="vlp-logo.webp" alt="VLP — Video Player &amp; Converter" draggable="false">
+        <div class="splash-hint">Перетащите сюда видео, картинки или папку <span class="dim">· или «+ Добавить» слева</span></div>
       </div>
       <div class="stage-busy" id="stageBusy" hidden><div class="spinner"></div><span id="busyText">Готовлю просмотр…</span></div>
     </div>

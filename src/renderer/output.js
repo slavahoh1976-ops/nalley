@@ -11,7 +11,7 @@ let rateBase = 1;
 let wantPlay = false;
 let curKey = '', askT = 0; // какой ролик сейчас на выходе (путь файла или адрес)
 const NDI = new URLSearchParams(location.search).get('ndi') === '1';
-// Звук в NDI: и встроенный декодер, и движок NAlley подключаются к одному узлу захвата
+// Звук в NDI: и встроенный декодер, и движок VLP подключаются к одному узлу захвата
 let actx = null, capture = null;
 function ndiAudio() {
   if (actx) return capture;
@@ -47,7 +47,7 @@ async function ff() {
   return FP;
 }
 const media = () => (engine === 'ff' && FP ? FP : v);
-// что на самом деле играет выход (для самопроверки): файл движка NAlley или адрес встроенного декодера
+// что на самом деле играет выход (для самопроверки): файл движка VLP или адрес встроенного декодера
 function nowPlaying() { const x = media(); return engine === 'ff' ? { engine, path: FP && FP.info ? FP.info.path : '', t: FP ? FP.currentTime : 0, frames: FP ? FP.framesDrawn : 0 } : { engine, src: v.currentSrc || '', t: v.currentTime, frames: -1 }; }
 function applyFit() {
   if (test.style.display === 'block') setTimeout(drawTest, 0);
@@ -140,7 +140,7 @@ window.api.onOutputCmd((m) => {
       // программа играет другой ролик — просим прислать его (выход всегда повторяет просмотр программы)
       if (m.key && m.key !== curKey) { if (Date.now() - askT > 1000) { askT = Date.now(); window.api.outputState({ need: 'load', key: m.key }); } break; }
       if (engine === 'ff' && FP) {
-        // движок NAlley перезапускает поток при перемотке, поэтому подтягиваемся только при заметном расхождении
+        // движок VLP перезапускает поток при перемотке, поэтому подтягиваемся только при заметном расхождении
         if (Math.abs(m.t - FP.currentTime) > 0.3) FP.currentTime = m.t;
         if (m.playing && FP.paused) FP.play();
         break;

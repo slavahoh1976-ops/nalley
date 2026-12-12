@@ -1,8 +1,8 @@
 {
   "name": "nalley",
-  "productName": "NAlley",
+  "productName": "VLP",
   "version": "1.0.20",
-  "description": "NAlley — конвертер видео: DXV, HAP, ProRes, H.264/H.265, VP9, AV1 — обрезка, склейка, видео из картинок, плеер с видеовыходом",
+  "description": "VLP — видеоплеер и конвертер: DXV, HAP, ProRes, H.264/H.265, VP9, AV1 — обрезка, склейка, видео из картинок, плеер с видеовыходом",
   "main": "src/main.js",
   "author": "slavahoh1976",
   "license": "UNLICENSED",
@@ -22,8 +22,8 @@
   },
   "build": {
     "appId": "ru.slavahoh.nalley",
-    "productName": "NAlley",
-    "artifactName": "NAlley-${version}-${os}-${arch}.${ext}",
+    "productName": "VLP",
+    "artifactName": "VLP-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "dist"
     },
@@ -73,26 +73,27 @@
         "nsis",
         "zip"
       ],
-      "icon": "build/icon.png",
-      "artifactName": "NAlley-${version}-Windows-Portable.${ext}"
+      "icon": "build/icon.ico",
+      "artifactName": "VLP-${version}-Windows-Portable.${ext}",
+      "executableName": "NAlley"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "NAlley",
-      "uninstallDisplayName": "NAlley",
-      "artifactName": "NAlley-${version}-Windows-Setup.${ext}"
+      "shortcutName": "VLP",
+      "uninstallDisplayName": "VLP",
+      "artifactName": "VLP-${version}-Windows-Setup.${ext}"
     },
     "mac": {
       "target": "dmg",
-      "icon": "build/icon.png",
+      "icon": "build/icon.icns",
       "category": "public.app-category.video",
       "identity": null,
       "hardenedRuntime": false,
       "minimumSystemVersion": "11.0",
-      "artifactName": "NAlley-${version}-Mac-AppleSilicon.${ext}"
+      "artifactName": "VLP-${version}-Mac-AppleSilicon.${ext}"
     },
     "compression": "maximum",
     "electronLanguages": [

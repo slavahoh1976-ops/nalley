@@ -1,5 +1,5 @@
 'use strict';
-/* NAlley — плеер на ffmpeg: кадры приходят с локального сервера кадров (файл читается прямо с диска),
+/* VLP — плеер на ffmpeg: кадры приходят с локального сервера кадров (файл читается прямо с диска),
    рисуются через WebGL (YUV → RGB на видеокарте), звук — через WebAudio, картинка идёт по часам звука.
    Интерфейс похож на <video>: play(), pause(), currentTime, duration, paused, playbackRate, volume, события. */
 (function (root) {

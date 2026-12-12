@@ -1,4 +1,4 @@
-// NAlley — запись DXV 3 High Quality (YCG6) и High Quality With Alpha (YG10).
+// VLP — запись DXV 3 High Quality (YCG6) и High Quality With Alpha (YG10).
 // Формат кадра повторяет то, что читает декодер DXV (libavcodec/dxv.c, LGPL):
 //   заголовок 12 байт: метка («6GCY» / «01GY»), версия 3.0, флаг «без сжатия» = 0, размер;
 //   яркость Y — текстура BC4 (YG10: BC5 = Y + альфа), цветность Co/Cg — BC5 в половинном размере.

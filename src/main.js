@@ -1,4 +1,4 @@
-// NAlley — главный процесс Electron
+// VLP (бывший NAlley) — главный процесс Electron
 'use strict';
 const { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu, net, globalShortcut } = require('electron');
 const { spawn, execFile } = require('child_process');
@@ -12,6 +12,8 @@ const { createFrameServer } = require('./ffserve');
 let FFS = null, FFS_READY = null; // сервер кадров плеера
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// Программа переименована в VLP, но настройки, пресеты и плейлисты остаются в прежней папке «NAlley»
+try { app.setPath('userData', path.join(app.getPath('appData'), 'NAlley')); } catch { /* */ }
 // компьютеры без видеокарты: картинка плеера всё равно рисуется (программный WebGL)
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 let win = null;
@@ -283,11 +285,11 @@ async function startJob(spec) {
     for (const f of built.files) fs.writeFileSync(path.join(tmpDir, f.name), f.content);
   }
   const args = built.args.map((a) => a.replace(/\{\{tmp:([^}]+)\}\}/g, (_, n) => path.join(tmpDir, n)));
-  // DXV с альфой и т. п.: ffmpeg пишет промежуточный файл, NAlley перекладывает кадры в итоговый
+  // DXV с альфой и т. п.: ffmpeg пишет промежуточный файл, программа перекладывает кадры в итоговый
   if (!built.post && spec.settings) { const vr = (E.findCodec(spec.settings.codec).variants || []).find((x) => x.id === spec.settings.variant); if (vr && vr.post) built.post = { kind: vr.post, show: { w: built.width, h: built.height } }; }
   const mid = built.post ? out.output + '.part.mov' : null;
   if (mid) args[args.length - 1] = mid;
-  // DXV High Quality: ffmpeg пишет заглушку (маленькие кадры + звук) и отдаёт настоящие кадры RGBA фоновому потоку NAlley
+  // DXV High Quality: ffmpeg пишет заглушку (маленькие кадры + звук) и отдаёт настоящие кадры RGBA фоновому потоку программы
   let hq = null;
   if (built.post && built.post.kind === 'dxv-hq') {
     const gi = args.indexOf('-filter_complex');
@@ -431,7 +433,7 @@ async function startNdi(cfg) {
   const lib = loadNdi();
   if (!lib) return { ok: false, error: 'Модуль NDI не загрузился: ' + ndiErr };
   await stopNdi();
-  cfg = Object.assign({ name: 'NAlley', w: 1920, h: 1080, fps: 25, fit: 'contain' }, cfg);
+  cfg = Object.assign({ name: 'VLP', w: 1920, h: 1080, fps: 25, fit: 'contain' }, cfg);
   // любое разрешение: чётное, от 16 до 7680 пикселей
   const ev = (v, d) => Math.max(16, Math.min(7680, Math.round((Number(v) || d) / 2) * 2));
   cfg.w = ev(cfg.w, 1920); cfg.h = ev(cfg.h, 1080);
@@ -503,7 +505,7 @@ function updateKind() {
 function latestRelease() {
   const https = require('https');
   return new Promise((res) => {
-    const rq = https.get(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { 'User-Agent': 'NAlley/' + app.getVersion(), Accept: 'application/vnd.github+json' }, timeout: 20000 }, (r) => {
+    const rq = https.get(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { 'User-Agent': 'VLP/' + app.getVersion(), Accept: 'application/vnd.github+json' }, timeout: 20000 }, (r) => {
       let b = ''; r.setEncoding('utf8'); r.on('data', (d) => { b += d; });
       r.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { /* */ } res({ status: r.statusCode, json: j }); });
     });
@@ -516,12 +518,12 @@ function latestRelease() {
 function latestByPage() {
   const https = require('https');
   return new Promise((res) => {
-    const rq = https.get(`https://github.com/${UPD_REPO}/releases/latest`, { headers: { 'User-Agent': 'NAlley/' + app.getVersion() }, timeout: 20000 }, (r) => {
+    const rq = https.get(`https://github.com/${UPD_REPO}/releases/latest`, { headers: { 'User-Agent': 'VLP/' + app.getVersion() }, timeout: 20000 }, (r) => {
       r.resume();
       const m = String(r.headers.location || '').match(/\/tag\/(v?[\d.]+)/);
       if (!m) return res(null);
-      const tag = m[1], ver = tag.replace(/^v/, ''), base = `https://github.com/${UPD_REPO}/releases/download/${tag}/`;
-      const names = ['Windows-Setup.exe', 'Windows-Portable.zip', 'Mac-AppleSilicon.zip', 'Mac-AppleSilicon.dmg', 'Mac-Mojave-Intel.zip', 'Mac-Mojave-Intel.dmg'].map((x) => `NAlley-${ver}-${x}`);
+      const tag = m[1], ver = tag.replace(/^v/, ''), vn = ver.split('.').map(Number), pre = (vn[0] * 1e6 + vn[1] * 1e3 + vn[2]) > 1000020 ? 'VLP' : 'NAlley', base = `https://github.com/${UPD_REPO}/releases/download/${tag}/`;
+      const names = ['Windows-Setup.exe', 'Windows-Portable.zip', 'Mac-AppleSilicon.zip', 'Mac-AppleSilicon.dmg', 'Mac-Mojave-Intel.zip', 'Mac-Mojave-Intel.dmg'].map((x) => `${pre}-${ver}-${x}`);
       res({ status: 200, json: { tag_name: tag, body: '', html_url: `https://github.com/${UPD_REPO}/releases/tag/${tag}`, assets: names.map((n) => ({ name: n, browser_download_url: base + n })) } });
     });
     rq.on('timeout', () => rq.destroy());
@@ -531,7 +533,7 @@ function latestByPage() {
 function dlNode(url, tmp, onProg, hops) {
   const https = require('https');
   return new Promise((res, rej) => {
-    const rq = https.get(url, { headers: { 'User-Agent': 'NAlley/' + app.getVersion(), Accept: 'application/octet-stream' }, timeout: 30000 }, (r) => {
+    const rq = https.get(url, { headers: { 'User-Agent': 'VLP/' + app.getVersion(), Accept: 'application/octet-stream' }, timeout: 30000 }, (r) => {
       if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
         r.resume();
         if ((hops || 0) > 6) return rej(new Error('слишком много переадресаций'));
@@ -550,7 +552,7 @@ function dlNode(url, tmp, onProg, hops) {
   });
 }
 async function dlElectron(url, tmp, onProg) {
-  const r = await net.fetch(url, { redirect: 'follow', credentials: 'omit', headers: { 'User-Agent': 'NAlley/' + app.getVersion() } });
+  const r = await net.fetch(url, { redirect: 'follow', credentials: 'omit', headers: { 'User-Agent': 'VLP/' + app.getVersion() } });
   if (!r.ok) throw new Error('ответ сервера ' + r.status);
   const total = +r.headers.get('content-length') || 0, out = fs.createWriteStream(tmp), rd = r.body.getReader();
   let got = 0, last = 0;
@@ -586,7 +588,7 @@ async function checkSha(f, want) {
 const runCmd = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { windowsHide: true, maxBuffer: 16 << 20 }, (err, so, se) => (err ? rej(new Error(String(se || err.message).trim())) : res(so))));
 const q = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
 
-// Mac: программа сейчас — …/NAlley.app; новая из ZIP встаёт на её место после выхода и запускается
+// Mac: программа сейчас — …/VLP.app (или прежняя …/NAlley.app); новая из ZIP встаёт на её место после выхода и запускается
 async function macInstallZip(zip) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nalley-upd-'));
   await runCmd('/usr/bin/ditto', ['-x', '-k', zip, dir]);
@@ -596,14 +598,18 @@ async function macInstallZip(zip) {
   let canWrite = /\.app$/.test(cur) && !cur.startsWith('/Volumes/');
   try { fs.accessSync(path.dirname(cur), fs.constants.W_OK); fs.accessSync(cur, fs.constants.W_OK); } catch { canWrite = false; }
   if (!canWrite) { shell.showItemInFolder(neu); return 'mac-manual'; }
+  // программа переименована: прежняя NAlley.app заменяется на VLP.app рядом (если такого имени там ещё нет)
+  let dst = cur;
+  const want = path.join(path.dirname(cur), path.basename(neu));
+  if (path.basename(cur) !== path.basename(neu) && !fs.existsSync(want)) dst = want;
   const sh = path.join(dir, 'install.sh');
   fs.writeFileSync(sh, [
     '#!/bin/sh',
     'while kill -0 ' + process.pid + ' 2>/dev/null; do sleep 0.3; done',
     'rm -rf ' + q(cur + '.old'),
-    'mv ' + q(cur) + ' ' + q(cur + '.old') + ' && /usr/bin/ditto ' + q(neu) + ' ' + q(cur) + ' && rm -rf ' + q(cur + '.old') + ' || { rm -rf ' + q(cur) + '; mv ' + q(cur + '.old') + ' ' + q(cur) + '; }',
-    '/usr/bin/xattr -dr com.apple.quarantine ' + q(cur) + ' 2>/dev/null',
-    '/usr/bin/open ' + q(cur),
+    'mv ' + q(cur) + ' ' + q(cur + '.old') + ' && /usr/bin/ditto ' + q(neu) + ' ' + q(dst) + ' && rm -rf ' + q(cur + '.old') + ' || { rm -rf ' + q(dst) + '; mv ' + q(cur + '.old') + ' ' + q(cur) + '; }',
+    '/usr/bin/xattr -dr com.apple.quarantine ' + q(dst) + ' 2>/dev/null',
+    '/usr/bin/open ' + q(dst) + ' || /usr/bin/open ' + q(cur),
     'rm -rf ' + q(dir),
   ].join('\n') + '\n', { mode: 0o755 });
   spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).unref();
@@ -616,16 +622,18 @@ async function winPortableZip(zip) {
   const ps = (x) => "'" + String(x).replace(/'/g, "''") + "'";
   await runCmd('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath ${ps(zip)} -DestinationPath ${ps(dir)} -Force`]);
   let src = dir;
-  if (!fs.existsSync(path.join(src, 'NAlley.exe'))) {
-    const sub = fs.readdirSync(dir).map((n) => path.join(dir, n)).find((p) => fs.existsSync(path.join(p, 'NAlley.exe')));
-    if (!sub) throw new Error('в архиве нет NAlley.exe');
+  // файл программы в архиве: NAlley.exe (прежнее имя, сейчас так и собирается) или VLP.exe
+  const exeIn = (d) => ['NAlley.exe', 'VLP.exe'].find((n) => fs.existsSync(path.join(d, n)));
+  if (!exeIn(src)) {
+    const sub = fs.readdirSync(dir).map((n) => path.join(dir, n)).find((p) => exeIn(p));
+    if (!sub) throw new Error('в архиве нет программы');
     src = sub;
   }
   const appDir = path.dirname(process.execPath);
   let canWrite = true;
   try { const t = path.join(appDir, '.nalley-write-test'); fs.writeFileSync(t, '1'); fs.rmSync(t); } catch { canWrite = false; }
   if (!canWrite) { shell.openPath(src); return 'portable-manual'; }
-  const exe = path.join(appDir, path.basename(process.execPath));
+  const exe = path.join(appDir, exeIn(src));
   const cmd = path.join(dir, 'install.cmd');
   fs.writeFileSync(cmd, [
     '@echo off',
@@ -688,12 +696,12 @@ function setupIpc() {
     const r = await dialog.showOpenDialog(win, { properties: kind === 'audio' ? ['openFile'] : ['openFile', 'multiSelections'], filters });
     return r.canceled ? [] : r.filePaths;
   });
-  // Плейлисты в файлах .m3u8 (их понимают VLC и другие плееры); настройки NAlley — в строке-комментарии
+  // Плейлисты в файлах .m3u8 (их понимают VLC и другие плееры); настройки VLP — в строке-комментарии
 ipcMain.handle('pl:save', async (_e, pl) => {
   const safe = String(pl.name || 'Плейлист').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Плейлист';
   const r = await dialog.showSaveDialog(win, { title: 'Сохранить плейлист', defaultPath: path.join(app.getPath('videos'), safe + '.m3u8'), filters: [{ name: 'Плейлист', extensions: ['m3u8', 'm3u'] }] });
   if (r.canceled || !r.filePath) return { ok: false };
-  const lines = ['#EXTM3U', '#PLAYLIST:' + safe, '#NALLEY:' + JSON.stringify({ name: pl.name, loop: pl.loop, auto: pl.auto, gap: pl.gap })];
+  const lines = ['#EXTM3U', '#PLAYLIST:' + safe, '#VLP:' + JSON.stringify({ name: pl.name, loop: pl.loop, auto: pl.auto, gap: pl.gap })];
   for (const it of pl.items || []) { lines.push(`#EXTINF:${Math.round(it.duration || -1)},${path.basename(it.path)}`); lines.push(it.path); }
   fs.writeFileSync(r.filePath, lines.join('\n') + '\n', 'utf8');
   return { ok: true, file: r.filePath };
@@ -705,7 +713,8 @@ function readPlaylist(file) {
   for (const raw of txt.split(/\r?\n/)) {
     const l = raw.trim();
     if (!l) continue;
-    if (l.startsWith('#NALLEY:')) { try { meta = JSON.parse(l.slice(8)); } catch { /* */ } continue; }
+    const tg = /^#(NALLEY|VLP):/.exec(l);
+    if (tg) { try { meta = JSON.parse(l.slice(tg[0].length)); } catch { /* */ } continue; }
     if (l.startsWith('#')) continue;
     let p = l;
     if (/^file:/i.test(p)) { try { p = require('url').fileURLToPath(p); } catch { continue; } }
@@ -762,7 +771,7 @@ ipcMain.handle('dialog:folder', async (_, title) => {
     const tmpDir = path.join(TMP, 'job_' + id);
     if (built.files.length) { fs.mkdirSync(tmpDir, { recursive: true }); for (const f of built.files) fs.writeFileSync(path.join(tmpDir, f.name), f.content); }
     const args = built.args.map((a) => a.replace(/\{\{tmp:([^}]+)\}\}/g, (_, n) => path.join(tmpDir, n)));
-  // DXV с альфой и т. п.: ffmpeg пишет промежуточный файл, NAlley перекладывает кадры в итоговый
+  // DXV с альфой и т. п.: ffmpeg пишет промежуточный файл, программа перекладывает кадры в итоговый
   if (!built.post && spec.settings) { const vr = (E.findCodec(spec.settings.codec).variants || []).find((x) => x.id === spec.settings.variant); if (vr && vr.post) built.post = { kind: vr.post, show: { w: built.width, h: built.height } }; }
   const mid = built.post ? out.output + '.part.mov' : null;
   if (mid) args[args.length - 1] = mid;
@@ -909,7 +918,7 @@ async function selftest(dir) {
         // HAP и обычный DXV должны идти напрямую на видеокарту (сжатые текстуры, как в Alley), если видеокарта умеет DXT
         const direct = /^(HAP|DXV)( Alpha| Q Alpha)?$/.test(nm) && p.dxt;
         const ok = !p.err && p.fwd > 0.3 && p.x2 > p.fwd * 0.9 && (!direct || p.gpu);
-        add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? (p.gpu ? 'напрямую на видеокарту' : 'движок NAlley') : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с`);
+        add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? (p.gpu ? 'напрямую на видеокарту' : 'движок VLP') : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с`);
       }
     }
     // 4б. выход повторяет просмотр программы: переключаем ролики в плеере — на выходе тот же ролик
@@ -979,10 +988,10 @@ async function selftest(dir) {
     add('выход закрылся', !outWin, '', false);
     // 7. NDI
     if (c.ndi) {
-      const nr = await startNdi({ name: 'NAlley самопроверка', w: 640, h: 360, fps: 25 });
+      const nr = await startNdi({ name: 'VLP самопроверка', w: 640, h: 360, fps: 25 });
       await wait(3000);
       add('NDI-выход отдаёт кадры', nr.ok && !!ndi.frame, nr.ok ? (ndi.frame ? `${ndi.frame.w}x${ndi.frame.h}` : 'нет кадров') : nr.error, false);
-      // что именно уходит в NDI: размер, тестовая таблица, видео через движок NAlley
+      // что именно уходит в NDI: размер, тестовая таблица, видео через движок VLP
       const px = (fx, fy) => { const f = ndi.frame; if (!f) return [0, 0, 0]; const i = (Math.floor(fy * (f.h - 1)) * f.w + Math.floor(fx * (f.w - 1))) * 4; return [f.buf[i + 2], f.buf[i + 1], f.buf[i]]; };
       const lit = (p) => p[0] + p[1] + p[2] > 60;
       if (nr.ok && ndi.win) {
@@ -997,7 +1006,7 @@ async function selftest(dir) {
           ndi.win.webContents.send('output:cmd', { type: 'load', engine: 'ff', info: inf, autoplay: true, t: 0, rate: 1 });
           await wait(2500);
           const a = px(0.25, 0.25), b = px(0.75, 0.6);
-          add('NDI: видео HAP идёт через движок NAlley', lit(a) || lit(b), `пиксели ${a.join(',')} / ${b.join(',')}`);
+          add('NDI: видео HAP идёт через движок VLP', lit(a) || lit(b), `пиксели ${a.join(',')} / ${b.join(',')}`);
         }
       }
       await stopNdi();
@@ -1018,7 +1027,7 @@ function createWindow() {
   const wa = screen.getPrimaryDisplay().workArea;
   win = new BrowserWindow({
     width: Math.min(1680, wa.width), height: Math.min(1000, wa.height), minWidth: 1100, minHeight: 680,
-    backgroundColor: '#0b0f11', title: 'NAlley', show: false,
+    backgroundColor: '#0b0f11', title: 'VLP', show: false,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });

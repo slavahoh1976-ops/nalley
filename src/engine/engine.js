@@ -1,4 +1,4 @@
-// NAlley — движок: превращает настройки в аргументы ffmpeg.
+// VLP — движок: превращает настройки в аргументы ffmpeg.
 // Чистый модуль без зависимостей: работает и в Electron (main), и в тестах на Node.
 'use strict';
 
@@ -11,9 +11,9 @@ const CODECS = [
     containers: ['mov'], align: 4, audio: 'pcm', quality: false,
     variants: [
       { id: 'dxt1', name: 'Normal Quality, No Alpha', alpha: false, encoder: 'dxv' },
-      // High Quality (YCoCg): кадры кодирует сам NAlley (src/engine/dxvhq.js), ffmpeg даёт RGBA
+      // High Quality (YCoCg): кадры кодирует сама программа (src/engine/dxvhq.js), ffmpeg даёт RGBA
       { id: 'hq', name: 'High Quality, No Alpha', alpha: false, encoder: 'rawvideo', post: 'dxv-hq' },
-      // DXT5 с альфой: текстуру делает кодировщик HAP Alpha, NAlley перекладывает её в DXV 3 (src/engine/dxvpost.js)
+      // DXT5 с альфой: текстуру делает кодировщик HAP Alpha, программа перекладывает её в DXV 3 (src/engine/dxvpost.js)
       { id: 'nqa', name: 'Normal Quality, With Alpha', alpha: true, encoder: 'hap', post: 'dxv-alpha' },
       { id: 'hqa', name: 'High Quality, With Alpha', alpha: true, encoder: 'rawvideo', post: 'dxv-hq' },
     ],
@@ -25,7 +25,7 @@ const CODECS = [
       { id: 'hap', name: 'Hap (Normal Quality, No Alpha)', alpha: false, encoder: 'hap' },
       { id: 'hap_alpha', name: 'Hap Alpha (With Alpha)', alpha: true, encoder: 'hap' },
       { id: 'hap_q', name: 'Hap Q (High Quality, No Alpha)', alpha: false, encoder: 'hap' },
-      // Hap Q Alpha: ffmpeg делает Hap Q и отдельно альфу, NAlley собирает кадры HapM (src/engine/dxvpost.js)
+      // Hap Q Alpha: ffmpeg делает Hap Q и отдельно альфу, программа собирает кадры HapM (src/engine/dxvpost.js)
       { id: 'hap_q_alpha', name: 'Hap Q Alpha (High Quality, With Alpha)', alpha: true, encoder: 'hap', post: 'hapm' },
     ],
   },

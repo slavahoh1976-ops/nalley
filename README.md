@@ -1,6 +1,6 @@
 <img src="build/icon.png" width="128" align="right">
 
-# NAlley
+# VLP (бывший NAlley)
 
 Конвертер видео в духе Resolume Alley, но шире: конвертация, обрезка, склейка, видео из картинок и плеер с выводом на второй экран.
 
@@ -42,12 +42,12 @@
 
 | Компьютер | Файл |
 |---|---|
-| Windows — с установкой | `NAlley-…-Windows-Setup.exe` |
-| Windows — без установки | `NAlley-…-Windows-Portable.zip`: распакуйте в любую папку и запустите `NAlley.exe` |
-| Mac M1 / M2 / M3 / M4 | `NAlley-…-Mac-AppleSilicon.dmg` |
-| Mac Intel, macOS 10.14 Mojave и новее | `NAlley-…-Mac-Mojave-Intel.dmg` |
+| Windows — с установкой | `VLP-…-Windows-Setup.exe` |
+| Windows — без установки | `VLP-…-Windows-Portable.zip`: распакуйте в любую папку и запустите `NAlley.exe` |
+| Mac M1 / M2 / M3 / M4 | `VLP-…-Mac-AppleSilicon.dmg` |
+| Mac Intel, macOS 10.14 Mojave и новее | `VLP-…-Mac-Mojave-Intel.dmg` |
 
-На Mac при первом запуске: правый клик по NAlley → «Открыть» → «Открыть» (программа не подписана сертификатом Apple).
+На Mac при первом запуске: правый клик по VLP → «Открыть» → «Открыть» (программа не подписана сертификатом Apple).
 
 ffmpeg уже встроен в каждый файл, ставить его отдельно не нужно.
 

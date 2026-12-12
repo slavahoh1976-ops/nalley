@@ -1,5 +1,5 @@
 'use strict';
-/* NAlley — интерфейс */
+/* VLP — интерфейс */
 // `api` — глобальное имя от моста Electron (contextBridge); своё объявление здесь запрещено (оно неизменяемое)
 // ошибки страницы собираются для самопроверки
 window.__errs = [];
@@ -92,7 +92,7 @@ const S = {
   player: makePlayerState(),
   queue: [], parallel: 'auto', running: true,
   out: { open: false, display: null, info: null, fit: 'contain', black: false, test: false },
-  ndi: { on: false, name: 'NAlley', size: '1920x1080', fps: 25, fit: 'contain', conns: 0, fullName: '' },
+  ndi: { on: false, name: 'VLP', size: '1920x1080', fps: 25, fit: 'contain', conns: 0, fullName: '' },
   big: false,
   closed: store.get('closedSecs', {}),
 };
@@ -249,7 +249,15 @@ function renderList() {
   st.items.forEach((it, i) => body.append(itemEl(it, i)));
   renderPlTabs();
   renderFoot();
-  $('stageEmpty').hidden = !!st.items.length;
+  updEmpty();
+}
+// заставка VLP: видна, когда в просмотре ничего нет; подсказка «перетащите» — только при пустом списке
+function updEmpty() {
+  const st = cur();
+  $('stageEmpty').hidden = !!V.item;
+  const has = !!(st && st.items && st.items.length);
+  $('stageEmpty').querySelector('.splash-hint').hidden = has;
+  if (!V.item) $('vTitle').textContent = has ? '' : 'Перетащите файлы в окно';
 }
 function itemEl(it, i) {
   const st = cur();
@@ -340,7 +348,7 @@ function selectItem(id, force, autoplay) {
   document.querySelectorAll('#listBody .item').forEach((el, i) => el.classList.toggle('sel', st.items[i] && st.items[i].id === id));
   if (!it) return;
   if (S.mode === 'slides') V.showImage(it);
-  else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик */ if (!S.player.live) V.showVideo(it, { autoplay: false }); }
+  else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик; пока ничего не играет, в просмотре заставка VLP */ if (!S.player.live && V.item) V.clear(); }
   else if (it.info && !it.error) V.showVideo(it, { autoplay: !!autoplay });
   if (S.mode === 'convert') renderSettings();
 }
@@ -791,7 +799,7 @@ function mergeDims() {
 // ───────────────────────── просмотр (колонка 3) ─────────────────────────
 const img = $('img');
 // Видео играет либо встроенный декодер окна (H.264, VP9, AV1 — аппаратно, быстрее всего),
-// либо движок NAlley на ffmpeg (любые кодеки и контейнеры: HAP, DXV, ProRes, HEVC, MPEG-2, DNxHD…), прямо с диска.
+// либо движок VLP на ffmpeg (любые кодеки и контейнеры: HAP, DXV, ProRes, HEVC, MPEG-2, DNxHD…), прямо с диска.
 const vEl = $('vid');
 const ffCanvas = h('canvas', { id: 'ffc', class: 'ffc', hidden: true });
 vEl.after(ffCanvas);
@@ -817,7 +825,7 @@ const vid = {
   get reverse() { return this._rev; },
   set reverse(b) {
     this._rev = !!b;
-    // назад встроенный декодер не умеет — переходим на движок NAlley с того же кадра
+    // назад встроенный декодер не умеет — переходим на движок VLP с того же кадра
     if (b && this.backend === 'native' && this.info && this.info.path) { const t = vEl.currentTime, was = !vEl.paused; this.useFF(this.info, t, was); }
     FP.reverse = this._rev; out('reverse', { on: this._rev });
   },
@@ -858,14 +866,14 @@ const V = {
   get duration() { return (this.item && this.item.info && this.item.info.duration) || vid.duration || 0; },
   get fps() { return (this.item && this.item.info && this.item.info.fps) || 25; },
   clear() {
-    this.item = null; this.kind = null; vid.close(); img.hidden = true; img.removeAttribute('src');
-    vid.hidden = false; $('vTitle').textContent = 'Перетащите файлы в окно'; $('vZoom').textContent = ''; $('vNote').textContent = '';
+    this.item = null; this.kind = null; vid.close(); img.hidden = true; img.removeAttribute('src'); updEmpty();
+    vid.hidden = false; $('vZoom').textContent = ''; $('vNote').textContent = '';
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
     this.drawTimeline(); out('clear'); setTimeout(cropLayout, 0);
   },
   async showVideo(it, { autoplay = false, start = null } = {}) {
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
-    this.item = it; this.kind = 'video'; this.A = this.B = null;
+    this.item = it; this.kind = 'video'; this.A = this.B = null; updEmpty();
     img.hidden = true; vid.hidden = false;
     $('vTitle').textContent = baseName(it.path);
     $('vNote').textContent = '';
@@ -885,7 +893,7 @@ const V = {
       alpha: !!info.alpha, autoplay: autoplay == null ? !vid.paused : autoplay, t: vid.currentTime || 0, rate: vid.playbackRate, reverse: vid.reverse };
   },
   showImage(it) {
-    this.item = it; this.kind = 'image'; setTimeout(cropLayout, 0);
+    this.item = it; this.kind = 'image'; updEmpty(); setTimeout(cropLayout, 0);
     vid.pause(); vid.hidden = true; img.hidden = true; FP.clear();
     $('vTitle').textContent = baseName(it.path); $('vNote').textContent = '';
     this.refreshImage();
@@ -909,7 +917,7 @@ const V = {
   },
   playUrl(url, title) {
     const fb = document.querySelector('.frame-box'); if (fb) fb.remove();
-    this.item = { id: 'preview', path: '', info: { url, duration: 0, fps: 25 }, trim: null };
+    this.item = { id: 'preview', path: '', info: { url, duration: 0, fps: 25 }, trim: null }; updEmpty();
     this.kind = 'video'; img.hidden = true; vid.setAlphaBg(false);
     $('vTitle').textContent = title; $('vNote').textContent = 'предпросмотр';
     this._autoplay = true; this._start = 0;
@@ -986,7 +994,7 @@ vid.addEventListener('loadedmetadata', () => {
   if (V._start) vid.currentTime = V._start;
   if (V._autoplay) vid.play().catch(() => {});
   V.drawTimeline();
-  // встроенный декодер открыл файл, но картинки нет — молча переходим на движок NAlley
+  // встроенный декодер открыл файл, но картинки нет — молча переходим на движок VLP
   if (vid.backend === 'native' && !vEl.videoWidth && vid.info && vid.info.path && vid.info.width && FP.opt.server) vid.useFF(vid.info, V._start || 0, V._autoplay);
 });
 vEl.addEventListener('error', () => { if (vid.backend === 'native' && vid.info && vid.info.path && FP.opt.server) vid.useFF(vid.info, V._start || 0, V._autoplay); });
@@ -1250,7 +1258,7 @@ function ndiBlock() {
       h('button', { class: 'btn sm ' + (n.on ? 'danger' : ''), onclick: () => (n.on ? stopNdi() : startNdi()) }, n.on ? '■ Выключить NDI' : '▶ Включить NDI'),
       h('span', { class: n.on ? 'ok' : 'dim' }, n.on ? `${n.fullName || n.name} · приёмников: ${n.conns}` : 'выключен')),
     h('div', { class: 'row2', style: { marginTop: '8px' } },
-      field('Имя источника', h('input', { type: 'text', value: n.name, onchange: (e) => { n.name = e.target.value.trim() || 'NAlley'; saveNdi(); restart(); } })),
+      field('Имя источника', h('input', { type: 'text', value: n.name, onchange: (e) => { n.name = e.target.value.trim() || 'VLP'; saveNdi(); restart(); } })),
       field('Разрешение', sel(!n.custom && NDI_SIZES.includes(n.size) ? n.size : 'custom', NDI_SIZES.map((x) => ({ v: x, t: x.replace('x', '×') })).concat([{ v: 'custom', t: 'Своё…' }]), (v) => {
         if (v === 'custom') n.custom = true; // свои числа начинаются с текущего размера
         else { n.size = v; n.custom = false; }
@@ -1345,8 +1353,8 @@ function switchPlaylist(id) {
   const p = S.player; if (p.cur === id) return;
   p.cur = id;
   const L = curList();
-  // ничего не играет — показываем выбранный ролик новой вкладки
-  if (!p.live) { const it = L.items.find((x) => x.id === L.sel) || L.items[0]; if (it && it.info && !it.error) { L.sel = it.id; V.showVideo(it, { autoplay: false }); } else V.clear(); }
+  // ничего не играет — в просмотре заставка, выбран первый ролик новой вкладки
+  if (!p.live) { const it = L.items.find((x) => x.id === L.sel) || L.items[0]; if (it) L.sel = it.id; if (V.item) V.clear(); }
   renderList();
 }
 function renamePlaylist(id) {
@@ -1458,6 +1466,7 @@ function stopPlay() {
   if (S.mode === 'player') {
     S.player.live = null; S.player.liveIdx = -1;
     out('black', { on: true, auto: true });
+    V.clear(); // в просмотре снова заставка VLP
     renderList(); renderFoot();
   }
 }
@@ -1584,7 +1593,7 @@ api.onJobDone((d) => {
   pump(); renderQueue();
   if (!S.queue.some((x) => x.status === 'run' || x.status === 'wait')) {
     const ok = S.queue.filter((x) => x.status === 'done' && x.finished > Date.now() - 864e5).length;
-    if (d.ok) { toast(`Готово ✓ ${j.title}`, 'ok'); try { new Notification('NAlley', { body: 'Очередь завершена' }); } catch { /* */ } }
+    if (d.ok) { toast(`Готово ✓ ${j.title}`, 'ok'); try { new Notification('VLP', { body: 'Очередь завершена' }); } catch { /* */ } }
     void ok;
   }
 });
@@ -1658,6 +1667,7 @@ function setMode(m) {
   const st = cur();
   if (st.sel) {
     if (m === 'player' && liveItem()) V.showVideo(liveItem(), { autoplay: false, start: vid.currentTime });
+    else if (m === 'player') V.clear();
     else selectItem(st.sel, true);
   } else V.clear();
   renderFoot();
@@ -1719,7 +1729,7 @@ function verUi() {
   const b = $('verBtn');
   $('verNo').textContent = vNum(APP_VER).join('.');
   b.classList.toggle('has-upd', !!updInfo);
-  b.title = updInfo ? `Доступна версия ${updInfo.ver} — нажмите, чтобы обновить${updInfo.notes ? '\n' + updInfo.notes : ''}` : `NAlley ${vNum(APP_VER).join('.')} — нажмите, чтобы проверить обновления`;
+  b.title = updInfo ? `Доступна версия ${updInfo.ver} — нажмите, чтобы обновить${updInfo.notes ? '\n' + updInfo.notes : ''}` : `VLP ${vNum(APP_VER).join('.')} — нажмите, чтобы проверить обновления`;
 }
 async function fetchUpd() {
   let j;
@@ -1757,8 +1767,8 @@ function askUpdate() {
   const u = updInfo; if (!u) return;
   const busy = S.queue.filter((j) => j.status === 'run' || j.status === 'wait').length;
   const how = u.kind === 'web' ? 'Откроется страница выпуска на GitHub.'
-    : /\.dmg$/i.test(u.name) ? 'Новая версия скачается и откроется — перетащите NAlley в «Программы».'
-      : 'NAlley скачает новую версию, установит её и перезапустится.';
+    : /\.dmg$/i.test(u.name) ? 'Новая версия скачается и откроется — перетащите VLP в «Программы».'
+      : 'VLP скачает новую версию, установит её и перезапустится.';
   modal((box, close) => {
     box.append(h('h2', {}, `Доступна версия ${u.ver}`),
       h('p', {}, `У вас ${vNum(APP_VER).join('.')}.`),
@@ -1795,7 +1805,7 @@ async function runUpdate() {
     else if (res === 'mac-manual' || res === 'portable-manual') {
       updBusy = false; b.disabled = false; verUi();
       toast(res === 'mac-manual' ? 'Новая версия открыта в Finder — перетащите её в «Программы» с заменой.' : 'Нет прав на папку программы — новая версия открыта в Проводнике, скопируйте её на место старой.', '', 12000);
-    } else say('Устанавливаю, NAlley перезапустится…');
+    } else say('Устанавливаю, VLP перезапустится…');
   } catch (e) { off(); updBusy = false; b.disabled = false; verUi(); toast('Обновление не удалось: ' + (e && e.message || e), 'err', 10000); }
 }
 $('verBtn').onclick = () => (updInfo ? askUpdate() : checkUpdate());
@@ -1815,7 +1825,7 @@ $('gearBtn').onclick = () => modal((box, close) => {
     h('h2', { style: { marginTop: '14px' } }, 'Горячие клавиши'),
     h('pre', {}, 'C — обрезка кадра мышкой (вкл/выкл)\nПробел — пуск/пауза     ← → — кадр     Shift+← → — секунда\nI / O — начало / конец ролика\nA / B — метки куска     X — вырезать кусок A–B\nF или двойной клик — большой просмотр     Esc — обратно\nF11 — окно во весь экран     Delete — убрать файл из списка\nПлеер: Enter — пуск выбранного, N / P — следующий / предыдущий'),
     h('div', { style: { margin: '6px 0' } }, 'NDI: ', h('b', {}, CAPS.ndi ? 'доступен' : 'недоступен')),
-    h('div', { class: 'dim', style: { marginTop: '8px' } }, `NAlley ${window.__ver || ''}`),
+    h('div', { class: 'dim', style: { marginTop: '8px' } }, `VLP ${window.__ver || ''}`),
     h('div', { class: 'dim', style: { fontSize: '11px', marginTop: '4px' } }, 'NDI® is a registered trademark of Vizrt NDI AB — ndi.video'));
 });
 
@@ -1824,8 +1834,8 @@ $('gearBtn').onclick = () => modal((box, close) => {
 const K = (...keys) => keys.map((k) => `<kbd>${k}</kbd>`).join('+');
 const HELP = [
   ['about', 'О программе', `
-<h3>NAlley — конвертер и плеер для видеопультов</h3>
-<p>NAlley готовит видео для медиасерверов и LED-экранов и сразу его показывает. По духу похож на Resolume Alley: перетащили файл — он играет; выбрали кодек — получили ролик, который Resolume, Arena, Avenue и другие системы проигрывают на видеокарте без рывков.</p>
+<h3>VLP — конвертер и плеер для видеопультов</h3>
+<p>VLP готовит видео для медиасерверов и LED-экранов и сразу его показывает. По духу похож на Resolume Alley: перетащили файл — он играет; выбрали кодек — получили ролик, который Resolume, Arena, Avenue и другие системы проигрывают на видеокарте без рывков.</p>
 <h4>Что умеет</h4>
 <ul>
 <li><b>Конвертация</b> в DXV 3 (все четыре варианта), HAP (все четыре), Apple ProRes (все варианты, с альфой), H.264, H.265, VP9, QuickTime Animation, PNG-последовательность и GIF.</li>
@@ -1889,7 +1899,7 @@ const HELP = [
 <tr><td><b>GIF</b></td><td>256 цветов</td><td>Короткие анимации для мессенджеров и сайтов.</td></tr>
 </table>
 <p>Варианты «с альфой» сохраняют прозрачность. В списке показываются только те варианты, которые умеет ваша сборка (например, AV1 доступен не на всех Mac).</p>
-<div class="tip">Файлы DXV из NAlley пока крупнее, чем из Alley: текстуры упакованы проще. Resolume такие файлы поддерживает.</div>`],
+<div class="tip">Файлы DXV из VLP пока крупнее, чем из Alley: текстуры упакованы проще. Resolume такие файлы поддерживает.</div>`],
   ['slides', 'Из картинок', `
 <h3>Ролик из картинок</h3>
 <ol>
@@ -1908,7 +1918,7 @@ const HELP = [
 <li>Выберите общий размер кадра и способ вписывания разных роликов.</li>
 <li>Выберите кодек и нажмите <b>«Склеить в один»</b>. Получится один файл.</li>
 </ol>
-<p>Ролики могут быть разных размеров, частот и кодеков — NAlley приведёт их к одному виду.</p>`],
+<p>Ролики могут быть разных размеров, частот и кодеков — VLP приведёт их к одному виду.</p>`],
   ['queue', 'Очередь', `
 <h3>Очередь</h3>
 <ul>
@@ -1997,7 +2007,7 @@ function openHelp(page) {
     };
     for (const [id, title] of HELP) nav.append(h('button', { 'data-id': id, onclick: () => show(id) }, title));
     box.append(
-      h('div', { class: 'help-head' }, h('h2', {}, `Инструкция · NAlley ${vNum(APP_VER).join('.')}`), h('button', { class: 'btn ghost sm', onclick: close }, 'Закрыть')),
+      h('div', { class: 'help-head' }, h('h2', {}, `Инструкция · VLP ${vNum(APP_VER).join('.')}`), h('button', { class: 'btn ghost sm', onclick: close }, 'Закрыть')),
       h('div', { class: 'help-body' }, nav, pageEl));
     show(page || store.get('helpPage', 'about'));
   });
@@ -2019,11 +2029,10 @@ const SELFTEST = {
     if (!base || !base.info) throw new Error('файл не добавился в список');
     S.convert.items = specs.map(([n, st], i) => Object.assign(clone(base), { id: 'st' + i, outName: 'out ' + n, checked: true,
       settings: fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), st, { size: Object.assign(clone(CAT.DEFAULT_SETTINGS.size), st.size || {}), crop: Object.assign({ l: 0, t: 0, r: 0, b: 0 }, st.crop || {}) })) }));
-    const before = S.player.items.length;
     enqueueConvert();
     for (let i = 0; i < 1600 && S.queue.some((j) => j.status === 'wait' || j.status === 'run'); i++) await new Promise((r) => setTimeout(r, 250));
     await new Promise((r) => setTimeout(r, 2000));
-    return { jobs: S.queue.map((j) => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.player.items.length - before };
+    return { jobs: S.queue.map((j) => ({ t: j.title, st: j.status, out: j.output, err: j.error || '' })), player: S.queue.filter((j) => j.output && S.player.lists.some((L) => L.items.some((x) => x.path === j.output))).length };
   },
   async upd() { const keep = APP_VER; APP_VER = '0.0.1'; try { const u = await fetchUpd(); return u ? { ver: u.ver, name: u.name, kind: u.kind, sha: !!u.sha256 } : { err: 'выпуск не найден' }; } finally { APP_VER = keep; } },
   // выход: открыть так же, как из меню (без вопроса про свой экран)
@@ -2071,7 +2080,7 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   CAT = r.catalog; CAPS = r.caps; USER_PRESETS = r.presets || []; PLATFORM = r.platform; window.__ver = r.version;
   document.body.classList.add(PLATFORM);
   const pl = store.get('player', null); if (pl) { for (const k of ['loop', 'auto', 'gap']) if (pl[k] != null) S.player[k] = pl[k]; }
-  Object.assign(S.ndi, store.get('ndi', {})); { const so = store.get('out', {}) || {}; S.out.fit = so.fit || 'contain'; S.out.rect = so.rect || null; }
+  Object.assign(S.ndi, store.get('ndi', {})); if (S.ndi.name === 'NAlley') S.ndi.name = 'VLP'; /* программа переименована */ { const so = store.get('out', {}) || {}; S.out.fit = so.fit || 'contain'; S.out.rect = so.rect || null; }
   S.parallel = store.get('parallel', 'auto');
   const ps = $('parallelSel');
   ps.append(h('option', { value: 'auto' }, `Авто (${clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4)})`), ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: String(n) }, n === 1 ? '1 — по очереди' : String(n))));

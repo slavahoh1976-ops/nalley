@@ -1,4 +1,4 @@
-name: Сборка NAlley
+name: Сборка VLP
 
 on:
   push:
@@ -38,7 +38,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             7z x light.zip -ovendor/ffmpeg/win -y | Out-Null
             $e = vendor/ffmpeg/win/ffmpeg.exe -hide_banner -encoders
-            if (($e -match ' hap ') -and ($e -match ' libx264 ') -and ($e -match ' dxv ')) { $light = $true; "::notice::ffmpeg: лёгкая сборка NAlley" }
+            if (($e -match ' hap ') -and ($e -match ' libx264 ') -and ($e -match ' dxv ')) { $light = $true; "::notice::ffmpeg: лёгкая сборка VLP" }
             else { Remove-Item vendor/ffmpeg/win/* -Force }
           }
           if (-not $light) {
@@ -84,7 +84,7 @@ jobs:
           F=$(ls -la dist/*.exe dist/*.zip dist/*.dmg 2>/dev/null | awk '{printf "%s %.1fMB; ", $NF, $5/1048576}'); echo "::notice::файлы: $F"
       - uses: actions/upload-artifact@v4
         with:
-          name: NAlley-Windows
+          name: VLP-Windows
           path: |
             dist/*.exe
             dist/*.zip
@@ -124,9 +124,9 @@ jobs:
       - run: npx electron-builder --mac dmg zip --arm64 --publish never
       - name: Самопроверка программы (Mac Apple Silicon)
         run: |
-          APP=$(ls -d dist/mac*/NAlley.app | head -1); echo "$APP"
+          APP=$(ls -d dist/mac*/*.app | head -1); echo "$APP"
           export NALLEY_SELFTEST="$RUNNER_TEMP/selftest"
-          "$APP/Contents/MacOS/NAlley" & PID=$!
+          "$APP/Contents/MacOS/$(basename "$APP" .app)" & PID=$!
           for i in $(seq 1 540); do kill -0 $PID 2>/dev/null || break; sleep 1; done
           kill $PID 2>/dev/null || true
           echo "Минимальная macOS: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
@@ -141,7 +141,7 @@ jobs:
           F=$(ls -la dist/*.exe dist/*.zip dist/*.dmg 2>/dev/null | awk '{printf "%s %.1fMB; ", $NF, $5/1048576}'); echo "::notice::файлы: $F"
       - uses: actions/upload-artifact@v4
         with:
-          name: NAlley-Mac-AppleSilicon
+          name: VLP-Mac-AppleSilicon
           path: |
             dist/*.dmg
             dist/*.zip
@@ -173,7 +173,7 @@ jobs:
             [ -z "$URL" ] && URL="https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip"
             echo "ffmpeg ← $URL"
             curl -fL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 600 -o ffmpeg.zip "$URL"
-            gh release view ffmpeg-mac-intel >/dev/null 2>&1 || gh release create ffmpeg-mac-intel --prerelease --latest=false --title "ffmpeg для сборки Mac Intel (служебный)" --notes "Копия ffmpeg с evermeet.cx для сборки NAlley. Не для скачивания пользователями." || true
+            gh release view ffmpeg-mac-intel >/dev/null 2>&1 || gh release create ffmpeg-mac-intel --prerelease --latest=false --title "ffmpeg для сборки Mac Intel (служебный)" --notes "Копия ffmpeg с evermeet.cx для сборки VLP. Не для скачивания пользователями." || true
             gh release upload ffmpeg-mac-intel ffmpeg.zip --clobber || true
           fi
           unzip -o ffmpeg.zip -d vendor/ffmpeg/mac
@@ -202,12 +202,12 @@ jobs:
           npx electron-builder --mac dmg zip --x64 --publish never
           -c.electronVersion=26.6.10
           -c.mac.minimumSystemVersion=10.14
-          -c.mac.artifactName='NAlley-${version}-Mac-Mojave-Intel.${ext}'
+          -c.mac.artifactName='VLP-${version}-Mac-Mojave-Intel.${ext}'
       - name: Самопроверка программы (Mac Intel (Mojave))
         run: |
-          APP=$(ls -d dist/mac*/NAlley.app | head -1); echo "$APP"
+          APP=$(ls -d dist/mac*/*.app | head -1); echo "$APP"
           export NALLEY_SELFTEST="$RUNNER_TEMP/selftest"
-          "$APP/Contents/MacOS/NAlley" & PID=$!
+          "$APP/Contents/MacOS/$(basename "$APP" .app)" & PID=$!
           for i in $(seq 1 540); do kill -0 $PID 2>/dev/null || break; sleep 1; done
           kill $PID 2>/dev/null || true
           echo "Минимальная macOS: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
@@ -222,7 +222,7 @@ jobs:
           F=$(ls -la dist/*.exe dist/*.zip dist/*.dmg 2>/dev/null | awk '{printf "%s %.1fMB; ", $NF, $5/1048576}'); echo "::notice::файлы: $F"
       - uses: actions/upload-artifact@v4
         with:
-          name: NAlley-Mac-Mojave-Intel
+          name: VLP-Mac-Mojave-Intel
           path: |
             dist/*.dmg
             dist/*.zip
@@ -250,12 +250,12 @@ jobs:
       - name: Общий архив (все версии + исходники)
         run: |
           VER=$(node -p "require('./package.json').version")
-          P="pack/NAlley-$VER"
+          P="pack/VLP-$VER"
           mkdir -p "$P/Windows" "$P/Mac"
           cp out/*-Windows-* "$P/Windows/"
           cp out/*.dmg "$P/Mac/"
-          git archive --format=zip -o "$P/NAlley-sources-$VER.zip" HEAD
-          (cd pack && zip -r -q -0 "../out/NAlley-$VER-all.zip" "NAlley-$VER")
+          git archive --format=zip -o "$P/VLP-sources-$VER.zip" HEAD
+          (cd pack && zip -r -q -0 "../out/VLP-$VER-all.zip" "VLP-$VER")
           ls -la out
       - uses: softprops/action-gh-release@v2
         with:
@@ -264,14 +264,14 @@ jobs:
           make_latest: ${{ steps.ver.outputs.latest }}
           overwrite_files: true
           files: out/*
-          name: NAlley ${{ steps.ver.outputs.tag }}
+          name: VLP ${{ steps.ver.outputs.tag }}
           body: |
             | Компьютер | Файл |
             |---|---|
-            | Windows — с установкой | `NAlley-…-Windows-Setup.exe` |
-            | Windows — без установки | `NAlley-…-Windows-Portable.zip` → распаковать и запустить `NAlley.exe` |
-            | Mac M1 / M2 / M3 / M4 | `NAlley-…-Mac-AppleSilicon.dmg` |
-            | Mac Intel, macOS 10.14 Mojave и новее | `NAlley-…-Mac-Mojave-Intel.dmg` |
+            | Windows — с установкой | `VLP-…-Windows-Setup.exe` |
+            | Windows — без установки | `VLP-…-Windows-Portable.zip` → распаковать и запустить `NAlley.exe` (файл программы VLP, имя оставлено для автообновления) |
+            | Mac M1 / M2 / M3 / M4 | `VLP-…-Mac-AppleSilicon.dmg` |
+            | Mac Intel, macOS 10.14 Mojave и новее | `VLP-…-Mac-Mojave-Intel.dmg` |
 
             Страница скачивания: https://slavahoh1976-ops.github.io/nalley/download/
-            На Mac при первом запуске: правый клик по NAlley → «Открыть» → «Открыть». Программа сама проверяет обновления.
+            На Mac при первом запуске: правый клик по VLP → «Открыть» → «Открыть». Программа сама проверяет обновления.

@@ -1,4 +1,4 @@
-// NAlley — фоновый поток для записи DXV High Quality: принимает от ffmpeg кадры RGBA по TCP
+// VLP — фоновый поток для записи DXV High Quality: принимает от ffmpeg кадры RGBA по TCP
 // (только 127.0.0.1), кодирует их (dxvhq.js) и складывает пакеты в промежуточный файл.
 'use strict';
 const { parentPort, workerData } = require('worker_threads');
