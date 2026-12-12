@@ -1040,7 +1040,8 @@ const V = {
     if (pk === undefined) {
       waveData.set(it.path, null); // считается
       // считаем, когда ролик стоит на паузе 1,5 с подряд; если играет — через 10 с (не отнимаем процессор у воспроизведения на слабых машинах)
-      new Promise((ok) => { const t0 = performance.now(); let still = 0; const w = () => { still = vid.paused ? still + 250 : 0; if (still >= 1500 || performance.now() - t0 > 10000) ok(); else setTimeout(w, 250); }; setTimeout(w, 250); }).then(() => (api.wave ? api.wave(it.path, this.duration) : null)).then((p) => { waveData.set(it.path, p || false); if (this.item === it) this.drawTimeline(); }).catch(() => waveData.set(it.path, false));
+      // ролик сменили, пока ждали, — подсчёт отменяется (посчитаем, когда его откроют снова)
+      new Promise((ok, no) => { const t0 = performance.now(); let still = 0; const w = () => { if (this.item !== it) return no(new Error('сменён')); still = vid.paused ? still + 250 : 0; if (still >= 1500 || performance.now() - t0 > 10000) ok(); else setTimeout(w, 250); }; setTimeout(w, 250); }).then(() => (api.wave ? api.wave(it.path, this.duration) : null)).then((p) => { waveData.set(it.path, p || false); if (this.item === it) this.drawTimeline(); }).catch(() => { if (waveData.get(it.path) === null) waveData.delete(it.path); });
       return;
     }
     if (!pk) return;
