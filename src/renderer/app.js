@@ -1171,7 +1171,7 @@ $('bFull').onclick = () => { const st = $('stage'); if (document.fullscreenEleme
 document.addEventListener('fullscreenchange', () => { $('bFull').classList.toggle('on', !!document.fullscreenElement); setTimeout(() => { FP._redraw(); cropLayout(); }, 100); });
 $('vol').oninput = (e) => { vid.volume = Number(e.target.value); vid.muted = false; setIcon('bMute', vid.volume > 0 ? 'vol' : 'mute'); store.set('vol', vid.volume); };
 // повтор в просмотре (конвертация, из картинок, склейка) — запоминается
-S.prevLoop = !!store.get('prevLoop', false);
+S.prevLoop = !!store.get('prevLoop', true); // по умолчанию включён
 $('bLoop').classList.toggle('on', S.prevLoop);
 $('bLoop').onclick = () => { S.prevLoop = !S.prevLoop; store.set('prevLoop', S.prevLoop); $('bLoop').classList.toggle('on', S.prevLoop); };
 $('bMute').onclick = (e) => { e.preventDefault(); vid.muted = !vid.muted; setIcon('bMute', vid.muted || vid.volume === 0 ? 'mute' : 'vol'); };
