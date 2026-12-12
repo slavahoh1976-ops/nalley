@@ -36,7 +36,7 @@
 
 **Страница скачивания: https://slavahoh1976-ops.github.io/nalley/download/**
 
-Веб-версия (Chrome / Edge): https://slavahoh1976-ops.github.io/nalley/ — интерфейс целиком, конвертация в браузере имитируется.
+VLP — настольная программа для Windows и Mac.
 
 На странице **Releases** лежат файлы для всех систем:
 
