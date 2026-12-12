@@ -819,6 +819,7 @@ const ffCanvas = h('canvas', { id: 'ffc', class: 'ffc', hidden: true });
 vEl.after(ffCanvas);
 const FP = new FFPlayer(ffCanvas, { server: null, audio: 'play' });
 
+const waveData = new Map(); // форма звука: путь → пики (null — считается, false — нет)
 // ── индикатор уровня звука L / R (как в Alley): звук плеера идёт ещё и в «ответвление», с которого читаем уровень
 const VU = (() => {
   let ctx = null, split = null, an = [], native = false;
@@ -1023,10 +1024,40 @@ const V = {
         ab.hidden = false; ab.style.left = p(s); ab.style.width = `max(2px, ${p(e - s)})`;
       } else ab.hidden = true;
     } else { $('tlAB').hidden = true; if (D) track.append(h('div', { class: 'keep', style: { left: 0, right: 0 } })); }
+    this.drawWave(track);
     $('tcDur').textContent = '/ ' + fmtTime(D);
     $('bA').classList.toggle('set', this.A != null); $('bB').classList.toggle('set', this.B != null);
     this.drawCuts(editable);
     this.drawHead();
+  },
+  // форма звука прямо в таймлайне (как в Alley); у роликов без звука таймлайн остаётся тонким
+  drawWave(track) {
+    const it = this.item, tl = $('timeline');
+    const on = this.kind === 'video' && it && it.id !== 'preview' && it.path && it.info && it.info.hasAudio && !it.info.isImage && this.duration > 0;
+    tl.classList.toggle('wave', !!on);
+    if (!on) return;
+    const pk = waveData.get(it.path);
+    if (pk === undefined) {
+      waveData.set(it.path, null); // считается
+      Promise.resolve(api.wave ? api.wave(it.path, this.duration) : null).then((p) => { waveData.set(it.path, p || false); if (this.item === it) this.drawTimeline(); }).catch(() => waveData.set(it.path, false));
+      return;
+    }
+    if (!pk) return;
+    const cv = h('canvas', { class: 'tl-wave' });
+    const first = track.querySelector('.off, .cut');
+    track.insertBefore(cv, first || null);
+    requestAnimationFrame(() => {
+      const dpr = window.devicePixelRatio || 1, W = Math.max(1, Math.round(track.clientWidth * dpr)), H = Math.max(1, Math.round(track.clientHeight * dpr));
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d'), n = pk.length, mid = H / 2;
+      g.fillStyle = 'rgba(225, 250, 255, .62)';
+      for (let x = 0; x < W; x++) {
+        const a = Math.floor(x / W * n), b = Math.max(a + 1, Math.floor((x + 1) / W * n));
+        let v = 0; for (let i = a; i < b && i < n; i++) if (pk[i] > v) v = pk[i];
+        const hh = Math.max(dpr * 0.5, Math.sqrt(v) * (H * 0.46)); // корень — тихие места тоже видно
+        g.fillRect(x, mid - hh, 1, hh * 2);
+      }
+    });
   },
   drawCuts(editable) {
     const box = $('cutsList');
@@ -2295,6 +2326,8 @@ const SELFTEST = {
     const wait = async () => { for (let i = 0; i < 100 && !(S.convert.items[0] && S.convert.items[0].info); i++) await new Promise((r) => setTimeout(r, 100)); };
     await addPaths([clip]); await wait(); await new Promise((r) => setTimeout(r, 1200));
     const r = { autoplay: !vid.paused, shownClip: V.item && V.item.path === clip };
+    try { const w = await api.wave(clip, 3); r.wave = w ? { n: w.length, max: Math.max(...w), quiet: w.filter((x) => x < 0.01).length } : null; } catch (e) { r.wave = { err: e.message }; }
+    r.waveShown = !!document.querySelector('#timeline.wave');
     S.convert.items = []; S.convert.sel = null; renderList();
     await addPaths([png]); await wait(); await new Promise((r) => setTimeout(r, 400));
     const it = S.convert.items[0];

@@ -182,6 +182,13 @@ body.dragging .splash-logo { opacity: .35; }
 .tl-handle.in { border-radius: 4px 0 0 4px; }
 .tl-handle.out { border-radius: 0 4px 4px 0; }
 .tl-handle::after { content: ''; position: absolute; left: 4px; top: 7px; width: 2px; height: 12px; background: rgba(0,0,0,.4); }
+/* таймлайн с формой звука — выше */
+.timeline.wave { height: 50px; }
+.timeline.wave .tl-track { top: 8px; height: 34px; border-radius: 4px; }
+.timeline.wave .tl-handle { top: 4px; height: 42px; }
+.timeline.wave .tl-handle::after { top: 13px; height: 16px; }
+.timeline.wave .tl-ab { top: 6px; height: 38px; }
+.tl-track .tl-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .tl-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; z-index: 3; pointer-events: none; }
 .tl-head::before { content: ''; position: absolute; left: -5px; top: -2px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #fff; }
 body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }

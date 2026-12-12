@@ -59,6 +59,7 @@ const run = (bin, args, opts = {}) => new Promise((resolve) => {
 });
 
 let FF = 'ffmpeg';
+const waveCache = new Map(); // форма звука: путь+время изменения → пики
 let caps = null;
 async function detectCaps() {
   FF = findBin('ffmpeg');
@@ -746,6 +747,30 @@ ipcMain.handle('dialog:folder', async (_, title) => {
     for (const p of paths) walk(p, 0);
     return out;
   });
+  // форма звука для таймлайна: пики громкости (0…1), N столбиков; считается один раз на файл
+  ipcMain.handle('media:wave', async (_, file, dur) => {
+    try {
+      const st = fs.statSync(file), key = file + '|' + st.mtimeMs;
+      if (waveCache.has(key)) return waveCache.get(key);
+      const N = 1600, rate = dur > 3600 ? 400 : dur > 600 ? 1000 : 4000;
+      const pk = await new Promise((resolve) => {
+        const ff = require('child_process').spawn(FF, ['-hide_banner', '-v', 'error', '-nostdin', '-i', file, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], { windowsHide: true });
+        const total = Math.max(1, Math.round((dur || 1) * rate)), per = Math.max(1, total / N), out = new Float32Array(N);
+        let n = 0, rest = null;
+        ff.stdout.on('data', (b) => {
+          if (rest) { b = Buffer.concat([rest, b]); rest = null; }
+          const cnt = b.length >> 1;
+          if (b.length & 1) rest = b.subarray(b.length - 1);
+          for (let i = 0; i < cnt; i++, n++) { const k = Math.min(N - 1, Math.floor(n / per)), v = Math.abs(b.readInt16LE(i * 2)) / 32768; if (v > out[k]) out[k] = v; }
+        });
+        const to = setTimeout(() => ff.kill('SIGKILL'), 120000);
+        ff.on('close', () => { clearTimeout(to); resolve(n ? Array.from(out, (v) => Math.round(v * 1000) / 1000) : null); });
+        ff.on('error', () => { clearTimeout(to); resolve(null); });
+      });
+      waveCache.set(key, pk); if (waveCache.size > 200) waveCache.delete(waveCache.keys().next().value);
+      return pk;
+    } catch { return null; }
+  });
   ipcMain.handle('media:probe', async (_, file) => {
     try { const info = await probe(file); info.thumb = await thumbnail(info); return info; }
     catch (e) { return { path: file, name: path.basename(file), error: e.message }; }
@@ -911,6 +936,7 @@ async function selftest(dir) {
       const png = path.join(T, 'альфа.png');
       await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red@0.0:s=320x180,format=rgba,geq=r=255:g=80:b=40:a=255*X/W', '-frames:v', '1', png]);
       const sr = await ui('still', clip, png);
+      add('форма звука для таймлайна', !!(sr.wave && sr.wave.n === 1600 && sr.wave.max > 0.1) && sr.waveShown, JSON.stringify(sr.wave) + (sr.waveShown ? ', таймлайн с волной' : ', волна не показана'));
       add('файл не запускается сам после добавления', !sr.autoplay && sr.shownClip, `играет: ${sr.autoplay ? 'да' : 'нет'}, показан: ${sr.shownClip ? 'да' : 'нет'}`);
       let pi = null; if (sr.job && sr.job.out && sr.job.st === 'done') { try { pi = await probe(sr.job.out); } catch { /* */ } }
       add('PNG в конвертации: неподвижный клип с альфой', sr.mode === 'convert' && sr.isImage && sr.alpha && !!pi && Math.abs(pi.duration - 2) < 0.2 && pi.alpha,
