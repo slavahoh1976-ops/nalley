@@ -92,7 +92,7 @@ function drawTest() {
   c.beginPath(); c.arc(W / 2, H / 2, Math.min(W, H) * 0.4, 0, Math.PI * 2); c.stroke();
   c.beginPath(); c.moveTo(0, 0); c.lineTo(W, H); c.moveTo(W, 0); c.lineTo(0, H); c.stroke();
   const fs1 = Math.max(12, Math.round(Math.min(H * 0.07, W * 0.045))), fs2 = Math.max(10, Math.round(fs1 * 0.42));
-  const lines2 = ex ? [`смещение ${Math.round(exact.x)}, ${Math.round(exact.y)} · выход ${OW} × ${OH}`] : [NDI ? 'NDI' : 'выход на экран'];
+  const lines2 = [T(ex ? `смещение ${Math.round(exact.x)}, ${Math.round(exact.y)} · выход ${OW} × ${OH}` : NDI ? 'NDI' : 'выход на экран')];
   c.font = `600 ${fs1}px sans-serif`;
   const bw = Math.min(W * 0.9, Math.max(c.measureText(`${W} × ${H}`).width, (c.font = `500 ${fs2}px sans-serif`, c.measureText(lines2[0]).width)) + fs1 * 1.2);
   const bh = fs1 * 1.25 + fs2 * 1.6;
@@ -154,6 +154,7 @@ window.api.onOutputCmd((m) => {
     }
     case 'fit': fit = m.fit; exact = m.rect || exact; applyFit(); break;
     case 'black': black.classList.toggle('on', !!m.on); break;
+    case 'lang': I18N.setLang(m.lang); if (test.style.display === 'block') drawTest(); break;
     case 'test': test.style.display = m.on ? 'block' : 'none'; if (m.on) { label.style.opacity = 0; drawTest(); } break;
     case 'clear': curKey = ''; v.removeAttribute('src'); v.load(); if (FP) FP.destroy(); frame.style.display = 'none'; break;
   }

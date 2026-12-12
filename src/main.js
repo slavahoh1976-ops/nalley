@@ -22,6 +22,8 @@ let outDisplayId = null;
 const jobs = new Map(); // id -> { proc, output, tmpDir, canceled }
 const TMP = path.join(os.tmpdir(), 'nalley');
 fs.mkdirSync(TMP, { recursive: true });
+// язык системных окон и меню (интерфейс сообщает его через cfg.lang)
+const L = (ru, en) => (cfg && cfg.lang === 'en' ? en : ru);
 const CFG_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 const PRESETS_FILE = () => path.join(app.getPath('userData'), 'presets.json');
 
@@ -386,7 +388,7 @@ function openOutput(displayId, opts = {}) {
   outWin = new BrowserWindow({
     x: b.x, y: b.y, width: b.width, height: b.height,
     frame: false, backgroundColor: '#000000', show: false, fullscreenable: true,
-    alwaysOnTop: !toSelf, skipTaskbar: !toSelf, autoHideMenuBar: true, title: 'Видеовыход',
+    alwaysOnTop: !toSelf, skipTaskbar: !toSelf, autoHideMenuBar: true, title: L('Видеовыход', 'Video Out'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   outDisplayId = d.id;
@@ -683,23 +685,23 @@ function setupIpc() {
   ipcMain.handle('upd:latest', () => latestRelease());
   ipcMain.handle('upd:run', (e, u) => runUpdate(e, u));
   ipcMain.handle('app:recheck', async () => { caps = null; return detectCaps(); });
-  ipcMain.handle('cfg:set', (_, patch) => { cfg = Object.assign(cfg, patch); writeJSON(CFG_FILE(), cfg); return cfg; });
+  ipcMain.handle('cfg:set', (_, patch) => { const ln = cfg.lang; cfg = Object.assign(cfg, patch); writeJSON(CFG_FILE(), cfg); if (cfg.lang !== ln) buildMenu(); return cfg; });
   ipcMain.handle('presets:save', (_, list) => { writeJSON(PRESETS_FILE(), list); return true; });
 
   const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'mxf', 'mpg', 'mpeg', 'ts', 'm2ts', 'wmv', 'flv', 'gif', 'dv', '3gp'];
   const IMG_EXT = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'bmp', 'webp', 'tga', 'exr', 'dpx', 'heic'];
   const AUD_EXT = ['mp3', 'wav', 'aif', 'aiff', 'm4a', 'aac', 'flac', 'ogg', 'opus'];
   ipcMain.handle('dialog:open', async (_, kind) => {
-    const filters = kind === 'images' ? [{ name: 'Картинки', extensions: IMG_EXT }]
-      : kind === 'audio' ? [{ name: 'Звук', extensions: AUD_EXT }]
-        : [{ name: 'Видео', extensions: VIDEO_EXT }, { name: 'Все файлы', extensions: ['*'] }];
+    const filters = kind === 'images' ? [{ name: L('Картинки', 'Images'), extensions: IMG_EXT }]
+      : kind === 'audio' ? [{ name: L('Звук', 'Audio'), extensions: AUD_EXT }]
+        : [{ name: L('Видео', 'Video'), extensions: VIDEO_EXT }, { name: L('Все файлы', 'All files'), extensions: ['*'] }];
     const r = await dialog.showOpenDialog(win, { properties: kind === 'audio' ? ['openFile'] : ['openFile', 'multiSelections'], filters });
     return r.canceled ? [] : r.filePaths;
   });
   // Плейлисты в файлах .m3u8 (их понимают VLC и другие плееры); настройки VLP — в строке-комментарии
 ipcMain.handle('pl:save', async (_e, pl) => {
   const safe = String(pl.name || 'Плейлист').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Плейлист';
-  const r = await dialog.showSaveDialog(win, { title: 'Сохранить плейлист', defaultPath: path.join(app.getPath('videos'), safe + '.m3u8'), filters: [{ name: 'Плейлист', extensions: ['m3u8', 'm3u'] }] });
+  const r = await dialog.showSaveDialog(win, { title: L('Сохранить плейлист', 'Save Playlist'), defaultPath: path.join(app.getPath('videos'), safe + '.m3u8'), filters: [{ name: L('Плейлист', 'Playlist'), extensions: ['m3u8', 'm3u'] }] });
   if (r.canceled || !r.filePath) return { ok: false };
   const lines = ['#EXTM3U', '#PLAYLIST:' + safe, '#VLP:' + JSON.stringify({ name: pl.name, loop: pl.loop, auto: pl.auto, gap: pl.gap })];
   for (const it of pl.items || []) { lines.push(`#EXTINF:${Math.round(it.duration || -1)},${path.basename(it.path)}`); lines.push(it.path); }
@@ -724,13 +726,13 @@ function readPlaylist(file) {
   return { ok: true, file, name: meta.name || path.basename(file).replace(/\.m3u8?$/i, ''), settings: meta, paths, missing: paths.filter((p) => !fs.existsSync(p)).length };
 }
 ipcMain.handle('pl:open', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Открыть плейлист', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Плейлист', extensions: ['m3u8', 'm3u'] }] });
+  const r = await dialog.showOpenDialog(win, { title: L('Открыть плейлист', 'Open Playlist'), properties: ['openFile', 'multiSelections'], filters: [{ name: L('Плейлист', 'Playlist'), extensions: ['m3u8', 'm3u'] }] });
   if (r.canceled || !r.filePaths.length) return [];
   return r.filePaths.map((f) => { try { return readPlaylist(f); } catch (e) { return { ok: false, file: f, error: e.message }; } });
 });
 ipcMain.handle('pl:read', (_e, file) => { try { return readPlaylist(String(file)); } catch (e) { return { ok: false, file, error: e.message }; } });
 ipcMain.handle('dialog:folder', async (_, title) => {
-    const r = await dialog.showOpenDialog(win, { title: title || 'Папка', properties: ['openDirectory', 'createDirectory'] });
+    const r = await dialog.showOpenDialog(win, { title: title || L('Папка', 'Folder'), properties: ['openDirectory', 'createDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   });
   ipcMain.handle('fs:expand', async (_, paths) => {
@@ -867,6 +869,11 @@ async function selftest(dir) {
     }
     add('интерфейс загрузился', stt && stt.cat && stt.tabs.length === 5, stt ? stt.tabs.join(', ') + (stt.errs.length ? ' | ошибки: ' + stt.errs.join(' | ') : '') : 'нет ответа; консоль: ' + consoleErrs.join(' | '));
     try { await ui('modes'); add('все вкладки открываются', true); } catch (e) { add('все вкладки открываются', false, e.message); }
+    // переключатель языка: ENG — вкладки и шапка по-английски, без русских букв; RU — всё вернулось
+    try {
+      const lg = await ui('lang');
+      add('язык: ENG и обратно RU', lg.en === 'Convert, From Images, Merge, Queue, Player' && !lg.cyr && lg.ru.startsWith('Конвертация'), `${lg.en} | осталось по-русски: ${lg.cyr || 0} | ${lg.ru}`);
+    } catch (e) { add('язык: ENG и обратно RU', false, e.message); }
     // 3. тестовый ролик
     const T = path.join(TMP, 'selftest'); fs.rmSync(T, { recursive: true, force: true }); fs.mkdirSync(T, { recursive: true });
     const clip = path.join(T, 'Тест клип.mp4');
@@ -1049,7 +1056,7 @@ function createWindow() {
   win.on('close', (e) => {
     const busy = !process.env.NALLEY_SELFTEST && [...jobs.values()].some((j) => j.proc && !j.canceled);
     if (busy) {
-      const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Остановить и выйти', 'Отмена'], defaultId: 1, cancelId: 1, message: 'Идёт конвертация. Остановить её и закрыть программу?' });
+      const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: [L('Остановить и выйти', 'Stop and Quit'), L('Отмена', 'Cancel')], defaultId: 1, cancelId: 1, message: L('Идёт конвертация. Остановить её и закрыть программу?', 'Conversion is in progress. Stop it and close the program?') });
       if (r === 1) { e.preventDefault(); return; }
     }
     for (const j of jobs.values()) { try { j.canceled = true; j.proc && j.proc.kill('SIGKILL'); } catch { /* */ } }
@@ -1061,15 +1068,18 @@ function createWindow() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => {
-  cfg = readJSON(CFG_FILE(), {});
+function buildMenu() {
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { role: 'appMenu' }, { role: 'editMenu' },
-      { label: 'Вид', submenu: [{ role: 'togglefullscreen', label: 'Во весь экран' }, { role: 'reload' }, { role: 'toggleDevTools' }] },
+      { label: L('Вид', 'View'), submenu: [{ role: 'togglefullscreen', label: L('Во весь экран', 'Full Screen') }, { role: 'reload' }, { role: 'toggleDevTools' }] },
       { role: 'windowMenu' },
     ]));
   } else Menu.setApplicationMenu(null);
+}
+app.whenReady().then(() => {
+  cfg = readJSON(CFG_FILE(), {});
+  buildMenu();
   setupIpc();
   if (!caps) detectCaps().catch(() => {});
   FFS_READY = createFrameServer(() => FF).then((sv) => { FFS = sv; }).catch(() => {});

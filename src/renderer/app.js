@@ -719,7 +719,7 @@ function outputSection(s, owner, onChange) {
   const ext = outExt(s);
   return sec('output', 'Сохранение',
     field('Output Folder', sel(o.folder || 'source', folderOpts, async (v) => {
-      if (v === '__pick') { const f = await api.chooseFolder('Куда сохранять'); if (f) o.folder = f; } else o.folder = v;
+      if (v === '__pick') { const f = await api.chooseFolder(T('Куда сохранять')); if (f) o.folder = f; } else o.folder = v;
       store.set('lastSettings', Object.assign(store.get('lastSettings', {}), { output: o }));
       onChange();
     })),
@@ -1270,7 +1270,7 @@ function ndiBlock() {
       return h('div', { class: 'row2' },
         field('Ширина, px', numIn(cw, (v) => setSz(v, cw), { min: 16, max: 7680, step: 2 })),
         field('Высота, px', numIn(chh, (v) => setSz(cw, v), { min: 16, max: 7680, step: 2 })));
-    })() : null,
+    })() :'', // пусто, а не null: append превратил бы null в надпись «null»
     h('div', { class: 'row2' },
       field('Кадров/с', sel(String(n.fps), [24, 25, 29.97, 30, 50, 59.94, 60].map((x) => ({ v: String(x), t: String(x) })), (v) => { n.fps = Number(v); saveNdi(); restart(); })),
       field('Вписывание', sel(n.fit, [{ v: 'contain', t: 'Вписать' }, { v: 'cover', t: 'Заполнить' }, { v: 'fill', t: 'Растянуть' }], (v) => { n.fit = v; saveNdi(); out('fit', { fit: v, target: 'ndi' }); }))),
@@ -1593,7 +1593,7 @@ api.onJobDone((d) => {
   pump(); renderQueue();
   if (!S.queue.some((x) => x.status === 'run' || x.status === 'wait')) {
     const ok = S.queue.filter((x) => x.status === 'done' && x.finished > Date.now() - 864e5).length;
-    if (d.ok) { toast(`Готово ✓ ${j.title}`, 'ok'); try { new Notification('VLP', { body: 'Очередь завершена' }); } catch { /* */ } }
+    if (d.ok) { toast(`Готово ✓ ${j.title}`, 'ok'); try { new Notification('VLP', { body: T('Очередь завершена') }); } catch { /* */ } }
     void ok;
   }
 });
@@ -1818,7 +1818,7 @@ $('gearBtn').onclick = () => modal((box, close) => {
     h('div', {}, CAPS.ok ? h('span', {}, 'ffmpeg ', h('b', {}, CAPS.version), h('div', { class: 'dim', style: { fontSize: '12px', wordBreak: 'break-all' } }, CAPS.ffmpeg)) : h('span', { class: 'no' }, CAPS.error)),
     h('div', { style: { margin: '6px 0' } }, 'Видеокарта для H.264/H.265: ', h('b', {}, Object.values(CAPS.hw).join(', ') || 'не найдена (кодирование процессором)')),
     h('div', { class: 'row', style: { display: 'flex', gap: '8px', margin: '10px 0' } },
-      h('button', { class: 'btn', onclick: async () => { const f = await api.chooseFolder('Папка, где лежит ffmpeg'); if (!f) return; await api.setCfg({ ffmpegDir: f }); CAPS = await api.recheck(); close(); toast(CAPS.ok ? 'ffmpeg подключён: ' + CAPS.version : CAPS.error, CAPS.ok ? 'ok' : 'err'); renderSettings(); } }, 'Указать свой ffmpeg…'),
+      h('button', { class: 'btn', onclick: async () => { const f = await api.chooseFolder(T('Папка, где лежит ffmpeg')); if (!f) return; await api.setCfg({ ffmpegDir: f }); CAPS = await api.recheck(); close(); toast(CAPS.ok ? 'ffmpeg подключён: ' + CAPS.version : CAPS.error, CAPS.ok ? 'ok' : 'err'); renderSettings(); } }, 'Указать свой ffmpeg…'),
       h('button', { class: 'btn ghost', onclick: () => { close(); checkUpdate(); } }, '⟳ Проверить обновления'),
       h('button', { class: 'btn ghost', onclick: async () => { await api.setCfg({ ffmpegDir: '' }); CAPS = await api.recheck(); close(); renderSettings(); toast('Используется встроенный ffmpeg'); } }, 'Встроенный ffmpeg')),
     h('h2', { style: { marginTop: '14px' } }, 'Кодеки в этой сборке'), h('table', { class: 'codecs-tbl' }, rows),
@@ -1845,10 +1845,11 @@ const HELP = [
 <li><b>Частота кадров и скорость</b> с настоящей перерисовкой кадров (дорисовка движения, смешивание).</li>
 <li><b>Ролик из картинок</b> (PNG, JPG…) — длительность каждой картинки и переходы.</li>
 <li><b>Склейка</b> нескольких роликов в один.</li>
-<li><b>Плеер</b> всех кодеков и контейнеров: сразу запускается, скорость, во весь экран, стоп.</li>
+<li><b>Плеер</b> всех кодеков и контейнеров: сразу запускается, скорость, во весь экран, стоп, несколько плейлистов.</li>
 <li><b>Видеовыход</b> на второй монитор, проектор или LED-процессор — с точным размером и положением.</li>
 <li><b>NDI</b> — вывод картинки и звука в сеть (Resolume, vMix, OBS).</li>
 <li><b>Автообновление</b> на Windows и Mac.</li>
+<li><b>Язык интерфейса</b> — овальная кнопка <b>RU / ENG</b> вверху.</li>
 </ul>
 <div class="tip">Готовый файл сразу сохраняется на диск рядом с исходником и сразу попадает в плеер — его можно тут же проверить или вывести на экран.</div>`],
   ['start', 'Быстрый старт', `
@@ -1931,6 +1932,7 @@ const HELP = [
   ['player', 'Плеер', `
 <h3>Плеер</h3>
 <p>Играет все кодеки и контейнеры, как VLC: DXV, HAP, ProRes, H.264/265, VP9, AV1, Animation, MXF, MKV и другие. Файл читается прямо с диска и запускается сразу, как только вы его положили.</p>
+<p><b>DXV и HAP</b> идут прямо на видеокарту, как в Alley: кадр не разворачивается процессором в пиксели, поэтому даже 4K играет легко. Ролики с прозрачностью показываются на шахматке.</p>
 <h4>Управление</h4>
 <ul>
 <li>${K('Пробел')} — пуск/пауза; ${K('←')} ${K('→')} — кадр; ${K('Shift')}+${K('←')} ${K('→')} — секунда.</li>
@@ -1944,6 +1946,9 @@ const HELP = [
 <li><b>Повтор</b>: без повтора, повтор ролика, повтор плейлиста.</li>
 <li><b>После ролика</b>: следующий или стоп; <b>пауза между</b> роликами в секундах.</li>
 <li>Играющий ролик отмечен «В ЭФИРЕ».</li>
+<li><b>Несколько плейлистов</b> — вкладками над списком: «+ Плейлист» добавляет, двойной клик — переименовать, × — закрыть. Можно смотреть один плейлист, пока играет другой.</li>
+<li><b>Сохранить… / Открыть…</b> — плейлист в файле .m3u8 (откроется и в VLC). Плейлисты сохраняются и между запусками программы.</li>
+<li>Пока ничего не играет, в просмотре — заставка VLP.</li>
 </ul>`],
   ['output', 'Видеовыход и NDI', `
 <h3>Видеовыход и NDI</h3>
@@ -1994,33 +1999,218 @@ const HELP = [
 </ul>
 <p>Все версии: страница скачивания — slavahoh1976-ops.github.io/nalley/download</p>`],
 ];
+const HELP_EN = [
+  ['about', 'About', `
+<h3>VLP — a converter and player for video control rooms</h3>
+<p>VLP prepares video for media servers and LED screens and plays it right away. It works in the spirit of Resolume Alley: drop a file and it plays; pick a codec and you get a clip that Resolume Arena, Avenue and other systems play on the GPU without stutter.</p>
+<h4>Features</h4>
+<ul>
+<li><b>Conversion</b> to DXV 3 (all four variants), HAP (all four), Apple ProRes (all variants, with alpha), H.264, H.265, VP9, QuickTime Animation, PNG sequence and GIF.</li>
+<li><b>Batch processing</b> — one file after another or several in parallel, as far as the computer allows.</li>
+<li><b>Trimming</b>: In, Out and cutting segments out of the middle.</li>
+<li><b>Frame</b>: new size, crop with the mouse, fit or stretch.</li>
+<li><b>Frame rate and speed</b> with real frame re-rendering (motion interpolation, frame blending).</li>
+<li><b>Video from images</b> (PNG, JPG…) — per-image duration and transitions.</li>
+<li><b>Merging</b> several clips into one.</li>
+<li><b>Player</b> for all codecs and containers: instant start, speed control, full screen, stop, multiple playlists.</li>
+<li><b>Video output</b> to a second monitor, projector or LED processor — with exact size and position.</li>
+<li><b>NDI</b> — picture and audio over the network (Resolume, vMix, OBS).</li>
+<li><b>Automatic updates</b> on Windows and Mac.</li>
+<li><b>Interface language</b> — the oval <b>RU / ENG</b> button at the top.</li>
+</ul>
+<div class="tip">A finished file is saved to disk next to the source and added to the Player immediately — you can check it or send it to the output right away.</div>`],
+  ['start', 'Quick Start', `
+<h3>Quick start in one minute</h3>
+<ol>
+<li>Drop a video into the window (or click “+ Add”). The clip starts playing in the preview right away.</li>
+<li>On the right, choose the <b>Codec</b> and <b>Format</b> — for example “DXV 3 → High Quality, With Alpha” or “HAP → Hap Q”.</li>
+<li>If needed, set the size, crop and frame rate.</li>
+<li>Click <b>“Add to Queue: N files”</b> (or “Convert this file”). Jobs go to the <b>Queue</b>.</li>
+<li>The finished file appears next to the source and in the <b>Player</b>. If the name matches the source, the resolution is appended, e.g. <i>logo_1920x1080.mov</i>.</li>
+</ol>
+<div class="tip">Not sure what to choose? For Resolume: <b>DXV 3</b> or <b>HAP</b>. For editing: <b>ProRes</b>. For phones, websites and TVs: <b>H.264</b>.</div>`],
+  ['convert', 'Convert', `
+<h3>Convert</h3>
+<h4>Trimming</h4>
+<ul>
+<li>${K('I')} / ${K('O')} — clip In and Out (or the buttons under the timeline).</li>
+<li>${K('A')} / ${K('B')} — segment marks, ${K('X')} — cut segment A–B out of the middle. You can cut several segments.</li>
+</ul>
+<h4>Frame size</h4>
+<ul>
+<li>Standard sizes (HD, 4K, vertical) or a custom width and height; you can set only one side.</li>
+<li>How the picture is placed: <b>fit</b> (letterbox), <b>fill</b> (crop the excess), <b>stretch</b>.</li>
+<li>The size is adjusted to the codec's requirements (e.g. HAP and DXV need multiples of 4); the result is shown immediately.</li>
+</ul>
+<h4>Crop with the mouse</h4>
+<p>The <b>“✂ Crop Frame”</b> button on the preview or ${K('C')}. Drag the box right on the frame or enter the left, right, top and bottom offsets. Keep the cropped area at its own size or stretch it to the source resolution — the output frame size is calculated instantly.</p>
+<h4>Frame rate</h4>
+<p>A new frame rate with a conversion method: drop/repeat frames, frame blending or <b>motion interpolation</b> — frames between the existing ones are drawn anew and motion becomes smooth.</p>
+<h4>Speed</h4>
+<p>Speed-up and slow-down, including with frame interpolation (especially useful for slow motion). Audio keeps its pitch, is stretched like tape, or is removed. Reverse playback is available.</p>
+<h4>Quality</h4>
+<p>For compressing codecs — a quality level from “maximum” to “small file”. With a suitable GPU, H.264/H.265 can be encoded on it — several times faster.</p>
+<h4>Presets</h4>
+<p>Built-in setting sets and your own presets: save the settings once and apply them to any files.</p>`],
+  ['codecs', 'Codecs & Formats', `
+<h3>Codecs and formats</h3>
+<table>
+<tr><th>Codec</th><th>Variants</th><th>Use</th></tr>
+<tr><td><b>DXV 3</b></td><td>Normal / High Quality, with or without alpha</td><td>Resolume Arena/Avenue: decoded on the GPU, many layers at once. High Quality gives cleaner color and gradients.</td></tr>
+<tr><td><b>HAP</b></td><td>Hap, Hap Alpha, Hap Q, Hap Q Alpha</td><td>Resolume, TouchDesigner, Millumin, MadMapper, vMix and other media servers. Hap Q has higher quality.</td></tr>
+<tr><td><b>Apple ProRes</b></td><td>422 Proxy, LT, 422, HQ, 4444, 4444 XQ (+ alpha)</td><td>Editing and color grading, master file delivery.</td></tr>
+<tr><td><b>H.264</b></td><td>High, Main, Baseline</td><td>The most compatible: phones, websites, TVs, social media.</td></tr>
+<tr><td><b>H.265 / HEVC</b></td><td>8 and 10 bit</td><td>Half the file size at the same quality; 10-bit for HDR and gradients.</td></tr>
+<tr><td><b>VP9 (WebM)</b></td><td>with / without alpha</td><td>Websites and browser graphics with transparency.</td></tr>
+<tr><td><b>QuickTime Animation</b></td><td>RGB / RGBA</td><td>Lossless, with alpha, for legacy systems.</td></tr>
+<tr><td><b>PNG sequence</b></td><td>RGB / RGBA</td><td>Lossless frames as images — for graphics and titles.</td></tr>
+<tr><td><b>GIF</b></td><td>256 colors</td><td>Short animations for messengers and websites.</td></tr>
+</table>
+<p>“With alpha” variants keep transparency. The list shows only the variants your build supports (e.g. AV1 is not available on every Mac).</p>
+<div class="tip">DXV files from VLP are currently larger than those from Alley: the textures are packed more simply. Resolume supports these files.</div>`],
+  ['slides', 'From Images', `
+<h3>Video from images</h3>
+<ol>
+<li>The <b>“From Images”</b> tab — drop PNG, JPG, TIFF and other images.</li>
+<li>Drag in the list to change the order.</li>
+<li>Set the duration of each image (one for all or individually).</li>
+<li>Transitions — turn on or off, choose the type and duration.</li>
+<li>Frame size, frame rate and codec — as in a normal conversion. You can add audio.</li>
+<li>Click <b>“Add to Queue”</b>.</li>
+</ol>
+<p>PNG transparency is kept if a codec with alpha is selected.</p>`],
+  ['merge', 'Merge', `
+<h3>Merging clips</h3>
+<ol>
+<li>The <b>“Merge”</b> tab — add clips and arrange them in order.</li>
+<li>Choose the common frame size and how clips of different sizes are fitted.</li>
+<li>Choose a codec and click <b>“Merge into One”</b>. You get a single file.</li>
+</ol>
+<p>Clips may differ in size, frame rate and codec — VLP brings them to one format.</p>`],
+  ['queue', 'Queue', `
+<h3>Queue</h3>
+<ul>
+<li>All jobs are collected in the <b>“Queue”</b> tab. Status: <b style="color:var(--acc)">running</b>, <b style="color:var(--green)">done</b>, <b style="color:var(--red)">error</b> (with the reason).</li>
+<li><b>Parallel jobs</b> — how many jobs run at once. “Auto” picks a number based on CPU cores.</li>
+<li>“Pause Queue” — new jobs do not start; “Remove Finished” clears the list.</li>
+<li>A failed job has a “Retry” button.</li>
+</ul>
+<div class="tip">Finished files are saved to disk and added to the Player immediately — you can check them without waiting for the whole queue.</div>`],
+  ['player', 'Player', `
+<h3>Player</h3>
+<p>Plays all codecs and containers, like VLC: DXV, HAP, ProRes, H.264/265, VP9, AV1, Animation, MXF, MKV and more. The file is read directly from disk and starts as soon as you drop it.</p>
+<p><b>DXV and HAP</b> go straight to the GPU, like in Alley: the CPU does not expand frames into pixels, so even 4K plays easily. Clips with transparency are shown over a checkerboard.</p>
+<h4>Controls</h4>
+<ul>
+<li>${K('Space')} — play/pause; ${K('←')} ${K('→')} — frame; ${K('Shift')}+${K('←')} ${K('→')} — second.</li>
+<li><b>Speed</b> — from ×0.25 to ×8.</li>
+<li><b>⛶</b> or ${K('Alt')}+${K('Enter')} — full screen.</li>
+<li><b>■ Stop</b> or ${K('S')} — stop and return to the start; the output goes black until you play a clip again.</li>
+<li>${K('Enter')} — play the selected clip, ${K('N')} / ${K('P')} — next / previous.</li>
+</ul>
+<h4>Playlists</h4>
+<ul>
+<li><b>Repeat</b>: no repeat, repeat clip, repeat playlist.</li>
+<li><b>After clip</b>: next or stop; <b>gap between</b> clips in seconds.</li>
+<li>The playing clip is marked “ON AIR”.</li>
+<li><b>Multiple playlists</b> — tabs above the list: “+ Playlist” adds one, double-click renames, × closes. You can browse one playlist while another is playing.</li>
+<li><b>Save… / Open…</b> — a playlist as an .m3u8 file (also opens in VLC). Playlists are also kept between program launches.</li>
+<li>While nothing is playing, the preview shows the VLP splash screen.</li>
+</ul>`],
+  ['output', 'Video Out & NDI', `
+<h3>Video output and NDI</h3>
+<h4>Display</h4>
+<ol>
+<li>Click the <b>“Video Out”</b> button at the top right. All connected displays are listed with resolution, scaling and refresh rate.</li>
+<li>Choose a display — the picture opens on it full screen. The output button turns <b style="color:var(--green)">green</b>.</li>
+<li>How the picture is placed: <b>Fit</b>, <b>Fill</b>, <b>Stretch</b> or <b>Exact</b> — width, height and position from the top-left corner in display pixels (handy for LED processors).</li>
+</ol>
+<ul>
+<li><b>Black Out</b> — black screen while the clip keeps running.</li>
+<li><b>Test Pattern</b> — temporarily replaces the signal: same position and size, labeled with the real resolution.</li>
+<li><b>Turn Off Display</b> — ${K('Ctrl')}+${K('Shift')}+${K('D')} (on Mac ${K('⌘')}+${K('Shift')}+${K('D')}) works even if the output covers the program window.</li>
+</ul>
+<h4>NDI — network output</h4>
+<ul>
+<li>“Turn On NDI”, source name, resolution (a preset or <b>“Custom…”</b> — any width and height, even numbers from 16 to 7680), frames per second and fit.</li>
+<li>Picture and audio are visible in Resolume, vMix, OBS and NDI Studio Monitor on the same network. The number of connected receivers is shown.</li>
+<li>Display output and NDI can run at the same time.</li>
+</ul>`],
+  ['keys', 'Keyboard Shortcuts', `
+<h3>Keyboard shortcuts</h3>
+<table>
+<tr><td>${K('Space')}</td><td>Play / pause</td></tr>
+<tr><td>${K('←')} ${K('→')}</td><td>Frame back / forward</td></tr>
+<tr><td>${K('Shift')}+${K('←')} ${K('→')}</td><td>Second back / forward</td></tr>
+<tr><td>${K('Home')} / ${K('End')}</td><td>To start / to end</td></tr>
+<tr><td>${K('I')} / ${K('O')}</td><td>Clip In / Out</td></tr>
+<tr><td>${K('A')} / ${K('B')} / ${K('X')}</td><td>Segment marks and cut segment</td></tr>
+<tr><td>${K('C')}</td><td>Crop frame with the mouse (on/off)</td></tr>
+<tr><td>${K('S')}</td><td>Stop: stop and return to start (in the player the output goes black)</td></tr>
+<tr><td>${K('F')} or double-click</td><td>Large view (${K('Esc')} — back)</td></tr>
+<tr><td>${K('Alt')}+${K('Enter')}</td><td>Preview full screen</td></tr>
+<tr><td>${K('F11')}</td><td>Program window full screen</td></tr>
+<tr><td>${K('Delete')}</td><td>Remove file from list</td></tr>
+<tr><td>${K('Enter')} / ${K('N')} / ${K('P')}</td><td>Player: play selected / next / previous</td></tr>
+<tr><td>${K('Ctrl')}+${K('Shift')}+${K('D')}</td><td>Turn off video output</td></tr>
+<tr><td>${K('Esc')}</td><td>Close a window or menu</td></tr>
+</table>
+<p class="dim">Shortcuts also work with the Russian keyboard layout.</p>`],
+  ['update', 'Updates', `
+<h3>Updates</h3>
+<ul>
+<li>The program checks for new versions every few minutes and offers to update right away.</li>
+<li>The version number is at the top right (⟳). Click it to check manually.</li>
+<li>Windows installer version — installs silently over the old one and restarts. Portable version — replaces the files in its folder. Mac — replaces the application (or opens the DMG image).</li>
+<li>Every file is verified by checksum before installation.</li>
+</ul>
+<p>All versions: download page — slavahoh1976-ops.github.io/nalley/download</p>`],
+];
+const helpPages = () => (window.I18N && I18N.lang === 'en' ? HELP_EN : HELP);
+let helpShow = null;
 function openHelp(page) {
   modal((box, close) => {
     box.classList.add('help');
     const pageEl = h('div', { class: 'help-page' });
     const nav = h('nav', { class: 'help-nav' });
     const show = (id) => {
-      const it = HELP.find((x) => x[0] === id) || HELP[0];
+      const H = helpPages(), it = H.find((x) => x[0] === id) || H[0];
       pageEl.innerHTML = it[2]; pageEl.scrollTop = 0;
       nav.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.id === it[0]));
       store.set('helpPage', it[0]);
     };
-    for (const [id, title] of HELP) nav.append(h('button', { 'data-id': id, onclick: () => show(id) }, title));
+    for (const [id, title] of helpPages()) nav.append(h('button', { 'data-id': id, onclick: () => show(id) }, title));
+    helpShow = () => { nav.replaceChildren(...helpPages().map(([id, title]) => h('button', { 'data-id': id, onclick: () => show(id) }, title))); show(store.get('helpPage', 'about')); };
     box.append(
       h('div', { class: 'help-head' }, h('h2', {}, `Инструкция · VLP ${vNum(APP_VER).join('.')}`), h('button', { class: 'btn ghost sm', onclick: close }, 'Закрыть')),
       h('div', { class: 'help-body' }, nav, pageEl));
     show(page || store.get('helpPage', 'about'));
   });
   // класс окна помощи снимаем при следующем открытии другого окна
-  const off = new MutationObserver(() => { if ($('modal').hidden) { $('modalBox').classList.remove('help'); off.disconnect(); } });
+  const off = new MutationObserver(() => { if ($('modal').hidden) { $('modalBox').classList.remove('help'); helpShow = null; off.disconnect(); } });
   off.observe($('modal'), { attributes: true, attributeFilter: ['hidden'] });
 }
 $('helpBtn').onclick = () => openHelp();
+// ── язык интерфейса: RU / ENG
+function setUiLang(l) {
+  I18N.setLang(l);
+  try { api.setCfg({ lang: I18N.lang }); } catch { /* */ }
+  out('lang', { lang: I18N.lang });
+  if (helpShow) helpShow();
+}
+$('langBtn').onclick = () => setUiLang(I18N.lang === 'en' ? 'ru' : 'en');
 
 // ───────────────────────── самопроверка (команды из главного процесса) ─────────────────────────
 const SELFTEST = {
   state: () => ({ cat: !!CAT, tabs: [...document.querySelectorAll('#tabs button')].map((b) => b.textContent.trim()), errs: window.__errs.slice() }),
   modes: () => { for (const m of ['slides', 'merge', 'queue', 'player', 'convert']) setMode(m); return S.mode; },
+  async lang() {
+    const tabs = () => [...document.querySelectorAll('#tabs button .tl')].map((b) => b.textContent.trim()).join(', ');
+    setUiLang('en'); await new Promise((r) => setTimeout(r, 300));
+    const en = tabs(), cyr = [...document.querySelectorAll('.topbar, #listCol, #settingsCol')].map((e) => e.innerText).join(' ').match(/[А-Яа-яЁё][^\n]{0,30}/g);
+    setUiLang('ru'); await new Promise((r) => setTimeout(r, 300));
+    return { en, cyr: cyr ? cyr.filter((x) => !/Тест клип|out /.test(x)).slice(0, 3).join(' / ') : '', ru: tabs() };
+  },
   async convert(clip, specs) {
     S.parallel = '2';
     await addPaths([clip], 'convert');
@@ -2080,6 +2270,7 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   CAT = r.catalog; CAPS = r.caps; USER_PRESETS = r.presets || []; PLATFORM = r.platform; window.__ver = r.version;
   document.body.classList.add(PLATFORM);
   const pl = store.get('player', null); if (pl) { for (const k of ['loop', 'auto', 'gap']) if (pl[k] != null) S.player[k] = pl[k]; }
+  try { api.setCfg({ lang: I18N.lang }); } catch { /* */ } // главному процессу — для системных окон и меню
   Object.assign(S.ndi, store.get('ndi', {})); if (S.ndi.name === 'NAlley') S.ndi.name = 'VLP'; /* программа переименована */ { const so = store.get('out', {}) || {}; S.out.fit = so.fit || 'contain'; S.out.rect = so.rect || null; }
   S.parallel = store.get('parallel', 'auto');
   const ps = $('parallelSel');
