@@ -436,10 +436,14 @@ function buildConvert(job, caps = {}) {
   const args = ['-hide_banner', '-y', '-nostdin'];
   const first = ranges[0][0];
   const last = ranges[ranges.length - 1][1];
-  const seek = first > 0.001 ? first : 0;
-  if (seek) args.push('-ss', String(seek));
-  if (D && last < D - 0.001) args.push('-t', String(r3(last - seek)));
-  else if (!D) { /* длительность неизвестна — читаем до конца */ }
+  // картинка (PNG, JPG…): неподвижный клип — кадр повторяется нужное время
+  const still = !!info.isImage;
+  const seek = !still && first > 0.001 ? first : 0;
+  if (still) args.push('-loop', '1', '-framerate', String(srcFps), '-t', String(r3(last)));
+  else {
+    if (seek) args.push('-ss', String(seek));
+    if (D && last < D - 0.001) args.push('-t', String(r3(last - seek)));
+  }
   args.push('-i', job.input);
   const rel = ranges.map(([a, b]) => [r3(a - seek), r3(b - seek)]);
   const keptDur = rel.reduce((t, [a, b]) => t + (b - a), 0);

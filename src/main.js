@@ -906,6 +906,16 @@ async function selftest(dir) {
     const outPath = (np) => { try { return np.engine === 'ff' ? path.normalize(np.path || '') : np.src && np.src.startsWith('file:') ? path.normalize(require('url').fileURLToPath(np.src)) : ''; } catch { return ''; } };
     // задание по имени выходного файла «out <название>.<расширение>» (номера могут сдвинуться, если кодека нет в сборке)
     const jobBy = (nm) => (res && res.jobs || []).find((x) => x.out && path.basename(x.out).replace(/\.[^.]+$/, '') === 'out ' + nm);
+    // добавленный файл не стартует сам; PNG с альфой в конвертации → неподвижный клип HAP Alpha 2 с
+    try {
+      const png = path.join(T, 'альфа.png');
+      await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red@0.0:s=320x180,format=rgba,geq=r=255:g=80:b=40:a=255*X/W', '-frames:v', '1', png]);
+      const sr = await ui('still', clip, png);
+      add('файл не запускается сам после добавления', !sr.autoplay && sr.shownClip, `играет: ${sr.autoplay ? 'да' : 'нет'}, показан: ${sr.shownClip ? 'да' : 'нет'}`);
+      let pi = null; if (sr.job && sr.job.out && sr.job.st === 'done') { try { pi = await probe(sr.job.out); } catch { /* */ } }
+      add('PNG в конвертации: неподвижный клип с альфой', sr.mode === 'convert' && sr.isImage && sr.alpha && !!pi && Math.abs(pi.duration - 2) < 0.2 && pi.alpha,
+        `раздел ${sr.mode}, картинка ${sr.isImage}, альфа ${sr.alpha}, задание ${sr.job ? sr.job.st + ' ' + sr.job.err : 'нет'}, файл ${pi ? pi.duration + ' с, ' + pi.tag + ', альфа ' + pi.alpha : '—'}`);
+    } catch (e) { add('PNG в конвертации: неподвижный клип с альфой', false, e.message); }
     try { res = await ui('convert', clip, jobsSpec.map(([n, st]) => [n, st])); } catch (e) { res = { err: e.message }; }
     if (res.err) add('очередь', false, res.err);
     else {

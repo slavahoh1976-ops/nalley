@@ -198,6 +198,10 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .vol { display: flex; align-items: center; gap: 4px; margin-left: 8px; }
 .vol input { width: 90px; }
+/* индикатор уровня звука L / R (как в Alley) */
+.vu { width: 26px; height: 30px; margin-left: 6px; display: block; }
+#bLoop.on { background: var(--acc); color: var(--accText); border-color: var(--acc); }
+body.mode-player #bLoop { display: none; }
 .cuts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .cuts:empty { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border-radius: 12px; font-size: 12px; background: #2a1418; border: 1px solid #6b2730; color: #ffc4ca; }

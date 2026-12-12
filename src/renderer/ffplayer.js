@@ -320,6 +320,7 @@
         if (actx.state === 'suspended') actx.resume().catch(() => {});
         const g = actx.createGain(); g.gain.value = this._muted ? 0 : this._vol; s.gain = g;
         g.connect(this.opt.audioNode || actx.destination);
+        if (this.opt.tap) { try { const tp = this.opt.tap(actx); if (tp) g.connect(tp); } catch { /* индикатор уровня не обязателен */ } }
         const pending = []; let next = null;
         s.flushAudio = () => { next = s.audio0; while (pending.length) sched(pending.shift()); };
         const sched = (buf) => {

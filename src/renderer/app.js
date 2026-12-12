@@ -159,7 +159,8 @@ async function probeMany(paths, onEach) {
   await Promise.all(workers);
 }
 async function addPaths(paths, target, opt = {}) {
-  const autoplay = opt.autoplay !== false;
+  // добавленный файл не запускается сам: показывается стоп-кадром (в плеере — заставка), пуск — «Плей» или двойной клик
+  const autoplay = opt.autoplay === true;
   // файлы плейлистов (.m3u8 / .m3u) открываются новыми вкладками плеера
   const pls = paths.filter((x) => PL_RE.test(x));
   if (pls.length) { paths = paths.filter((x) => !PL_RE.test(x)); for (const f of pls) await openPlaylistFile(await api.playlistRead(f)); if (!paths.length) return; }
@@ -176,8 +177,9 @@ async function addPaths(paths, target, opt = {}) {
     if (vids.length) toast('Видео в режиме «Из картинок» не добавляются — перейдите в «Конвертацию» или «Склейку».');
     return;
   }
-  if (mode === 'convert' && imgs.length && !vids.length) { setMode('slides'); await addImages(imgs); toast('Картинки добавлены в режим «Из картинок»'); return; }
-  const list = vids.concat(mode === 'player' ? imgs : []);
+  // много картинок без видео — это кадры анимации: в «Из картинок»; одна-несколько — неподвижные клипы прямо в конвертации
+  if (mode === 'convert' && imgs.length > 8 && !vids.length) { setMode('slides'); await addImages(imgs); toast('Картинки добавлены в режим «Из картинок»'); return; }
+  const list = vids.concat(mode === 'player' || mode === 'convert' ? imgs : []);
   if (!list.length) return;
   const st = mode === 'player' && opt.list ? opt.list : S[mode];
   const visible = () => S.mode === mode && (mode !== 'player' || st === curList() || st === S.player);
@@ -187,8 +189,8 @@ async function addPaths(paths, target, opt = {}) {
     return it;
   });
   st.items.push(...items);
-  // как в Alley: перетащил — сразу показываем и запускаем первый новый файл
-  if (!st.sel || autoplay) st.sel = items[0].id;
+  // перетащил — сразу показываем первый новый файл (в плеере — только выделяем)
+  if (!st.sel || autoplay || mode !== 'player') st.sel = items[0].id;
   let started = false;
   if (visible()) renderList();
   await probeMany(list, (p, info) => {
@@ -197,6 +199,7 @@ async function addPaths(paths, target, opt = {}) {
     it.loading = false;
     if (info.error || (!info.width && !info.isImage)) { it.error = info.error || 'Не видео'; it.info = info; }
     else { it.info = info; it.thumb = info.thumb; }
+    if (!it.error && info.isImage && mode === 'convert') stillInfo(it);
     if (visible()) renderList();
     if (st.sel === it.id && visible() && !it.error) {
       if (autoplay && mode === 'player' && !started) { started = true; playIndex(st.items.indexOf(it), st === S.player ? undefined : st); }
@@ -208,6 +211,14 @@ async function addPaths(paths, target, opt = {}) {
   if (bad.length) toast(`Не удалось прочитать: ${bad.map((b) => baseName(b.path)).join(', ')}`, 'err');
   renderSettings();
 }
+// картинка в конвертации: неподвижный клип заданной длительности (по умолчанию 10 с)
+function stillInfo(it) {
+  const d = clamp(Number(it.settings && it.settings.stillDur) || 10, 0.04, 3600);
+  if (it.settings) it.settings.stillDur = d;
+  it.info = Object.assign({}, it.info, { duration: d, fps: it.info.fps > 0 && it.info.fps <= 120 ? it.info.fps : 25, isImage: true, hasAudio: false });
+  it.trim = { in: 0, out: null, cuts: [] };
+}
+const stillCfg = (it) => ({ w: it.info.width, h: it.info.height, bg: it.info.alpha ? 'transparent' : '#000', fit: 'fit', scaler: 'lanczos' });
 async function addImages(paths) {
   const st = S.slides;
   const items = [];
@@ -349,6 +360,7 @@ function selectItem(id, force, autoplay) {
   if (!it) return;
   if (S.mode === 'slides') V.showImage(it);
   else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик; пока ничего не играет, в просмотре заставка VLP */ if (!S.player.live && V.item) V.clear(); }
+  else if (it.info && !it.error && it.info.isImage && S.mode === 'convert') V.showImage({ id: it.id, path: it.path, url: it.info.url, cfg: stillCfg(it) });
   else if (it.info && !it.error) V.showVideo(it, { autoplay: !!autoplay });
   if (S.mode === 'convert') renderSettings();
 }
@@ -446,7 +458,7 @@ function renderSettings() {
       store.set('lastSettings', freshSettings(it.settings)); renderList(); renderSettings(); cropLayout();
     };
     body.append(h('div', { class: 'title-row' }, h('div', { class: 'subtitle' }, baseName(it.path)), resetBtn(reset, S.convert.items.length > 1)));
-    body.append(...codecSections(it.settings, ch, { size: true, frame: true, audio: true, info: it.info }));
+    body.append(...codecSections(it.settings, ch, { size: true, frame: true, audio: true, info: it.info, item: it }));
     body.append(outputSection(it.settings, it, ch));
     body.append(h('div', { class: 'row2', style: { marginTop: '12px' } },
       h('button', { class: 'btn ghost', onclick: () => { for (const x of S.convert.items) { x.settings = clone(it.settings); } renderList(); toast('Настройки применены ко всем файлам'); } }, 'Применить ко всем'),
@@ -567,6 +579,8 @@ function codecSections(s, onChange, o) {
   // ── Кадр и время
   if (o.frame) {
     const fr = [];
+    // картинка: сколько секунд длится клип
+    if (o.item && o.info && o.info.isImage) fr.push(field('Длительность клипа, с', numIn(s.stillDur || 10, (v) => { s.stillDur = v; stillInfo(o.item); V.drawTimeline && V.drawTimeline(); onChange(); }, { min: 0.04, max: 3600, step: 0.5 }), 'Картинка станет неподвижным видео этой длины. Прозрачность PNG сохранится в кодеке с альфой.'));
     fr.push(h('div', { class: 'row2' },
       field('Частота кадров', sel(String(s.fps), CAT.FPS_LIST.map((f) => ({ v: String(f), t: f === 'source' ? 'Как в исходнике' : f + ' к/с' })), (val) => { s.fps = val === 'source' ? 'source' : Number(val); onChange(); })),
       field('Скорость', sel(String(s.playSpeed), [0.1, 0.2, 0.25, 0.33, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 8].map((x) => ({ v: String(x), t: x === 1 ? 'Обычная ×1' : (x < 1 ? 'Замедление ×' : 'Ускорение ×') + x })), (val) => { s.playSpeed = Number(val); onChange(); }))));
@@ -804,6 +818,64 @@ const vEl = $('vid');
 const ffCanvas = h('canvas', { id: 'ffc', class: 'ffc', hidden: true });
 vEl.after(ffCanvas);
 const FP = new FFPlayer(ffCanvas, { server: null, audio: 'play' });
+
+// ── индикатор уровня звука L / R (как в Alley): звук плеера идёт ещё и в «ответвление», с которого читаем уровень
+const VU = (() => {
+  let ctx = null, split = null, an = [], native = false;
+  const lv = [0, 0], peak = [0, 0], peakT = [0, 0], buf = new Float32Array(512);
+  function init() {
+    if (ctx) return ctx;
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+      split = ctx.createChannelSplitter(2);
+      // моно-звук раскладываем на оба канала
+      const up = ctx.createGain(); up.channelCount = 2; up.channelCountMode = 'explicit'; up.channelInterpretation = 'speakers'; up.connect(split);
+      split._in = up;
+      an = [0, 1].map((i) => { const a = ctx.createAnalyser(); a.fftSize = 512; split.connect(a, i); return a; });
+      FP.opt.actx = ctx; FP.opt.tap = (actx) => (actx === ctx ? split._in : null);
+    } catch { ctx = null; }
+    return ctx;
+  }
+  function hookNative() {
+    if (native || !init()) return;
+    try { const src = ctx.createMediaElementSource(vEl); src.connect(ctx.destination); src.connect(split._in); native = true; } catch { /* */ }
+  }
+  vEl.addEventListener('play', () => { hookNative(); if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); });
+  init();
+  const cv = $('vu'), g = cv.getContext('2d');
+  let last = '';
+  function draw(noAudio) {
+    const W = cv.width, H = cv.height, n = 15, bw = 10, gap = 6;
+    const key = noAudio ? 'na' : lv.map((x) => Math.round(x * 30)).join() + peak.map((x) => Math.round(x * 30)).join();
+    if (key === last) return; last = key;
+    g.clearRect(0, 0, W, H);
+    for (let c = 0; c < 2; c++) {
+      const x = c * (bw + gap);
+      for (let j = 0; j < n; j++) {
+        const y = H - (j + 1) * (H / n) + 0.5, on = !noAudio && j < Math.round(lv[c] * n), pk = !noAudio && j === Math.round(peak[c] * n) - 1;
+        const col = j >= 12 ? '#ff4d5e' : j >= 9 ? '#ffd23f' : '#3ddc84';
+        g.globalAlpha = on || pk ? 1 : 0.13; g.fillStyle = noAudio ? '#6b7d80' : col;
+        g.fillRect(x, y, bw, H / n - 1.2);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+  function tick() {
+    const it = V.item, noAudio = !it || V.kind !== 'video' || !(it.info && it.info.hasAudio !== false) || (it.info && it.info.isImage);
+    cv.title = T(noAudio ? 'Нет звуковой дорожки' : 'Уровень звука L / R');
+    const now = performance.now();
+    for (let c = 0; c < 2; c++) {
+      let p = 0;
+      if (ctx && an[c] && !vid.paused && !noAudio) { an[c].getFloatTimeDomainData(buf); for (let i = 0; i < buf.length; i++) { const v = Math.abs(buf[i]); if (v > p) p = v; } }
+      // шкала в децибелах: −48 дБ … 0 дБ
+      const db = p > 0 ? 20 * Math.log10(p) : -100, x = clamp((db + 48) / 48, 0, 1);
+      lv[c] = x > lv[c] ? x : lv[c] * 0.88; // быстро вверх, плавно вниз
+      if (lv[c] >= peak[c] || now - peakT[c] > 1200) { peak[c] = lv[c]; peakT[c] = now; }
+    }
+    draw(noAudio);
+  }
+  return { tick };
+})();
 const NATIVE = { h264: /^yuvj?420p$/, vp8: /./, vp9: /^yuva?420p$/, av1: /^yuv420p$/ };
 function canNative(info) {
   if (!info || !info.vcodec) return false;
@@ -897,18 +969,19 @@ const V = {
     vid.pause(); vid.hidden = true; img.hidden = true; FP.clear();
     $('vTitle').textContent = baseName(it.path); $('vNote').textContent = '';
     this.refreshImage();
-    out('image', { url: it.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
+    const ic = it.cfg || S.slides.cfg;
+    out('image', { url: it.url, bg: ic.bg, fit: ic.fit, w: ic.w, h: ic.h });
     this.drawTimeline();
   },
   refreshImage() {
     if (this.kind !== 'image' || !this.item) return;
-    const cfg = S.slides.cfg;
+    const cfg = this.item.cfg || S.slides.cfg;
     let fb = document.querySelector('.frame-box');
     if (!fb) { fb = h('div', { class: 'frame-box' }, h('img')); $('stage').append(fb); }
     const stage = $('stage').getBoundingClientRect();
     const k = Math.min((stage.width - 20) / cfg.w, (stage.height - 20) / cfg.h);
     Object.assign(fb.style, { width: cfg.w * k + 'px', height: cfg.h * k + 'px',
-      background: cfg.bg === 'transparent' ? 'repeating-conic-gradient(#262626 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px' : cfg.bg });
+      background: cfg.bg === 'transparent' ? 'var(--alpha-checker)' : cfg.bg });
     const im = fb.querySelector('img');
     im.src = this.item.url;
     im.style.objectFit = { fit: 'contain', fill: 'cover', stretch: 'fill' }[cfg.fit];
@@ -1002,8 +1075,9 @@ FP.addEventListener('error', (e) => { if (vid.backend === 'ff') $('vNote').textC
 vid.addEventListener('play', () => { out('play', { t: vid.currentTime }); V.drawHead(); if (S.mode === 'player') renderFoot(); });
 vid.addEventListener('pause', () => { out('pause', { t: vid.currentTime }); V.drawHead(); if (S.mode === 'player') renderFoot(); });
 vid.addEventListener('seeked', () => out('seek', { t: vid.currentTime }));
-vid.addEventListener('ended', () => { V.drawHead(); if (S.mode === 'player') playerEnded(); });
+vid.addEventListener('ended', () => { V.drawHead(); if (S.mode === 'player') playerEnded(); else if (S.prevLoop && V.kind === 'video') { vid.currentTime = (V.trim && V.trim.in) || 0; vid.play().catch(() => {}); } });
 function tick() {
+  VU.tick();
   if (!vid.paused && V.kind === 'video') {
     // при просмотре пропускаем вырезанные куски и останавливаемся на конце — сразу видно, каким будет ролик
     const t = V.trim;
@@ -1012,7 +1086,7 @@ function tick() {
       const cutNow = (t.cuts || []).find((c) => ct >= c.start && ct < c.end - 0.02);
       if (cutNow) vid.currentTime = cutNow.end;
       const b = t.out == null ? V.duration : t.out;
-      if (ct >= b) { vid.pause(); vid.currentTime = b; }
+      if (ct >= b) { if (S.prevLoop) { vid.currentTime = t.in || 0; } else { vid.pause(); vid.currentTime = b; } }
     }
     V.drawHead();
     const now = performance.now();
@@ -1065,6 +1139,10 @@ $('speedSel').onchange = (e) => { vid.playbackRate = Number(e.target.value); sto
 $('bFull').onclick = () => { const st = $('stage'); if (document.fullscreenElement) document.exitFullscreen(); else if (st.requestFullscreen) st.requestFullscreen().catch(() => toggleBig(true)); };
 document.addEventListener('fullscreenchange', () => { $('bFull').classList.toggle('on', !!document.fullscreenElement); setTimeout(() => { FP._redraw(); cropLayout(); }, 100); });
 $('vol').oninput = (e) => { vid.volume = Number(e.target.value); vid.muted = false; setIcon('bMute', vid.volume > 0 ? 'vol' : 'mute'); store.set('vol', vid.volume); };
+// повтор в просмотре (конвертация, из картинок, склейка) — запоминается
+S.prevLoop = !!store.get('prevLoop', false);
+$('bLoop').classList.toggle('on', S.prevLoop);
+$('bLoop').onclick = () => { S.prevLoop = !S.prevLoop; store.set('prevLoop', S.prevLoop); $('bLoop').classList.toggle('on', S.prevLoop); };
 $('bMute').onclick = (e) => { e.preventDefault(); vid.muted = !vid.muted; setIcon('bMute', vid.muted || vid.volume === 0 ? 'mute' : 'vol'); };
 vid.volume = store.get('vol', 0.8); $('vol').value = vid.volume;
 $('bigBtn').onclick = () => toggleBig();
@@ -2211,6 +2289,27 @@ const SELFTEST = {
     setUiLang('ru'); await new Promise((r) => setTimeout(r, 300));
     return { en, cyr: cyr ? cyr.filter((x) => !/Тест клип|out /.test(x)).slice(0, 3).join(' / ') : '', ru: tabs() };
   },
+  // добавленный ролик не запускается сам; PNG с прозрачностью — неподвижный клип в конвертации
+  async still(clip, png) {
+    setMode('convert'); S.convert.items = []; S.convert.sel = null; renderList();
+    const wait = async () => { for (let i = 0; i < 100 && !(S.convert.items[0] && S.convert.items[0].info); i++) await new Promise((r) => setTimeout(r, 100)); };
+    await addPaths([clip]); await wait(); await new Promise((r) => setTimeout(r, 1200));
+    const r = { autoplay: !vid.paused, shownClip: V.item && V.item.path === clip };
+    S.convert.items = []; S.convert.sel = null; renderList();
+    await addPaths([png]); await wait(); await new Promise((r) => setTimeout(r, 400));
+    const it = S.convert.items[0];
+    Object.assign(r, { mode: S.mode, n: S.convert.items.length, isImage: !!(it && it.info && it.info.isImage), dur: it && it.info && it.info.duration, alpha: !!(it && it.info && it.info.alpha), kind: V.kind });
+    if (!it || !it.info) return r;
+    it.outName = 'out PNG still';
+    it.settings = fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), { codec: 'hap', variant: 'hap_alpha', stillDur: 2 }));
+    stillInfo(it);
+    enqueueConvert();
+    for (let i = 0; i < 400 && S.queue.some((j) => j.status === 'wait' || j.status === 'run'); i++) await new Promise((r) => setTimeout(r, 250));
+    const j = S.queue.find((x) => x.output && /out PNG still/.test(x.output));
+    r.job = j ? { st: j.status, out: j.output, err: j.error || '' } : null;
+    S.queue = S.queue.filter((x) => x !== j); S.convert.items = []; S.convert.sel = null;
+    return r;
+  },
   async convert(clip, specs) {
     S.parallel = '2';
     await addPaths([clip], 'convert');
@@ -2244,7 +2343,7 @@ const SELFTEST = {
     const W = (ms) => new Promise((r) => setTimeout(r, ms));
     setMode('player');
     const t0 = performance.now();
-    await addPaths([file], 'player');
+    await addPaths([file], 'player', { autoplay: true });
     let start = 0;
     for (let i = 0; i < 100; i++) { if (!vid.paused && vid.currentTime > 0.05) { start = Math.round(performance.now() - t0); break; } await W(50); }
     const r = { backend: vid.backend, start, err: '' };
