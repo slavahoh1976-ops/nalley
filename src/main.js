@@ -754,7 +754,9 @@ ipcMain.handle('dialog:folder', async (_, title) => {
       if (waveCache.has(key)) return waveCache.get(key);
       const N = 1600, rate = dur > 3600 ? 400 : dur > 600 ? 1000 : 4000;
       const pk = await new Promise((resolve) => {
-        const ff = require('child_process').spawn(FF, ['-hide_banner', '-v', 'error', '-nostdin', '-i', file, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], { windowsHide: true });
+        const ff = require('child_process').spawn(FF, ['-hide_banner', '-v', 'error', '-nostdin', '-threads', '1', '-i', file, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-threads', '1', '-f', 's16le', '-'], { windowsHide: true });
+        // фоновая задача: не мешает воспроизведению и конвертации
+        try { require('os').setPriority(ff.pid, require('os').constants.priority.PRIORITY_LOW); } catch { /* */ }
         const total = Math.max(1, Math.round((dur || 1) * rate)), per = Math.max(1, total / N), out = new Float32Array(N);
         let n = 0, rest = null;
         ff.stdout.on('data', (b) => {

@@ -1039,7 +1039,8 @@ const V = {
     const pk = waveData.get(it.path);
     if (pk === undefined) {
       waveData.set(it.path, null); // считается
-      Promise.resolve(api.wave ? api.wave(it.path, this.duration) : null).then((p) => { waveData.set(it.path, p || false); if (this.item === it) this.drawTimeline(); }).catch(() => waveData.set(it.path, false));
+      // на паузе — сразу; во время воспроизведения — через 3 с, чтобы не отнимать процессор у старта ролика
+      new Promise((ok) => { const t0 = performance.now(); const w = () => (vid.paused || performance.now() - t0 > 3000 ? ok() : setTimeout(w, 250)); setTimeout(w, 300); }).then(() => (api.wave ? api.wave(it.path, this.duration) : null)).then((p) => { waveData.set(it.path, p || false); if (this.item === it) this.drawTimeline(); }).catch(() => waveData.set(it.path, false));
       return;
     }
     if (!pk) return;
