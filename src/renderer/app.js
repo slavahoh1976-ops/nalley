@@ -2047,6 +2047,7 @@ const SELFTEST = {
     vid.playbackRate = 1;
     vid.pause();
     r.frames = vid.backend === 'ff' ? FP.framesDrawn : -1;
+    r.gpu = !!FP.gpu; r.dxt = !!FP.s3tc;
     return r;
   },
 };

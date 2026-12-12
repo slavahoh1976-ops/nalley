@@ -906,8 +906,10 @@ async function selftest(dir) {
         if (!j || j.st !== 'done') continue;
         let p;
         try { p = await ui('play', j.out); } catch (e) { p = { err: e.message }; }
-        const ok = !p.err && p.fwd > 0.3 && p.x2 > p.fwd * 0.9;
-        add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? 'движок NAlley' : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с`);
+        // HAP и обычный DXV должны идти напрямую на видеокарту (сжатые текстуры, как в Alley), если видеокарта умеет DXT
+        const direct = /^(HAP|DXV)( Alpha| Q Alpha)?$/.test(nm) && p.dxt;
+        const ok = !p.err && p.fwd > 0.3 && p.x2 > p.fwd * 0.9 && (!direct || p.gpu);
+        add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? (p.gpu ? 'напрямую на видеокарту' : 'движок NAlley') : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с`);
       }
     }
     // 4б. выход повторяет просмотр программы: переключаем ролики в плеере — на выходе тот же ролик

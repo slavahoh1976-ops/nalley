@@ -49,6 +49,40 @@ function audioArgs(q) {
   return a;
 }
 
+const idxCache = new Map(); // путь → { mtime, ix }
+function getIndex(p) {
+  const mt = fs.statSync(p).mtimeMs, c = idxCache.get(p);
+  if (c && c.mtime === mt) return c.ix;
+  let ix = null;
+  try { ix = require('./engine/dxvpost.js').movIndex(p); } catch { ix = null; }
+  idxCache.set(p, { mtime: mt, ix });
+  if (idxCache.size > 64) idxCache.delete(idxCache.keys().next().value);
+  return ix;
+}
+function servePackets(kind, q, res) {
+  const ix = getIndex(q.p);
+  if (kind === '/ix') {
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify(ix && ix.gpu ? { ok: true, fourcc: ix.fourcc, w: ix.w, h: ix.h, fps: ix.fps, count: ix.count } : { ok: false, fourcc: ix && ix.fourcc }));
+  }
+  if (!ix || !ix.gpu) { res.statusCode = 415; return res.end('не DXV/HAP'); }
+  const i0 = Math.max(0, Math.min(ix.count - 1, Math.floor(num(q.i, 0)))), n = Math.max(1, Math.min(64, Math.floor(num(q.n, 1)))), step = Math.max(1, Math.floor(num(q.step, 1)));
+  const list = [];
+  for (let k = 0, i = i0; k < n && i < ix.count; k++, i += step) list.push(i);
+  // ответ: для каждого кадра — номер (u32), размер (u32), данные
+  let total = 0; for (const i of list) total += 8 + ix.sizes[i];
+  const out = Buffer.allocUnsafe(total);
+  const fd = fs.openSync(q.p, 'r');
+  try {
+    let o = 0;
+    for (const i of list) {
+      out.writeUInt32LE(i, o); out.writeUInt32LE(ix.sizes[i], o + 4); o += 8;
+      fs.readSync(fd, out, o, ix.sizes[i], ix.offs[i]); o += ix.sizes[i];
+    }
+  } finally { fs.closeSync(fd); }
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.end(out);
+}
 function createFrameServer(getFfmpeg) {
   const token = crypto.randomBytes(16).toString('hex');
   const procs = new Set();
@@ -60,6 +94,8 @@ function createFrameServer(getFfmpeg) {
     res.setHeader('Cache-Control', 'no-store');
     if (q.tok !== token) { res.statusCode = 403; return res.end('нет доступа'); }
     if (!q.p || !fs.existsSync(q.p)) { res.statusCode = 404; return res.end('файл не найден'); }
+    // DXV / HAP: кадры прямо из файла (сжатые текстуры) — распаковку и показ делает видеокарта, как в Alley
+    if (u.pathname === '/ix' || u.pathname === '/pk') return servePackets(u.pathname, q, res);
     let args;
     if (u.pathname === '/v') {
       const v = videoArgs(q);

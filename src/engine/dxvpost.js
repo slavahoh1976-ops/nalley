@@ -259,4 +259,40 @@ function hapQToHapM(src, alphaRaw, dst, w, h) {
   } finally { fs.closeSync(afd); }
 }
 
-module.exports = { hapAlphaToDxv, hapFrameToDxv, hapQToHapM, bc4, remux };
+// ── Индекс кадров MOV для прямого чтения (DXV / HAP идут на видеокарту без ffmpeg, как в Alley)
+const GPU_FOURCC = new Set(['DXD3', 'DXDI', 'Hap1', 'Hap5', 'HapY', 'HapM', 'HapA']);
+function movIndex(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size, top = topAtoms(fd, size), m = top.find((a) => a.type === 'moov');
+    if (!m) return null;
+    const buf = Buffer.alloc(m.end - m.start); fs.readSync(fd, buf, 0, buf.length, m.start);
+    for (const t of readAtoms(buf, m.hdr, buf.length).filter((a) => a.type === 'trak')) {
+      let stbl = null, stsd = null, mdhd = null, video = false;
+      const walk = (a) => { for (const k of readAtoms(buf, a.start + a.hdr, a.end)) {
+        if (k.type === 'stbl') stbl = k; if (k.type === 'stsd') stsd = k; if (k.type === 'mdhd') mdhd = k;
+        if (k.type === 'hdlr' && buf.toString('latin1', k.start + k.hdr + 8, k.start + k.hdr + 12) === 'vide') video = true;
+        if (CONT.has(k.type)) walk(k);
+      } };
+      walk(t);
+      if (!video || !stbl || !stsd) continue;
+      const e = stsd.start + stsd.hdr + 8;
+      const fourcc = buf.toString('latin1', e + 4, e + 8);
+      if (!GPU_FOURCC.has(fourcc)) return { fourcc, gpu: false };
+      const w = buf.readUInt16BE(e + 8 + 24), h = buf.readUInt16BE(e + 8 + 26);
+      // частота: из mdhd (масштаб времени) и stts (длительность кадра)
+      let fps = 0;
+      const kids = readAtoms(buf, stbl.start + stbl.hdr, stbl.end), stts = kids.find((k) => k.type === 'stts');
+      if (mdhd && stts) {
+        const v = buf[mdhd.start + mdhd.hdr], ts = buf.readUInt32BE(mdhd.start + mdhd.hdr + (v === 1 ? 20 : 12));
+        const d0 = buf.readUInt32BE(stts.start + stts.hdr + 12);
+        if (ts && d0) fps = ts / d0;
+      }
+      const st = sampleTable(buf, stbl);
+      return { fourcc, gpu: true, w, h, fps, count: st.sizes.length, sizes: st.sizes, offs: st.offs };
+    }
+    return null;
+  } finally { fs.closeSync(fd); }
+}
+
+module.exports = { hapAlphaToDxv, hapFrameToDxv, hapQToHapM, bc4, remux, movIndex };

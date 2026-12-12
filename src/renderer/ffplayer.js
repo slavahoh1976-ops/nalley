@@ -12,6 +12,13 @@
   const M601 = [1.1644, 1.1644, 1.1644, 0, -0.3918, 2.0172, 1.596, -0.813, 0];
   // DXV High Quality: плоскости Y, Cg (U), Co (V) полного диапазона → R = Y+Co−Cg, G = Y+Cg, B = Y−Co−Cg
   const MYCOCG = [1, 1, 1, -1, 1, -1, 1, 0, -1];
+  // Сжатые текстуры (DXV / HAP): видеокарта читает их напрямую, как в Alley.
+  // режимы: 0 — RGBA (DXT1/DXT5), 1 — Hap Q (YCoCg с масштабом в DXT5), 2 — Hap Q + альфа (BC4)
+  const FS_TEX = 'precision mediump float;varying vec2 uv;uniform sampler2D t0,t1;uniform vec2 sc;uniform float mode,pm;' +
+    'void main(){vec2 q=uv*sc;vec4 c=texture2D(t0,q);' +
+    'if(mode<.5){gl_FragColor=pm>.5?c:vec4(c.rgb*c.a,c.a);}' +
+    'else{vec4 k=c-vec4(.50196078,.50196078,0.,0.);float s=k.z*31.875+1.;float co=k.x/s,cg=k.y/s,y=k.w;' +
+    'vec3 rgb=clamp(vec3(y+co-cg,y+cg,y-co-cg),0.,1.);float a=mode>1.5?texture2D(t1,q).r:1.;gl_FragColor=vec4(rgb*a,a);}}';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
   let sharedCtx = null;
@@ -48,6 +55,25 @@
       });
       this.uA = gl.getUniformLocation(pr, 'hasA'); this.uM = gl.getUniformLocation(pr, 'm'); this.uYo = gl.getUniformLocation(pr, 'yo');
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      this.prYuv = pr;
+      // вторая программа — для сжатых текстур; нужны расширения видеокарты (DXT, для альфы Hap Q — BC4)
+      this.s3tc = gl.getExtension('WEBGL_compressed_texture_s3tc') || gl.getExtension('WEBKIT_WEBGL_compressed_texture_s3tc');
+      this.rgtc = gl.getExtension('EXT_texture_compression_rgtc');
+      if (this.s3tc) {
+        const p2 = gl.createProgram();
+        gl.attachShader(p2, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p2, sh(gl.FRAGMENT_SHADER, FS_TEX)); gl.linkProgram(p2);
+        if (gl.getProgramParameter(p2, gl.LINK_STATUS)) {
+          gl.useProgram(p2);
+          const l2 = gl.getAttribLocation(p2, 'p'); gl.enableVertexAttribArray(l2); gl.vertexAttribPointer(l2, 2, gl.FLOAT, false, 0, 0);
+          this.ctex = [0, 1].map((i) => {
+            const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE4 + i); gl.bindTexture(gl.TEXTURE_2D, t);
+            for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+            gl.uniform1i(gl.getUniformLocation(p2, 't' + i), 4 + i); return t;
+          });
+          this.prTex = p2; this.uSc = gl.getUniformLocation(p2, 'sc'); this.uMode = gl.getUniformLocation(p2, 'mode'); this.uPm = gl.getUniformLocation(p2, 'pm');
+          gl.useProgram(pr);
+        }
+      }
     }
     _viewport(gl, W, H) {
       const vw = this.videoWidth || 16, vh = this.videoHeight || 9;
@@ -56,6 +82,24 @@
       const w = Math.round(vw * k), h = Math.round(vh * k);
       gl.viewport(Math.round((W - w) / 2), Math.round((H - h) / 2), w, h);
     }
+    _drawTex(f, gl) {
+      const S = this.s3tc, R = this.rgtc;
+      const fmt = f.fmt === 'dxt1' ? S.COMPRESSED_RGB_S3TC_DXT1_EXT : S.COMPRESSED_RGBA_S3TC_DXT5_EXT;
+      gl.useProgram(this.prTex);
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.ctex[0]);
+      if (!f.up) {
+        gl.compressedTexImage2D(gl.TEXTURE_2D, 0, f.fmt === 'bc4' ? R.COMPRESSED_RED_RGTC1_EXT : fmt, f.tw, f.th, 0, f.data);
+        if (f.alpha && R) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.ctex[1]); gl.compressedTexImage2D(gl.TEXTURE_2D, 0, R.COMPRESSED_RED_RGTC1_EXT, f.tw, f.th, 0, f.alpha); }
+        f.up = true; // кадр уже на видеокарте — при перерисовке не загружаем снова
+      }
+      gl.uniform2f(this.uSc, this.videoWidth / f.tw, this.videoHeight / f.th);
+      gl.uniform1f(this.uMode, f.fmt === 'ycocg' ? 1 : f.fmt === 'ycocg+a' ? 2 : 0);
+      gl.uniform1f(this.uPm, f.premult ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.useProgram(this.prYuv);
+      if (this.last !== f && this.last && this.last.kind === 'tex') this.last.up = false;
+      this.last = f; this.framesDrawn++;
+    }
     _draw(f) {
       const gl = this.gl; if (!gl || !f) return;
       const dpr = window.devicePixelRatio || 1;
@@ -63,6 +107,7 @@
       if (this.c.width !== W || this.c.height !== H) { this.c.width = W; this.c.height = H; }
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       this._viewport(gl, W, H);
+      if (f.kind === 'tex') return this._drawTex(f, gl);
       const { w, h, buf, alpha } = f, q = (w * h) >> 2;
       const up = (i, x, y, off, len) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, x, y, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, buf.subarray(off, off + len)); };
       up(0, w, h, 0, w * h); up(1, w >> 1, h >> 1, w * h, q); up(2, w >> 1, h >> 1, w * h + q, q);
@@ -109,8 +154,45 @@
       }
     }
     // ── как у <video>
+    // ── прямое чтение DXV / HAP (как в Alley)
+    _gpuProbe(info) {
+      this.gpu = null;
+      const can = this.s3tc && this.prTex && this.opt.server && root.TexDec && /^(dxv|hap)$/.test(info.vcodec || '') && !info.ycgco && !this.opt.noGpu;
+      if (!can) return Promise.resolve(null);
+      const s = this.opt.server, u = new URLSearchParams({ tok: s.token, p: info.path });
+      return fetch(`http://127.0.0.1:${s.port}/ix?${u}`, { cache: 'no-store' }).then((r) => r.json()).then((ix) => {
+        if (!ix.ok || this.info !== info) return null;
+        if (/^Hap[MA]$/.test(ix.fourcc) && !this.rgtc) return null; // альфа Hap Q требует BC4
+        if (!this.worker) {
+          this.worker = new Worker(root.TEXDEC_WORKER || 'texdec-worker.js'); this.wreq = new Map(); this.wid = 0;
+          this.worker.onmessage = (e) => { const cb = this.wreq.get(e.data.id); if (cb) { this.wreq.delete(e.data.id); cb(e.data); } };
+        }
+        this.worker.postMessage({ type: 'open', server: s, path: info.path, w: ix.w, h: ix.h, fourcc: ix.fourcc });
+        this.gpu = { fps: ix.fps || this.fps, count: ix.count, fourcc: ix.fourcc };
+        return this.gpu;
+      }).catch(() => null);
+    }
+    _wget(i0, n, step) {
+      return new Promise((res) => { const id = ++this.wid; this.wreq.set(id, res); this.worker.postMessage({ type: 'get', id, i0, n, step }); });
+    }
+    // кадры по порядку из фонового потока, на шаг вперёд (пока рисуем один набор — готовится следующий)
+    async *_texFrames(t0, step, signal) {
+      const g = this.gpu, fps = g.fps;
+      let i = Math.max(0, Math.min(g.count - 1, Math.round(t0 * fps))), next = this._wget(i, 4, step);
+      while (i < g.count && !signal.aborted) {
+        const r = await next;
+        if (signal.aborted) return;
+        if (r.unsupported) { this.gpu = null; throw Object.assign(new Error('gpu-off'), { gpuOff: true }); }
+        if (r.error) throw new Error(r.error);
+        if (!r.frames.length) return;
+        i = r.frames[r.frames.length - 1].i + step;
+        next = i < g.count ? this._wget(i, 4, step) : Promise.resolve({ frames: [] });
+        for (const f of r.frames) { f.kind = 'tex'; f.pts = f.i / fps; yield f; }
+      }
+    }
     load(info) {
       this._stop(); this.info = info; this.duration = +info.duration || 0; this.fps = +info.fps || 25;
+      this._gpuWait = this._gpuProbe(info);
       this.videoWidth = info.width || 0; this.videoHeight = info.height || 0;
       if (Math.abs(info.rotation || 0) % 180 === 90) [this.videoWidth, this.videoHeight] = [this.videoHeight, this.videoWidth];
       this._t = 0; this._paused = true; this.ended = false; this.framesDrawn = 0; this.clear();
@@ -156,6 +238,14 @@
       while (this._seekWant != null) {
         const want = this._seekWant; this._seekWant = null;
         const { w, h } = this._size(), ctl = new AbortController(), alpha = !!this.info.alpha;
+        await this._gpuWait;
+        if (this.gpu) {
+          const c2 = new AbortController();
+          try { for await (const f of this._texFrames(want, 1, c2.signal)) { if (this._paused) this._draw(f); break; } }
+          catch (e) { if (!e.gpuOff) this.dispatchEvent(Object.assign(new Event('error'), { message: String(e && e.message || e) })); }
+          c2.abort();
+          if (this.gpu) { if (this._paused) this.dispatchEvent(new Event('seeked')); continue; }
+        }
         try {
           for await (const f of this._frames(this._url('v', { ss: want, n: 1, w, h, fps: this.fps, alpha: alpha ? 1 : 0 }), ctl.signal, alpha)) { if (this._paused) this._draw(f); break; }
         } catch (e) { this.dispatchEvent(Object.assign(new Event('error'), { message: String(e && e.message || e) })); }
@@ -191,6 +281,15 @@
       const fail = (e) => { if (this.gen === gen && !ctl.signal.aborted) this.dispatchEvent(Object.assign(new Event('error'), { message: String(e && e.message || e) })); };
       (async () => {
         try {
+          await this._gpuWait;
+          if (this.gen !== gen) return;
+          if (this.gpu && !rev) {
+            const step = rate > 1.5 ? Math.round(rate) : 1;
+            try {
+              for await (const f of this._texFrames(t0, step, ctl.signal)) { if (this.gen !== gen) return; await push(f); }
+              s.done = true; return;
+            } catch (e) { if (!e.gpuOff) throw e; } // не наш вариант (например DXV High Quality) — дальше через ffmpeg
+          }
           if (!rev) {
             const step = rate > 1.5 ? Math.round(rate) : 1;
             let i = 0;
