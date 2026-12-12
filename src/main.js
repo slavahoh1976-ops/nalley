@@ -688,7 +688,39 @@ function setupIpc() {
     const r = await dialog.showOpenDialog(win, { properties: kind === 'audio' ? ['openFile'] : ['openFile', 'multiSelections'], filters });
     return r.canceled ? [] : r.filePaths;
   });
-  ipcMain.handle('dialog:folder', async (_, title) => {
+  // Плейлисты в файлах .m3u8 (их понимают VLC и другие плееры); настройки NAlley — в строке-комментарии
+ipcMain.handle('pl:save', async (_e, pl) => {
+  const safe = String(pl.name || 'Плейлист').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Плейлист';
+  const r = await dialog.showSaveDialog(win, { title: 'Сохранить плейлист', defaultPath: path.join(app.getPath('videos'), safe + '.m3u8'), filters: [{ name: 'Плейлист', extensions: ['m3u8', 'm3u'] }] });
+  if (r.canceled || !r.filePath) return { ok: false };
+  const lines = ['#EXTM3U', '#PLAYLIST:' + safe, '#NALLEY:' + JSON.stringify({ name: pl.name, loop: pl.loop, auto: pl.auto, gap: pl.gap })];
+  for (const it of pl.items || []) { lines.push(`#EXTINF:${Math.round(it.duration || -1)},${path.basename(it.path)}`); lines.push(it.path); }
+  fs.writeFileSync(r.filePath, lines.join('\n') + '\n', 'utf8');
+  return { ok: true, file: r.filePath };
+});
+function readPlaylist(file) {
+  const txt = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  const dir = path.dirname(file), paths = [];
+  let meta = {};
+  for (const raw of txt.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (l.startsWith('#NALLEY:')) { try { meta = JSON.parse(l.slice(8)); } catch { /* */ } continue; }
+    if (l.startsWith('#')) continue;
+    let p = l;
+    if (/^file:/i.test(p)) { try { p = require('url').fileURLToPath(p); } catch { continue; } }
+    if (!path.isAbsolute(p)) p = path.resolve(dir, p);
+    paths.push(p);
+  }
+  return { ok: true, file, name: meta.name || path.basename(file).replace(/\.m3u8?$/i, ''), settings: meta, paths, missing: paths.filter((p) => !fs.existsSync(p)).length };
+}
+ipcMain.handle('pl:open', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Открыть плейлист', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Плейлист', extensions: ['m3u8', 'm3u'] }] });
+  if (r.canceled || !r.filePaths.length) return [];
+  return r.filePaths.map((f) => { try { return readPlaylist(f); } catch (e) { return { ok: false, file: f, error: e.message }; } });
+});
+ipcMain.handle('pl:read', (_e, file) => { try { return readPlaylist(String(file)); } catch (e) { return { ok: false, file, error: e.message }; } });
+ipcMain.handle('dialog:folder', async (_, title) => {
     const r = await dialog.showOpenDialog(win, { title: title || 'Папка', properties: ['openDirectory', 'createDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   });

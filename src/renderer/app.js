@@ -89,7 +89,7 @@ const S = {
     cfg: { sizeMode: 'first', preset: '1920x1080', w: 1920, h: 1080, fps: 0, fit: 'fit', bg: 'black', scaler: 'lanczos',
       transition: { enabled: false, type: 'fade', duration: 1 } },
   },
-  player: { items: [], sel: null, idx: -1, loop: 'all', auto: true, gap: 0 },
+  player: makePlayerState(),
   queue: [], parallel: 'auto', running: true,
   out: { open: false, display: null, info: null, fit: 'contain', black: false, test: false },
   ndi: { on: false, name: 'NAlley', size: '1920x1080', fps: 25, fit: 'contain', conns: 0, fullName: '' },
@@ -97,6 +97,22 @@ const S = {
   closed: store.get('closedSecs', {}),
 };
 const cur = () => S[S.mode];
+// Плеер: несколько плейлистов (вкладки). items/sel — у открытого; idx — номер ролика «в эфире»,
+// если в эфире открытый плейлист (иначе -1). Играть может один плейлист, смотреть/править — другой.
+function makePlayerState() {
+  const first = { id: 'pl1', name: 'Плейлист 1', items: [], sel: null };
+  const p = { lists: [first], cur: first.id, live: null, liveIdx: -1, loop: 'all', auto: true, gap: 0 };
+  const L = () => p.lists.find((x) => x.id === p.cur) || p.lists[0];
+  Object.defineProperties(p, {
+    items: { get: () => L().items, set: (v) => { L().items = v; }, enumerable: false },
+    sel: { get: () => L().sel, set: (v) => { L().sel = v; }, enumerable: false },
+    idx: { get: () => (p.live === p.cur ? p.liveIdx : -1), set: (v) => { p.liveIdx = v; p.live = v >= 0 ? p.cur : null; }, enumerable: false },
+  });
+  return p;
+}
+const curList = () => S.player.lists.find((x) => x.id === S.player.cur) || S.player.lists[0];
+const liveList = () => S.player.lists.find((x) => x.id === S.player.live) || null;
+const liveItem = () => { const L = liveList(); return L && S.player.liveIdx >= 0 ? L.items[S.player.liveIdx] : null; };
 function defaultSettings() { return Object.assign(clone(CAT.DEFAULT_SETTINGS), clone(store.get('lastSettings', {}))); }
 
 // ───────────────────────── кодеки ─────────────────────────
@@ -144,6 +160,9 @@ async function probeMany(paths, onEach) {
 }
 async function addPaths(paths, target, opt = {}) {
   const autoplay = opt.autoplay !== false;
+  // файлы плейлистов (.m3u8 / .m3u) открываются новыми вкладками плеера
+  const pls = paths.filter((x) => PL_RE.test(x));
+  if (pls.length) { paths = paths.filter((x) => !PL_RE.test(x)); for (const f of pls) await openPlaylistFile(await api.playlistRead(f)); if (!paths.length) return; }
   paths = await api.expand(paths);
   if (!paths.length) return;
   const imgs = paths.filter((p) => IMG_RE.test(p));
@@ -160,7 +179,8 @@ async function addPaths(paths, target, opt = {}) {
   if (mode === 'convert' && imgs.length && !vids.length) { setMode('slides'); await addImages(imgs); toast('Картинки добавлены в режим «Из картинок»'); return; }
   const list = vids.concat(mode === 'player' ? imgs : []);
   if (!list.length) return;
-  const st = S[mode];
+  const st = mode === 'player' && opt.list ? opt.list : S[mode];
+  const visible = () => S.mode === mode && (mode !== 'player' || st === curList() || st === S.player);
   const items = list.map((p) => {
     const it = { id: uid(), path: p, info: null, thumb: '', loading: true, trim: { in: 0, out: null, cuts: [] } };
     if (mode === 'convert') { it.settings = fixSettings(defaultSettings()); it.outName = stem(p); it.checked = true; }
@@ -170,16 +190,16 @@ async function addPaths(paths, target, opt = {}) {
   // как в Alley: перетащил — сразу показываем и запускаем первый новый файл
   if (!st.sel || autoplay) st.sel = items[0].id;
   let started = false;
-  renderList();
+  if (visible()) renderList();
   await probeMany(list, (p, info) => {
     const it = items.find((x) => x.path === p && x.loading);
     if (!it) return;
     it.loading = false;
     if (info.error || (!info.width && !info.isImage)) { it.error = info.error || 'Не видео'; it.info = info; }
     else { it.info = info; it.thumb = info.thumb; }
-    renderList();
-    if (st.sel === it.id && S.mode === mode && !it.error) {
-      if (autoplay && mode === 'player' && !started) { started = true; playIndex(st.items.indexOf(it)); }
+    if (visible()) renderList();
+    if (st.sel === it.id && visible() && !it.error) {
+      if (autoplay && mode === 'player' && !started) { started = true; playIndex(st.items.indexOf(it), st === S.player ? undefined : st); }
       else selectItem(it.id, true, autoplay && !started && mode !== 'player');
       started = true;
     }
@@ -208,12 +228,18 @@ function listButtons() {
       h('button', { class: 'btn sm ghost', title: 'Обратный порядок', onclick: () => { S.slides.items.reverse(); renderList(); } }, '⇅'),
       h('button', { class: 'btn sm ghost', title: 'Очистить', onclick: () => { S.slides.items = []; S.slides.sel = null; renderList(); renderSettings(); V.clear(); } }, '✕')];
   }
+  if (S.mode === 'player') {
+    return [add('video', '+ Добавить'), h('button', { class: 'btn sm ghost', title: 'Очистить открытый плейлист', onclick: () => {
+      const p = S.player; if (p.live === p.cur) stopPlay();
+      p.items = []; p.sel = null; renderList(); if (!p.live) V.clear();
+    } }, '✕')];
+  }
   return [add('video', '+ Добавить'), h('button', { class: 'btn sm ghost', title: 'Очистить список', onclick: () => { cur().items = []; cur().sel = null; renderList(); renderSettings(); V.clear(); } }, '✕')];
 }
 function renderList() {
   if (S.mode === 'queue') return;
   const st = cur();
-  $('listTitle').textContent = { convert: 'Файлы', slides: 'Картинки', merge: 'Ролики для склейки', player: 'Плейлист' }[S.mode] + (st.items.length ? ` (${st.items.length})` : '');
+  $('listTitle').textContent = { convert: 'Файлы', slides: 'Картинки', merge: 'Ролики для склейки', player: 'Плейлисты' }[S.mode] + (S.mode !== 'player' && st.items.length ? ` (${st.items.length})` : '');
   $('listActions').replaceChildren(...listButtons());
   const body = $('listBody');
   body.replaceChildren();
@@ -221,6 +247,7 @@ function renderList() {
     body.append(h('div', { class: 'empty-note' }, S.mode === 'slides' ? 'Перетащите сюда PNG / JPG или папку с кадрами' : 'Перетащите сюда видео'));
   }
   st.items.forEach((it, i) => body.append(itemEl(it, i)));
+  renderPlTabs();
   renderFoot();
   $('stageEmpty').hidden = !!st.items.length;
 }
@@ -301,7 +328,7 @@ function removeItem(id) {
   if (i < 0) return;
   st.items.splice(i, 1);
   if (S.mode === 'player') { if (S.player.idx === i) { S.player.idx = -1; } else if (S.player.idx > i) S.player.idx--; }
-  if (st.sel === id) { st.sel = st.items[Math.min(i, st.items.length - 1)] ? st.items[Math.min(i, st.items.length - 1)].id : null; if (st.sel) selectItem(st.sel, true); else V.clear(); }
+  if (st.sel === id) { st.sel = st.items[Math.min(i, st.items.length - 1)] ? st.items[Math.min(i, st.items.length - 1)].id : null; if (st.sel) selectItem(st.sel, true); else if (!(S.mode === 'player' && S.player.live)) V.clear(); }
   renderList(); renderSettings();
 }
 function selectItem(id, force, autoplay) {
@@ -312,7 +339,7 @@ function selectItem(id, force, autoplay) {
   document.querySelectorAll('#listBody .item').forEach((el, i) => el.classList.toggle('sel', st.items[i] && st.items[i].id === id));
   if (!it) return;
   if (S.mode === 'slides') V.showImage(it);
-  else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик */ if (S.player.idx < 0) V.showVideo(it, { autoplay: false }); }
+  else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик */ if (!S.player.live) V.showVideo(it, { autoplay: false }); }
   else if (it.info && !it.error) V.showVideo(it, { autoplay: !!autoplay });
   if (S.mode === 'convert') renderSettings();
 }
@@ -783,6 +810,7 @@ const vid = {
   get duration() { return this.m.duration; },
   get videoWidth() { return this.m.videoWidth; }, get videoHeight() { return this.m.videoHeight; },
   get volume() { return vEl.volume; }, set volume(v) { vEl.volume = v; FP.volume = v; },
+  get muted() { return vEl.muted; }, set muted(m) { vEl.muted = !!m; FP.muted = !!m; },
   get playbackRate() { return this._rate; },
   set playbackRate(r) { this._rate = r; vEl.playbackRate = r; FP.playbackRate = r; out('rate', { rate: r }); },
   get reverse() { return this._rev; },
@@ -887,7 +915,7 @@ const V = {
     vid.open(null, url);
     out('load', this.outMsg(true));
   },
-  toggle() { if (S.mode === 'player' && S.player.idx < 0 && S.player.items.length) { playIndex(Math.max(0, S.player.items.findIndex((x) => x.id === S.player.sel))); return; } if (this.kind !== 'video' || (!vid.info && !vEl.currentSrc)) return; if (vid.paused) { if (atTrimEnd()) vid.currentTime = (this.trim && this.trim.in) || 0; vid.play().catch(() => {}); } else vid.pause(); },
+  toggle() { if (S.mode === 'player' && !S.player.live && S.player.items.length) { playIndex(Math.max(0, S.player.items.findIndex((x) => x.id === S.player.sel))); return; } if (this.kind !== 'video' || (!vid.info && !vEl.currentSrc)) return; if (vid.paused) { if (atTrimEnd()) vid.currentTime = (this.trim && this.trim.in) || 0; vid.play().catch(() => {}); } else vid.pause(); },
   seek(t) { if (this.kind !== 'video') return; vid.currentTime = clamp(t, 0, this.duration || vid.duration || 0); out('seek', { t: vid.currentTime }); this.drawHead(); },
   step(n) { vid.pause(); this.seek(vid.currentTime + n / this.fps); },
 
@@ -935,7 +963,7 @@ const V = {
     const ct = vid.currentTime || 0;
     $('tlHead').style.left = D ? (100 * ct / D) + '%' : '0';
     $('tc').textContent = fmtTime(ct);
-    $('bPlay').textContent = vid.paused ? '▶' : '❚❚';
+    setIcon('bPlay', vid.paused ? 'play' : 'pause');
     if (vid.videoWidth && this.kind === 'video') {
       const r = vid.getBoundingClientRect();
       const sw = (this.item.info && this.item.info.width) || vid.videoWidth, sh = (this.item.info && this.item.info.height) || vid.videoHeight;
@@ -1027,7 +1055,8 @@ $('bNextFrame').onclick = () => V.step(1);
 $('speedSel').onchange = (e) => { vid.playbackRate = Number(e.target.value); store.set('rate', vid.playbackRate); };
 $('bFull').onclick = () => { const st = $('stage'); if (document.fullscreenElement) document.exitFullscreen(); else if (st.requestFullscreen) st.requestFullscreen().catch(() => toggleBig(true)); };
 document.addEventListener('fullscreenchange', () => { $('bFull').classList.toggle('on', !!document.fullscreenElement); setTimeout(() => { FP._redraw(); cropLayout(); }, 100); });
-$('vol').oninput = (e) => { vid.volume = Number(e.target.value); store.set('vol', vid.volume); };
+$('vol').oninput = (e) => { vid.volume = Number(e.target.value); vid.muted = false; setIcon('bMute', vid.volume > 0 ? 'vol' : 'mute'); store.set('vol', vid.volume); };
+$('bMute').onclick = (e) => { e.preventDefault(); vid.muted = !vid.muted; setIcon('bMute', vid.muted || vid.volume === 0 ? 'mute' : 'vol'); };
 vid.volume = store.get('vol', 0.8); $('vol').value = vid.volume;
 $('bigBtn').onclick = () => toggleBig();
 $('stage').addEventListener('dblclick', () => toggleBig());
@@ -1274,22 +1303,141 @@ api.onDisplaysChanged((d) => {
 $('outBtn').onclick = (e) => { e.stopPropagation(); const m = $('outMenu'); m.hidden = !m.hidden; if (!m.hidden) renderOutMenu(); };
 document.addEventListener('click', (e) => { if (!$('outMenu').hidden && !$('outMenu').contains(e.target) && document.body.contains(e.target)) $('outMenu').hidden = true; });
 
+// ───────────────────────── значки кнопок управления ─────────────────────────
+const SVG = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  play: SVG('<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>'),
+  pause: SVG('<rect x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14" y="4" width="4.5" height="16" rx="1.2"/>'),
+  stop: SVG('<rect x="5" y="5" width="14" height="14" rx="2"/>'),
+  prevFrame: SVG('<rect x="4" y="5" width="3" height="14" rx="1"/><path d="M19.5 5.6v12.8a1 1 0 0 1-1.55.83L9.6 13.66a2 2 0 0 1 0-3.32l8.35-5.57a1 1 0 0 1 1.55.83z"/>'),
+  nextFrame: SVG('<rect x="17" y="5" width="3" height="14" rx="1"/><path d="M4.5 5.6v12.8a1 1 0 0 0 1.55.83l8.35-5.57a2 2 0 0 0 0-3.32L6.05 4.77A1 1 0 0 0 4.5 5.6z"/>'),
+  prev: SVG('<rect x="3.5" y="5" width="2.6" height="14" rx="1"/><path d="M13 6v12a.9.9 0 0 1-1.4.75L4.8 13.6a2 2 0 0 1 0-3.2l6.8-5.15A.9.9 0 0 1 13 6z"/><path d="M21 6v12a.9.9 0 0 1-1.4.75l-6.8-5.15a2 2 0 0 1 0-3.2l6.8-5.15A.9.9 0 0 1 21 6z"/>'),
+  next: SVG('<rect x="17.9" y="5" width="2.6" height="14" rx="1"/><path d="M11 6v12a.9.9 0 0 0 1.4.75l6.8-5.15a2 2 0 0 0 0-3.2l-6.8-5.15A.9.9 0 0 0 11 6z"/><path d="M3 6v12a.9.9 0 0 0 1.4.75l6.8-5.15a2 2 0 0 0 0-3.2L4.4 5.25A.9.9 0 0 0 3 6z"/>'),
+  full: SVG('<path d="M4 9V5a1 1 0 0 1 1-1h4v2H6v3zm11-5h4a1 1 0 0 1 1 1v4h-2V6h-3zm5 11v4a1 1 0 0 1-1 1h-4v-2h3v-3zM9 20H5a1 1 0 0 1-1-1v-4h2v3h3z"/>'),
+  vol: SVG('<path d="M4 9.5h3.2L12 5.2v13.6l-4.8-4.3H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/><path d="M15.5 8.3a5 5 0 0 1 0 7.4l-1.3-1.4a3.1 3.1 0 0 0 0-4.6zM18.3 5.5a9 9 0 0 1 0 13l-1.4-1.4a7 7 0 0 0 0-10.2z"/>'),
+  mute: SVG('<path d="M4 9.5h3.2L12 5.2v13.6l-4.8-4.3H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z"/><path d="M15.3 9.1l1.4-1.4 2.3 2.3 2.3-2.3 1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3z"/>'),
+};
+function setIcon(id, name) { const b = $(id); if (b && b.dataset.icon !== name) { b.innerHTML = ICONS[name]; b.dataset.icon = name; } }
+setIcon('bPrevFrame', 'prevFrame'); setIcon('bPlay', 'play'); setIcon('bStop', 'stop'); setIcon('bNextFrame', 'nextFrame'); setIcon('bFull', 'full'); setIcon('bMute', 'vol');
+
 // ───────────────────────── плеер ─────────────────────────
+const PL_RE = /\.m3u8?$/i;
+function uniqueListName(base) {
+  const names = new Set(S.player.lists.map((x) => x.name));
+  if (!names.has(base)) return base;
+  for (let n = 2; ; n++) if (!names.has(`${base} (${n})`)) return `${base} (${n})`;
+}
+function newPlaylist(name) {
+  const p = S.player, L = { id: 'pl' + uid(), name: uniqueListName(name || `Плейлист ${p.lists.length + 1}`), items: [], sel: null };
+  p.lists.push(L); p.cur = L.id;
+  if (S.mode === 'player') renderList();
+  return L;
+}
+function switchPlaylist(id) {
+  const p = S.player; if (p.cur === id) return;
+  p.cur = id;
+  const L = curList();
+  // ничего не играет — показываем выбранный ролик новой вкладки
+  if (!p.live) { const it = L.items.find((x) => x.id === L.sel) || L.items[0]; if (it && it.info && !it.error) { L.sel = it.id; V.showVideo(it, { autoplay: false }); } else V.clear(); }
+  renderList();
+}
+function renamePlaylist(id) {
+  const L = S.player.lists.find((x) => x.id === id); if (!L) return;
+  modal((box, close) => {
+    const inp = h('input', { type: 'text', value: L.name, maxlength: 60, style: { width: '100%' } });
+    const ok = () => { const v = inp.value.trim(); if (v) { L.name = v; renderList(); } close(); };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    box.append(h('h2', {}, 'Название плейлиста'), inp,
+      h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px' } },
+        h('button', { class: 'btn ghost', onclick: close }, 'Отмена'), h('button', { class: 'btn primary', onclick: ok }, 'Готово')));
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  });
+}
+function deletePlaylist(id) {
+  const p = S.player, L = p.lists.find((x) => x.id === id); if (!L) return;
+  const doIt = () => {
+    if (p.live === id) stopPlay();
+    p.lists = p.lists.filter((x) => x.id !== id);
+    if (!p.lists.length) p.lists.push({ id: 'pl' + uid(), name: 'Плейлист 1', items: [], sel: null });
+    if (p.cur === id) p.cur = p.lists[0].id;
+    renderList();
+  };
+  if (!L.items.length) { doIt(); return; }
+  modal((box, close) => box.append(h('h2', {}, `Закрыть плейлист «${L.name}»?`),
+    h('p', {}, `В нём ${L.items.length} роликов. Файлы на диске не удаляются. Сохранённый файл плейлиста можно открыть снова.`),
+    h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px' } },
+      h('button', { class: 'btn ghost', onclick: close }, 'Отмена'), h('button', { class: 'btn danger', onclick: () => { close(); doIt(); } }, 'Закрыть плейлист'))));
+}
+function renderPlTabs() {
+  const box = $('plTabs'), p = S.player;
+  box.hidden = S.mode !== 'player';
+  if (box.hidden) return;
+  box.replaceChildren(...p.lists.map((L) => {
+    const x = h('span', { class: 'x', title: 'Закрыть плейлист', onclick: (e) => { e.stopPropagation(); deletePlaylist(L.id); } }, '✕');
+    return h('button', { class: 'pl-tab' + (L.id === p.cur ? ' on' : ''), title: 'Двойной клик — переименовать', onclick: () => switchPlaylist(L.id), ondblclick: () => renamePlaylist(L.id) },
+      p.live === L.id ? h('span', { class: 'live', title: 'Сейчас в эфире' }) : null, L.name, h('span', { class: 'n' }, L.items.length), p.lists.length > 1 ? x : null);
+  }), h('button', { class: 'pl-tab add', title: 'Новый плейлист', onclick: () => newPlaylist() }, '+ Плейлист'));
+  const on = box.querySelector('.pl-tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+async function savePlaylist() {
+  const L = curList(), p = S.player;
+  if (!L.items.length) { toast('Плейлист пуст — нечего сохранять', 'err'); return; }
+  const r = await api.playlistSave({ name: L.name, loop: p.loop, auto: p.auto, gap: p.gap, items: L.items.map((it) => ({ path: it.path, duration: it.info && it.info.duration })) });
+  if (r && r.ok) toast('Плейлист сохранён: ' + baseName(r.file), 'ok');
+}
+async function openPlaylistFile(r) {
+  if (!r || !r.ok) { toast('Не удалось открыть плейлист' + (r && r.error ? ': ' + r.error : ''), 'err'); return; }
+  if (!r.paths.length) { toast(`В плейлисте «${r.name}» нет роликов`, 'err'); return; }
+  // пустую единственную вкладку занимаем, иначе — новая
+  const p = S.player, only = p.lists.length === 1 && !p.lists[0].items.length;
+  const L = only ? Object.assign(p.lists[0], { name: r.name }) : newPlaylist(r.name);
+  p.cur = L.id;
+  if (r.settings) { if (r.settings.loop) p.loop = r.settings.loop; if (r.settings.auto != null) p.auto = !!r.settings.auto; if (r.settings.gap != null) p.gap = +r.settings.gap || 0; }
+  if (S.mode !== 'player') setMode('player'); else renderList();
+  await addPaths(r.paths, 'player', { autoplay: false, list: L });
+  toast(`Открыт плейлист «${L.name}»: ${r.paths.length} роликов` + (r.missing ? `, не найдено файлов: ${r.missing}` : ''), r.missing ? 'err' : 'ok', r.missing ? 7000 : 3500);
+}
+async function openPlaylists() { for (const r of await api.playlistOpen()) await openPlaylistFile(r); }
+// плейлисты хранятся между запусками (пути файлов)
+let plSaved = '';
+function persistPlaylists() {
+  const p = S.player;
+  const data = JSON.stringify({ cur: p.cur, lists: p.lists.map((L) => ({ id: L.id, name: L.name, paths: L.items.map((it) => it.path) })) });
+  if (data !== plSaved) { plSaved = data; store.set('playlists', JSON.parse(data)); }
+}
+async function restorePlaylists() {
+  const d = store.get('playlists', null), p = S.player;
+  if (!d || !Array.isArray(d.lists) || !d.lists.length) return;
+  p.lists = d.lists.map((L) => ({ id: L.id || 'pl' + uid(), name: L.name || 'Плейлист', items: [], sel: null, paths: L.paths || [] }));
+  p.cur = p.lists.some((L) => L.id === d.cur) ? d.cur : p.lists[0].id;
+  plSaved = JSON.stringify(d);
+  for (const L of p.lists) { const ps = L.paths; delete L.paths; if (ps.length) await addPaths(ps, 'player', { autoplay: false, list: L }); }
+  if (S.mode === 'player') renderList();
+}
+setInterval(persistPlaylists, 2000);
+
 function playerPanel() {
   const p = S.player;
-  const playing = p.idx >= 0 && p.items[p.idx];
+  const playing = liveItem(), Lv = liveList();
+  const ib = (icon, title, onclick, extra = {}) => { const b = h('button', Object.assign({ class: 'cbtn ic', title, onclick }, extra)); b.innerHTML = ICONS[icon]; return b; };
+  const playBtn = ib(vid.paused || !playing ? 'play' : 'pause', 'Пуск / пауза (пробел)', () => { if (!p.live) playIndex(Math.max(0, p.items.findIndex((x) => x.id === p.sel))); else V.toggle(); });
+  playBtn.classList.add('main');
   return h('div', {},
-    h('div', { class: 'dim', style: { marginBottom: '6px', textAlign: 'center' } }, playing ? `▶ ${p.idx + 1}. ${baseName(playing.path)}` : 'Двойной клик по ролику — запустить'),
-    h('div', { class: 'row4', style: { marginBottom: '6px' } },
-      h('button', { class: 'btn ghost', title: 'Предыдущий (P)', onclick: () => playIndex(p.idx > 0 ? p.idx - 1 : p.items.length - 1) }, '⏮'),
-      h('button', { class: 'btn primary', style: { padding: '7px' }, onclick: () => { if (p.idx < 0) playIndex(Math.max(0, p.items.findIndex((x) => x.id === p.sel))); else V.toggle(); } }, vid.paused || p.idx < 0 ? '▶ Пуск' : '❚❚ Пауза'),
-      h('button', { class: 'btn ghost', title: 'Стоп — остановить, в начало, выход гаснет (S)', disabled: p.idx < 0, onclick: stopPlay }, '■ Стоп'),
-      h('button', { class: 'btn ghost', title: 'Следующий (N)', onclick: () => playIndex(p.idx + 1 < p.items.length ? p.idx + 1 : 0) }, '⏭')),
+    h('div', { class: 'dim', style: { marginBottom: '2px', textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
+      playing ? `▶ ${Lv && Lv.id !== p.cur ? Lv.name + ' · ' : ''}${p.liveIdx + 1}. ${baseName(playing.path)}` : 'Двойной клик по ролику — запустить'),
+    h('div', { class: 'ctrl-row' },
+      ib('prev', 'Предыдущий ролик (P)', () => stepTrack(-1)),
+      playBtn,
+      ib('stop', 'Стоп — остановить, в начало, выход гаснет (S)', stopPlay, { disabled: !playing }),
+      ib('next', 'Следующий ролик (N)', () => stepTrack(1))),
     h('div', { class: 'player-opts' },
       field('Повтор', sel(p.loop, [{ v: 'off', t: 'Без повтора' }, { v: 'one', t: 'Повтор ролика' }, { v: 'all', t: 'Повтор плейлиста' }], (v) => { p.loop = v; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
       field('После ролика', sel(p.auto ? 'next' : 'stop', [{ v: 'next', t: 'Следующий' }, { v: 'stop', t: 'Стоп' }], (v) => { p.auto = v === 'next'; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
       field('Пауза между, с', numIn(p.gap, (n) => { p.gap = Math.max(0, n); store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); }, { min: 0, step: 0.5 })),
-      field('Выход', h('button', { class: 'btn ' + (S.out.open || S.ndi.on ? 'danger' : ''), onclick: (e) => { e.stopPropagation(); $('outMenu').hidden = false; renderOutMenu(); } }, S.out.open || S.ndi.on ? 'Выход включён…' : 'Экран / NDI…'))));
+      field('Плейлист', h('div', { class: 'row2', style: { gap: '6px' } },
+        h('button', { class: 'btn ghost', title: 'Сохранить открытый плейлист в файл .m3u8 (откроется и в VLC)', onclick: savePlaylist }, 'Сохранить…'),
+        h('button', { class: 'btn ghost', title: 'Открыть плейлист из файла .m3u8 / .m3u — новой вкладкой', onclick: openPlaylists }, 'Открыть…'))),
+      field('Выход', h('button', { class: 'btn ' + (S.out.open || S.ndi.on ? 'live-ok' : ''), onclick: (e) => { e.stopPropagation(); $('outMenu').hidden = false; renderOutMenu(); } }, S.out.open || S.ndi.on ? 'Выход включён…' : 'Экран / NDI…'))));
 }
 // Стоп: остановить и вернуть в начало; в плеере — снять «в эфире» и погасить выход (затемнение)
 function stopPlay() {
@@ -1300,18 +1448,25 @@ function stopPlay() {
     vid.currentTime = t0; out('pause', { t: t0 }); V.drawHead();
   }
   if (S.mode === 'player') {
-    S.player.idx = -1;
+    S.player.live = null; S.player.liveIdx = -1;
     out('black', { on: true, auto: true });
     renderList(); renderFoot();
   }
 }
-function playIndex(i) {
-  const p = S.player;
-  if (!p.items.length) return;
-  i = ((i % p.items.length) + p.items.length) % p.items.length;
-  const it = p.items[i];
+// соседний ролик: в плейлисте, который в эфире (если ничего не играет — в открытом)
+function stepTrack(d) {
+  const p = S.player, Lst = liveList() || curList();
+  if (!Lst.items.length) return;
+  const base = p.live ? p.liveIdx : Math.max(0, Lst.items.findIndex((x) => x.id === Lst.sel)) - (d > 0 ? 1 : 0);
+  playIndex(base + d, Lst);
+}
+function playIndex(i, list) {
+  const p = S.player, Lst = list || curList(), items = Lst.items;
+  if (!items.length) return;
+  i = ((i % items.length) + items.length) % items.length;
+  const it = items[i];
   if (!it.info || it.error) { toast('Этот файл не воспроизводится', 'err'); return; }
-  p.idx = i; p.sel = it.id;
+  p.live = Lst.id; p.liveIdx = i; Lst.sel = it.id;
   clearTimeout(gapTimer);
   out('black', { on: S.out.black });
   if (it.info.isImage) V.showImage({ id: it.id, path: it.path, url: it.info.url });
@@ -1323,11 +1478,12 @@ function playerEnded() {
   const p = S.player;
   if (p.loop === 'one') { vid.currentTime = 0; vid.play(); return; }
   if (!p.auto) return;
-  const next = p.idx + 1;
-  if (next >= p.items.length && p.loop !== 'all') { out('black', { on: true, auto: true }); return; }
+  const Lst = liveList() || curList();
+  const next = p.liveIdx + 1;
+  if (next >= Lst.items.length && p.loop !== 'all') { out('black', { on: true, auto: true }); return; }
   clearTimeout(gapTimer);
   if (p.gap > 0) out('black', { on: true, auto: true });
-  gapTimer = setTimeout(() => { out('black', { on: S.out.black }); playIndex(next); }, p.gap * 1000);
+  gapTimer = setTimeout(() => { out('black', { on: S.out.black }); playIndex(next, Lst); if (S.mode === 'player') renderList(); }, p.gap * 1000);
 }
 
 // ───────────────────────── очередь ─────────────────────────
@@ -1489,11 +1645,11 @@ function setMode(m) {
   document.body.className = document.body.className.replace(/mode-\w+/, 'mode-' + m);
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
   if (m === 'queue') { renderQueue(); return; }
-  if (m !== 'player' && S.player.idx >= 0) { vid.pause(); }
+  if (m !== 'player' && S.player.live) { vid.pause(); }
   renderList(); renderSettings();
   const st = cur();
   if (st.sel) {
-    if (m === 'player' && S.player.idx >= 0) V.showVideo(S.player.items[S.player.idx], { autoplay: false, start: vid.currentTime });
+    if (m === 'player' && liveItem()) V.showVideo(liveItem(), { autoplay: false, start: vid.currentTime });
     else selectItem(st.sel, true);
   } else V.clear();
   renderFoot();
@@ -1540,8 +1696,8 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'F1') { e.preventDefault(); openHelp(); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { const st = cur(); if (st && st.sel) removeItem(st.sel); }
   else if (S.mode === 'player' && e.key === 'Enter') { const p = S.player; playIndex(p.items.findIndex((x) => x.id === p.sel)); }
-  else if (S.mode === 'player' && (e.key === 'PageDown' || k === 'n')) playIndex(S.player.idx + 1);
-  else if (S.mode === 'player' && (e.key === 'PageUp' || k === 'p')) playIndex(S.player.idx - 1);
+  else if (S.mode === 'player' && (e.key === 'PageDown' || k === 'n')) stepTrack(1);
+  else if (S.mode === 'player' && (e.key === 'PageUp' || k === 'p')) stepTrack(-1);
 });
 
 // ───────────────────────── обновление (как в «Генераторе масок») ─────────────────────────
@@ -1905,7 +2061,7 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   const r = await api.init();
   CAT = r.catalog; CAPS = r.caps; USER_PRESETS = r.presets || []; PLATFORM = r.platform; window.__ver = r.version;
   document.body.classList.add(PLATFORM);
-  const pl = store.get('player', null); if (pl) Object.assign(S.player, pl);
+  const pl = store.get('player', null); if (pl) { for (const k of ['loop', 'auto', 'gap']) if (pl[k] != null) S.player[k] = pl[k]; }
   Object.assign(S.ndi, store.get('ndi', {})); { const so = store.get('out', {}) || {}; S.out.fit = so.fit || 'contain'; S.out.rect = so.rect || null; }
   S.parallel = store.get('parallel', 'auto');
   const ps = $('parallelSel');
@@ -1916,6 +2072,7 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   renderList(); renderSettings(); V.drawTimeline();
   try { FP.opt.server = api.frameServer ? await api.frameServer() : null; } catch { FP.opt.server = null; }
   { const rt = store.get('rate', 1); if (rt !== 1) { vid.playbackRate = rt; $('speedSel').value = String(rt); } }
+  restorePlaylists().catch(() => {});
   APP_VER = r.version || '0.0.0'; verUi();
   setTimeout(() => pollUpdate(true, true), 3000);
   setInterval(() => pollUpdate(true), 3e5);
