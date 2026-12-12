@@ -206,6 +206,8 @@ body.mode-player .tl-handle, body.mode-slides .tl-handle { display: none; }
 .vol { display: flex; align-items: center; gap: 4px; margin-left: 8px; }
 .vol input { width: 90px; }
 /* индикатор уровня звука L / R (как в Alley) */
+.tbtn.ico { display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; }
+.tbtn.ico svg { display: block; }
 .vu { width: 26px; height: 30px; margin-left: 6px; display: block; }
 #bLoop.on { background: var(--acc); color: var(--accText); border-color: var(--acc); }
 body.mode-player #bLoop { display: none; }
