@@ -1,4 +1,5 @@
 :root {
+  --alpha-checker: repeating-conic-gradient(#c8c8c8 0% 25%, #969696 0% 50%) 50% / 16px 16px;
   --bg: #07090a; --panel: #101618; --panel2: #152024; --panel3: #1b2a2f; --line: #22333a;
   --text: #d9e7ea; --dim: #7f979d; --dim2: #56696e;
   --acc: #39cfe2; --acc2: #1f7380; --acc3: #17545d; --accText: #04161a;
@@ -150,7 +151,7 @@ input[type=range] { accent-color: var(--acc); width: 100%; }
 .stage video, .stage canvas.ffc { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1; }
 .stage img { max-width: 100%; max-height: 100%; position: relative; z-index: 1; }
 .stage.fit-cover video, .stage.fit-cover img { width: 100%; height: 100%; object-fit: cover; }
-.checker { position: absolute; z-index: 0; display: none; background-color: #1a1a1a; background-image: linear-gradient(45deg, #262626 25%, transparent 25%), linear-gradient(-45deg, #262626 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #262626 75%), linear-gradient(-45deg, transparent 75%, #262626 75%); background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0; }
+.checker { position: absolute; z-index: 0; display: none; background: var(--alpha-checker); }
 .frame-box { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; box-shadow: 0 0 0 1px #333; }
 .frame-box img { max-width: none; max-height: none; width: 100%; height: 100%; }
 .stage-empty { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font-size: 14px; pointer-events: none; }

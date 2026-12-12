@@ -258,6 +258,7 @@ function itemEl(it, i) {
   const meta = h('div', { class: 'meta' });
   const thumbStyle = { backgroundImage: it.thumb ? `url("${it.thumb}")` : mode === 'slides' ? `url("${it.url}")` : '' };
   if (mode === 'slides') thumbStyle.backgroundSize = 'contain';
+  if (info.alpha && it.thumb) thumbStyle.background = `center/cover no-repeat url("${it.thumb}"), var(--alpha-checker)`;
   const th = h('div', { class: 'th', style: thumbStyle });
   if (mode === 'merge' || mode === 'player' || mode === 'slides') th.append(h('span', { class: 'num' }, i + 1));
   if (mode === 'slides') {
@@ -823,7 +824,8 @@ const vid = {
   play() { return this.m.play(); }, pause() { this.m.pause(); },
   getBoundingClientRect() { return this.el.getBoundingClientRect(); },
   set hidden(b) { vEl.hidden = b || this.backend !== 'native'; ffCanvas.hidden = b || this.backend !== 'ff'; },
-  setAlphaBg(on) { const bg = on ? 'repeating-conic-gradient(#262626 0% 25%, #1a1a1a 0% 50%) 50% / 20px 20px' : ''; vEl.style.background = bg; ffCanvas.style.background = bg; },
+  // шахматка под прозрачным роликом — только там, где лежит сам кадр (поля по краям остаются чёрными)
+  setAlphaBg(on) { this._alphaBg = !!on; placeChecker(); },
   addEventListener(type, fn) {
     vEl.addEventListener(type, (e) => { if (this.backend === 'native') fn(e); });
     FP.addEventListener(type, (e) => { if (this.backend === 'ff') fn(e); });
@@ -867,7 +869,6 @@ const V = {
     img.hidden = true; vid.hidden = false;
     $('vTitle').textContent = baseName(it.path);
     $('vNote').textContent = '';
-    $('checker').style.display = 'none';
     vid.setAlphaBg(!!(it.info && it.info.alpha));
     this._autoplay = autoplay;
     this._start = start != null ? start : (S.mode === 'player' ? 0 : (it.trim && it.trim.in) || 0);
@@ -1089,6 +1090,13 @@ function contentRect() {
   const w = vw * k, hh = vh * k;
   return { x: r.left - st.left + (r.width - w) / 2, y: r.top - st.top + (r.height - hh) / 2, w, h: hh };
 }
+function placeChecker() {
+  const ch = $('checker'), r = vid._alphaBg && !vid.hidden && V.kind === 'video' ? contentRect() : null;
+  if (!r) { ch.style.display = 'none'; return; }
+  Object.assign(ch.style, { display: 'block', left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+}
+for (const ev of ['loadedmetadata', 'loadeddata', 'seeked', 'playing']) vid.addEventListener(ev, placeChecker);
+try { new ResizeObserver(placeChecker).observe($('stage')); } catch { /* */ }
 function cropLayout() {
   const it = cropItem();
   $('cropBtn').hidden = !it;

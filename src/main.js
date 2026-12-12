@@ -180,7 +180,7 @@ async function probe(file) {
 
 async function thumbnail(info) {
   const key = crypto.createHash('md5').update('t2|' + info.path + info.mtime).digest('hex');
-  const out = path.join(TMP, 'thumb_' + key + '.jpg');
+  const out = path.join(TMP, 'thumb_' + key + (info.alpha ? '_a.png' : '.jpg'));
   if (!fs.existsSync(out)) {
     // кадр из первой трети ролика (многие ролики начинаются с черноты), из 25 соседних — самый характерный
     const at = info.duration > 2 ? Math.min(info.duration * 0.3, 15) : 0;
@@ -188,9 +188,9 @@ async function thumbnail(info) {
     // DXV HQ: сначала снимаем пометку YCoCg, выбираем и уменьшаем кадр, а цвет пересчитываем уже на маленьком (быстро)
     let vf = pick;
     if (info.ycgco) { const fx = E.ycgcoFix(!!info.alpha), c = fx.indexOf(','); vf = fx.slice(0, c) + ',' + pick + ',' + fx.slice(c + 1); }
-    await run(FF, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', info.path, '-frames:v', '1', '-vf', vf, '-q:v', '4', out]);
+    await run(FF, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', info.path, '-frames:v', '1', '-vf', vf + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
     // запасной вариант: самый первый кадр
-    if (!fs.existsSync(out)) await run(FF, ['-hide_banner', '-v', 'error', '-y', '-i', info.path, '-frames:v', '1', '-vf', (info.ycgco ? E.ycgcoFix(!!info.alpha) + ',' : '') + 'scale=360:-2', '-q:v', '4', out]);
+    if (!fs.existsSync(out)) await run(FF, ['-hide_banner', '-v', 'error', '-y', '-i', info.path, '-frames:v', '1', '-vf', (info.ycgco ? E.ycgcoFix(!!info.alpha) + ',' : '') + 'scale=360:-2' + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
   }
   return fs.existsSync(out) ? pathToFileURL(out).href + '?v=' + key.slice(0, 6) : '';
 }
