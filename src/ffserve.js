@@ -22,8 +22,9 @@ const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 /** Аргументы ffmpeg для кадров. q: { p, ss, dur, w, h, fps, alpha, rev, step, n } */
 // ── аппаратное декодирование (как в VLC): Mac — VideoToolbox, Windows — D3D11VA. Кадры декодирует видеокарта,
 // процессор только переводит их в нужный размер. Если видеокарта не справилась — молча повтор на процессоре.
-// macOS до 11 (Mojave, Catalina): VideoToolbox там часто медленнее процессора — не используем
-const oldMac = process.platform === 'darwin' && parseInt(require('os').release(), 10) < 20;
+// Mac на Intel (и Mojave): у большинства нет аппаратного H.265 / ProRes — VideoToolbox там медленнее процессора, не используем.
+// На Apple Silicon видеокарта распаковывает всё.
+const oldMac = process.platform === 'darwin' && (process.arch !== 'arm64' || parseInt(require('os').release(), 10) < 20);
 const HW = process.platform === 'darwin' ? (oldMac ? null : { api: 'videotoolbox', codecs: /^(h264|hevc|prores|vp9|av1)$/ })
   : process.platform === 'win32' ? { api: 'd3d11va', codecs: /^(h264|hevc|vp9|av1)$/ }
   : process.env.VLP_FORCE_HW ? { api: process.env.VLP_FORCE_HW, codecs: /^(h264|hevc|prores|vp9|av1)$/ } : null; // для проверки на других системах
