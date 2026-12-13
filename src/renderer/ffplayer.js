@@ -127,7 +127,7 @@
       const cw = (this.c.clientWidth || 960) * dpr, ch = (this.c.clientHeight || 540) * dpr;
       const vw = this.videoWidth || 1280, vh = this.videoHeight || 720;
       let k = this.fit === 'cover' ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh);
-      k = Math.min(1, k, 3840 / vw);
+      k = Math.min(1, k, (this.opt.maxW || 3840) / vw); // просмотру хватает 1920 по ширине, выходу — до 4K
       return { w: Math.max(2, Math.round(vw * k / 2) * 2), h: Math.max(2, Math.round(vh * k / 2) * 2) };
     }
     _url(kind, q) {

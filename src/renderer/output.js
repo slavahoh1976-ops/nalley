@@ -82,7 +82,8 @@ async function preload(m) {
     d.v.style.visibility = 'hidden'; d.v.style.display = '';
     d.v.loop = !!m.loop; d.v.defaultPlaybackRate = m.rate || 1; d.v.src = m.url || ''; d.v.load();
     // «прогрев» декодера: запускаем без звука и сразу ставим на первый кадр — потом пуск мгновенный
-    const warm = () => { d.v.removeEventListener('loadeddata', warm); const mu = d.v.muted; d.v.muted = true; d.v.play().then(() => { d.v.pause(); d.v.currentTime = 0; d.v.muted = mu; }).catch(() => { d.v.muted = mu; }); };
+    // (если к концу прогрева деку уже включили в эфир — не трогаем её)
+    const warm = () => { d.v.removeEventListener('loadeddata', warm); if (d === cur) return; const mu = d.v.muted; d.v.muted = true; d.v.play().then(() => { if (d === cur) { d.v.muted = mu; return; } d.v.pause(); d.v.currentTime = 0; d.v.muted = mu; }).catch(() => { d.v.muted = mu; }); };
     d.v.addEventListener('loadeddata', warm);
   }
   applyFit();

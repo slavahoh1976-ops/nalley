@@ -819,9 +819,16 @@ const img = $('img');
 const vEl = $('vid');
 const ffCanvas = h('canvas', { id: 'ffc', class: 'ffc', hidden: true });
 vEl.after(ffCanvas);
-const FP = new FFPlayer(ffCanvas, { server: null, audio: 'play' });
+const FP = new FFPlayer(ffCanvas, { server: null, audio: 'play', maxW: 1920 }); // просмотр: не больше 1920 по ширине — 4K не гоняется через процессор зря
 
 const waveData = new Map(); // форма звука: путь → пики (null — считается, false — нет)
+// нажали «Плей» — подсчёт волны останавливается (не отнимает диск и процессор у воспроизведения), продолжится на паузе
+vEl.addEventListener('play', stopWave); FP.addEventListener('play', stopWave);
+function stopWave() {
+  if (!api.waveStop) return;
+  let any = false; for (const [k, v] of waveData) if (v === null) { waveData.delete(k); any = true; }
+  if (any) api.waveStop();
+}
 // ── индикатор уровня звука L / R (как в Alley): звук плеера идёт ещё и в «ответвление», с которого читаем уровень
 const VU = (() => {
   let ctx = null, split = null, an = [], native = false;
@@ -1043,9 +1050,9 @@ const V = {
     const pk = waveData.get(it.path);
     if (pk === undefined) {
       waveData.set(it.path, null); // считается
-      // считаем, когда ролик стоит на паузе 1,5 с подряд; если играет — через 10 с (не отнимаем процессор у воспроизведения на слабых машинах)
+      // считаем только на паузе (1,5 с подряд): для подсчёта ffmpeg читает файл целиком, а большие 4K-файлы — это гигабайты с диска
       // ролик сменили, пока ждали, — подсчёт отменяется (посчитаем, когда его откроют снова)
-      new Promise((ok, no) => { const t0 = performance.now(); let still = 0; const w = () => { if (this.item !== it) return no(new Error('сменён')); still = vid.paused ? still + 250 : 0; if (still >= 1500 || performance.now() - t0 > 10000) ok(); else setTimeout(w, 250); }; setTimeout(w, 250); }).then(() => (api.wave ? api.wave(it.path, this.duration) : null)).then((p) => { waveData.set(it.path, p || false); if (this.item === it) this.drawTimeline(); }).catch(() => { if (waveData.get(it.path) === null) waveData.delete(it.path); });
+      new Promise((ok, no) => { const t0 = performance.now(); let still = 0; const w = () => { if (this.item !== it) return no(new Error('сменён')); still = vid.paused ? still + 250 : 0; if (still >= 1500) ok(); else setTimeout(w, 250); }; setTimeout(w, 250); }).then(() => (api.wave ? api.wave(it.path, this.duration) : null)).then((p) => { if (p === 'stopped') { if (waveData.get(it.path) === null) waveData.delete(it.path); return; } waveData.set(it.path, p || false); if (this.item === it) this.drawTimeline(); }).catch(() => { if (waveData.get(it.path) === null) waveData.delete(it.path); });
       return;
     }
     if (!pk) return;

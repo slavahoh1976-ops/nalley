@@ -1,7 +1,7 @@
 {
   "name": "nalley",
   "productName": "VLP",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "description": "VLP — видеоплеер и конвертер: DXV, HAP, ProRes, H.264/H.265, VP9, AV1 — обрезка, склейка, видео из картинок, плеер с видеовыходом",
   "main": "src/main.js",
   "author": "slavahoh1976",

@@ -60,6 +60,7 @@ const run = (bin, args, opts = {}) => new Promise((resolve) => {
 
 let FF = 'ffmpeg';
 const waveCache = new Map(); // форма звука: путь+время изменения → пики
+const waveProcs = new Set(); // идущие подсчёты (останавливаются при «Плей»)
 let caps = null;
 async function detectCaps() {
   FF = findBin('ffmpeg');
@@ -755,11 +756,16 @@ ipcMain.handle('dialog:folder', async (_, title) => {
     try {
       const st = fs.statSync(file), key = file + '|' + st.mtimeMs;
       if (waveCache.has(key)) return waveCache.get(key);
+      // огромные файлы (больше 2 ГБ) не читаем целиком ради волны — это минуты работы диска
+      if (st.size > 2 * 1024 ** 3) { waveCache.set(key, null); return null; }
+      let stopped = false;
       const N = 1600, rate = dur > 3600 ? 400 : dur > 600 ? 1000 : 4000;
       const pk = await new Promise((resolve) => {
         const ff = require('child_process').spawn(FF, ['-hide_banner', '-v', 'error', '-nostdin', '-threads', '1', '-i', file, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-threads', '1', '-f', 's16le', '-'], { windowsHide: true });
         // фоновая задача: не мешает воспроизведению и конвертации
         try { require('os').setPriority(ff.pid, require('os').constants.priority.PRIORITY_LOW); } catch { /* */ }
+        ff.stop = () => { stopped = true; try { ff.kill('SIGKILL'); } catch { /* */ } };
+        waveProcs.add(ff);
         const total = Math.max(1, Math.round((dur || 1) * rate)), per = Math.max(1, total / N), out = new Float32Array(N);
         let n = 0, rest = null;
         ff.stdout.on('data', (b) => {
@@ -769,13 +775,15 @@ ipcMain.handle('dialog:folder', async (_, title) => {
           for (let i = 0; i < cnt; i++, n++) { const k = Math.min(N - 1, Math.floor(n / per)), v = Math.abs(b.readInt16LE(i * 2)) / 32768; if (v > out[k]) out[k] = v; }
         });
         const to = setTimeout(() => ff.kill('SIGKILL'), 120000);
-        ff.on('close', () => { clearTimeout(to); resolve(n ? Array.from(out, (v) => Math.round(v * 1000) / 1000) : null); });
+        ff.on('close', () => { clearTimeout(to); waveProcs.delete(ff); resolve(stopped ? 'stopped' : n ? Array.from(out, (v) => Math.round(v * 1000) / 1000) : null); });
         ff.on('error', () => { clearTimeout(to); resolve(null); });
       });
+      if (pk === 'stopped') return 'stopped'; // прервали — посчитаем позже
       waveCache.set(key, pk); if (waveCache.size > 200) waveCache.delete(waveCache.keys().next().value);
       return pk;
     } catch { return null; }
   });
+  ipcMain.handle('media:waveStop', () => { for (const p of waveProcs) p.stop(); return true; });
   ipcMain.handle('media:probe', async (_, file) => {
     try { const info = await probe(file); info.thumb = await thumbnail(info); return info; }
     catch (e) { return { path: file, name: path.basename(file), error: e.message }; }

@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   pathOf: (file) => (webUtils && webUtils.getPathForFile ? webUtils.getPathForFile(file) : file.path),
   probe: (p) => ipcRenderer.invoke('media:probe', p),
   wave: (p, dur) => ipcRenderer.invoke('media:wave', p, dur),
+  waveStop: () => ipcRenderer.invoke('media:waveStop'),
   url: (p) => ipcRenderer.invoke('media:url', p),
   proxy: (p, mode, alpha) => ipcRenderer.invoke('media:proxy', p, mode, alpha),
   renderPreview: (spec) => ipcRenderer.invoke('preview:render', spec),
