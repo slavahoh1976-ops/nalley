@@ -692,10 +692,14 @@ function buildMerge(job, caps = {}) {
     const D = num(c.info && c.info.duration, 0);
     const ranges = keptRanges(D, c.trim);
     if (!ranges.length) throw new Error(`Ролик ${i + 1}: после обрезки ничего не осталось.`);
-    const seek = ranges[0][0] > 0.001 ? ranges[0][0] : 0;
+    const still = !!(c.info && c.info.isImage); // картинка — неподвижный клип
+    const seek = !still && ranges[0][0] > 0.001 ? ranges[0][0] : 0;
     const last = ranges[ranges.length - 1][1];
-    if (seek) args.push('-ss', String(seek));
-    if (D && last < D - 0.001) args.push('-t', String(r3(last - seek)));
+    if (still) args.push('-loop', '1', '-framerate', String(num(c.info.fps, 25) || 25), '-t', String(r3(last)));
+    else {
+      if (seek) args.push('-ss', String(seek));
+      if (D && last < D - 0.001) args.push('-t', String(r3(last - seek)));
+    }
     args.push('-i', c.input);
     const rel = ranges.map(([a, b]) => [r3(a - seek), r3(b - seek)]);
     const dur = rel.reduce((t, [a, b]) => t + b - a, 0);

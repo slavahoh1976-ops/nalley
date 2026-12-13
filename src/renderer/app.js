@@ -80,7 +80,7 @@ const S = {
   convert: { items: [], sel: null },
   slides: {
     items: [], sel: null, outName: 'Слайдшоу', settings: null,
-    cfg: { mode: 'slides', duration: 5, fps: 25, w: 1920, h: 1080, fit: 'fit', bg: 'black', scaler: 'lanczos',
+    cfg: { mode: 'slides', duration: 5, fps: 25, w: 1920, h: 1080, fit: 'fit', bg: 'transparent', scaler: 'lanczos',
       transition: { enabled: true, type: 'fade', duration: 1 }, fadeIn: 0, fadeOut: 0,
       audio: { path: '', loop: true, fadeIn: 0, fadeOut: 2, volume: 0 } },
   },
@@ -179,7 +179,7 @@ async function addPaths(paths, target, opt = {}) {
   }
   // много картинок без видео — это кадры анимации: в «Из картинок»; одна-несколько — неподвижные клипы прямо в конвертации
   if (mode === 'convert' && imgs.length > 8 && !vids.length) { setMode('slides'); await addImages(imgs); toast('Картинки добавлены в режим «Из картинок»'); return; }
-  const list = vids.concat(mode === 'player' || mode === 'convert' ? imgs : []);
+  const list = vids.concat(imgs); // картинки — неподвижные клипы во всех разделах
   if (!list.length) return;
   const st = mode === 'player' && opt.list ? opt.list : S[mode];
   const visible = () => S.mode === mode && (mode !== 'player' || st === curList() || st === S.player);
@@ -199,7 +199,7 @@ async function addPaths(paths, target, opt = {}) {
     it.loading = false;
     if (info.error || (!info.width && !info.isImage)) { it.error = info.error || 'Не видео'; it.info = info; }
     else { it.info = info; it.thumb = info.thumb; }
-    if (!it.error && info.isImage && mode === 'convert') stillInfo(it);
+    if (!it.error && info.isImage && (mode === 'convert' || mode === 'merge')) stillInfo(it, mode === 'merge' ? 5 : 10);
     if (visible()) renderList();
     if (st.sel === it.id && visible() && !it.error) {
       if (autoplay && mode === 'player' && !started) { started = true; playIndex(st.items.indexOf(it), st === S.player ? undefined : st); }
@@ -212,13 +212,13 @@ async function addPaths(paths, target, opt = {}) {
   renderSettings();
 }
 // картинка в конвертации: неподвижный клип заданной длительности (по умолчанию 10 с)
-function stillInfo(it) {
-  const d = clamp(Number(it.settings && it.settings.stillDur) || 10, 0.04, 3600);
-  if (it.settings) it.settings.stillDur = d;
+function stillInfo(it, def = 10) {
+  const d = clamp(Number(it.settings ? it.settings.stillDur : it.stillDur) || def, 0.04, 3600);
+  if (it.settings) it.settings.stillDur = d; else it.stillDur = d;
   it.info = Object.assign({}, it.info, { duration: d, fps: it.info.fps > 0 && it.info.fps <= 120 ? it.info.fps : 25, isImage: true, hasAudio: false });
   it.trim = { in: 0, out: null, cuts: [] };
 }
-const stillCfg = (it) => ({ w: it.info.width, h: it.info.height, bg: it.info.alpha ? 'transparent' : '#000', fit: 'fit', scaler: 'lanczos' });
+const stillCfg = (it) => ({ w: it.info.width || 1920, h: it.info.height || 1080, bg: 'transparent', fit: 'fit', scaler: 'lanczos' });
 async function addImages(paths) {
   const st = S.slides;
   const items = [];
@@ -276,8 +276,8 @@ function itemEl(it, i) {
   const info = it.info || {};
   const meta = h('div', { class: 'meta' });
   const thumbStyle = { backgroundImage: it.thumb ? `url("${it.thumb}")` : mode === 'slides' ? `url("${it.url}")` : '' };
-  if (mode === 'slides') thumbStyle.backgroundSize = 'contain';
-  if (info.alpha && it.thumb) thumbStyle.background = `center/cover no-repeat url("${it.thumb}"), var(--alpha-checker)`;
+  if (mode === 'slides') thumbStyle.background = `center/contain no-repeat url("${it.url}"), var(--alpha-checker)`;
+  if ((info.alpha || info.isImage) && it.thumb) thumbStyle.background = `center/cover no-repeat url("${it.thumb}"), var(--alpha-checker)`;
   const th = h('div', { class: 'th', style: thumbStyle });
   if (mode === 'merge' || mode === 'player' || mode === 'slides') th.append(h('span', { class: 'num' }, i + 1));
   if (mode === 'slides') {
@@ -293,7 +293,9 @@ function itemEl(it, i) {
       h('div', {}, `${info.width} × ${info.height}  ${info.fps ? (+info.fps).toFixed(info.fps % 1 ? 2 : 0) + ' FPS' : ''}`),
       h('div', {}, `${info.duration ? fmtTime(info.duration) : ''}${info.size ? ', ' + fmtSize(info.size) : ''}${info.hasAudio ? ' · 🔈' : ''}${info.alpha ? ' · α' : ''}`));
     const tr = trimInfo(it);
-    if (tr && mode !== 'player') meta.append(h('div', { class: 'trimInfo' }, tr));
+    if (tr && mode !== 'player' && !info.isImage) meta.append(h('div', { class: 'trimInfo' }, tr));
+    if (mode === 'merge' && info.isImage) meta.append(h('div', { class: 'inline' }, 'Длительность, с:', h('input', { type: 'number', class: 'durin', min: 0.04, step: 0.5, value: it.stillDur || 5,
+      onclick: (e) => e.stopPropagation(), onchange: (e) => { it.stillDur = Number(e.target.value) || 5; stillInfo(it, 5); renderList(); renderFoot(); } })));
     if (mode === 'convert') meta.append(h('div', { class: 'out' }, '» ' + it.outName + '.' + outExt(it.settings), h('br'), settingsLabel(it.settings)));
   }
   const el = h('div', {
@@ -360,7 +362,7 @@ function selectItem(id, force, autoplay) {
   if (!it) return;
   if (S.mode === 'slides') V.showImage(it);
   else if (S.mode === 'player') { /* выбор в плеере не запускает воспроизведение — двойной клик; пока ничего не играет, в просмотре заставка VLP */ if (!S.player.live && V.item) V.clear(); }
-  else if (it.info && !it.error && it.info.isImage && S.mode === 'convert') V.showImage({ id: it.id, path: it.path, url: it.info.url, cfg: stillCfg(it) });
+  else if (it.info && !it.error && it.info.isImage) V.showImage({ id: it.id, path: it.path, url: it.info.url, cfg: stillCfg(it) });
   else if (it.info && !it.error) V.showVideo(it, { autoplay: !!autoplay });
   if (S.mode === 'convert') renderSettings();
 }
@@ -1597,7 +1599,8 @@ function playIndex(i, list) {
   p.live = Lst.id; p.liveIdx = i; Lst.sel = it.id;
   clearTimeout(gapTimer);
   out('black', { on: S.out.black });
-  if (it.info.isImage) V.showImage({ id: it.id, path: it.path, url: it.info.url });
+  // в просмотре — на шахматке, на выход — на чёрном (окно выхода заменяет прозрачный фон чёрным)
+  if (it.info.isImage) V.showImage({ id: it.id, path: it.path, url: it.info.url, cfg: stillCfg(it) });
   else V.showVideo(it, { autoplay: true, start: 0 });
   renderList();
 }
@@ -1994,6 +1997,8 @@ const HELP = [
 <p>Ускорение и замедление, в том числе с дорисовкой кадров (особенно полезно при замедлении). Звук — с сохранением высоты тона, растянутый или выключенный. Есть воспроизведение задом наперёд.</p>
 <h4>Качество</h4>
 <p>Для сжимающих кодеков — уровень качества от «максимум» до «маленький файл». Если есть подходящая видеокарта, H.264/H.265 можно кодировать ею — в разы быстрее.</p>
+<h4>Картинки</h4>
+<p>PNG, JPG и другие картинки можно бросать в любой раздел. В конвертации и склейке картинка становится неподвижным клипом (длительность настраивается). Прозрачность везде видна на шахматке, а в плеере на выход идёт на чёрном.</p>
 <h4>Пресеты</h4>
 <p>Готовые наборы настроек и свои пресеты: сохраните настройки один раз и применяйте к любым файлам.</p>`],
   ['codecs', 'Кодеки и форматы', `
@@ -2161,6 +2166,8 @@ const HELP_EN = [
 <p>Speed-up and slow-down, including with frame interpolation (especially useful for slow motion). Audio keeps its pitch, is stretched like tape, or is removed. Reverse playback is available.</p>
 <h4>Quality</h4>
 <p>For compressing codecs — a quality level from “maximum” to “small file”. With a suitable GPU, H.264/H.265 can be encoded on it — several times faster.</p>
+<h4>Images</h4>
+<p>PNG, JPG and other images can be dropped into any section. In Convert and Merge an image becomes a still clip (duration is adjustable). Transparency is always shown over a checkerboard; in the Player the video output shows it on black.</p>
 <h4>Presets</h4>
 <p>Built-in setting sets and your own presets: save the settings once and apply them to any files.</p>`],
   ['codecs', 'Codecs & Formats', `
@@ -2343,6 +2350,29 @@ const SELFTEST = {
     const j = S.queue.find((x) => x.output && /out PNG still/.test(x.output));
     r.job = j ? { st: j.status, out: j.output, err: j.error || '' } : null;
     S.queue = S.queue.filter((x) => x !== j); S.convert.items = []; S.convert.sel = null;
+    // склейка: ролик + PNG (5 с)
+    setMode('merge'); S.merge.items = []; S.merge.sel = null; renderList();
+    await addPaths([clip, png]);
+    for (let i = 0; i < 100 && !(S.merge.items.length === 2 && S.merge.items.every((x) => x.info)); i++) await new Promise((ok) => setTimeout(ok, 100));
+    const mp = S.merge.items.find((x) => x.path === png);
+    r.merge = { n: S.merge.items.length, still: !!(mp && mp.info && mp.info.isImage), dur: mp && mp.info && mp.info.duration };
+    if (mp) { selectItem(mp.id, true); await new Promise((ok) => setTimeout(ok, 300)); const fb = document.querySelector('.frame-box'); r.merge.checker = !!fb && /conic|checker/.test(fb.style.background + getComputedStyle(fb).backgroundImage); }
+    S.merge.settings = fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), { codec: 'h264', variant: 'high', speed: 'veryfast' }));
+    S.merge.outName = 'out merge PNG';
+    enqueueMerge();
+    for (let i = 0; i < 400 && S.queue.some((x) => x.status === 'wait' || x.status === 'run'); i++) await new Promise((ok) => setTimeout(ok, 250));
+    const mj = S.queue.find((x) => x.output && /out merge PNG/.test(x.output));
+    r.mergeJob = mj ? { st: mj.status, out: mj.output, err: mj.error || '' } : null;
+    S.queue = S.queue.filter((x) => x !== mj); S.merge.items = []; S.merge.sel = null;
+    // из картинок: прозрачный фон по умолчанию
+    r.slidesBg = S.slides.cfg.bg;
+    // плеер: PNG на шахматке
+    setMode('player'); const L0 = curList(); const keep = L0.items.slice();
+    await addPaths([png], 'player');
+    for (let i = 0; i < 50 && !L0.items.some((x) => x.path === png && x.info); i++) await new Promise((ok) => setTimeout(ok, 100));
+    const pi = L0.items.findIndex((x) => x.path === png);
+    if (pi >= 0) { playIndex(pi); await new Promise((ok) => setTimeout(ok, 300)); const fb = document.querySelector('.frame-box'); r.player = { kind: V.kind, checker: !!fb && /conic|checker/.test(fb.style.background + getComputedStyle(fb).backgroundImage) }; stopPlay(); }
+    L0.items = keep; renderList(); setMode('convert');
     return r;
   },
   async convert(clip, specs) {

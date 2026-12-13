@@ -943,6 +943,11 @@ async function selftest(dir) {
       let pi = null; if (sr.job && sr.job.out && sr.job.st === 'done') { try { pi = await probe(sr.job.out); } catch { /* */ } }
       add('PNG в конвертации: неподвижный клип с альфой', sr.mode === 'convert' && sr.isImage && sr.alpha && !!pi && Math.abs(pi.duration - 2) < 0.2 && pi.alpha,
         `раздел ${sr.mode}, картинка ${sr.isImage}, альфа ${sr.alpha}, задание ${sr.job ? sr.job.st + ' ' + sr.job.err : 'нет'}, файл ${pi ? pi.duration + ' с, ' + pi.tag + ', альфа ' + pi.alpha : '—'}`);
+      let mi = null; if (sr.mergeJob && sr.mergeJob.st === 'done') { try { mi = await probe(sr.mergeJob.out); } catch { /* */ } }
+      add('PNG в склейке: картинка 5 с + ролик 3 с, просмотр на шахматке', !!(sr.merge && sr.merge.still && sr.merge.checker && mi && Math.abs(mi.duration - 8) < 0.4),
+        `${JSON.stringify(sr.merge)}, задание ${sr.mergeJob ? sr.mergeJob.st + ' ' + sr.mergeJob.err : 'нет'}, файл ${mi ? mi.duration + ' с' : '—'}`);
+      add('из картинок: прозрачный фон по умолчанию', sr.slidesBg === 'transparent', String(sr.slidesBg));
+      add('плеер: PNG в просмотре на шахматке', !!(sr.player && sr.player.kind === 'image' && sr.player.checker), JSON.stringify(sr.player));
     } catch (e) { add('PNG в конвертации: неподвижный клип с альфой', false, e.message); }
     try { res = await ui('convert', clip, jobsSpec.map(([n, st]) => [n, st])); } catch (e) { res = { err: e.message }; }
     if (res.err) add('очередь', false, res.err);
