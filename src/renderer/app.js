@@ -887,6 +887,14 @@ const VU = (() => {
   return { tick };
 })();
 const NATIVE = { h264: /^yuvj?420p$/, vp8: /./, vp9: /^yuva?420p$/, av1: /^yuv420p$/ };
+// H.265 (HEVC): если система умеет декодировать его видеокартой (Windows 10/11, macOS 11+), играет встроенный плеер —
+// без копирования кадров, как в VLC. Иначе — движок VLP (тоже с декодированием видеокартой, где можно).
+try {
+  const t = document.createElement('video');
+  const ok8 = /probably|maybe/.test(t.canPlayType('video/mp4; codecs="hvc1.1.6.L153.B0"')) && (!window.MediaSource || MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"'));
+  const ok10 = ok8 && /probably|maybe/.test(t.canPlayType('video/mp4; codecs="hvc1.2.4.L153.B0"'));
+  if (ok8) NATIVE.hevc = ok10 ? /^yuv420p(10le)?$/ : /^yuv420p$/;
+} catch { /* */ }
 function canNative(info) {
   if (!info || !info.vcodec) return false;
   const re = NATIVE[info.vcodec];
@@ -2466,7 +2474,7 @@ const SELFTEST = {
     vid.playbackRate = 1;
     vid.pause();
     r.frames = vid.backend === 'ff' ? FP.framesDrawn : -1;
-    r.gpu = !!FP.gpu; r.dxt = !!FP.s3tc;
+    r.gpu = !!FP.gpu; r.dxt = !!FP.s3tc; r.rgtc = !!FP.rgtc; r.decoder = FP.decoder || "";
     return r;
   },
 };

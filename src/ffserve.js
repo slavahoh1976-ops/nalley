@@ -20,6 +20,13 @@ const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
 /** Аргументы ffmpeg для кадров. q: { p, ss, dur, w, h, fps, alpha, rev, step, n } */
+// ── аппаратное декодирование (как в VLC): Mac — VideoToolbox, Windows — D3D11VA. Кадры декодирует видеокарта,
+// процессор только переводит их в нужный размер. Если видеокарта не справилась — молча повтор на процессоре.
+const HW = process.platform === 'darwin' ? { api: 'videotoolbox', codecs: /^(h264|hevc|prores|vp9|av1)$/ }
+  : process.platform === 'win32' ? { api: 'd3d11va', codecs: /^(h264|hevc|vp9|av1)$/ }
+  : process.env.VLP_FORCE_HW ? { api: process.env.VLP_FORCE_HW, codecs: /^(h264|hevc|prores|vp9|av1)$/ } : null; // для проверки на других системах
+const hwFailed = new Set(); // кодеки, на которых видеокарта отказала, — больше не пробуем
+const hwFor = (vcodec) => (HW && process.env.VLP_NO_HW !== '1' && vcodec && HW.codecs.test(vcodec) && !hwFailed.has(vcodec) ? HW.api : '');
 function videoArgs(q) {
   const ss = Math.max(0, num(q.ss, 0)), dur = num(q.dur, 0), fps = Math.max(1, num(q.fps, 25));
   const w = even(num(q.w, 640)), h = even(num(q.h, 360)), step = Math.max(1, Math.round(num(q.step, 1)));
@@ -32,12 +39,14 @@ function videoArgs(q) {
   vf.push(`format=${q.alpha === '1' ? 'yuva420p' : 'yuv420p'}`);
   const a = ['-hide_banner', '-v', 'error', '-nostdin'];
   if (ss > 0) a.push('-ss', ss.toFixed(4));
+  const hw = q.nohw === '1' || q.alpha === '1' ? '' : hwFor(q.vc); // с альфой — только процессор: видеокарта её теряет
+  if (hw) a.push('-hwaccel', hw);
   a.push('-i', q.p);
   if (dur > 0) a.push('-t', dur.toFixed(4));
   a.push('-an', '-sn', '-dn', '-vf', vf.join(','));
   if (n) a.push('-frames:v', String(n));
   a.push('-f', 'rawvideo', 'pipe:1');
-  return { args: a, w, h, frameBytes: w * h * (q.alpha === '1' ? 2.5 : 1.5) };
+  return { args: a, w, h, frameBytes: w * h * (q.alpha === '1' ? 2.5 : 1.5), hw };
 }
 /** Аргументы ffmpeg для звука: стерео 48 кГц float32. q: { p, ss, speed } */
 function audioArgs(q) {
@@ -90,7 +99,7 @@ function createFrameServer(getFfmpeg) {
     const u = new URL(req.url, 'http://127.0.0.1');
     const q = Object.fromEntries(u.searchParams);
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Expose-Headers', 'X-W, X-H, X-Frame-Bytes');
+    res.setHeader('Access-Control-Expose-Headers', 'X-W, X-H, X-Frame-Bytes, X-HW');
     res.setHeader('Cache-Control', 'no-store');
     if (q.tok !== token) { res.statusCode = 403; return res.end('нет доступа'); }
     if (!q.p || !fs.existsSync(q.p)) { res.statusCode = 404; return res.end('файл не найден'); }
@@ -100,7 +109,8 @@ function createFrameServer(getFfmpeg) {
     if (u.pathname === '/v') {
       const v = videoArgs(q);
       args = v.args;
-      res.setHeader('X-W', v.w); res.setHeader('X-H', v.h); res.setHeader('X-Frame-Bytes', v.frameBytes);
+      res.setHeader('X-W', v.w); res.setHeader('X-H', v.h); res.setHeader('X-Frame-Bytes', v.frameBytes); res.setHeader('X-HW', v.hw || 'cpu');
+      if (v.hw) return runHw(q, v, res, req);
     } else if (u.pathname === '/a') args = audioArgs(q);
     else { res.statusCode = 404; return res.end(); }
     res.setHeader('Content-Type', 'application/octet-stream');
@@ -127,6 +137,33 @@ function createFrameServer(getFfmpeg) {
     });
     proc.on('error', (e) => { procs.delete(proc); if (!res.headersSent) res.statusCode = 500; res.end(String(e.message)); });
   });
+  // декодирование видеокартой; если ffmpeg не выдал ни одного кадра — тот же запрос заново на процессоре
+  function runHw(q, v, res, req) {
+    res.setHeader('Content-Type', 'application/octet-stream');
+    let cur = null, closed = false, sent = 0;
+    const kill = () => { closed = true; try { cur && cur.kill('SIGKILL'); } catch { /* */ } };
+    req.on('close', kill); res.on('close', kill);
+    const start = (args, hw) => {
+      const proc = spawn(getFfmpeg(), args, { windowsHide: true }); cur = proc; procs.add(proc);
+      let err = '';
+      proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+      proc.stdout.on('data', (d) => { sent += d.length; });
+      proc.stdout.pipe(res, { end: false });
+      proc.on('close', (code) => {
+        procs.delete(proc);
+        if (closed || res.writableEnded) return;
+        if (!sent && hw) { hwFailed.add(q.vc); if (!res.headersSent) res.setHeader('X-HW', 'cpu'); return start(videoArgs(Object.assign({}, q, { nohw: '1' })).args, ''); }
+        if (!sent) {
+          res.statusCode = 500;
+          const why = err.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(-3).join(' · ');
+          return res.end('ffmpeg не выдал ни одного кадра' + (why ? ': ' + why : code ? ` (код ${code})` : ''));
+        }
+        res.end();
+      });
+      proc.on('error', () => { procs.delete(proc); if (hw && !sent) { hwFailed.add(q.vc); start(videoArgs(Object.assign({}, q, { nohw: '1' })).args, ''); } else if (!res.writableEnded) res.end(); });
+    };
+    start(v.args, v.hw);
+  }
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => resolve({
       port: server.address().port, token,
@@ -135,4 +172,4 @@ function createFrameServer(getFfmpeg) {
   });
 }
 
-module.exports = { createFrameServer, videoArgs, audioArgs };
+module.exports = { createFrameServer, videoArgs, audioArgs, hwFor, HW };

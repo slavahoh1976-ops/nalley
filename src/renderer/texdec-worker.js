@@ -21,7 +21,7 @@ self.onmessage = async (e) => {
       const t = dec(b.subarray(p, p + n), cfg.w, cfg.h);
       p += n;
       if (!t) { self.postMessage({ id: m.id, unsupported: true }); return; }
-      t.i = i; frames.push(t); transfer.push(t.data.buffer); if (t.alpha) transfer.push(t.alpha.buffer);
+      t.i = i; frames.push(t); transfer.push(t.data.buffer); if (t.alpha) transfer.push(t.alpha.buffer); if (t.chroma) transfer.push(t.chroma.buffer);
     }
     self.postMessage({ id: m.id, frames }, transfer);
   } catch (err) { self.postMessage({ id: m.id, error: String(err && err.message || err) }); }

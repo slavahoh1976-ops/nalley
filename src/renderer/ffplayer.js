@@ -14,8 +14,11 @@
   const MYCOCG = [1, 1, 1, -1, 1, -1, 1, 0, -1];
   // Сжатые текстуры (DXV / HAP): видеокарта читает их напрямую, как в Alley.
   // режимы: 0 — RGBA (DXT1/DXT5), 1 — Hap Q (YCoCg с масштабом в DXT5), 2 — Hap Q + альфа (BC4)
-  const FS_TEX = 'precision mediump float;varying vec2 uv;uniform sampler2D t0,t1;uniform vec2 sc;uniform float mode,pm;' +
+  const FS_TEX = 'precision mediump float;varying vec2 uv;uniform sampler2D t0,t1;uniform vec2 sc,sc2;uniform float mode,pm;' +
     'void main(){vec2 q=uv*sc;vec4 c=texture2D(t0,q);' +
+    // DXV HQ: яркость (и альфа у YG10) — t0, цветность Co/Cg — t1 в половинном размере; цвет уже умножен на альфу
+    'if(mode>2.5){vec2 k=texture2D(t1,q*sc2).rg-vec2(.50196078);float y=c.r,a=mode>3.5?c.g:1.;' +
+    'gl_FragColor=vec4(clamp(vec3(y+k.x-k.y,y+k.y,y-k.x-k.y),0.,1.),a);return;}' +
     'if(mode<.5){gl_FragColor=pm>.5?c:vec4(c.rgb*c.a,c.a);}' +
     'else{vec4 k=c-vec4(.50196078,.50196078,0.,0.);float s=k.z*31.875+1.;float co=k.x/s,cg=k.y/s,y=k.w;' +
     'vec3 rgb=clamp(vec3(y+co-cg,y+cg,y-co-cg),0.,1.);float a=mode>1.5?texture2D(t1,q).r:1.;gl_FragColor=vec4(rgb*a,a);}}';
@@ -70,7 +73,7 @@
             for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
             gl.uniform1i(gl.getUniformLocation(p2, 't' + i), 4 + i); return t;
           });
-          this.prTex = p2; this.uSc = gl.getUniformLocation(p2, 'sc'); this.uMode = gl.getUniformLocation(p2, 'mode'); this.uPm = gl.getUniformLocation(p2, 'pm');
+          this.prTex = p2; this.uSc = gl.getUniformLocation(p2, 'sc'); this.uMode = gl.getUniformLocation(p2, 'mode'); this.uPm = gl.getUniformLocation(p2, 'pm'); this.uSc2 = gl.getUniformLocation(p2, 'sc2');
           gl.useProgram(pr);
         }
       }
@@ -87,13 +90,20 @@
       const fmt = f.fmt === 'dxt1' ? S.COMPRESSED_RGB_S3TC_DXT1_EXT : S.COMPRESSED_RGBA_S3TC_DXT5_EXT;
       gl.useProgram(this.prTex);
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.ctex[0]);
-      if (!f.up) {
+      const hq = f.fmt === 'ycg6' || f.fmt === 'yg10';
+      if (!f.up && hq) {
+        gl.compressedTexImage2D(gl.TEXTURE_2D, 0, f.fmt === 'yg10' ? R.COMPRESSED_RED_GREEN_RGTC2_EXT : R.COMPRESSED_RED_RGTC1_EXT, f.tw, f.th, 0, f.data);
+        gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.ctex[1]);
+        gl.compressedTexImage2D(gl.TEXTURE_2D, 0, R.COMPRESSED_RED_GREEN_RGTC2_EXT, f.cw, f.ch, 0, f.chroma);
+        f.up = true;
+      } else if (!f.up) {
         gl.compressedTexImage2D(gl.TEXTURE_2D, 0, f.fmt === 'bc4' ? R.COMPRESSED_RED_RGTC1_EXT : fmt, f.tw, f.th, 0, f.data);
         if (f.alpha && R) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.ctex[1]); gl.compressedTexImage2D(gl.TEXTURE_2D, 0, R.COMPRESSED_RED_RGTC1_EXT, f.tw, f.th, 0, f.alpha); }
         f.up = true; // кадр уже на видеокарте — при перерисовке не загружаем снова
       }
       gl.uniform2f(this.uSc, this.videoWidth / f.tw, this.videoHeight / f.th);
-      gl.uniform1f(this.uMode, f.fmt === 'ycocg' ? 1 : f.fmt === 'ycocg+a' ? 2 : 0);
+      if (hq) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.ctex[1]); gl.uniform2f(this.uSc2, f.tw / 2 / f.cw, f.th / 2 / f.ch); }
+      gl.uniform1f(this.uMode, f.fmt === 'ycocg' ? 1 : f.fmt === 'ycocg+a' ? 2 : f.fmt === 'ycg6' ? 3 : f.fmt === 'yg10' ? 4 : 0);
       gl.uniform1f(this.uPm, f.premult ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.useProgram(this.prYuv);
@@ -131,7 +141,7 @@
       return { w: Math.max(2, Math.round(vw * k / 2) * 2), h: Math.max(2, Math.round(vh * k / 2) * 2) };
     }
     _url(kind, q) {
-      const s = this.opt.server, u = new URLSearchParams(Object.assign({ tok: s.token, p: this.info.path }, this.info.ycgco ? { ycgco: 1 } : {}, q));
+      const s = this.opt.server, u = new URLSearchParams(Object.assign({ tok: s.token, p: this.info.path, vc: this.info.vcodec || '' }, this.info.ycgco ? { ycgco: 1 } : {}, q));
       return `http://127.0.0.1:${s.port}/${kind}?${u}`;
     }
     async *_frames(url, signal, alpha) {
@@ -139,6 +149,7 @@
       const nearEnd = (this.duration || 0) - (+new URL(url).searchParams.get('ss') || 0) <= 1;
       if (!r.ok) { const t = await r.text(); if (nearEnd && r.status === 500) return; throw new Error(t); }
       const w = +r.headers.get('X-W'), h = +r.headers.get('X-H'), fb = +r.headers.get('X-Frame-Bytes');
+      this.decoder = r.headers.get('X-HW') || 'cpu'; // кто декодирует: видеокарта (videotoolbox / d3d11va) или процессор
       const rd = r.body.getReader();
       let cur = new Uint8Array(fb), off = 0, got = 0;
       for (;;) {
@@ -157,36 +168,44 @@
     // ── прямое чтение DXV / HAP (как в Alley)
     _gpuProbe(info) {
       this.gpu = null;
-      const can = this.s3tc && this.prTex && this.opt.server && root.TexDec && /^(dxv|hap)$/.test(info.vcodec || '') && !info.ycgco && !this.opt.noGpu;
+      const can = this.s3tc && this.prTex && this.opt.server && root.TexDec && /^(dxv|hap)$/.test(info.vcodec || '') && !(info.ycgco && !this.rgtc) && !this.opt.noGpu; // DXV HQ — нужны текстуры BC4/BC5
       if (!can) return Promise.resolve(null);
       const s = this.opt.server, u = new URLSearchParams({ tok: s.token, p: info.path });
       return fetch(`http://127.0.0.1:${s.port}/ix?${u}`, { cache: 'no-store' }).then((r) => r.json()).then((ix) => {
         if (!ix.ok || this.info !== info) return null;
         if (/^Hap[MA]$/.test(ix.fourcc) && !this.rgtc) return null; // альфа Hap Q требует BC4
-        if (!this.worker) {
-          this.worker = new Worker(root.TEXDEC_WORKER || 'texdec-worker.js'); this.wreq = new Map(); this.wid = 0;
-          this.worker.onmessage = (e) => { const cb = this.wreq.get(e.data.id); if (cb) { this.wreq.delete(e.data.id); cb(e.data); } };
+        // несколько фоновых потоков распаковывают кадры по очереди (4K DXV HQ одному потоку тяжело)
+        if (!this.workers) {
+          const k = Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+          this.wreq = new Map(); this.wid = 0; this.wnext = 0;
+          this.workers = Array.from({ length: k }, () => {
+            const w = new Worker(root.TEXDEC_WORKER || 'texdec-worker.js');
+            w.onmessage = (e) => { const cb = this.wreq.get(e.data.id); if (cb) { this.wreq.delete(e.data.id); cb(e.data); } };
+            return w;
+          });
         }
-        this.worker.postMessage({ type: 'open', server: s, path: info.path, w: ix.w, h: ix.h, fourcc: ix.fourcc });
+        for (const w of this.workers) w.postMessage({ type: 'open', server: s, path: info.path, w: ix.w, h: ix.h, fourcc: ix.fourcc });
         this.gpu = { fps: ix.fps || this.fps, count: ix.count, fourcc: ix.fourcc };
         return this.gpu;
       }).catch(() => null);
     }
     _wget(i0, n, step) {
-      return new Promise((res) => { const id = ++this.wid; this.wreq.set(id, res); this.worker.postMessage({ type: 'get', id, i0, n, step }); });
+      return new Promise((res) => { const id = ++this.wid; this.wreq.set(id, res); const w = this.workers[this.wnext++ % this.workers.length]; w.postMessage({ type: 'get', id, i0, n, step }); });
     }
     // кадры по порядку из фонового потока, на шаг вперёд (пока рисуем один набор — готовится следующий)
     async *_texFrames(t0, step, signal) {
-      const g = this.gpu, fps = g.fps;
-      let i = Math.max(0, Math.min(g.count - 1, Math.round(t0 * fps))), next = this._wget(i, 4, step);
-      while (i < g.count && !signal.aborted) {
-        const r = await next;
+      const g = this.gpu, fps = g.fps, N = 4, K = this.workers.length;
+      let i = Math.max(0, Math.min(g.count - 1, Math.round(t0 * fps)));
+      const q = []; // заранее заказанные наборы кадров — по одному на каждый поток
+      const order = () => { if (i < g.count) { q.push(this._wget(i, N, step)); i += N * step; } };
+      for (let k = 0; k < K; k++) order();
+      while (q.length && !signal.aborted) {
+        const r = await q.shift();
         if (signal.aborted) return;
         if (r.unsupported) { this.gpu = null; throw Object.assign(new Error('gpu-off'), { gpuOff: true }); }
         if (r.error) throw new Error(r.error);
         if (!r.frames.length) return;
-        i = r.frames[r.frames.length - 1].i + step;
-        next = i < g.count ? this._wget(i, 4, step) : Promise.resolve({ frames: [] });
+        order();
         for (const f of r.frames) { f.kind = 'tex'; f.pts = f.i / fps; yield f; }
       }
     }

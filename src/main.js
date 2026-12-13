@@ -995,9 +995,10 @@ async function selftest(dir) {
         let p;
         try { p = await ui('play', j.out); } catch (e) { p = { err: e.message }; }
         // HAP и обычный DXV должны идти напрямую на видеокарту (сжатые текстуры, как в Alley), если видеокарта умеет DXT
-        const direct = /^(HAP|DXV)( Alpha| Q Alpha)?$/.test(nm) && p.dxt;
+        // DXV High Quality — тоже напрямую (текстуры BC4/BC5), если видеокарта их умеет
+        const direct = (/^(HAP|DXV)( Alpha| Q Alpha)?$/.test(nm) && p.dxt) || (/^DXV HQ/.test(nm) && p.dxt && p.rgtc);
         const ok = !p.err && p.fwd > 0.3 && p.x2 > p.fwd * 0.9 && (!direct || p.gpu);
-        add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? (p.gpu ? 'напрямую на видеокарту' : 'движок VLP') : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с`);
+        add('плеер: ' + nm, ok, p.err ? p.err : `${p.backend === 'ff' ? (p.gpu ? 'напрямую на видеокарту' : 'движок VLP' + (p.decoder && p.decoder !== 'cpu' ? ', декодирует ' + p.decoder : '')) : 'встроенный'}, старт ${p.start} мс, вперёд +${p.fwd}с, ×2 +${p.x2}с`);
       }
     }
     // 4б. выход повторяет просмотр программы: переключаем ролики в плеере — на выходе тот же ролик
