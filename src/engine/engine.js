@@ -185,6 +185,16 @@ function ycgcoFix(alpha) {
 function findCodec(id) { return CODECS.find((c) => c.id === id) || CODECS[0]; }
 function findVariant(codec, id) { return codec.variants.find((v) => v.id === id) || codec.variants[0]; }
 
+// Прозрачный источник → формат без альфы: кладём на чёрный (цвет домножаем на альфу).
+// Иначе под прозрачными местами остаётся «спрятанный» цвет (часто белый). Обычный DXV с альфой
+// ffmpeg уже отдаёт домноженным — его не трогаем, чтобы края не темнели дважды.
+function onBlack(info) {
+  if (!info || !info.alpha) return null;
+  if (info.vcodec === 'dxv' && !info.ycgco) return null;
+  return 'format=gbrap,premultiply=inplace=1,format=gbrp';
+}
+// VP8/VP9 с альфой: встроенный декодер ffmpeg альфу не читает — нужен libvpx (ставится перед -i)
+const alphaDecoder = (info) => (info && info.alpha && /^vp[89]$/.test(info.vcodec || '') ? ['-c:v', info.vcodec === 'vp8' ? 'libvpx' : 'libvpx-vp9'] : []);
 function colorArg(bg, alpha) {
   if (!bg || bg === 'transparent') return alpha ? 'black@0' : 'black';
   if (bg === 'black' || bg === 'white') return bg;
@@ -444,7 +454,7 @@ function buildConvert(job, caps = {}) {
     if (seek) args.push('-ss', String(seek));
     if (D && last < D - 0.001) args.push('-t', String(r3(last - seek)));
   }
-  args.push('-i', job.input);
+  args.push(...alphaDecoder(info), '-i', job.input);
   const rel = ranges.map(([a, b]) => [r3(a - seek), r3(b - seek)]);
   const keptDur = rel.reduce((t, [a, b]) => t + (b - a), 0);
   const outDur = keptDur / playSpeed;
@@ -466,6 +476,7 @@ function buildConvert(job, caps = {}) {
 
   const vf = [];
   if (info.ycgco) vf.push(ycgcoFix(!!info.alpha));
+  if (!alpha && onBlack(info)) vf.push(onBlack(info));
   if (cl || ct || cr || cb) vf.push(`crop=${sw - cl - cr}:${sh - ct - cb}:${cl}:${ct}`);
   if (rot === 90) vf.push('transpose=1');
   else if (rot === 180) vf.push('transpose=1,transpose=1');
@@ -700,7 +711,7 @@ function buildMerge(job, caps = {}) {
       if (seek) args.push('-ss', String(seek));
       if (D && last < D - 0.001) args.push('-t', String(r3(last - seek)));
     }
-    args.push('-i', c.input);
+    args.push(...alphaDecoder(c.info), '-i', c.input);
     const rel = ranges.map(([a, b]) => [r3(a - seek), r3(b - seek)]);
     const dur = rel.reduce((t, [a, b]) => t + b - a, 0);
     durs.push(dur);
@@ -717,6 +728,7 @@ function buildMerge(job, caps = {}) {
       v = `c${i}v`; a = `c${i}a`;
     }
     const f = alpha ? ['format=rgba'] : [];
+    if (!alpha && onBlack(c.info)) f.unshift(onBlack(c.info));
     if (c.info && c.info.ycgco) f.unshift(ycgcoFix(!!c.info.alpha));
     if (mg.fit === 'fill') f.push(`scale=${W}:${H}:force_original_aspect_ratio=increase:flags=${mg.scaler}`, `crop=${W}:${H}`);
     else if (mg.fit === 'stretch') f.push(`scale=${W}:${H}:flags=${mg.scaler}`);

@@ -200,7 +200,17 @@
       this._frameAt(0);
     }
     get paused() { return this._paused; }
-    get currentTime() { return this._paused ? this._t : this._clock(); }
+    get currentTime() { const t = this._paused ? this._t : this._clock(); return this.loop && this.duration > 0 && !this._rev ? t % this.duration : t; }
+    // по кругу: после последнего кадра сразу идут кадры с начала — без остановки, перемотки и перезапуска
+    get loop() { return !!this._loopOn; }
+    set loop(v) {
+      v = !!v; if (v === !!this._loopOn) return;
+      const t = this.currentTime; this._loopOn = v;
+      const s = this.sess;
+      if (!s || this._paused) return;
+      if (!v || s.done || this._rev) { this._stop(); this._t = t; this._start(t); return; } // перезапуск с того же места
+      s.loop = this.duration > 0; // включили на ходу: текущий поток просто продолжится новым кругом
+    }
     set currentTime(t) { this.seek(t); }
     get playbackRate() { return this._rate; }
     set playbackRate(r) { r = clamp(Math.abs(+r) || 1, 0.05, 16); if (r === this._rate) return; const t = this.currentTime; this._rate = r; this._restart(t); }
@@ -220,7 +230,7 @@
     }
     pause() {
       if (this._paused) return;
-      this._t = this._clock(); this._stop(); this._paused = true;
+      this._t = this.currentTime; this._stop(); this._paused = true;
       this.dispatchEvent(new Event('pause'));
     }
     seek(t) {
@@ -259,7 +269,7 @@
       const s = this.sess; if (!s || s.wall0 == null) return this._t;
       const el = s.audio && s.audio0 != null ? Math.max(0, s.actx.currentTime - s.audio0) : Math.max(0, (performance.now() - s.wall0) / 1000);
       const d = el * this._rate;
-      return this._rev ? Math.max(0, s.t0 - d) : Math.min(this.duration || 1e9, s.t0 + d);
+      return this._rev ? Math.max(0, s.t0 - d) : s.loop ? s.t0 + d : Math.min(this.duration || 1e9, s.t0 + d);
     }
     _stop() {
       const s = this.sess; this.sess = null; this.gen++;
@@ -271,7 +281,8 @@
     }
     _start(t0) {
       const gen = ++this.gen, ctl = new AbortController(), fps = this.fps, rev = this._rev, rate = this._rate;
-      const s = { gen, ctl, t0, q: [], done: false, wall0: null, wake: null, sources: [] };
+      const s = { gen, ctl, t0, q: [], done: false, wall0: null, wake: null, sources: [], loop: this.loop && !rev && this.duration > 0 };
+      const D = this.duration;
       this.sess = s;
       const { w, h } = this._size(), alpha = !!this.info.alpha;
       const push = async (f) => {
@@ -286,16 +297,26 @@
           if (this.gpu && !rev) {
             const step = rate > 1.5 ? Math.round(rate) : 1;
             try {
-              for await (const f of this._texFrames(t0, step, ctl.signal)) { if (this.gen !== gen) return; await push(f); }
+              let base = 0, from = t0;
+              for (;;) {
+                for await (const f of this._texFrames(from, step, ctl.signal)) { if (this.gen !== gen) return; if (base) f.pts += base; await push(f); }
+                if (!s.loop || !this.loop || this.gen !== gen) break;
+                base += D; from = 0; // следующий круг
+              }
               s.done = true; return;
             } catch (e) { if (!e.gpuOff) throw e; } // не наш вариант (например DXV High Quality) — дальше через ffmpeg
           }
           if (!rev) {
             const step = rate > 1.5 ? Math.round(rate) : 1;
-            let i = 0;
-            for await (const f of this._frames(this._url('v', { ss: t0, w, h, fps, step, alpha: alpha ? 1 : 0 }), ctl.signal, alpha)) {
-              if (this.gen !== gen) return;
-              f.pts = t0 + (i++ * step) / fps; await push(f);
+            let base = 0, from = t0;
+            for (;;) {
+              let i = 0;
+              for await (const f of this._frames(this._url('v', { ss: from, w, h, fps, step, alpha: alpha ? 1 : 0 }), ctl.signal, alpha)) {
+                if (this.gen !== gen) return;
+                f.pts = base + from + (i++ * step) / fps; await push(f);
+              }
+              if (!s.loop || !this.loop || this.gen !== gen) break;
+              base += D; from = 0; // следующий круг
             }
           } else {
             // назад: кусками по секунде с конца, каждый кусок ffmpeg разворачивает фильтром reverse
@@ -331,8 +352,15 @@
           next += buf.duration; s.sources.push(src); if (s.sources.length > 64) s.sources.shift();
         };
         (async () => {
+          for (let k = 0; ; k++) {
+          if (k > 0) {
+            // следующий круг звука начинается ровно там, где начнётся круг картинки
+            while (s.audio0 == null && this.gen === gen) await sleep(50);
+            if (this.gen !== gen) return;
+            next = s.audio0 + (k * D - t0) / rate;
+          }
           try {
-            const r = await fetch(this._url('a', { ss: t0, speed: rate }), { signal: ctl.signal, cache: 'no-store' });
+            const r = await fetch(this._url('a', { ss: k ? 0 : t0, speed: rate }), { signal: ctl.signal, cache: 'no-store' });
             const rd = r.body.getReader(); const CH = 8192 * 8; let acc = new Uint8Array(CH), off = 0;
             const emit = (bytes) => {
               const n = bytes.length / 8, f32 = new Float32Array(bytes.buffer, bytes.byteOffset, n * 2);
@@ -350,6 +378,10 @@
             }
             if (off >= 8 && this.gen === gen) emit(acc.slice(0, off - (off % 8)));
           } catch { /* звук не обязателен */ }
+          if (!s.loop || !this.loop || this.gen !== gen) break;
+          // ждём, пока до конца круга останется меньше 3 с
+          while (this.gen === gen && s.audio0 != null && next - actx.currentTime > 3) await sleep(200);
+          }
         })();
       }
       requestAnimationFrame(this._loop);
@@ -372,7 +404,7 @@
         let f = null;
         while (q.length && (this._rev ? q[0].pts >= t - half : q[0].pts <= t + half)) f = q.shift();
         if (f) { this._draw(f); if (s.wake) s.wake(); }
-        const atEnd = this._rev ? t <= 0.0005 : t >= this.duration - half;
+        const atEnd = s.loop ? false : this._rev ? t <= 0.0005 : t >= this.duration - half;
         if ((s.done && !q.length && (atEnd || !f && this._stalled(s))) || (atEnd && s.done)) return this._end();
       }
       requestAnimationFrame(this._loop);

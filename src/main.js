@@ -949,6 +949,24 @@ async function selftest(dir) {
       add('из картинок: прозрачный фон по умолчанию', sr.slidesBg === 'transparent', String(sr.slidesBg));
       add('плеер: PNG в просмотре на шахматке', !!(sr.player && sr.player.kind === 'image' && sr.player.checker), JSON.stringify(sr.player));
     } catch (e) { add('PNG в конвертации: неподвижный клип с альфой', false, e.message); }
+    // прозрачное в формате без альфы — чёрное (PNG и VP9 с альфой → MP4 H.264)
+    try {
+      const half = path.join(T, 'половина.png'), vp = path.join(T, 'vp9 альфа.webm');
+      await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', "color=c=white@0.0:s=320x180,format=rgba,geq=r=255:g=255:b=255:a='255*gt(X,160)'", '-frames:v', '1', half]);
+      await run(FF, ['-hide_banner', '-v', 'error', '-y', '-loop', '1', '-t', '1', '-framerate', '25', '-i', half, '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', vp]);
+      for (const [nm, src] of [['PNG', half], ['VP9 с альфой', vp]]) {
+        const inf = await probe(src); const info = Object.assign({}, inf, inf.isImage ? { duration: 1, fps: 25 } : {});
+        const out = path.join(T, `черный фон ${nm}.mp4`);
+        const b = E.buildConvert({ input: src, info, trim: { in: 0, out: null, cuts: [] }, settings: E.mergeSettings({ codec: 'h264', variant: 'high', speed: 'veryfast' }), output: out }, caps);
+        const rr = await run(FF, b.args.filter((x, i, a) => x !== '-progress' && a[i - 1] !== '-progress' && x !== '-stats_period' && a[i - 1] !== '-stats_period'));
+        let px = null;
+        if (!rr.err) {
+          const raw = await new Promise((ok) => { const ch = require('child_process').spawn(FF, ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']); const bufs = []; ch.stdout.on('data', (d) => bufs.push(d)); ch.on('close', () => ok(Buffer.concat(bufs))); ch.on('error', () => ok(Buffer.alloc(0))); });
+          const i1 = (90 * 320 + 40) * 3, i2 = (90 * 320 + 280) * 3; px = [raw[i1], raw[i1 + 1], raw[i1 + 2], raw[i2]];
+        }
+        add('прозрачное → чёрное в MP4: ' + nm, !!px && px[0] < 16 && px[1] < 16 && px[2] < 16 && px[3] > 230, rr.err ? (rr.stderr || String(rr.err)).slice(-200) : `альфа ${inf.alpha}, прозрачная часть ${px && px.slice(0, 3).join(',')}, непрозрачная ${px && px[3]}`);
+      }
+    } catch (e) { add('прозрачное → чёрное в MP4', false, e.message); }
     try { res = await ui('convert', clip, jobsSpec.map(([n, st]) => [n, st])); } catch (e) { res = { err: e.message }; }
     if (res.err) add('очередь', false, res.err);
     else {
@@ -989,6 +1007,19 @@ async function selftest(dir) {
           const key = outPath(b), moving = (b.t || 0) > (a.t || 0) + 0.2;
           add('выход переключился вслед за плеером: ' + nm, !p.err && key === path.normalize(p.key || '') && moving,
             p.err || `в программе «${path.basename(p.key || '')}», на выходе «${path.basename(key || '')}» (${b.engine}), идёт: ${moving ? 'да' : 'нет'} ${(+a.t || 0).toFixed(2)}→${(+b.t || 0).toFixed(2)}`);
+        }
+        // повтор ролика: и программа, и выход идут по кругу без остановки (бесшовно)
+        for (const [nm, j] of [['исходник (встроенный)', { st: 'done', out: clip }], ['HAP Alpha (видеокарта)', jobBy('HAP Alpha')], ['ProRes 4444 Alpha (движок VLP)', jobBy('ProRes 4444 Alpha')]]) {
+          if (!j || j.st !== 'done') continue;
+          let p = {}, done = {}; const ts = []; let stuck = 0, wraps = 0;
+          try {
+            p = await ui('playLoop', j.out); await wait(300);
+            for (let k = 0; k < 26; k++) { const np = await outWin.webContents.executeJavaScript('nowPlaying()'); ts.push(+np.t || 0); if (!np.loop) p.outLoop = false; await wait(200); }
+            done = await ui('loopDone');
+          } catch (e) { p = { err: e.message }; }
+          for (let k = 1; k < ts.length; k++) { const d = ts[k] - ts[k - 1]; if (d < -0.5) wraps++; else if (Math.abs(d) < 0.02) stuck++; }
+          add('бесшовный повтор на выходе: ' + nm, !p.err && p.loop && p.outLoop !== false && wraps >= 1 && stuck <= 1 && done.ended === 0,
+            p.err || `кругов на выходе: ${wraps}, остановок: ${stuck}, конец ролика в программе: ${done.ended}, повтор: программа ${p.loop}, выход ${p.outLoop !== false}`);
         }
         // плейлист из нескольких роликов: плеер переходит сам, выход идёт следом за каждым
         const pl = [jobBy('H.264') && jobBy('H.264').out, clip, jobBy('HAP Alpha') && jobBy('HAP Alpha').out, jobBy('ProRes 4444 Alpha') && jobBy('ProRes 4444 Alpha').out].filter(Boolean);

@@ -895,6 +895,7 @@ const vid = {
   get videoWidth() { return this.m.videoWidth; }, get videoHeight() { return this.m.videoHeight; },
   get volume() { return vEl.volume; }, set volume(v) { vEl.volume = v; FP.volume = v; },
   get muted() { return vEl.muted; }, set muted(m) { vEl.muted = !!m; FP.muted = !!m; },
+  get loop() { return vEl.loop; }, set loop(v) { vEl.loop = !!v; FP.loop = !!v; },
   get playbackRate() { return this._rate; },
   set playbackRate(r) { this._rate = r; vEl.playbackRate = r; FP.playbackRate = r; out('rate', { rate: r }); },
   get reverse() { return this._rev; },
@@ -955,6 +956,7 @@ const V = {
     vid.setAlphaBg(!!(it.info && it.info.alpha));
     this._autoplay = autoplay;
     this._start = start != null ? start : (S.mode === 'player' ? 0 : (it.trim && it.trim.in) || 0);
+    vid.loop = wantLoop(); // повтор — до запуска, чтобы и первый круг шёл без остановки
     vid.open(Object.assign({ path: it.path }, it.info), it.info && it.info.url);
     out('load', this.outMsg(autoplay));
     this.drawTimeline();
@@ -965,7 +967,7 @@ const V = {
     // адрес берём тот, что только что назначен: currentSrc обновляется не сразу и мог отдать ПРЕДЫДУЩИЙ ролик
     const url = vid.backend === 'native' ? vEl.getAttribute('src') || vEl.currentSrc || info.url : '';
     return { engine: vid.backend, url, info: info.path ? Object.assign({}, info) : null, key: outKey(),
-      alpha: !!info.alpha, autoplay: autoplay == null ? !vid.paused : autoplay, t: vid.currentTime || 0, rate: vid.playbackRate, reverse: vid.reverse };
+      alpha: !!info.alpha, autoplay: autoplay == null ? !vid.paused : autoplay, t: vid.currentTime || 0, rate: vid.playbackRate, reverse: vid.reverse, loop: vid.loop };
   },
   showImage(it) {
     this.item = it; this.kind = 'image'; updEmpty(); setTimeout(cropLayout, 0);
@@ -1560,7 +1562,7 @@ function playerPanel() {
       ib('stop', 'Стоп — остановить, в начало, выход гаснет (S)', stopPlay, { disabled: !playing }),
       ib('next', 'Следующий ролик (N)', () => stepTrack(1))),
     h('div', { class: 'player-opts' },
-      field('Повтор', sel(p.loop, [{ v: 'off', t: 'Без повтора' }, { v: 'one', t: 'Повтор ролика' }, { v: 'all', t: 'Повтор плейлиста' }], (v) => { p.loop = v; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
+      field('Повтор', sel(p.loop, [{ v: 'off', t: 'Без повтора' }, { v: 'one', t: 'Повтор ролика' }, { v: 'all', t: 'Повтор плейлиста' }], (v) => { p.loop = v; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); applyLoop(); })),
       field('После ролика', sel(p.auto ? 'next' : 'stop', [{ v: 'next', t: 'Следующий' }, { v: 'stop', t: 'Стоп' }], (v) => { p.auto = v === 'next'; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
       field('Пауза между, с', numIn(p.gap, (n) => { p.gap = Math.max(0, n); store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); }, { min: 0, step: 0.5 })),
       field('Плейлист', h('div', { class: 'row2', style: { gap: '6px' } },
@@ -1605,6 +1607,13 @@ function playIndex(i, list) {
   renderList();
 }
 let gapTimer = 0;
+// бесшовный повтор: ролик сам идёт по кругу (и в программе, и на выходе) — без остановки и перемотки в конце
+function wantLoop() {
+  if (S.mode !== 'player') return false;
+  const p = S.player, L = liveList();
+  return p.loop === 'one' || (p.loop === 'all' && !!L && L.items.length === 1);
+}
+function applyLoop() { const on = wantLoop(); if (vid.loop !== on) vid.loop = on; out('loop', { on }); }
 function playerEnded() {
   const p = S.player;
   if (p.loop === 'one') { vid.currentTime = 0; vid.play(); return; }
@@ -2402,6 +2411,14 @@ const SELFTEST = {
   now: () => ({ key: outKey(), idx: S.player.idx, playing: !vid.paused, t: vid.currentTime }),
   stop: () => { stopPlay(); return { idx: S.player.idx, playing: !vid.paused, t: vid.currentTime }; },
   // запустить ролик в плеере программы (как двойной клик) и вернуть ключ того, что в просмотре
+  // повтор ролика: идёт по кругу сам, без события «конец»
+  async playLoop(file) {
+    setMode('player'); S.player.auto = false; S.player.loop = 'one'; this._ended = 0;
+    if (!this._endHook) { this._endHook = true; vid.addEventListener('ended', () => { SELFTEST._ended++; }); }
+    await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 400));
+    return { key: outKey(), loop: vid.loop, playing: !vid.paused };
+  },
+  loopDone() { const r = { ended: this._ended || 0, loop: vid.loop, playing: !vid.paused }; S.player.loop = 'off'; applyLoop(); return r; },
   async playOnly(file) { setMode('player'); S.player.auto = false; S.player.loop = 'off'; await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 400)); return { key: outKey(), playing: !vid.paused }; },
   // плеер: файл с диска запускается сразу, идёт вперёд, ×2 и назад
   async play(file) {

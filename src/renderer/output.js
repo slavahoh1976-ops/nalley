@@ -9,6 +9,7 @@ let fit = 'contain';
 let pendingSeek = null;
 let rateBase = 1;
 let wantPlay = false;
+let loopOn = false; // ролик идёт по кругу (бесшовный повтор)
 let curKey = '', askT = 0; // какой ролик сейчас на выходе (путь файла или адрес)
 const NDI = new URLSearchParams(location.search).get('ndi') === '1';
 // Звук в NDI: и встроенный декодер, и движок VLP подключаются к одному узлу захвата
@@ -48,7 +49,7 @@ async function ff() {
 }
 const media = () => (engine === 'ff' && FP ? FP : v);
 // что на самом деле играет выход (для самопроверки): файл движка VLP или адрес встроенного декодера
-function nowPlaying() { const x = media(); return engine === 'ff' ? { engine, path: FP && FP.info ? FP.info.path : '', t: FP ? FP.currentTime : 0, frames: FP ? FP.framesDrawn : 0 } : { engine, src: v.currentSrc || '', t: v.currentTime, frames: -1 }; }
+function nowPlaying() { const x = media(); return engine === 'ff' ? { engine, path: FP && FP.info ? FP.info.path : '', t: FP ? FP.currentTime : 0, frames: FP ? FP.framesDrawn : 0, loop: !!(FP && FP.loop), paused: !FP || FP.paused } : { engine, src: v.currentSrc || '', t: v.currentTime, frames: -1, loop: v.loop, paused: v.paused }; }
 function applyFit() {
   if (test.style.display === 'block') setTimeout(drawTest, 0);
   const im = frame.querySelector('img');
@@ -107,12 +108,12 @@ window.api.onOutputCmd((m) => {
     case 'init': fit = m.fit || 'contain'; exact = m.rect || null; applyFit(); showLabel(m.label || 'Видеовыход'); break;
     case 'load':
       frame.style.display = 'none';
-      wantPlay = !!m.autoplay; pendingSeek = m.t || 0; curKey = m.key || '';
+      wantPlay = !!m.autoplay; pendingSeek = m.t || 0; curKey = m.key || ''; loopOn = !!m.loop; v.loop = loopOn;
       if (m.engine === 'ff' && m.info) {
         engine = 'ff'; v.pause(); v.removeAttribute('src'); v.load(); v.style.display = 'none'; ffc.style.display = 'block';
         ff().then((p) => {
           p.fit = fit === 'exact' ? 'fill' : fit; p.playbackRate = m.rate || 1; p.reverse = !!m.reverse;
-          p.load(m.info); if (pendingSeek) p.currentTime = pendingSeek; pendingSeek = null;
+          p.load(m.info); p.loop = loopOn; if (pendingSeek) p.currentTime = pendingSeek; pendingSeek = null;
           if (wantPlay) p.play();
         });
       } else {
@@ -133,19 +134,22 @@ window.api.onOutputCmd((m) => {
     }
     case 'play': { const x = media(); if (m.t != null && Math.abs(x.currentTime - m.t) > 0.1) x.currentTime = m.t; wantPlay = true; const r = x.play(); if (r && r.catch) r.catch(() => {}); break; }
     case 'pause': { const x = media(); wantPlay = false; x.pause(); if (m.t != null) x.currentTime = m.t; break; }
+    case 'loop': loopOn = !!m.on; v.loop = loopOn; if (FP) FP.loop = loopOn; break;
     case 'seek': { const x = media(); if (Math.abs(x.currentTime - m.t) > 0.04) x.currentTime = m.t; break; }
     case 'rate': rateBase = m.rate || 1; if (engine === 'ff' && FP) FP.playbackRate = rateBase; else v.playbackRate = rateBase; break;
     case 'reverse': if (engine === 'ff' && FP) FP.reverse = m.on; break;
     case 'sync': {
       // программа играет другой ролик — просим прислать его (выход всегда повторяет просмотр программы)
       if (m.key && m.key !== curKey) { if (Date.now() - askT > 1000) { askT = Date.now(); window.api.outputState({ need: 'load', key: m.key }); } break; }
+      // по кругу: «конец» и «начало» — соседние места, разницу считаем через стык
+      const wrap = (d, D) => (loopOn && D > 0 ? (d > D / 2 ? d - D : d < -D / 2 ? d + D : d) : d);
       if (engine === 'ff' && FP) {
         // движок VLP перезапускает поток при перемотке, поэтому подтягиваемся только при заметном расхождении
-        if (Math.abs(m.t - FP.currentTime) > 0.3) FP.currentTime = m.t;
+        if (Math.abs(wrap(m.t - FP.currentTime, FP.duration)) > 0.3) FP.currentTime = m.t;
         if (m.playing && FP.paused) FP.play();
         break;
       }
-      const d = m.t - v.currentTime;
+      const d = wrap(m.t - v.currentTime, v.duration);
       if (Math.abs(d) > 0.4) { v.currentTime = m.t + 0.05; v.playbackRate = rateBase; }
       else if (Math.abs(d) > 0.04) v.playbackRate = rateBase * (d > 0 ? 1.05 : 0.95);
       else v.playbackRate = rateBase;
