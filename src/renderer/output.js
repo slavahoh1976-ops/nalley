@@ -69,6 +69,7 @@ function hideDeck(d) {
 }
 async function preload(m) {
   if (sb) { hideDeck(sb.deck); sb = null; }
+  if (!m.key) return; // следующего ролика нет — запасная дека пустая, переходить некуда
   const d = other(); hideDeck(d);
   const isFF = m.engine === 'ff' && !!m.info;
   d.v.style.zIndex = d.ffc.style.zIndex = '1';
@@ -80,6 +81,9 @@ async function preload(m) {
   } else {
     d.v.style.visibility = 'hidden'; d.v.style.display = '';
     d.v.loop = !!m.loop; d.v.defaultPlaybackRate = m.rate || 1; d.v.src = m.url || ''; d.v.load();
+    // «прогрев» декодера: запускаем без звука и сразу ставим на первый кадр — потом пуск мгновенный
+    const warm = () => { d.v.removeEventListener('loadeddata', warm); const mu = d.v.muted; d.v.muted = true; d.v.play().then(() => { d.v.pause(); d.v.currentTime = 0; d.v.muted = mu; }).catch(() => { d.v.muted = mu; }); };
+    d.v.addEventListener('loadeddata', warm);
   }
   applyFit();
   sb = { key: m.key || '', engine: isFF ? 'ff' : 'native', loop: !!m.loop, deck: d };
