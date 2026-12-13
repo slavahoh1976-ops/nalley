@@ -2436,8 +2436,9 @@ const SELFTEST = {
   // запустить ролик в плеере программы (как двойной клик) и вернуть ключ того, что в просмотре
   // повтор ролика: идёт по кругу сам, без события «конец»
   async playLoop(file) {
-    setMode('player'); S.player.auto = false; S.player.loop = 'one'; this._ended = 0;
-    if (!this._endHook) { this._endHook = true; vid.addEventListener('ended', () => { SELFTEST._ended++; }); }
+    setMode('player'); S.player.auto = false; S.player.loop = 'one'; this._ended = 0; this._loopFile = file;
+    // считаем «конец» только у проверяемого ролика (предыдущий может доиграть, пока открывается этот)
+    if (!this._endHook) { this._endHook = true; vid.addEventListener('ended', () => { if (outKey() === SELFTEST._loopFile) SELFTEST._ended++; }); }
     await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 400));
     return { key: outKey(), loop: vid.loop, playing: !vid.paused };
   },

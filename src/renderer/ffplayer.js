@@ -423,7 +423,9 @@
         while (q.length && (this._rev ? q[0].pts >= t - half : q[0].pts <= t + half)) f = q.shift();
         if (f) { this._draw(f); if (s.wake) s.wake(); }
         const atEnd = s.loop ? false : this._rev ? t <= 0.0005 : t >= this.duration - half;
-        if ((s.done && !q.length && (atEnd || !f && this._stalled(s))) || (atEnd && s.done)) return this._end();
+        // время ролика вышло — заканчиваем сразу, даже если на слабом процессоре последние кадры ещё не готовы
+        // (они бы всё равно не успели показаться), чтобы следующий ролик стартовал без ожидания
+        if ((s.done && !q.length && !f && this._stalled(s)) || atEnd) return this._end();
       }
       requestAnimationFrame(this._loop);
     }
