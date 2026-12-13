@@ -1,6 +1,6 @@
 'use strict';
 // Окно видеовыхода: показывает то же, что окно просмотра, и подстраивается под его время.
-const v = document.getElementById('v');
+let v = document.getElementById('v'); // текущая дека (меняется местами со второй при переходе)
 const frame = document.getElementById('frame');
 const black = document.getElementById('black');
 const test = document.getElementById('test');
@@ -12,6 +12,9 @@ let wantPlay = false;
 let loopOn = false; // ролик идёт по кругу (бесшовный повтор)
 let curKey = '', askT = 0; // какой ролик сейчас на выходе (путь файла или адрес)
 const NDI = new URLSearchParams(location.search).get('ndi') === '1';
+// NDI с альфа-каналом: фон окна прозрачный, прозрачные места уходят в NDI прозрачными (иначе — на чёрном)
+const NDI_ALPHA = NDI && new URLSearchParams(location.search).get('alpha') === '1';
+if (NDI_ALPHA) { document.documentElement.style.background = 'transparent'; document.body.style.background = 'transparent'; }
 // Звук в NDI: и встроенный декодер, и движок VLP подключаются к одному узлу захвата
 let actx = null, capture = null;
 function ndiAudio() {
@@ -32,21 +35,75 @@ function ndiAudio() {
   return capture;
 }
 if (NDI) {
-  v.muted = false;
-  let wired = false;
-  v.addEventListener('play', () => { if (wired) return; const cap = ndiAudio(); if (!cap) return; try { actx.createMediaElementSource(v).connect(cap); wired = true; } catch { /* */ } });
+  for (const el of [document.getElementById('v'), document.getElementById('v2')]) {
+    el.muted = false;
+    let wired = false;
+    el.addEventListener('play', () => { if (wired) return; const cap = ndiAudio(); if (!cap) return; try { actx.createMediaElementSource(el).connect(cap); wired = true; } catch { /* */ } });
+  }
 }
 
 let exact = null; // { w, h, x, y } — в пикселях экрана
-const ffc = document.getElementById('ffc');
+let ffc = document.getElementById('ffc');
 let FP = null, engine = 'native', srv = null;
-async function ff() {
-  if (!FP) {
+// ── две деки: пока играет текущая, следующий ролик уже открыт во второй (первые кадры готовы)
+const deckA = { v, ffc, FP: null }, deckB = { v: document.getElementById('v2'), ffc: document.getElementById('ffc2'), FP: null };
+let cur = deckA;
+const other = () => (cur === deckA ? deckB : deckA);
+let sb = null;                       // подготовленный следующий ролик { key, engine, loop, deck }
+let swapFrom = '', swapAt = 0;       // с какого ролика только что перешли (его запоздалые сообщения не нужны)
+let syncOff = null, afterSwap = false; // после перехода: на сколько выход опережает программу (не подтягиваемся рывком)
+async function ffFor(d) {
+  if (!d.FP) {
     srv = srv || await window.api.frameServer();
-    FP = new FFPlayer(ffc, { server: srv, audio: NDI ? 'node' : 'none', actx: NDI ? (ndiAudio(), actx) : undefined, audioNode: NDI ? capture : undefined });
+    d.FP = new FFPlayer(d.ffc, { server: srv, audio: NDI ? 'node' : 'none', actx: NDI ? (ndiAudio(), actx) : undefined, audioNode: NDI ? capture : undefined });
+    d.FP.addEventListener('ended', () => { if (d === cur) onEnded(); });
   }
-  return FP;
+  return d.FP;
 }
+async function ff() { FP = await ffFor(cur); return FP; }
+for (const d of [deckA, deckB]) d.v.addEventListener('ended', () => { if (d === cur) onEnded(); });
+function hideDeck(d) {
+  d.v.pause(); d.v.removeAttribute('src'); d.v.load(); d.v.style.display = 'none'; d.v.style.visibility = '';
+  if (d.FP) d.FP.destroy();
+  d.ffc.style.display = 'none'; d.ffc.style.visibility = '';
+}
+async function preload(m) {
+  if (sb) { hideDeck(sb.deck); sb = null; }
+  const d = other(); hideDeck(d);
+  const isFF = m.engine === 'ff' && !!m.info;
+  d.v.style.zIndex = d.ffc.style.zIndex = '1';
+  if (isFF) {
+    const p = await ffFor(d);
+    d.ffc.style.visibility = 'hidden'; d.ffc.style.display = 'block'; // скрыт, но с настоящим размером
+    p.fit = fit === 'exact' ? 'fill' : fit; p.playbackRate = m.rate || 1; p.reverse = false;
+    p.load(m.info); p.loop = !!m.loop; p.prime();
+  } else {
+    d.v.style.visibility = 'hidden'; d.v.style.display = '';
+    d.v.loop = !!m.loop; d.v.defaultPlaybackRate = m.rate || 1; d.v.src = m.url || ''; d.v.load();
+  }
+  applyFit();
+  sb = { key: m.key || '', engine: isFF ? 'ff' : 'native', loop: !!m.loop, deck: d };
+}
+// мгновенная смена дек: новая сразу идёт, старая гасится, когда новая уже показала кадр
+function swap() {
+  if (!sb) return false;
+  const d = sb.deck, old = cur;
+  d.v.style.zIndex = d.ffc.style.zIndex = '2'; old.v.style.zIndex = old.ffc.style.zIndex = '1';
+  if (sb.engine === 'ff') { d.ffc.style.visibility = 'visible'; d.FP.go(); }
+  else { d.v.style.visibility = 'visible'; d.v.play().catch(() => {}); }
+  swapFrom = curKey; swapAt = Date.now(); syncOff = null; afterSwap = true;
+  cur = d; v = d.v; ffc = d.ffc; FP = d.FP; engine = sb.engine; curKey = sb.key; loopOn = sb.loop; sb = null;
+  frame.style.display = 'none'; wantPlay = true; pendingSeek = null;
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (old !== cur && !(sb && sb.deck === old)) hideDeck(old); }));
+  return true;
+}
+// ролик на выходе закончился — если следующий готов, переходим сами, не дожидаясь программы
+function onEnded() { if (sb) swap(); }
+// встроенный плеер сообщает «конец» с опозданием — переходим, когда остаётся последний кадр
+(function watchEnd() {
+  if (sb && engine === 'native' && !loopOn && !v.paused && v.duration > 0 && v.currentTime >= v.duration - 0.05) swap();
+  requestAnimationFrame(watchEnd);
+})();
 const media = () => (engine === 'ff' && FP ? FP : v);
 // что на самом деле играет выход (для самопроверки): файл движка VLP или адрес встроенного декодера
 function nowPlaying() { const x = media(); return engine === 'ff' ? { engine, path: FP && FP.info ? FP.info.path : '', t: FP ? FP.currentTime : 0, frames: FP ? FP.framesDrawn : 0, loop: !!(FP && FP.loop), paused: !FP || FP.paused } : { engine, src: v.currentSrc || '', t: v.currentTime, frames: -1, loop: v.loop, paused: v.paused }; }
@@ -57,12 +114,12 @@ function applyFit() {
     // точный размер и положение от левого верхнего угла (пиксели экрана → CSS)
     const k = window.devicePixelRatio || 1;
     const st = { left: exact.x / k + 'px', top: exact.y / k + 'px', width: exact.w / k + 'px', height: exact.h / k + 'px', right: 'auto', bottom: 'auto', objectFit: 'fill' };
-    Object.assign(v.style, st); Object.assign(ffc.style, st); Object.assign(im.style, st); im.style.position = 'absolute';
-    if (FP) { FP.fit = 'fill'; FP._redraw(); }
+    for (const d of [deckA, deckB]) { Object.assign(d.v.style, st); Object.assign(d.ffc.style, st); if (d.FP) { d.FP.fit = 'fill'; d.FP._redraw(); } }
+    Object.assign(im.style, st); im.style.position = 'absolute';
   } else {
-    for (const el of [v, im, ffc]) { el.style.left = el.style.top = el.style.right = el.style.bottom = ''; el.style.width = el.style.height = ''; el.style.objectFit = fit; }
-    ffc.style.width = ffc.style.height = '100%';
-    if (FP) { FP.fit = fit; FP._redraw(); }
+    for (const el of [deckA.v, deckB.v, im, deckA.ffc, deckB.ffc]) { el.style.left = el.style.top = el.style.right = el.style.bottom = ''; el.style.width = el.style.height = ''; el.style.objectFit = fit; }
+    deckA.ffc.style.width = deckA.ffc.style.height = deckB.ffc.style.width = deckB.ffc.style.height = '100%';
+    for (const d of [deckA, deckB]) if (d.FP) { d.FP.fit = fit; d.FP._redraw(); }
     im.style.position = '';
   }
 }
@@ -106,7 +163,16 @@ function drawTest() {
 window.api.onOutputCmd((m) => {
   switch (m.type) {
     case 'init': fit = m.fit || 'contain'; exact = m.rect || null; applyFit(); showLabel(m.label || 'Видеовыход'); break;
+    case 'preload': preload(m); break;
     case 'load':
+      // программа перешла на подготовленный ролик раньше, чем он закончился здесь, — меняем деки сразу
+      if (m.key && sb && m.key === sb.key) { swap(); break; }
+      // выход уже сам перешёл на этот ролик — не перезапускаем
+      if (m.advance && m.key && m.key === curKey) break;
+      // запоздалый ответ про ролик, с которого только что перешли
+      if (m.resync && m.key && m.key === swapFrom && Date.now() - swapAt < 4000) break;
+      if (sb) { hideDeck(sb.deck); sb = null; }
+      syncOff = null; afterSwap = false;
       frame.style.display = 'none';
       wantPlay = !!m.autoplay; pendingSeek = m.t || 0; curKey = m.key || ''; loopOn = !!m.loop; v.loop = loopOn;
       if (m.engine === 'ff' && m.info) {
@@ -125,7 +191,7 @@ window.api.onOutputCmd((m) => {
       curKey = 'img:' + (m.url || '');
       media().pause(); v.style.display = 'none'; ffc.style.display = 'none';
       frame.style.display = 'block';
-      frame.style.background = m.bg === 'transparent' ? '#000' : (m.bg || '#000');
+      frame.style.background = m.bg === 'transparent' ? (NDI_ALPHA ? 'transparent' : '#000') : (m.bg || '#000');
       const im = frame.querySelector('img');
       im.src = m.url;
       im.style.objectFit = { fit: 'contain', fill: 'cover', stretch: 'fill' }[m.fit] || 'contain';
@@ -135,14 +201,17 @@ window.api.onOutputCmd((m) => {
     case 'play': { const x = media(); if (m.t != null && Math.abs(x.currentTime - m.t) > 0.1) x.currentTime = m.t; wantPlay = true; const r = x.play(); if (r && r.catch) r.catch(() => {}); break; }
     case 'pause': { const x = media(); wantPlay = false; x.pause(); if (m.t != null) x.currentTime = m.t; break; }
     case 'loop': loopOn = !!m.on; v.loop = loopOn; if (FP) FP.loop = loopOn; break;
-    case 'seek': { const x = media(); if (Math.abs(x.currentTime - m.t) > 0.04) x.currentTime = m.t; break; }
+    case 'seek': { syncOff = null; afterSwap = false; const x = media(); if (Math.abs(x.currentTime - m.t) > 0.04) x.currentTime = m.t; break; }
     case 'rate': rateBase = m.rate || 1; if (engine === 'ff' && FP) FP.playbackRate = rateBase; else v.playbackRate = rateBase; break;
     case 'reverse': if (engine === 'ff' && FP) FP.reverse = m.on; break;
     case 'sync': {
       // программа играет другой ролик — просим прислать его (выход всегда повторяет просмотр программы)
+      if (m.key && m.key === swapFrom && Date.now() - swapAt < 4000) break; // программа ещё доигрывает прошлый ролик
       if (m.key && m.key !== curKey) { if (Date.now() - askT > 1000) { askT = Date.now(); window.api.outputState({ need: 'load', key: m.key }); } break; }
       // по кругу: «конец» и «начало» — соседние места, разницу считаем через стык
-      const wrap = (d, D) => (loopOn && D > 0 ? (d > D / 2 ? d - D : d < -D / 2 ? d + D : d) : d);
+      const wrap0 = (d, D) => (loopOn && D > 0 ? (d > D / 2 ? d - D : d < -D / 2 ? d + D : d) : d);
+      // после бесшовного перехода программа начала ролик чуть позже выхода — запоминаем этот сдвиг и не дёргаем картинку
+      const wrap = (d, D) => { const w = wrap0(d, D); if (afterSwap) { if (syncOff == null && Math.abs(w) < 1.5) syncOff = w; if (syncOff != null) return wrap0(w - syncOff, D); } return w; };
       if (engine === 'ff' && FP) {
         // движок VLP перезапускает поток при перемотке, поэтому подтягиваемся только при заметном расхождении
         if (Math.abs(wrap(m.t - FP.currentTime, FP.duration)) > 0.3) FP.currentTime = m.t;
@@ -160,10 +229,11 @@ window.api.onOutputCmd((m) => {
     case 'black': black.classList.toggle('on', !!m.on); break;
     case 'lang': I18N.setLang(m.lang); if (test.style.display === 'block') drawTest(); break;
     case 'test': test.style.display = m.on ? 'block' : 'none'; if (m.on) { label.style.opacity = 0; drawTest(); } break;
-    case 'clear': curKey = ''; v.removeAttribute('src'); v.load(); if (FP) FP.destroy(); frame.style.display = 'none'; break;
+    case 'clear': if (sb) { hideDeck(sb.deck); sb = null; } curKey = ''; v.removeAttribute('src'); v.load(); if (FP) FP.destroy(); frame.style.display = 'none'; break;
   }
 });
-v.addEventListener('loadedmetadata', () => {
+for (const el of [deckA.v, deckB.v]) el.addEventListener('loadedmetadata', () => {
+  if (el !== v) return; // вторая дека готовится молча
   if (pendingSeek) v.currentTime = pendingSeek;
   pendingSeek = null;
   if (wantPlay) v.play().catch(() => {});

@@ -207,7 +207,9 @@
     'нет ответа от сервера': 'no response from the server', 'не скачалось: ': 'download failed: ', '; вторая попытка: ': '; second attempt: ',
     'файл повреждён при скачивании (не сошлась контрольная сумма) — попробуйте ещё раз': 'the file was corrupted during download (checksum mismatch) — please try again',
     'в архиве нет программы': 'the archive does not contain the program', 'неверная ссылка обновления': 'invalid update link',
-    'Этот экран': 'This display', 'Повтор в просмотре: ролик крутится по кругу между началом и концом': 'Loop preview: the clip plays in a loop between In and Out',
+    'Этот экран': 'This display', 'Альфа-канал': 'Alpha channel', 'Прозрачные места ролика или картинки уходят в NDI прозрачными': 'Transparent areas of the clip or image are sent over NDI as transparent',
+    'Прозрачность идёт в NDI: Resolume, vMix и OBS получат картинку с альфой.': 'Transparency is sent over NDI: Resolume, vMix and OBS receive the picture with alpha.',
+    'Прозрачные места идут в NDI на чёрном.': 'Transparent areas are sent over NDI on black.', 'Повтор в просмотре: ролик крутится по кругу между началом и концом': 'Loop preview: the clip plays in a loop between In and Out',
     'Уровень звука L / R': 'Audio level L / R', 'Нет звуковой дорожки': 'No audio track', 'Длительность клипа, с': 'Clip duration, s',
     'Картинка станет неподвижным видео этой длины. Прозрачность PNG сохранится в кодеке с альфой.': 'The image becomes a still video of this length. PNG transparency is kept in a codec with alpha.', 'тяните углы или нарисуйте рамку': 'drag the corners or draw a box', 'Язык интерфейса / Interface language': 'Interface language / Язык интерфейса',
     // демо

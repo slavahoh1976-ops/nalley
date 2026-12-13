@@ -436,7 +436,7 @@ async function startNdi(cfg) {
   const lib = loadNdi();
   if (!lib) return { ok: false, error: 'Модуль NDI не загрузился: ' + ndiErr };
   await stopNdi();
-  cfg = Object.assign({ name: 'VLP', w: 1920, h: 1080, fps: 25, fit: 'contain' }, cfg);
+  cfg = Object.assign({ name: 'VLP', w: 1920, h: 1080, fps: 25, fit: 'contain', alpha: false }, cfg);
   // любое разрешение: чётное, от 16 до 7680 пикселей
   const ev = (v, d) => Math.max(16, Math.min(7680, Math.round((Number(v) || d) / 2) * 2));
   cfg.w = ev(cfg.w, 1920); cfg.h = ev(cfg.h, 1080);
@@ -446,7 +446,7 @@ async function startNdi(cfg) {
   const sf = screen.getPrimaryDisplay().scaleFactor || 1;
   ndi.win = new BrowserWindow({
     show: false, frame: false, useContentSize: true, enableLargerThanScreen: true,
-    width: Math.round(cfg.w / sf), height: Math.round(cfg.h / sf), backgroundColor: '#000000',
+    width: Math.round(cfg.w / sf), height: Math.round(cfg.h / sf), backgroundColor: cfg.alpha ? '#00000000' : '#000000', transparent: !!cfg.alpha,
     webPreferences: { offscreen: true, preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   ndi.win.webContents.setFrameRate(Math.ceil(cfg.fps));
@@ -463,12 +463,15 @@ async function startNdi(cfg) {
     }
     let img = image;
     if (sz.width !== cfg.w || sz.height !== cfg.h) img = image.resize({ width: cfg.w, height: cfg.h, quality: 'good' });
-    ndi.frame = { w: cfg.w, h: cfg.h, buf: img.toBitmap() };
+    const buf = img.toBitmap();
+    // альфа-канал: кадр из окна приходит с цветом, домноженным на альфу, — NDI ждёт обычный (не домноженный) цвет
+    if (cfg.alpha) for (let i = 0; i < buf.length; i += 4) { const a = buf[i + 3]; if (a && a < 255) { const k = 255 / a; buf[i] = Math.min(255, buf[i] * k); buf[i + 1] = Math.min(255, buf[i + 1] * k); buf[i + 2] = Math.min(255, buf[i + 2] * k); } }
+    ndi.frame = { w: cfg.w, h: cfg.h, buf };
   });
   ndi.win.webContents.once('did-finish-load', () => {
     ndi.win.webContents.send('output:cmd', { type: 'init', label: 'NDI: ' + cfg.name, fit: cfg.fit });
   });
-  ndi.win.loadFile(path.join(__dirname, 'renderer', 'output.html'), { query: { ndi: '1' } });
+  ndi.win.loadFile(path.join(__dirname, 'renderer', 'output.html'), { query: { ndi: '1', alpha: cfg.alpha ? '1' : '0' } });
   const [N, D] = fpsRatio(cfg.fps);
   // кадры отправляем с постоянной частотой: NDI-приёмники любят ровный поток, даже если картинка стоит
   ndi.timer = setInterval(async () => {
@@ -1038,6 +1041,23 @@ async function selftest(dir) {
           let worst = 0, run = 0, prev = -9; for (const i of bad) { run = i === prev + 1 ? run + 1 : 1; prev = i; worst = Math.max(worst, run); }
           add('плейлист: плеер сам переходит к следующему', seen.size >= 2, `роликов ${n}, сыграно разных: ${seen.size}`);
           add('плейлист: выход идёт за плеером', worst <= 2, `замеров ${samples}, самое долгое расхождение ${worst * 0.5} с`);
+          // переходы между роликами без паузы: выход замеряет сам себя на каждом кадре экрана
+          const pg = [jobBy('HAP Alpha') && jobBy('HAP Alpha').out, jobBy('ProRes 4444 Alpha') && jobBy('ProRes 4444 Alpha').out, clip, jobBy('H.264') && jobBy('H.264').out].filter(Boolean);
+          if (pg.length >= 3) {
+            try { await ui('playlist', pg); } catch { /* */ }
+            await wait(1500);
+            const g = await outWin.webContents.executeJavaScript(`new Promise((ok) => {
+              const t0 = performance.now(); let last = null, lastMove = t0, worst = 0, sw = 0, key = '', worstAt = '', atSwitch = false, other = 0; const trans = [];
+              const step = () => {
+                const now = performance.now(), np = nowPlaying(), k = np.path || np.src || '';
+                if (k !== key) { if (key) { sw++; atSwitch = true; } key = k; }
+                if (last == null || Math.abs(np.t - last) > 0.0005) { const gap = now - lastMove; const nm = decodeURIComponent(k.split(/[\\/]/).pop()); if (atSwitch) { trans.push(Math.round(gap) + ' мс → ' + nm); if (gap > worst) { worst = gap; worstAt = nm; } atSwitch = false; } else if (gap > other) other = gap; lastMove = now; last = np.t; }
+                if (now - t0 < 10500) requestAnimationFrame(step); else ok({ switches: sw, worstMs: Math.round(worst), worstAt, trans, otherMs: Math.round(other) });
+              };
+              requestAnimationFrame(step);
+            })`);
+            add('плейлист: переходы между роликами без паузы на выходе', g.switches >= 2 && g.worstMs < 150, `переходов ${g.switches}, на переходах: ${(g.trans || []).join('; ')}; самое долгое подтормаживание внутри роликов ${g.otherMs} мс`);
+          }
           let st = {}; try { st = await ui('stop'); await wait(700); } catch { /* */ }
           const blk = await outWin.webContents.executeJavaScript("document.getElementById('black').classList.contains('on')").catch(() => null);
           add('кнопка «Стоп»: плеер стоит, в начале, выход погашен', st.idx === -1 && !st.playing && st.t < 0.1 && blk !== false, `idx ${st.idx}, играет ${st.playing}, t ${(+st.t || 0).toFixed(2)}, затемнение ${blk}`);

@@ -92,7 +92,7 @@ const S = {
   player: makePlayerState(),
   queue: [], parallel: 'auto', running: true,
   out: { open: false, display: null, info: null, fit: 'contain', black: false, test: false },
-  ndi: { on: false, name: 'VLP', size: '1920x1080', fps: 25, fit: 'contain', conns: 0, fullName: '' },
+  ndi: { on: false, name: 'VLP', size: '1920x1080', fps: 25, fit: 'contain', alpha: false, conns: 0, fullName: '' },
   big: false,
   closed: store.get('closedSecs', {}),
 };
@@ -958,7 +958,7 @@ const V = {
     this._start = start != null ? start : (S.mode === 'player' ? 0 : (it.trim && it.trim.in) || 0);
     vid.loop = wantLoop(); // повтор — до запуска, чтобы и первый круг шёл без остановки
     vid.open(Object.assign({ path: it.path }, it.info), it.info && it.info.url);
-    out('load', this.outMsg(autoplay));
+    out('load', Object.assign(this.outMsg(autoplay), { advance: !!this._advance })); this._advance = false;
     this.drawTimeline();
   },
   // что отправить на видеовыход и в NDI: файл с диска и как его играть
@@ -1307,7 +1307,7 @@ function out(type, data = {}) { if (S.out.open || S.ndi.on) api.outputCmd(Object
 let outAskT = 0;
 api.onOutputState((st) => { if (st && st.need === 'load' && Date.now() - outAskT > 800) { outAskT = Date.now(); resendCurrent(); } });
 function resendCurrent() {
-  if (V.kind === 'video' && (vid.info || vEl.currentSrc)) out('load', V.outMsg());
+  if (V.kind === 'video' && (vid.info || vEl.currentSrc)) out('load', Object.assign(V.outMsg(), { resync: true }));
   else if (V.kind === 'image' && V.item) out('image', { url: V.item.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
   if (S.out.black) out('black', { on: true });
 }
@@ -1389,13 +1389,15 @@ function ndiBlock() {
     h('div', { class: 'row2' },
       field('Кадров/с', sel(String(n.fps), [24, 25, 29.97, 30, 50, 59.94, 60].map((x) => ({ v: String(x), t: String(x) })), (v) => { n.fps = Number(v); saveNdi(); restart(); })),
       field('Вписывание', sel(n.fit, [{ v: 'contain', t: 'Вписать' }, { v: 'cover', t: 'Заполнить' }, { v: 'fill', t: 'Растянуть' }], (v) => { n.fit = v; saveNdi(); out('fit', { fit: v, target: 'ndi' }); }))),
+    ck('Альфа-канал', n.alpha, (v) => { n.alpha = v; saveNdi(); restart(); }, 'Прозрачные места ролика или картинки уходят в NDI прозрачными'),
+    h('div', { class: 'hint dim' }, n.alpha ? 'Прозрачность идёт в NDI: Resolume, vMix и OBS получат картинку с альфой.' : 'Прозрачные места идут в NDI на чёрном.'),
     h('div', { class: 'hint dim' }, 'Звук идёт в NDI вместе с картинкой. Источник виден в Resolume, vMix, OBS, NDI Studio Monitor в этой же сети.'));
   return box;
 }
-function saveNdi() { store.set('ndi', { name: S.ndi.name, size: S.ndi.size, custom: !!S.ndi.custom, fps: S.ndi.fps, fit: S.ndi.fit }); }
+function saveNdi() { store.set('ndi', { name: S.ndi.name, size: S.ndi.size, custom: !!S.ndi.custom, fps: S.ndi.fps, fit: S.ndi.fit, alpha: !!S.ndi.alpha }); }
 async function startNdi() {
   const [w, hh] = S.ndi.size.split('x').map(Number);
-  const r = await api.ndiStart({ name: S.ndi.name, w, h: hh, fps: S.ndi.fps, fit: S.ndi.fit });
+  const r = await api.ndiStart({ name: S.ndi.name, w, h: hh, fps: S.ndi.fps, fit: S.ndi.fit, alpha: !!S.ndi.alpha });
   if (!r.ok) { toast(r.error, 'err', 9000); return; }
   S.ndi.on = true; updateOutBtn();
   setTimeout(resendCurrent, 700);
@@ -1563,8 +1565,8 @@ function playerPanel() {
       ib('next', 'Следующий ролик (N)', () => stepTrack(1))),
     h('div', { class: 'player-opts' },
       field('Повтор', sel(p.loop, [{ v: 'off', t: 'Без повтора' }, { v: 'one', t: 'Повтор ролика' }, { v: 'all', t: 'Повтор плейлиста' }], (v) => { p.loop = v; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); applyLoop(); })),
-      field('После ролика', sel(p.auto ? 'next' : 'stop', [{ v: 'next', t: 'Следующий' }, { v: 'stop', t: 'Стоп' }], (v) => { p.auto = v === 'next'; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); })),
-      field('Пауза между, с', numIn(p.gap, (n) => { p.gap = Math.max(0, n); store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); }, { min: 0, step: 0.5 })),
+      field('После ролика', sel(p.auto ? 'next' : 'stop', [{ v: 'next', t: 'Следующий' }, { v: 'stop', t: 'Стоп' }], (v) => { p.auto = v === 'next'; store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); preloadNext(); })),
+      field('Пауза между, с', numIn(p.gap, (n) => { p.gap = Math.max(0, n); store.set('player', { loop: p.loop, auto: p.auto, gap: p.gap }); preloadNext(); }, { min: 0, step: 0.5 })),
       field('Плейлист', h('div', { class: 'row2', style: { gap: '6px' } },
         h('button', { class: 'btn ghost', title: 'Сохранить открытый плейлист в файл .m3u8 (откроется и в VLC)', onclick: savePlaylist }, 'Сохранить…'),
         h('button', { class: 'btn ghost', title: 'Открыть плейлист из файла .m3u8 / .m3u — новой вкладкой', onclick: openPlaylists }, 'Открыть…'))),
@@ -1592,7 +1594,7 @@ function stepTrack(d) {
   const base = p.live ? p.liveIdx : Math.max(0, Lst.items.findIndex((x) => x.id === Lst.sel)) - (d > 0 ? 1 : 0);
   playIndex(base + d, Lst);
 }
-function playIndex(i, list) {
+function playIndex(i, list, opt = {}) {
   const p = S.player, Lst = list || curList(), items = Lst.items;
   if (!items.length) return;
   i = ((i % items.length) + items.length) % items.length;
@@ -1603,8 +1605,9 @@ function playIndex(i, list) {
   out('black', { on: S.out.black });
   // в просмотре — на шахматке, на выход — на чёрном (окно выхода заменяет прозрачный фон чёрным)
   if (it.info.isImage) V.showImage({ id: it.id, path: it.path, url: it.info.url, cfg: stillCfg(it) });
-  else V.showVideo(it, { autoplay: true, start: 0 });
+  else { V._advance = !!opt.advance; V.showVideo(it, { autoplay: true, start: 0 }); }
   renderList();
+  preloadNext();
 }
 let gapTimer = 0;
 // бесшовный повтор: ролик сам идёт по кругу (и в программе, и на выходе) — без остановки и перемотки в конце
@@ -1613,7 +1616,23 @@ function wantLoop() {
   const p = S.player, L = liveList();
   return p.loop === 'one' || (p.loop === 'all' && !!L && L.items.length === 1);
 }
-function applyLoop() { const on = wantLoop(); if (vid.loop !== on) vid.loop = on; out('loop', { on }); }
+function applyLoop() { const on = wantLoop(); if (vid.loop !== on) vid.loop = on; out('loop', { on }); preloadNext(); }
+// следующий ролик плейлиста заранее открывается на выходе во второй деке — переход без паузы и чёрного кадра
+function nextItem() {
+  const p = S.player, L = liveList();
+  if (!L || !p.auto || p.gap > 0 || wantLoop() || p.liveIdx < 0) return null;
+  let n = p.liveIdx + 1;
+  if (n >= L.items.length) { if (p.loop !== 'all') return null; n = 0; }
+  const it = L.items[n];
+  return it && it.info && !it.error && !it.info.isImage ? it : null;
+}
+function preloadNext() {
+  if (S.mode !== 'player') return;
+  const it = nextItem();
+  if (!it) { out('preload', { key: '' }); return; }
+  const info = it.info, ffEng = !!(info.path && FP.opt.server && !canNative(info));
+  out('preload', { key: info.path, engine: ffEng ? 'ff' : 'native', url: ffEng ? '' : info.url, info: ffEng ? Object.assign({}, info) : null, rate: vid.playbackRate, loop: false });
+}
 function playerEnded() {
   const p = S.player;
   if (p.loop === 'one') { vid.currentTime = 0; vid.play(); return; }
@@ -1623,7 +1642,7 @@ function playerEnded() {
   if (next >= Lst.items.length && p.loop !== 'all') { out('black', { on: true, auto: true }); return; }
   clearTimeout(gapTimer);
   if (p.gap > 0) out('black', { on: true, auto: true });
-  gapTimer = setTimeout(() => { out('black', { on: S.out.black }); playIndex(next, Lst); if (S.mode === 'player') renderList(); }, p.gap * 1000);
+  gapTimer = setTimeout(() => { out('black', { on: S.out.black }); playIndex(next, Lst, { advance: !(p.gap > 0) }); if (S.mode === 'player') renderList(); }, p.gap * 1000);
 }
 
 // ───────────────────────── очередь ─────────────────────────
@@ -2071,6 +2090,7 @@ const HELP = [
 <li><b>Повтор</b>: без повтора, повтор ролика, повтор плейлиста.</li>
 <li><b>После ролика</b>: следующий или стоп; <b>пауза между</b> роликами в секундах.</li>
 <li>Играющий ролик отмечен «В ЭФИРЕ».</li>
+<li>Повтор ролика и переход к следующему идут <b>без паузы</b>: следующий ролик заранее готовится на выходе во второй деке.</li>
 <li><b>Несколько плейлистов</b> — вкладками над списком: «+ Плейлист» добавляет, двойной клик — переименовать, × — закрыть. Можно смотреть один плейлист, пока играет другой.</li>
 <li><b>Сохранить… / Открыть…</b> — плейлист в файле .m3u8 (откроется и в VLC). Плейлисты сохраняются и между запусками программы.</li>
 <li>Пока ничего не играет, в просмотре — заставка VLP.</li>
@@ -2091,6 +2111,7 @@ const HELP = [
 <h4>NDI — вывод в сеть</h4>
 <ul>
 <li>«Включить NDI», имя источника, разрешение (готовое или <b>«Своё…»</b> — любая ширина и высота, чётные числа от 16 до 7680), кадры в секунду и вписывание.</li>
+<li><b>Альфа-канал</b> (по умолчанию выключен) — прозрачные места уходят в NDI прозрачными; выключен — на чёрном.</li>
 <li>Картинка и звук видны в Resolume, vMix, OBS, NDI Studio Monitor в той же сети. Показывается число подключённых приёмников.</li>
 <li>Экран и NDI можно включать одновременно.</li>
 </ul>`],
@@ -2240,6 +2261,7 @@ const HELP_EN = [
 <li><b>Repeat</b>: no repeat, repeat clip, repeat playlist.</li>
 <li><b>After clip</b>: next or stop; <b>gap between</b> clips in seconds.</li>
 <li>The playing clip is marked “ON AIR”.</li>
+<li>Clip repeat and moving to the next clip are <b>gapless</b>: the next clip is prepared in advance on a second output deck.</li>
 <li><b>Multiple playlists</b> — tabs above the list: “+ Playlist” adds one, double-click renames, × closes. You can browse one playlist while another is playing.</li>
 <li><b>Save… / Open…</b> — a playlist as an .m3u8 file (also opens in VLC). Playlists are also kept between program launches.</li>
 <li>While nothing is playing, the preview shows the VLP splash screen.</li>
@@ -2260,6 +2282,7 @@ const HELP_EN = [
 <h4>NDI — network output</h4>
 <ul>
 <li>“Turn On NDI”, source name, resolution (a preset or <b>“Custom…”</b> — any width and height, even numbers from 16 to 7680), frames per second and fit.</li>
+<li><b>Alpha channel</b> (off by default) — transparent areas are sent over NDI as transparent; when off, they are sent on black.</li>
 <li>Picture and audio are visible in Resolume, vMix, OBS and NDI Studio Monitor on the same network. The number of connected receivers is shown.</li>
 <li>Display output and NDI can run at the same time.</li>
 </ul>`],

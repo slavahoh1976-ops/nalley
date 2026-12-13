@@ -220,7 +220,19 @@
     set volume(v) { this._vol = clamp(+v, 0, 1); if (this.sess && this.sess.gain) this.sess.gain.gain.value = this._muted ? 0 : this._vol; }
     get muted() { return this._muted; }
     set muted(m) { this._muted = !!m; this.volume = this._vol; }
+    // подготовить следующий ролик: поток уже идёт, первые кадры в очереди, первый кадр нарисован, но время стоит;
+    // go() — пуск в пределах одного кадра (переход между роликами без паузы и чёрного кадра)
+    prime() {
+      if (!this.info || !this._paused) return;
+      this._hold = true; this._t = 0; this.ended = false; this._paused = false; this._start(0);
+    }
+    go() {
+      if (this._hold) { this._hold = false; this.dispatchEvent(new Event('play')); return Promise.resolve(); }
+      return this.play();
+    }
+    get primed() { const s = this.sess; return !!(this._hold && s && s.q.length); }
     play() {
+      if (this._hold) return this.go();
       if (!this.info || !this._paused) return Promise.resolve();
       if (this.ended || (!this._rev && this._t >= this.duration - 0.5 / this.fps)) this._t = this._rev ? this.duration : 0;
       if (this._rev && this._t <= 0.01) this._t = this.duration;
@@ -272,6 +284,7 @@
       return this._rev ? Math.max(0, s.t0 - d) : s.loop ? s.t0 + d : Math.min(this.duration || 1e9, s.t0 + d);
     }
     _stop() {
+      this._hold = false;
       const s = this.sess; this.sess = null; this.gen++;
       if (!s) return;
       s.ctl.abort();
@@ -388,6 +401,11 @@
     }
     _loop() {
       const s = this.sess; if (!s || s.gen !== this.gen) return;
+      if (this._hold) {
+        // подготовка: показываем первый кадр (на скрытом холсте), часы не идут
+        if (s.q.length && !s.shown) { s.shown = true; this._draw(s.q[0]); }
+        requestAnimationFrame(this._loop); return;
+      }
       if (s.wall0 == null && s.q.length) {
         // часы стартуют с первым кадром: никакого «бега» до готовности декодера
         s.wall0 = performance.now();
