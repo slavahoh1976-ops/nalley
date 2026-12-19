@@ -27,7 +27,7 @@ function ndiAudio() {
     proc.onaudioprocess = (e) => {
       const ib = e.inputBuffer, n = ib.length, ch = ib.numberOfChannels;
       const out = new Float32Array(n * ch);
-      for (let c = 0; c < ch; c++) out.set(ib.getChannelData(c), c * n);
+      if (soundOn) for (let c = 0; c < ch; c++) out.set(ib.getChannelData(c), c * n); // звук выключен в программе — в NDI тишина
       window.api.ndiAudio({ sr: ib.sampleRate, ch, n, data: out });
     };
     capture = proc;
@@ -165,8 +165,10 @@ function drawTest() {
   c.fillStyle = '#39cfe2'; c.font = `500 ${fs2}px sans-serif`; c.fillText(lines2[0], W / 2, H / 2 + fs1 * 0.55);
 }
 
+let soundOn = false; // общий выключатель звука программы; при запуске выключен
 window.api.onOutputCmd((m) => {
   switch (m.type) {
+    case 'sound': soundOn = !!m.on; break;
     case 'init': fit = m.fit || 'contain'; exact = m.rect || null; applyFit(); showLabel(m.label || 'Видеовыход'); break;
     case 'preload': preload(m); break;
     case 'load':

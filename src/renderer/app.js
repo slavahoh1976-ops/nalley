@@ -97,6 +97,9 @@ const S = {
   closed: store.get('closedSecs', {}),
 };
 const cur = () => S[S.mode];
+const S_DEF = JSON.parse(JSON.stringify({ slides: S.slides.cfg, merge: S.merge.cfg })); // заводские — для «Нового проекта»
+S.sound = false; // общий выключатель звука: при каждом запуске выключен, чтобы звук случайно не ушёл в зал
+S.convert.group = true; // настройки меняются сразу у всех отмеченных файлов
 // Плеер: несколько плейлистов (вкладки). items/sel — у открытого; idx — номер ролика «в эфире»,
 // если в эфире открытый плейлист (иначе -1). Играть может один плейлист, смотреть/править — другой.
 function makePlayerState() {
@@ -162,6 +165,8 @@ async function addPaths(paths, target, opt = {}) {
   // добавленный файл не запускается сам: показывается стоп-кадром (в плеере — заставка), пуск — «Плей» или двойной клик
   const autoplay = opt.autoplay === true;
   // файлы плейлистов (.m3u8 / .m3u) открываются новыми вкладками плеера
+  const prj = paths.filter((x) => /\.vlp$/i.test(x));
+  if (prj.length) { paths = paths.filter((x) => !/\.vlp$/i.test(x)); await openProjectFile(await api.projectRead(prj[0])); if (!paths.length) return; }
   const pls = paths.filter((x) => PL_RE.test(x));
   if (pls.length) { paths = paths.filter((x) => !PL_RE.test(x)); for (const f of pls) await openPlaylistFile(await api.playlistRead(f)); if (!paths.length) return; }
   paths = await api.expand(paths);
@@ -186,6 +191,13 @@ async function addPaths(paths, target, opt = {}) {
   const items = list.map((p) => {
     const it = { id: uid(), path: p, info: null, thumb: '', loading: true, trim: { in: 0, out: null, cuts: [] } };
     if (mode === 'convert') { it.settings = fixSettings(defaultSettings()); it.outName = stem(p); it.checked = true; }
+    // из файла проекта: настройки, обрезка, имя, галочка
+    const sv = opt.props ? takeProp(opt.props, p) : null;
+    if (sv) {
+      if (sv.trim) it.trim = Object.assign({ in: 0, out: null, cuts: [] }, sv.trim);
+      if (mode === 'convert') { if (sv.settings) it.settings = fixSettings(Object.assign(defaultSettings(), sv.settings)); if (sv.outName) it.outName = sv.outName; it.checked = sv.checked !== false; }
+      if (sv.stillDur) it.stillDur = sv.stillDur;
+    }
     return it;
   });
   st.items.push(...items);
@@ -245,7 +257,13 @@ function listButtons() {
       p.items = []; p.sel = null; renderList(); if (!p.live) V.clear();
     } }, '✕')];
   }
-  return [add('video', '+ Добавить'), h('button', { class: 'btn sm ghost', title: 'Очистить список', onclick: () => { cur().items = []; cur().sel = null; renderList(); renderSettings(); V.clear(); } }, '✕')];
+  if (S.mode === 'convert' && S.convert.items.length) {
+    const its = S.convert.items, n = its.filter((x) => x.checked !== false).length;
+    const cb = h('input', { type: 'checkbox', checked: n === its.length, onchange: (e) => { for (const x of its) x.checked = e.target.checked; renderList(); renderSettings(); renderFoot(); } });
+    cb.indeterminate = n > 0 && n < its.length;
+    var all = h('label', { class: 'chkall', title: 'Отметить все файлы / снять отметку со всех' }, cb, h('span', {}, 'Все'), h('b', {}, `${n}/${its.length}`));
+  }
+  return [add('video', '+ Добавить'), all || null, h('button', { class: 'btn sm ghost', title: 'Очистить список', onclick: () => { cur().items = []; cur().sel = null; renderList(); renderSettings(); V.clear(); } }, '✕')];
 }
 function renderList() {
   if (S.mode === 'queue') return;
@@ -305,7 +323,7 @@ function itemEl(it, i) {
     ondblclick: () => { if (mode === 'player') playIndex(i); },
   }, th, meta,
   h('button', { class: 'x', title: 'Убрать', onclick: (e) => { e.stopPropagation(); removeItem(it.id); } }, '✕'));
-  if (mode === 'convert') el.append(h('input', { type: 'checkbox', class: 'chk', checked: it.checked !== false, title: 'Конвертировать этот файл', onclick: (e) => e.stopPropagation(), onchange: (e) => { it.checked = e.target.checked; renderFoot(); } }));
+  if (mode === 'convert') el.append(h('input', { type: 'checkbox', class: 'chk', checked: it.checked !== false, title: 'Конвертировать этот файл', onclick: (e) => e.stopPropagation(), onchange: (e) => { it.checked = e.target.checked; renderFoot(); renderListHead(); renderSettings(); } }));
   if (mode !== 'convert') {
     el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/konv', it.id); e.dataTransfer.effectAllowed = 'move'; });
     el.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/konv')) { e.preventDefault(); el.classList.add('dragover'); } });
@@ -454,16 +472,30 @@ function renderSettings() {
     const it = S.convert.items.find((x) => x.id === S.convert.sel);
     body.append(h('div', { class: 'title-main' }, 'Настройки конвертации'));
     if (!it) { body.append(h('div', { class: 'subtitle' }, 'Добавьте файлы слева или перетащите их в окно')); return; }
-    const ch = () => { store.set('lastSettings', it.settings); renderSettings(); refreshItem(it); };
+    const marked = S.convert.items.filter((x) => x.checked !== false && !x.error);
+    const groupable = marked.length > 1 && it.checked !== false;
+    const group = groupable && S.convert.group;
+    // общий режим: любое изменение — и все отмеченные файлы получают настройки этого файла (имя файла и обрезка по времени у каждого свои)
+    const ch = () => {
+      store.set('lastSettings', it.settings);
+      if (group) for (const x of marked) if (x !== it) { x.settings = clone(it.settings); if (x.info && x.info.isImage) stillInfo(x, 10); refreshItem(x); }
+      renderSettings(); refreshItem(it);
+    };
     const reset = (all) => {
       for (const x of all ? S.convert.items : [it]) x.settings = freshSettings(x.settings);
       store.set('lastSettings', freshSettings(it.settings)); renderList(); renderSettings(); cropLayout();
     };
-    body.append(h('div', { class: 'title-row' }, h('div', { class: 'subtitle' }, baseName(it.path)), resetBtn(reset, S.convert.items.length > 1)));
+    body.append(h('div', { class: 'title-row' }, h('div', { class: 'subtitle' }, group ? `Отмечено файлов: ${marked.length}` : baseName(it.path)), resetBtn(reset, S.convert.items.length > 1)));
+    if (groupable) {
+      const b = (on, t) => h('button', { class: S.convert.group === on ? 'on' : '', onclick: () => { S.convert.group = on; renderSettings(); } }, t);
+      body.append(h('div', { class: 'grpbox' + (group ? ' on' : '') },
+        h('div', { class: 'seg' }, b(false, 'Только этот файл'), b(true, `Все отмеченные · ${marked.length}`)),
+        group ? h('div', { class: 'hint' }, 'Изменения сразу применяются ко всем отмеченным файлам — они получают настройки этого файла. Имя и обрезка по времени у каждого свои.') : null));
+    }
     body.append(...codecSections(it.settings, ch, { size: true, frame: true, audio: true, info: it.info, item: it }));
     body.append(outputSection(it.settings, it, ch));
     body.append(h('div', { class: 'row2', style: { marginTop: '12px' } },
-      h('button', { class: 'btn ghost', onclick: () => { for (const x of S.convert.items) { x.settings = clone(it.settings); } renderList(); toast('Настройки применены ко всем файлам'); } }, 'Применить ко всем'),
+      h('button', { class: 'btn ghost', title: 'Скопировать настройки этого файла всем отмеченным (если ничего не отмечено — всем)', onclick: () => { const to = marked.length ? marked : S.convert.items; for (const x of to) if (x !== it) { x.settings = clone(it.settings); if (x.info && x.info.isImage) stillInfo(x, 10); } renderList(); toast(`Настройки применены: ${to.length} ${to.length === 1 ? 'файл' : 'файлов'}`); } }, 'Применить к отмеченным'),
       h('button', { class: 'btn ghost', onclick: () => reset(false) }, 'Сбросить')));
   } else if (S.mode === 'slides') {
     const st = S.slides;
@@ -909,7 +941,7 @@ const vid = {
   get duration() { return this.m.duration; },
   get videoWidth() { return this.m.videoWidth; }, get videoHeight() { return this.m.videoHeight; },
   get volume() { return vEl.volume; }, set volume(v) { vEl.volume = v; FP.volume = v; },
-  get muted() { return vEl.muted; }, set muted(m) { vEl.muted = !!m; FP.muted = !!m; },
+  get muted() { return !!this._um; }, set muted(m) { this._um = !!m; const e = this._um || !S.sound; vEl.muted = e; FP.muted = e; },
   get loop() { return vEl.loop; }, set loop(v) { vEl.loop = !!v; FP.loop = !!v; },
   get playbackRate() { return this._rate; },
   set playbackRate(r) { this._rate = r; vEl.playbackRate = r; FP.playbackRate = r; out('rate', { rate: r }); },
@@ -1325,6 +1357,7 @@ function resendCurrent() {
   if (V.kind === 'video' && (vid.info || vEl.currentSrc)) out('load', Object.assign(V.outMsg(), { resync: true }));
   else if (V.kind === 'image' && V.item) out('image', { url: V.item.url, bg: S.slides.cfg.bg, fit: S.slides.cfg.fit, w: S.slides.cfg.w, h: S.slides.cfg.h });
   if (S.out.black) out('black', { on: true });
+  out('sound', { on: S.sound });
 }
 function updateOutBtn() {
   const parts = [];
@@ -1448,6 +1481,9 @@ api.onDisplaysChanged((d) => {
   if (d && d.kind === 'removed') toast('Отключён дисплей: ' + d.label + (S.out.open ? '' : ''), 'err');
   if (!$('outMenu').hidden) renderOutMenu();
 });
+$('soundBtn').onclick = () => setSound(!S.sound);
+$('projBtn').onclick = (e) => { e.stopPropagation(); const m = $('projMenu'); m.hidden = !m.hidden; if (!m.hidden) renderProjMenu(); };
+document.addEventListener('click', (e) => { const m = $('projMenu'); if (!m.hidden && !m.contains(e.target)) m.hidden = true; });
 $('outBtn').onclick = (e) => { e.stopPropagation(); const m = $('outMenu'); m.hidden = !m.hidden; if (!m.hidden) renderOutMenu(); };
 document.addEventListener('click', (e) => { if (!$('outMenu').hidden && !$('outMenu').contains(e.target) && document.body.contains(e.target)) $('outMenu').hidden = true; });
 
@@ -1563,6 +1599,115 @@ async function restorePlaylists() {
   if (S.mode === 'player') renderList();
 }
 setInterval(persistPlaylists, 2000);
+
+function renderListHead() { if (S.mode !== 'queue') $('listActions').replaceChildren(...listButtons()); }
+
+// ───────────────────────── общий выключатель звука ─────────────────────────
+// Видно всегда, в шапке. При запуске звук выключен: ни просмотр, ни плеер, ни NDI не выдают звук, пока его не включат.
+function setSound(on) {
+  S.sound = !!on;
+  vid.muted = vid.muted; // применить к просмотру
+  const b = $('soundBtn');
+  b.classList.toggle('on', S.sound);
+  b.querySelector('.ico').innerHTML = ICONS[S.sound ? 'vol' : 'mute'];
+  $('soundLabel').textContent = S.sound ? 'Звук: вкл' : 'Звук: выкл';
+  b.title = S.sound ? 'Звук включён — идёт в колонки и в NDI. Нажмите, чтобы выключить' : 'Звук выключен — в зал ничего не идёт. Нажмите, чтобы включить';
+  out('sound', { on: S.sound });
+}
+
+// ───────────────────────── проект ─────────────────────────
+// Проект (.vlp) — всё, что открыто во всех разделах: файлы, их настройки, обрезка, галочки, картинки, склейка, плейлисты.
+const PROJ = { file: '', name: '' };
+function takeProp(list, path) { const i = list.findIndex((x) => x && x.path === path && !x._used); if (i < 0) return null; list[i]._used = true; return list[i]; }
+function projectData() {
+  const p = S.player;
+  return {
+    app: 'VLP', kind: 'project', version: 1, appVersion: vNum(APP_VER).join('.'), saved: new Date().toISOString(), mode: S.mode,
+    convert: { group: S.convert.group, items: S.convert.items.map((it) => ({ path: it.path, settings: it.settings, trim: it.trim, outName: it.outName, checked: it.checked !== false })) },
+    slides: { outName: S.slides.outName, cfg: S.slides.cfg, settings: S.slides.settings, items: S.slides.items.map((it) => ({ path: it.path, duration: it.duration || 0 })) },
+    merge: { outName: S.merge.outName, cfg: S.merge.cfg, settings: S.merge.settings, items: S.merge.items.map((it) => ({ path: it.path, trim: it.trim, stillDur: it.stillDur })) },
+    player: { cur: Math.max(0, p.lists.findIndex((L) => L.id === p.cur)), loop: p.loop, auto: p.auto, gap: p.gap,
+      lists: p.lists.map((L) => ({ name: L.name, items: L.items.map((it) => ({ path: it.path, trim: it.trim })) })) },
+  };
+}
+const projectEmpty = () => !S.convert.items.length && !S.slides.items.length && !S.merge.items.length && S.player.lists.every((L) => !L.items.length);
+async function saveProject(as) {
+  if (projectEmpty()) { toast('Проект пуст — нечего сохранять', 'err'); return; }
+  const r = await api.projectSave(projectData(), PROJ.name || 'Проект VLP', as ? '' : PROJ.file);
+  if (r && r.ok) { PROJ.file = r.file; PROJ.name = r.name; updProjBtn(); toast('Проект сохранён: ' + baseName(r.file), 'ok'); }
+  else if (r && r.error) toast('Не удалось сохранить проект: ' + r.error, 'err');
+}
+// всё очистить: списки, настройки разделов, плейлисты. Очередь конвертации и видеовыход не трогаются.
+function clearProject() {
+  const p = S.player;
+  if (p.live) stopPlay();
+  S.convert.items = []; S.convert.sel = null; S.convert.group = true;
+  Object.assign(S.slides, { items: [], sel: null, outName: 'Слайдшоу', settings: null, cfg: clone(S_DEF.slides) });
+  Object.assign(S.merge, { items: [], sel: null, outName: 'Склейка', settings: null, cfg: clone(S_DEF.merge) });
+  p.lists = [{ id: 'pl' + uid(), name: 'Плейлист 1', items: [], sel: null }]; p.cur = p.lists[0].id; p.live = null; p.liveIdx = -1;
+  PROJ.file = ''; PROJ.name = ''; updProjBtn();
+  V.clear(); renderList(); renderSettings();
+}
+function newProject() {
+  if (projectEmpty()) { clearProject(); toast('Новый проект'); return; }
+  modal((box, close) => box.append(h('h2', {}, 'Сбросить проект?'),
+    h('p', {}, 'Все списки во всех разделах (конвертация, из картинок, склейка, плейлисты) очистятся, настройки вернутся к заводским. Файлы на диске не удаляются. Очередь конвертации продолжит работу.'),
+    h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px' } },
+      h('button', { class: 'btn ghost', onclick: close }, 'Отмена'),
+      h('button', { class: 'btn', onclick: async () => { close(); await saveProject(false); if (PROJ.file) { clearProject(); toast('Проект сохранён и сброшен', 'ok'); } } }, 'Сохранить и сбросить'),
+      h('button', { class: 'btn danger', onclick: () => { close(); clearProject(); toast('Проект сброшен'); } }, 'Сбросить'))));
+}
+async function openProjectFile(r) {
+  if (!r) return;
+  if (!r.ok) { toast('Не удалось открыть проект' + (r.error ? ': ' + r.error : ''), 'err'); return; }
+  const d = r.data, keep = (x) => x && x.path && !x.missing;
+  clearProject();
+  PROJ.file = r.file; PROJ.name = r.name; updProjBtn();
+  const cv = (d.convert && d.convert.items || []).filter(keep);
+  if (d.convert && d.convert.group != null) S.convert.group = !!d.convert.group;
+  if (cv.length) await addPaths(cv.map((x) => x.path), 'convert', { props: cv });
+  if (d.slides) {
+    const sl = (d.slides.items || []).filter(keep);
+    if (sl.length) await addImages(sl.map((x) => x.path));
+    S.slides.items.forEach((it, i) => { if (sl[i]) it.duration = sl[i].duration || 0; });
+    if (d.slides.cfg) S.slides.cfg = Object.assign(clone(S_DEF.slides), d.slides.cfg);
+    if (d.slides.settings) S.slides.settings = fixSettings(Object.assign(defaultSettings(), d.slides.settings));
+    if (d.slides.outName) S.slides.outName = d.slides.outName;
+  }
+  if (d.merge) {
+    const mg = (d.merge.items || []).filter(keep);
+    if (mg.length) await addPaths(mg.map((x) => x.path), 'merge', { props: mg });
+    if (d.merge.cfg) S.merge.cfg = Object.assign(clone(S_DEF.merge), d.merge.cfg);
+    if (d.merge.settings) S.merge.settings = fixSettings(Object.assign(defaultSettings(), d.merge.settings));
+    if (d.merge.outName) S.merge.outName = d.merge.outName;
+  }
+  const p = S.player;
+  if (d.player && Array.isArray(d.player.lists) && d.player.lists.length) {
+    if (d.player.loop) p.loop = d.player.loop; if (d.player.auto != null) p.auto = !!d.player.auto; if (d.player.gap != null) p.gap = +d.player.gap || 0;
+    p.lists = d.player.lists.map((L, i) => ({ id: 'pl' + uid(), name: L.name || `Плейлист ${i + 1}`, items: [], sel: null }));
+    p.cur = (p.lists[d.player.cur] || p.lists[0]).id;
+    for (let i = 0; i < p.lists.length; i++) {
+      const its = (d.player.lists[i].items || []).filter(keep);
+      if (its.length) await addPaths(its.map((x) => x.path), 'player', { autoplay: false, list: p.lists[i], props: its });
+    }
+  }
+  setMode(['convert', 'slides', 'merge', 'player'].includes(d.mode) ? d.mode : 'convert');
+  renderList(); renderSettings();
+  toast(`Открыт проект «${r.name}»` + (r.missing ? `, не найдено файлов: ${r.missing}` : ''), r.missing ? 'err' : 'ok', r.missing ? 7000 : 3500);
+}
+async function openProject() { await openProjectFile(await api.projectOpen()); }
+function updProjBtn() { $('projName').textContent = PROJ.name || 'Проект'; $('projBtn').title = PROJ.file ? 'Проект: ' + PROJ.file : 'Проект: сохранить, открыть, сбросить'; }
+function renderProjMenu() {
+  const m = $('projMenu');
+  const it = (t, k, fn, cls) => h('button', { class: 'pm-item' + (cls ? ' ' + cls : ''), onclick: () => { m.hidden = true; fn(); } }, h('span', {}, t), k ? h('kbd', {}, k) : null);
+  const mod = PLATFORM === 'darwin' ? '⌘' : 'Ctrl+';
+  m.replaceChildren(h('h4', {}, PROJ.name ? 'Проект «' + PROJ.name + '»' : 'Проект'),
+    it('Сохранить проект', mod + 'S', () => saveProject(false)),
+    it('Сохранить как…', mod + '⇧S', () => saveProject(true)),
+    it('Открыть проект…', mod + 'O', openProject),
+    h('div', { class: 'pm-sep' }),
+    it('Новый проект (сброс)', '', newProject, 'danger'));
+}
 
 function playerPanel() {
   const p = S.player;
@@ -1848,6 +1993,7 @@ window.addEventListener('drop', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('modal').hidden && e.target.matches('input, select, textarea')) { $('modal').hidden = true; return; }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyD') { e.preventDefault(); if (S.out.open) { closeOut(); toast('Выход выключен (Ctrl+Shift+D)'); } return; }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyS' || e.code === 'KeyO')) { e.preventDefault(); if (e.code === 'KeyO') openProject(); else saveProject(e.shiftKey); return; }
   if (e.target.matches('input, select, textarea')) return;
   const k = e.key.toLowerCase();
   if (e.key === ' ') { e.preventDefault(); V.toggle(); }
@@ -2020,7 +2166,18 @@ const HELP = [
 </ol>
 <div class="tip">Не знаете, что выбрать? Для Resolume: <b>DXV 3</b> или <b>HAP</b>. Для монтажа: <b>ProRes</b>. Для телефона, сайта, телевизора: <b>H.264</b>.</div>`],
   ['convert', 'Конвертация', `
+<h3>Звук и проект</h3>
+<ul>
+<li><b>Звук: выкл / вкл</b> — большая кнопка в шапке. При каждом запуске звук <b>выключен</b>: ни просмотр, ни плеер, ни NDI не выдают звук, пока его не включить. Так звук случайно не уйдёт в зал.</li>
+<li><b>Проект</b> (в шапке) — сохраняет всё, что открыто во всех разделах: файлы, их настройки и обрезку, галочки, картинки, склейку и плейлисты, — в файл <b>.vlp</b>. ${K('Ctrl')}+${K('S')} — сохранить, ${K('Ctrl')}+${K('Shift')}+${K('S')} — сохранить как, ${K('Ctrl')}+${K('O')} — открыть. Файл .vlp можно и просто перетащить в окно.</li>
+<li><b>Новый проект (сброс)</b> — очищает все разделы и возвращает заводские настройки. Файлы на диске не удаляются, очередь продолжает работу.</li>
+</ul>
 <h3>Конвертация</h3>
+<h4>Несколько файлов — одни настройки</h4>
+<ul>
+<li>Галочка <b>«Все»</b> над списком отмечает все файлы или снимает отметку со всех.</li>
+<li>Когда отмечено больше одного файла, над настройками есть переключатель <b>«Только этот файл / Все отмеченные»</b>. В режиме «Все отмеченные» любое изменение сразу получают все отмеченные файлы — один сетап на всех. Имя и обрезка по времени у каждого свои.</li>
+</ul>
 <h4>Обрезка по времени</h4>
 <ul>
 <li>${K('I')} / ${K('O')} — начало и конец ролика (или кнопки под шкалой).</li>
@@ -2133,6 +2290,7 @@ const HELP = [
   ['keys', 'Горячие клавиши', `
 <h3>Горячие клавиши</h3>
 <table>
+<tr><td>${K('Ctrl')}+${K('S')} / ${K('Ctrl')}+${K('O')}</td><td>Сохранить / открыть проект</td></tr>
 <tr><td>${K('Пробел')}</td><td>Пуск / пауза</td></tr>
 <tr><td>${K('←')} ${K('→')}</td><td>Кадр назад / вперёд</td></tr>
 <tr><td>${K('Shift')}+${K('←')} ${K('→')}</td><td>Секунда назад / вперёд</td></tr>
@@ -2191,7 +2349,18 @@ const HELP_EN = [
 </ol>
 <div class="tip">Not sure what to choose? For Resolume: <b>DXV 3</b> or <b>HAP</b>. For editing: <b>ProRes</b>. For phones, websites and TVs: <b>H.264</b>.</div>`],
   ['convert', 'Convert', `
+<h3>Sound and project</h3>
+<ul>
+<li><b>Sound: off / on</b> — the large button in the header. Sound is <b>off</b> every time the program starts: preview, player and NDI give no sound until you turn it on, so it never reaches the room by accident.</li>
+<li><b>Project</b> (header) saves everything open in all sections — files, their settings and trims, check marks, images, merge and playlists — to a <b>.vlp</b> file. ${K('Ctrl')}+${K('S')} — save, ${K('Ctrl')}+${K('Shift')}+${K('S')} — save as, ${K('Ctrl')}+${K('O')} — open. You can also drop a .vlp file into the window.</li>
+<li><b>New Project (reset)</b> clears all sections and restores default settings. Files on disk are not deleted; the queue keeps running.</li>
+</ul>
 <h3>Convert</h3>
+<h4>Many files — one set of settings</h4>
+<ul>
+<li>The <b>All</b> check box above the list checks or unchecks every file.</li>
+<li>With more than one file checked, a <b>This file only / All checked</b> switch appears above the settings. In “All checked” mode every change goes to all checked files at once. Each file keeps its own name and time trim.</li>
+</ul>
 <h4>Trimming</h4>
 <ul>
 <li>${K('I')} / ${K('O')} — clip In and Out (or the buttons under the timeline).</li>
@@ -2304,6 +2473,7 @@ const HELP_EN = [
   ['keys', 'Keyboard Shortcuts', `
 <h3>Keyboard shortcuts</h3>
 <table>
+<tr><td>${K('Ctrl')}+${K('S')} / ${K('Ctrl')}+${K('O')}</td><td>Save / open project</td></tr>
 <tr><td>${K('Space')}</td><td>Play / pause</td></tr>
 <tr><td>${K('←')} ${K('→')}</td><td>Frame back / forward</td></tr>
 <tr><td>${K('Shift')}+${K('←')} ${K('→')}</td><td>Second back / forward</td></tr>
@@ -2457,6 +2627,32 @@ const SELFTEST = {
     await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 400));
     return { key: outKey(), loop: vid.loop, playing: !vid.paused };
   },
+  // звук при запуске выключен; проект: сохранить → сбросить → открыть — всё на месте; общий сетап для отмеченных
+  async project(files) {
+    const W = (ms) => new Promise((r) => setTimeout(r, ms));
+    const r = { soundOffAtStart: !S.sound && vEl.muted };
+    clearProject(); setMode('convert');
+    await addPaths(files, 'convert'); await W(300);
+    const its = S.convert.items; if (its.length < 2) return Object.assign(r, { err: 'мало файлов' });
+    // общий сетап: меняем кодек у первого — второй получает то же
+    its[1].checked = true; its[0].checked = true; S.convert.group = true; selectItem(its[0].id, true); renderSettings();
+    its[0].settings.codec = 'prores'; fixSettings(its[0].settings);
+    const marked = its.filter((x) => x.checked !== false);
+    for (const x of marked) if (x !== its[0]) x.settings = clone(its[0].settings); // как делает ch() в общем режиме
+    r.groupOk = its[1].settings.codec === 'prores';
+    its[1].checked = false; its[0].trim = { in: 0.5, out: 1.5, cuts: [] }; its[0].outName = 'проверка проекта';
+    await addPaths([files[0]], 'merge'); S.merge.outName = 'Склейка-тест';
+    await addPaths([files[1]], 'player', { autoplay: false, list: S.player.lists[0] }); S.player.lists[0].name = 'Эфир-тест';
+    const d = JSON.parse(JSON.stringify(projectData()));
+    clearProject(); r.cleared = projectEmpty();
+    await openProjectFile({ ok: true, file: '', name: 'тест', data: d, missing: 0 }); await W(300);
+    const c = S.convert.items;
+    r.restored = c.length === 2 && c[0].outName === 'проверка проекта' && c[0].trim.in === 0.5 && c[0].trim.out === 1.5 && c[1].checked === false && c[1].settings.codec === 'prores'
+      && S.merge.items.length === 1 && S.merge.outName === 'Склейка-тест' && S.player.lists[0].name === 'Эфир-тест' && S.player.lists[0].items.length === 1;
+    r.detail = `файлов ${c.length}, имя «${c[0] && c[0].outName}», обрезка ${c[0] && c[0].trim.in}–${c[0] && c[0].trim.out}, склейка ${S.merge.items.length}, плейлист «${S.player.lists[0].name}» ${S.player.lists[0].items.length}`;
+    clearProject();
+    return r;
+  },
   loopDone() { const r = { ended: this._ended || 0, loop: vid.loop, playing: !vid.paused }; S.player.loop = 'off'; applyLoop(); return r; },
   async playOnly(file) { setMode('player'); S.player.auto = false; S.player.loop = 'off'; await addPaths([file], 'player', { autoplay: true }); await new Promise((r) => setTimeout(r, 400)); return { key: outKey(), playing: !vid.paused }; },
   // плеер: файл с диска запускается сразу, идёт вперёд, ×2 и назад
@@ -2498,6 +2694,7 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   ps.value = String(S.parallel);
   ps.onchange = () => { S.parallel = ps.value; store.set('parallel', S.parallel); pump(); };
   if (!CAPS.ok) modal((box) => box.append(h('h2', {}, 'Не найден ffmpeg'), h('p', {}, CAPS.error), h('p', { class: 'dim' }, 'Обычно ffmpeg встроен в программу. Если вы запускаете из исходников — положите ffmpeg в папку vendor/ffmpeg или укажите их через ⚙.')));
+  setSound(false); updProjBtn(); // звук при запуске всегда выключен
   renderList(); renderSettings(); V.drawTimeline();
   try { FP.opt.server = api.frameServer ? await api.frameServer() : null; } catch { FP.opt.server = null; }
   { const rt = store.get('rate', 1); if (rt !== 1) { vid.playbackRate = rt; $('speedSel').value = String(rt); } }

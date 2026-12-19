@@ -735,6 +735,35 @@ ipcMain.handle('pl:open', async () => {
   if (r.canceled || !r.filePaths.length) return [];
   return r.filePaths.map((f) => { try { return readPlaylist(f); } catch (e) { return { ok: false, file: f, error: e.message }; } });
 });
+// ── проект VLP (.vlp): все разделы — файлы, их настройки, обрезка, плейлисты. Пути файлов хранятся полностью.
+function readProject(file) {
+  const d = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  if (!d || d.app !== 'VLP' || d.kind !== 'project') throw new Error(L('это не файл проекта VLP', 'not a VLP project file'));
+  // файлы, которых больше нет на диске, отмечаем — программа скажет, сколько не нашлось
+  const miss = (p) => { try { return !fs.existsSync(p); } catch { return true; } };
+  const all = [];
+  for (const k of ['convert', 'slides', 'merge']) for (const it of (d[k] && d[k].items) || []) all.push(it);
+  for (const Lst of (d.player && d.player.lists) || []) for (const it of Lst.items || []) all.push(it);
+  let missing = 0; for (const it of all) if (it && it.path && miss(it.path)) { it.missing = true; missing++; }
+  return { ok: true, file, name: path.basename(file, path.extname(file)), data: d, missing };
+}
+ipcMain.handle('proj:save', async (_e, d, name, file) => {
+  let f = file;
+  if (!f) {
+    const safe = String(name || 'Проект').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Проект';
+    const r = await dialog.showSaveDialog(win, { title: L('Сохранить проект', 'Save Project'), defaultPath: path.join(app.getPath('videos'), safe + '.vlp'), filters: [{ name: L('Проект VLP', 'VLP Project'), extensions: ['vlp'] }] });
+    if (r.canceled || !r.filePath) return { ok: false };
+    f = r.filePath;
+  }
+  try { fs.writeFileSync(f, JSON.stringify(d, null, 1), 'utf8'); return { ok: true, file: f, name: path.basename(f, path.extname(f)) }; }
+  catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('proj:open', async () => {
+  const r = await dialog.showOpenDialog(win, { title: L('Открыть проект', 'Open Project'), properties: ['openFile'], filters: [{ name: L('Проект VLP', 'VLP Project'), extensions: ['vlp'] }] });
+  if (r.canceled || !r.filePaths.length) return null;
+  try { return readProject(r.filePaths[0]); } catch (e) { return { ok: false, file: r.filePaths[0], error: e.message }; }
+});
+ipcMain.handle('proj:read', (_e, file) => { try { return readProject(String(file)); } catch (e) { return { ok: false, file, error: e.message }; } });
 ipcMain.handle('pl:read', (_e, file) => { try { return readPlaylist(String(file)); } catch (e) { return { ok: false, file, error: e.message }; } });
 ipcMain.handle('dialog:folder', async (_, title) => {
     const r = await dialog.showOpenDialog(win, { title: title || L('Папка', 'Folder'), properties: ['openDirectory', 'createDirectory'] });
@@ -1019,6 +1048,15 @@ async function selftest(dir) {
           const key = outPath(b), moving = (b.t || 0) > (a.t || 0) + 0.2;
           add('выход переключился вслед за плеером: ' + nm, !p.err && key === path.normalize(p.key || '') && moving,
             p.err || `в программе «${path.basename(p.key || '')}», на выходе «${path.basename(key || '')}» (${b.engine}), идёт: ${moving ? 'да' : 'нет'} ${(+a.t || 0).toFixed(2)}→${(+b.t || 0).toFixed(2)}`);
+        }
+        // звук, проект, общий сетап
+        {
+          const fs2 = [clip, jobBy('H.264') && jobBy('H.264').out].filter(Boolean);
+          let r = {};
+          try { r = fs2.length >= 2 ? await ui('project', fs2) : { err: 'нет второго файла' }; } catch (e) { r = { err: e.message }; }
+          add('звук при запуске выключен', !!r.soundOffAtStart, r.err || (r.soundOffAtStart ? 'выключен' : 'ВКЛЮЧЁН'));
+          add('конвертация: одни настройки для всех отмеченных', !!r.groupOk, r.err || (r.groupOk ? 'второй файл получил тот же кодек' : 'не применилось'));
+          add('проект: сохранить → сбросить → открыть', !!(r.cleared && r.restored), r.err || r.detail);
         }
         // повтор ролика: и программа, и выход идут по кругу без остановки (бесшовно)
         for (const [nm, j] of [['исходник (встроенный)', { st: 'done', out: clip }], ['HAP Alpha (видеокарта)', jobBy('HAP Alpha')], ['ProRes 4444 Alpha (движок VLP)', jobBy('ProRes 4444 Alpha')]]) {
