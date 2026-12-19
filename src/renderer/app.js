@@ -863,7 +863,7 @@ function stopWave() {
 }
 // ── индикатор уровня звука L / R (как в Alley): звук плеера идёт ещё и в «ответвление», с которого читаем уровень
 const VU = (() => {
-  let ctx = null, split = null, an = [], native = false;
+  let ctx = null, split = null, an = [], native = false, master = null;
   const lv = [0, 0], peak = [0, 0], peakT = [0, 0], buf = new Float32Array(512);
   function init() {
     if (ctx) return ctx;
@@ -874,16 +874,18 @@ const VU = (() => {
       const up = ctx.createGain(); up.channelCount = 2; up.channelCountMode = 'explicit'; up.channelInterpretation = 'speakers'; up.connect(split);
       split._in = up;
       an = [0, 1].map((i) => { const a = ctx.createAnalyser(); a.fftSize = 512; split.connect(a, i); return a; });
-      FP.opt.actx = ctx; FP.opt.tap = (actx) => (actx === ctx ? split._in : null);
+      // общий выключатель звука: всё, что играет программа, идёт в колонки через master (уровень показываем и при выключенном звуке)
+      master = ctx.createGain(); master.gain.value = S.sound ? 1 : 0; master.connect(ctx.destination);
+      FP.opt.actx = ctx; FP.opt.audioNode = master; FP.opt.tap = (actx) => (actx === ctx ? split._in : null);
     } catch { ctx = null; }
     return ctx;
   }
   function hookNative() {
     if (native || !init()) return;
-    try { const src = ctx.createMediaElementSource(vEl); src.connect(ctx.destination); src.connect(split._in); native = true; } catch { /* */ }
+    try { const src = ctx.createMediaElementSource(vEl); src.connect(master); src.connect(split._in); native = true; } catch { /* */ }
   }
   vEl.addEventListener('play', () => { hookNative(); if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); });
-  init();
+  init(); hookNative(); // сразу: иначе первый звук ролика ушёл бы в колонки мимо выключателя
   const cv = $('vu'), g = cv.getContext('2d');
   let last = '';
   function draw(noAudio) {
@@ -916,7 +918,7 @@ const VU = (() => {
     }
     draw(noAudio);
   }
-  return { tick };
+  return { tick, get master() { return master; }, sound(on) { if (master) master.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.015); } };
 })();
 const NATIVE = { h264: /^yuvj?420p$/, vp8: /./, vp9: /^yuva?420p$/, av1: /^yuv420p$/ };
 // H.265 (HEVC): если система умеет декодировать его видеокартой (Windows 10/11, macOS 11+), играет встроенный плеер —
@@ -941,7 +943,8 @@ const vid = {
   get duration() { return this.m.duration; },
   get videoWidth() { return this.m.videoWidth; }, get videoHeight() { return this.m.videoHeight; },
   get volume() { return vEl.volume; }, set volume(v) { vEl.volume = v; FP.volume = v; },
-  get muted() { return !!this._um; }, set muted(m) { this._um = !!m; const e = this._um || !S.sound; vEl.muted = e; FP.muted = e; },
+  // общий выключатель звука работает на выходе звука (VU.master), а не через muted — у беззвучного видео браузер может включать энергосбережение
+  get muted() { return !!this._um; }, set muted(m) { this._um = !!m; const e = this._um || (!S.sound && !VU.master); vEl.muted = e; FP.muted = e; },
   get loop() { return vEl.loop; }, set loop(v) { vEl.loop = !!v; FP.loop = !!v; },
   get playbackRate() { return this._rate; },
   set playbackRate(r) { this._rate = r; vEl.playbackRate = r; FP.playbackRate = r; out('rate', { rate: r }); },
@@ -1482,6 +1485,7 @@ api.onDisplaysChanged((d) => {
   if (!$('outMenu').hidden) renderOutMenu();
 });
 $('soundBtn').onclick = () => setSound(!S.sound);
+I18N.onChange(() => updProjBtn());
 $('projBtn').onclick = (e) => { e.stopPropagation(); const m = $('projMenu'); m.hidden = !m.hidden; if (!m.hidden) renderProjMenu(); };
 document.addEventListener('click', (e) => { const m = $('projMenu'); if (!m.hidden && !m.contains(e.target)) m.hidden = true; });
 $('outBtn').onclick = (e) => { e.stopPropagation(); const m = $('outMenu'); m.hidden = !m.hidden; if (!m.hidden) renderOutMenu(); };
@@ -1606,7 +1610,7 @@ function renderListHead() { if (S.mode !== 'queue') $('listActions').replaceChil
 // Видно всегда, в шапке. При запуске звук выключен: ни просмотр, ни плеер, ни NDI не выдают звук, пока его не включат.
 function setSound(on) {
   S.sound = !!on;
-  vid.muted = vid.muted; // применить к просмотру
+  VU.sound(S.sound); vid.muted = vid.muted; // выключатель — на выходе звука; без WebAudio — запасной путь через muted
   const b = $('soundBtn');
   b.classList.toggle('on', S.sound);
   b.querySelector('.ico').innerHTML = ICONS[S.sound ? 'vol' : 'mute'];
@@ -1696,7 +1700,8 @@ async function openProjectFile(r) {
   toast(`Открыт проект «${r.name}»` + (r.missing ? `, не найдено файлов: ${r.missing}` : ''), r.missing ? 'err' : 'ok', r.missing ? 7000 : 3500);
 }
 async function openProject() { await openProjectFile(await api.projectOpen()); }
-function updProjBtn() { $('projName').textContent = PROJ.name || 'Проект'; $('projBtn').title = PROJ.file ? 'Проект: ' + PROJ.file : 'Проект: сохранить, открыть, сбросить'; }
+function updProjBtn() { $('projName').textContent = PROJ.name || (I18N.lang === 'en' ? 'Project' : 'Проект'); // имя проекта не переводим, слово «Проект» — переводим
+  $('projBtn').title = PROJ.file ? 'Проект: ' + PROJ.file : 'Проект: сохранить, открыть, сбросить'; }
 function renderProjMenu() {
   const m = $('projMenu');
   const it = (t, k, fn, cls) => h('button', { class: 'pm-item' + (cls ? ' ' + cls : ''), onclick: () => { m.hidden = true; fn(); } }, h('span', {}, t), k ? h('kbd', {}, k) : null);
@@ -2630,7 +2635,7 @@ const SELFTEST = {
   // звук при запуске выключен; проект: сохранить → сбросить → открыть — всё на месте; общий сетап для отмеченных
   async project(files) {
     const W = (ms) => new Promise((r) => setTimeout(r, ms));
-    const r = { soundOffAtStart: !S.sound && vEl.muted };
+    const r = { soundOffAtStart: !S.sound && (VU.master ? VU.master.gain.value === 0 : vEl.muted) };
     clearProject(); setMode('convert');
     await addPaths(files, 'convert'); await W(300);
     const its = S.convert.items; if (its.length < 2) return Object.assign(r, { err: 'мало файлов' });
