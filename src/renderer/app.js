@@ -862,6 +862,9 @@ function stopWave() {
   if (any) api.waveStop();
 }
 // ── индикатор уровня звука L / R (как в Alley): звук плеера идёт ещё и в «ответвление», с которого читаем уровень
+// «выключено» = −100 дБ, а не ровный ноль: при полной тишине Chromium усыпляет вывод звука и часы плеера идут рывками.
+// −100 дБ ниже младшего бита 16-битного звука — в зале это тишина.
+const OFF = 1e-5;
 const VU = (() => {
   let ctx = null, split = null, an = [], native = false, master = null;
   const lv = [0, 0], peak = [0, 0], peakT = [0, 0], buf = new Float32Array(512);
@@ -875,7 +878,7 @@ const VU = (() => {
       split._in = up;
       an = [0, 1].map((i) => { const a = ctx.createAnalyser(); a.fftSize = 512; split.connect(a, i); return a; });
       // общий выключатель звука: всё, что играет программа, идёт в колонки через master (уровень показываем и при выключенном звуке)
-      master = ctx.createGain(); master.gain.value = S.sound ? 1 : 0; master.connect(ctx.destination);
+      master = ctx.createGain(); master.gain.value = S.sound ? 1 : OFF; master.connect(ctx.destination);
       FP.opt.actx = ctx; FP.opt.audioNode = master; FP.opt.tap = (actx) => (actx === ctx ? split._in : null);
     } catch { ctx = null; }
     return ctx;
@@ -885,7 +888,7 @@ const VU = (() => {
     try { const src = ctx.createMediaElementSource(vEl); src.connect(master); src.connect(split._in); native = true; } catch { /* */ }
   }
   vEl.addEventListener('play', () => { hookNative(); if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); });
-  init(); hookNative(); // сразу: иначе первый звук ролика ушёл бы в колонки мимо выключателя
+  init();
   const cv = $('vu'), g = cv.getContext('2d');
   let last = '';
   function draw(noAudio) {
@@ -918,7 +921,7 @@ const VU = (() => {
     }
     draw(noAudio);
   }
-  return { tick, get master() { return master; }, sound(on) { if (master) master.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.015); } };
+  return { tick, get master() { return master; }, sound(on) { if (master) master.gain.setTargetAtTime(on ? 1 : OFF, ctx.currentTime, 0.015); } };
 })();
 const NATIVE = { h264: /^yuvj?420p$/, vp8: /./, vp9: /^yuva?420p$/, av1: /^yuv420p$/ };
 // H.265 (HEVC): если система умеет декодировать его видеокартой (Windows 10/11, macOS 11+), играет встроенный плеер —
@@ -2635,7 +2638,7 @@ const SELFTEST = {
   // звук при запуске выключен; проект: сохранить → сбросить → открыть — всё на месте; общий сетап для отмеченных
   async project(files) {
     const W = (ms) => new Promise((r) => setTimeout(r, ms));
-    const r = { soundOffAtStart: !S.sound && (VU.master ? VU.master.gain.value === 0 : vEl.muted) };
+    const r = { soundOffAtStart: !S.sound && (VU.master ? VU.master.gain.value <= OFF * 1.01 : vEl.muted) };
     clearProject(); setMode('convert');
     await addPaths(files, 'convert'); await W(300);
     const its = S.convert.items; if (its.length < 2) return Object.assign(r, { err: 'мало файлов' });
