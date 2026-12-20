@@ -121,6 +121,13 @@ footer .sp{margin-left:auto}
 .reveal.in{opacity:1;transform:none}
 @media (max-width:860px){.split{grid-template-columns:1fr}.nav .links{display:none}.nav .cta{margin-left:auto}}
 @media (prefers-reduced-motion:reduce){.logo{animation:none}.reveal{opacity:1;transform:none;transition:none}}
+
+.nav .vl{height:26px;width:auto;flex:none}
+.shotsec{margin-top:-20px;margin-bottom:90px}
+.appshot{display:block;width:100%;padding:0;border:1px solid var(--line2);border-radius:18px;overflow:hidden;background:#000;cursor:zoom-in;box-shadow:0 40px 120px -40px rgba(139,92,246,.55),0 0 0 1px rgba(0,0,0,.5)}
+.appshot img{display:block;width:100%;height:auto;transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+.appshot:hover img{transform:scale(1.015)}
+@media(max-width:760px){.nav .vl{height:20px;margin-left:auto}.nav .cta{margin-left:10px}}
 </style>
 </head>
 <body>
@@ -134,6 +141,7 @@ footer .sp{margin-left:auto}
   <div class="wrap">
     <a class="brand" href="#top"><img src="vlp-icon.png" alt="">VLP</a>
     <nav class="links"><a href="#download">Скачать</a><a href="#features">Возможности</a><a href="#codecs">Кодеки</a><a href="#output">Выход и NDI</a><a href="#install">Установка</a></nav>
+    <img class="vl" src="vl.webp" alt="VIDEO LAND" width="550" height="96">
     <a class="cta" href="#download">Скачать</a>
   </div>
 </header>
@@ -153,6 +161,8 @@ footer .sp{margin-left:auto}
     </div>
     <div class="meta" id="heroMeta">Бесплатно · ffmpeg уже внутри · обновляется сама</div>
   </div>
+
+  <section class="wrap shotsec reveal"><button class="appshot" type="button" onclick="window.open('shot.webp','_blank')" aria-label="Открыть скрин крупно"><img src="shot.webp" width="1600" height="1000" alt="Окно программы VLP" loading="lazy"></button></section>
 
   <section id="download" class="wrap reveal">
     <div class="kicker">Скачать</div>
