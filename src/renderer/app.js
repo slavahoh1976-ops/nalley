@@ -580,6 +580,7 @@ function codecSections(s, onChange, o) {
     }
     const hwEnc = c.hw && CAPS.hw[c.hw];
     if (hwEnc && !v.alpha) vid.push(ck(`Кодировать видеокартой (${hwEnc.split('_')[1].toUpperCase()}) — в разы быстрее`, s.hw, (b) => { s.hw = b; onChange(); }));
+    if (c.hw) vid.push(gpuBox(s, o, c, v));
     if (c.speed && !(s.hw && hwEnc)) vid.push(field('Скорость кодирования', sel(s.speed, CAT.SPEEDS.map((x) => ({ v: x.id, t: x.name })), (val) => { s.speed = val; onChange(); })));
   }
   if (c.chunks) vid.push(field('Чанки HAP (для быстрого чтения 4K)', sel(String(s.chunks), [{ v: 'auto', t: 'Авто' }, ...[1, 2, 4, 8, 16].map((n) => ({ v: String(n), t: String(n) }))], (val) => { s.chunks = val; onChange(); })));
@@ -1491,7 +1492,7 @@ api.onDisplaysChanged((d) => {
   if (!$('outMenu').hidden) renderOutMenu();
 });
 $('soundBtn').onclick = () => setSound(!S.sound);
-I18N.onChange(() => updProjBtn());
+I18N.onChange(() => { updProjBtn(); renderSettings(); }); // окошко видеокарты и подсказки собираются на нужном языке
 $('projBtn').onclick = (e) => { e.stopPropagation(); const m = $('projMenu'); m.hidden = !m.hidden; if (!m.hidden) renderProjMenu(); };
 document.addEventListener('click', (e) => { const m = $('projMenu'); if (!m.hidden && !m.contains(e.target)) m.hidden = true; });
 $('outBtn').onclick = (e) => { e.stopPropagation(); const m = $('outMenu'); m.hidden = !m.hidden; if (!m.hidden) renderOutMenu(); };
@@ -1639,19 +1640,46 @@ function sizeAdvice(s, W, H) {
       `${L.name} cannot encode this: the limit is ${lim}, frame up to ≈${maxMp} MP. Make the frame smaller or split it.`) });
     return out;
   }
-  // кто кодирует
-  const enc = codec.hw && CAPS && CAPS.hw && CAPS.hw[codec.hw];
-  if (enc && s.hw && !v.alpha) {
-    const m = CAPS.hwMax && CAPS.hwMax[codec.hw], gpu = HW_NAMES[enc.split('_')[1]] || 'GPU';
-    if (m && (W > m.w || H > m.h || (m.area && W * H > m.area))) out.push({ lvl: 'warn', t: X(`Видеокарта ${gpu} кодирует ${L.name} до ${m.w} × ${m.h} — этот кадр закодирует процессор (дольше, качество то же).`, `The ${gpu} GPU encodes ${L.name} up to ${m.w} × ${m.h} — this frame will be encoded on the CPU (slower, same quality).`) });
-    else out.push({ lvl: 'ok', t: X(`Кодирует видеокарта ${gpu}${m ? ` (её предел ${m.w} × ${m.h})` : ''}.`, `Encoded by the ${gpu} GPU${m ? ` (its limit is ${m.w} × ${m.h})` : ''}.`) });
-  } else out.push({ lvl: 'ok', t: X('Кодирует процессор.', 'Encoded on the CPU.') });
+  if (!codec.hw) out.push({ lvl: 'ok', t: X('Кодирует процессор.', 'Encoded on the CPU.') });
   // как будут играть
   if (L.tex && (W > L.tex || H > L.tex)) out.push({ lvl: 'err', t: X(`При показе видеокарта не загрузит такой ${L.name}: текстура до ${fmt(L.tex)} по стороне. Resolume и медиасерверы его не сыграют — уменьшите кадр или разрежьте.`, `A GPU cannot load this ${L.name} for playback: textures are limited to ${fmt(L.tex)} per side. Resolume and media servers will not play it — make it smaller or split it.`) });
   else if (L.play && (W > L.play || H > L.play)) out.push({ lvl: 'warn', t: X(`При показе видеокарта не распакует ${L.name} больше ${fmt(L.play)} по стороне — играть будет процессор (тяжело), железные плееры могут не открыть. Для LED лучше DXV / HAP.`, `For playback a GPU will not decode ${L.name} larger than ${fmt(L.play)} per side — the CPU will (heavy), hardware players may refuse it. For LED, DXV / HAP is better.`) });
   else if (L.cpuPlay && mp > 9) out.push({ lvl: 'warn', t: X(`${L.name} распаковывает процессор — кадр ${mp.toFixed(1)} Мп будет играть тяжело. Для показа лучше DXV / HAP.`, `${L.name} is decoded by the CPU — a ${mp.toFixed(1)} MP frame will play heavily. For playback, DXV / HAP is better.`) });
   if (mp > 60) out.push({ lvl: 'warn', t: X(`Кадр ${mp.toFixed(0)} Мп: нужно много оперативной памяти — около ${Math.ceil(W * H * 4 * 10 / 2 ** 30)} ГБ свободной.`, `A ${mp.toFixed(0)} MP frame needs a lot of memory — about ${Math.ceil(W * H * 4 * 10 / 2 ** 30)} GB free.`) });
   return out;
+}
+
+// ── окошко «Видеокарта»: какая карта, до какого размера кодирует, и пойдёт ли этот файл через неё (зелёное) или нет (красное)
+function gpuBox(s, o, c, v) {
+  const en = window.I18N && I18N.lang === 'en', X = (ru, e) => (en ? e : ru);
+  const enc = CAPS && CAPS.hw && CAPS.hw[c.hw];
+  const card = (CAPS && CAPS.gpu) || (enc ? HW_NAMES[enc.split('_')[1]] : '') || X('Видеокарта', 'GPU');
+  const L = LIMITS[c.id] || { name: c.name };
+  const head = h('div', { class: 'gb-head' }, h('span', { class: 'gb-chip' }, 'GPU'), h('b', { 'data-no-tr': '' }, card));
+  if (!enc) return h('div', { class: 'gpubox no', 'data-no-tr': '' }, head, h('div', { class: 'gb-status' }, X(`✕ Эта видеокарта не кодирует ${L.name} — кодирует процессор.`, `✕ This GPU cannot encode ${L.name} — the CPU will.`)));
+  if (v.alpha) return h('div', { class: 'gpubox no', 'data-no-tr': '' }, head, h('div', { class: 'gb-status' }, X('✕ С альфой видеокарта не кодирует — кодирует процессор.', '✕ The GPU does not encode with alpha — the CPU will.')));
+  const m = CAPS.hwMax && CAPS.hwMax[c.hw];
+  const fits = (W, H) => !m || (W <= m.w && H <= m.h && (!m.area || W * H <= m.area));
+  // пределы по обоим кодекам, которые умеет эта видеокарта
+  const lim = ['h264', 'hevc'].filter((k) => CAPS.hw[k]).map((k) => { const mm = CAPS.hwMax && CAPS.hwMax[k]; return h('div', { class: 'gb-row' + (k === c.id ? ' cur' : '') }, h('span', {}, LIMITS[k].name), h('span', {}, mm ? X('до ', 'up to ') + mm.w + '\u00a0×\u00a0' + mm.h : X('предел не измерен', 'not measured'))); });
+  // какие файлы: этот, или все отмеченные в режиме «Все отмеченные»
+  const marked = S.mode === 'convert' && S.convert.group ? S.convert.items.filter((x) => x.checked !== false && !x.error && x.info) : [];
+  const list = marked.length > 1 && marked.some((x) => x.settings === s || x.info === o.info) ? marked.map((x) => ({ n: baseName(x.path), e: estimateSize(s, x.info) })) : [{ n: '', e: estimateSize(s, o.info) }];
+  const ok = list.filter((x) => x.e && fits(x.e.W, x.e.H)), bad = list.filter((x) => x.e && !fits(x.e.W, x.e.H));
+  let status, cls;
+  if (!s.hw) { status = X('Галочка выключена — кодирует процессор.', 'The box is unchecked — the CPU encodes.'); cls = 'off'; }
+  else if (list.length === 1) {
+    const e = list[0].e; if (!e) return h('div', { class: 'gpubox', 'data-no-tr': '' }, head, h('div', { class: 'gb-lim' }, ...lim));
+    status = fits(e.W, e.H) ? X(`✓ ${e.W} × ${e.H} — кодирует видеокарта`, `✓ ${e.W} × ${e.H} — encoded on the GPU`) : X(`✕ ${e.W} × ${e.H} — больше предела, кодирует процессор`, `✕ ${e.W} × ${e.H} — over the limit, the CPU encodes`);
+    cls = fits(e.W, e.H) ? 'yes' : 'no';
+  } else {
+    const fl = (n) => (en ? (n === 1 ? 'file' : 'files') : n % 10 === 1 && n % 100 !== 11 ? 'файл' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'файла' : 'файлов');
+    status = !bad.length ? X(`✓ Все ${ok.length} ${fl(ok.length)} — видеокартой`, `✓ All ${ok.length} ${fl(ok.length)} — on the GPU`)
+      : !ok.length ? X(`✕ Все ${bad.length} ${fl(bad.length)} больше предела — процессором`, `✕ All ${bad.length} ${fl(bad.length)} are over the limit — on the CPU`)
+        : X(`Видеокартой: ${ok.length}, процессором: ${bad.length} (больше предела: ${bad.map((x) => x.n).join(', ')})`, `GPU: ${ok.length}, CPU: ${bad.length} (over the limit: ${bad.map((x) => x.n).join(', ')})`);
+    cls = !bad.length ? 'yes' : !ok.length ? 'no' : 'mix';
+  }
+  return h('div', { class: 'gpubox ' + cls, 'data-no-tr': '' }, head, h('div', { class: 'gb-lim' }, h('div', { class: 'gb-cap' }, X('Может кодировать:', 'Can encode:')), ...lim), h('div', { class: 'gb-status' }, status));
 }
 
 function renderListHead() { if (S.mode !== 'queue') $('listActions').replaceChildren(...listButtons()); }

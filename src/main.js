@@ -62,6 +62,21 @@ let FF = 'ffmpeg';
 const waveCache = new Map(); // форма звука: путь+время изменения → пики
 const waveProcs = new Set(); // идущие подсчёты (останавливаются при «Плей»)
 let caps = null;
+// название видеокарты для окошка у галочки «Кодировать видеокартой»
+async function gpuName() {
+  const V = { 0x10de: 'NVIDIA', 0x1002: 'AMD', 0x1022: 'AMD', 0x8086: 'Intel', 0x106b: 'Apple' };
+  try {
+    const g = await app.getGPUInfo('complete');
+    const devs = (g && g.gpuDevice) || [];
+    const d = devs.find((x) => x.active) || devs[0];
+    if (!d) return '';
+    let n = d.deviceString || (g.auxAttributes && g.auxAttributes.glRenderer) || '';
+    n = String(n).replace(/^ANGLE \(|\)$/g, '').replace(/,? ?Direct3D.*$|,? ?OpenGL.*$|\(0x[0-9a-f]+\)/gi, '').replace(/^(NVIDIA|AMD|Intel|Apple),\s*/i, '').trim();
+    const ven = V[d.vendorId] || '';
+    if (process.platform === 'darwin' && ven === 'Apple' && !n) n = 'Apple Silicon';
+    return n ? (ven && !n.toLowerCase().includes(ven.toLowerCase()) ? ven + ' ' + n : n) : ven;
+  } catch { return ''; }
+}
 async function detectCaps() {
   FF = findBin('ffmpeg');
   const v = await run(FF, ['-hide_banner', '-version']);
@@ -88,9 +103,13 @@ async function detectCaps() {
     for (const x of [8192, 4096, 1920]) if (await works(e, 'yuv420p', `${x}x256`)) { w = x; break; }
     for (const y of [8192, 4096, 2304, 1088]) if (await works(e, 'yuv420p', `256x${y}`)) { h = y; break; }
     if (!w || !h) { delete hw[k]; continue; } // и Full HD не берёт — кнопку видеокарты не показываем
-    // и целый кадр: часть видеокарт ограничивает ещё и площадь
-    while (!(await works(e, 'yuv420p', `${Math.min(w, 4096)}x${Math.min(h, 2304)}`)) && (w > 1920 || h > 1088)) { w = Math.min(w, 1920); h = Math.min(h, 1088); }
-    hwMax[k] = { w, h, area: Math.min(w, 4096) * Math.min(h, 2304) };
+    // и целый кадр: часть видеокарт ограничивает ещё и площадь — берём самый большой кадр, который реально прошёл
+    let area = 0;
+    for (const [aw, ah] of [[w, h], [Math.min(w, 8192), Math.min(h, 4352)], [Math.min(w, 4096), Math.min(h, 2304)], [1920, 1088]]) {
+      if (await works(e, 'yuv420p', `${aw}x${ah}`)) { area = aw * ah; break; }
+    }
+    if (!area) { delete hw[k]; continue; }
+    hwMax[k] = { w, h, area };
   }
   const hevcAlpha = encoders.includes('hevc_videotoolbox') && await works('hevc_videotoolbox', 'bgra');
   const usable = new Set(encoders);
@@ -98,7 +117,7 @@ async function detectCaps() {
   caps = {
     ok: true, ffmpeg: FF,
     version: (v.stdout.split('\n')[0] || '').replace('ffmpeg version ', '').split(' ')[0],
-    encoders: [...usable], hw, hwMax, ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
+    encoders: [...usable], hw, hwMax, gpu: await gpuName(), ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
   };
   return caps;
 }
