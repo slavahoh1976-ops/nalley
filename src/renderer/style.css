@@ -404,3 +404,15 @@ body.dragging .splash-row .splash-logo { opacity: .35; }
 
 /* значок звука у ползунка: при выключенном звуке — красный, как кнопка в шапке */
 #bMute.off { color: #ff8a8a; }
+
+/* подсказка под «На выходе»: кто кодирует, пределы, как будет играть */
+.sizeadv { margin: 6px 0 4px; display: flex; flex-direction: column; gap: 4px; }
+.sizeadv .adv { font-size: 12px; line-height: 1.35; padding: 5px 8px 5px 24px; border-radius: 6px; position: relative; }
+.sizeadv .adv::before { position: absolute; left: 8px; top: 5px; }
+.sizeadv .adv.ok { background: rgba(46, 204, 113, .08); color: var(--dim); }
+.sizeadv .adv.ok::before { content: '✓'; color: var(--green); }
+.sizeadv .adv.warn { background: rgba(241, 196, 15, .1); color: #f3d36b; }
+.sizeadv .adv.warn::before { content: '!'; font-weight: 700; }
+.sizeadv .adv.err { background: rgba(255, 90, 90, .12); color: #ff8a8a; }
+.sizeadv .adv.err::before { content: '✕'; }
+.sizeadv .advmore { font-size: 11.5px; color: var(--acc); text-decoration: none; margin-left: 2px; }

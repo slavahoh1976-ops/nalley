@@ -607,6 +607,7 @@ function codecSections(s, onChange, o) {
     if (z.mode !== 'source') sz.push(field('Алгоритм масштабирования', sel(z.scaler, [{ v: 'lanczos', t: 'Lanczos — самый чёткий' }, { v: 'bicubic', t: 'Bicubic — мягкий' }, { v: 'bilinear', t: 'Bilinear — быстрый' }, { v: 'neighbor', t: 'Nearest — пиксели без размытия (LED)' }], (val) => { z.scaler = val; onChange(); })));
     const est = estimateSize(s, o.info);
     if (est) sz.push(h('div', { class: 'summary' }, 'На выходе: ', h('b', { id: 'sizeOut' }, `${est.W} × ${est.H}`), est.note ? ' — ' + est.note : ''));
+    if (est) { const adv = sizeAdvice(s, est.W, est.H); if (adv.length) sz.push(h('div', { class: 'sizeadv' }, ...adv.map((a) => h('div', { class: 'adv ' + a.lvl, 'data-no-tr': '' }, a.t)), h('a', { href: '#', class: 'advmore', onclick: (e) => { e.preventDefault(); openHelp('limits'); } }, 'Пределы разрешения по кодекам →'))); }
     out.push(sec('size', 'Размер', ...sz));
   }
 
@@ -1609,6 +1610,50 @@ async function restorePlaylists() {
 }
 setInterval(persistPlaylists, 2000);
 
+// ── пределы разрешения (проверено на ffmpeg программы; на видеокартах — типичные значения, точный предел своей видеокарты
+// программа узнаёт при запуске). side — наибольшая сторона, mp — наибольшая площадь кадра в мегапикселях.
+const LIMITS = {
+  h264: { name: 'H.264', side: 16384, mp: 262, play: 4096 },
+  hevc: { name: 'H.265', side: 32768, mp: 200, play: 8192 },
+  prores: { name: 'ProRes', side: 65535, mp: 134, mpAlpha: 67, cpuPlay: true },
+  hap: { name: 'HAP', side: 32768, mp: 134, tex: 16384 },
+  dxv: { name: 'DXV', side: 32768, mp: 134, tex: 16384 },
+  vp9: { name: 'VP9', side: 16384, mp: 67 },
+  av1: { name: 'AV1', w: 16384, h: 8704, mp: 142, play: 8192 },
+  qtrle: { name: 'QuickTime Animation', side: 65535, mp: 134, cpuPlay: true },
+  gif: { name: 'GIF', side: 65535, mp: 134, cpuPlay: true },
+  png: { name: 'PNG', side: 65535, mp: 134, cpuPlay: true },
+};
+const HW_NAMES = { nvenc: 'NVIDIA', qsv: 'Intel', amf: 'AMD', videotoolbox: 'Mac' };
+/** Совет под строкой «На выходе»: кто кодирует, не превышен ли предел, чем будут играть. [{lvl:'ok'|'warn'|'err', t}] */
+function sizeAdvice(s, W, H) {
+  const L = LIMITS[s.codec]; if (!L || !W || !H || !CAT) return [];
+  const en = window.I18N && I18N.lang === 'en', X = (ru, e) => (en ? e : ru);
+  const out = [], mp = (W * H) / 1e6, fmt = (n) => n.toLocaleString(en ? 'en-US' : 'ru-RU').replace(/\s/g, '\u00a0'); // пробел в числе — неразрывный
+  const codec = CAT.CODECS.find((c) => c.id === s.codec) || { variants: [] };
+  const v = codec.variants.find((x) => x.id === s.variant) || {};
+  const maxMp = v.alpha && L.mpAlpha ? L.mpAlpha : L.mp;
+  const lim = L.w ? `${fmt(L.w)} × ${fmt(L.h)}` : X(`сторона до ${fmt(L.side)}`, `side up to ${fmt(L.side)}`);
+  if ((L.w ? W > L.w || H > L.h : W > L.side || H > L.side) || mp > maxMp) {
+    out.push({ lvl: 'err', t: X(`${L.name} так не закодирует: предел — ${lim}, кадр до ≈${maxMp} Мп. Уменьшите кадр или разрежьте его на части.`,
+      `${L.name} cannot encode this: the limit is ${lim}, frame up to ≈${maxMp} MP. Make the frame smaller or split it.`) });
+    return out;
+  }
+  // кто кодирует
+  const enc = codec.hw && CAPS && CAPS.hw && CAPS.hw[codec.hw];
+  if (enc && s.hw && !v.alpha) {
+    const m = CAPS.hwMax && CAPS.hwMax[codec.hw], gpu = HW_NAMES[enc.split('_')[1]] || 'GPU';
+    if (m && (W > m.w || H > m.h || (m.area && W * H > m.area))) out.push({ lvl: 'warn', t: X(`Видеокарта ${gpu} кодирует ${L.name} до ${m.w} × ${m.h} — этот кадр закодирует процессор (дольше, качество то же).`, `The ${gpu} GPU encodes ${L.name} up to ${m.w} × ${m.h} — this frame will be encoded on the CPU (slower, same quality).`) });
+    else out.push({ lvl: 'ok', t: X(`Кодирует видеокарта ${gpu}${m ? ` (её предел ${m.w} × ${m.h})` : ''}.`, `Encoded by the ${gpu} GPU${m ? ` (its limit is ${m.w} × ${m.h})` : ''}.`) });
+  } else out.push({ lvl: 'ok', t: X('Кодирует процессор.', 'Encoded on the CPU.') });
+  // как будут играть
+  if (L.tex && (W > L.tex || H > L.tex)) out.push({ lvl: 'err', t: X(`При показе видеокарта не загрузит такой ${L.name}: текстура до ${fmt(L.tex)} по стороне. Resolume и медиасерверы его не сыграют — уменьшите кадр или разрежьте.`, `A GPU cannot load this ${L.name} for playback: textures are limited to ${fmt(L.tex)} per side. Resolume and media servers will not play it — make it smaller or split it.`) });
+  else if (L.play && (W > L.play || H > L.play)) out.push({ lvl: 'warn', t: X(`При показе видеокарта не распакует ${L.name} больше ${fmt(L.play)} по стороне — играть будет процессор (тяжело), железные плееры могут не открыть. Для LED лучше DXV / HAP.`, `For playback a GPU will not decode ${L.name} larger than ${fmt(L.play)} per side — the CPU will (heavy), hardware players may refuse it. For LED, DXV / HAP is better.`) });
+  else if (L.cpuPlay && mp > 9) out.push({ lvl: 'warn', t: X(`${L.name} распаковывает процессор — кадр ${mp.toFixed(1)} Мп будет играть тяжело. Для показа лучше DXV / HAP.`, `${L.name} is decoded by the CPU — a ${mp.toFixed(1)} MP frame will play heavily. For playback, DXV / HAP is better.`) });
+  if (mp > 60) out.push({ lvl: 'warn', t: X(`Кадр ${mp.toFixed(0)} Мп: нужно много оперативной памяти — около ${Math.ceil(W * H * 4 * 10 / 2 ** 30)} ГБ свободной.`, `A ${mp.toFixed(0)} MP frame needs a lot of memory — about ${Math.ceil(W * H * 4 * 10 / 2 ** 30)} GB free.`) });
+  return out;
+}
+
 function renderListHead() { if (S.mode !== 'queue') $('listActions').replaceChildren(...listButtons()); }
 
 // ───────────────────────── общий выключатель звука ─────────────────────────
@@ -2228,6 +2273,56 @@ const HELP = [
 </table>
 <p>Варианты «с альфой» сохраняют прозрачность. В списке показываются только те варианты, которые умеет ваша сборка (например, AV1 доступен не на всех Mac).</p>
 <div class="tip">Файлы DXV из VLP пока крупнее, чем из Alley: текстуры упакованы проще. Resolume такие файлы поддерживает.</div>`],
+  ['limits', 'Пределы разрешения', `
+<h3>Какого размера кадр можно сделать</h3>
+<p>В самой программе ограничений нет. Пределы есть у кодеков и у видеокарт — и при <b>кодировании</b>, и при <b>показе</b> файла. Цифры для процессора проверены на ffmpeg, который идёт с программой. Для видеокарт — типичные значения; точный предел своей видеокарты программа узнаёт при запуске и учитывает сама.</p>
+<div class="tip">Под строкой «На выходе» в настройках размера программа сразу пишет, кто будет кодировать ваш файл, не превышен ли предел и как он потом будет играть.</div>
+
+<h4>Кодирование процессором (работает на любом компьютере)</h4>
+<table>
+<tr><th>Кодек</th><th>Наибольшая сторона</th><th>Наибольший кадр</th><th>Пример, который точно работает</th></tr>
+<tr><td><b>H.264</b></td><td>16 384</td><td>≈ 262 Мп</td><td>16384 × 16000, 8320 × 1248</td></tr>
+<tr><td><b>H.265 (HEVC)</b></td><td>32 768</td><td>≈ 200 Мп</td><td>16384 × 12288, 32768 × 512</td></tr>
+<tr><td><b>ProRes 422 / HQ / 4444</b></td><td>65 535</td><td>≈ 134 Мп</td><td>16384 × 8192, 65535 × 256</td></tr>
+<tr><td><b>ProRes 4444 с альфой</b></td><td>32 768</td><td>≈ 67 Мп</td><td>16384 × 4096</td></tr>
+<tr><td><b>HAP (все виды)</b></td><td>32 768*</td><td>≈ 134 Мп</td><td>16384 × 8192</td></tr>
+<tr><td><b>DXV (все виды)</b></td><td>32 768*</td><td>≈ 134 Мп</td><td>16384 × 8192</td></tr>
+<tr><td><b>VP9 (WebM)</b></td><td>16 384</td><td>≈ 67 Мп</td><td>16384 × 2048, 8192 × 4352</td></tr>
+<tr><td><b>AV1</b></td><td>16 384 по ширине, 8 704 по высоте</td><td>≈ 142 Мп</td><td>16384 × 8704</td></tr>
+<tr><td><b>QuickTime Animation, PNG, GIF</b></td><td>65 535</td><td>≈ 134 Мп</td><td>16384 × 8192</td></tr>
+</table>
+<p>* HAP и DXV закодировать можно и больше, но сыграть — только до 16 384 по стороне (см. «Показ» ниже).<br>
+Чем больше кадр, тем больше нужно оперативной памяти: кадр 16384 × 8192 занимает в работе несколько гигабайт.</p>
+
+<h4>Кодирование видеокартой (галочка «Кодировать видеокартой»)</h4>
+<p>Видеокарта кодирует в разы быстрее, но только H.264 и H.265 и только до своего предела. У неё два отдельных предела — по ширине и по высоте: узкий кадр не позволяет сделать его шире.</p>
+<table>
+<tr><th>Видеокарта</th><th>H.264</th><th>H.265</th></tr>
+<tr><td><b>NVIDIA</b> (NVENC)</td><td>до 4096 × 4096</td><td>до 8192 × 8192 (GTX 10xx и новее; старые — до 4096)</td></tr>
+<tr><td><b>Intel</b> (Quick Sync)</td><td>до 4096 × 2304</td><td>до 8192 × 8192 (10-е поколение и новее; старые — до 4096 × 2304)</td></tr>
+<tr><td><b>AMD</b> (AMF)</td><td>около 4096 × 2160</td><td>около 4096 × 2160, на новых картах больше</td></tr>
+<tr><td><b>Mac Apple Silicon</b></td><td>до 4096 × 2304</td><td>до 8192 × 4320</td></tr>
+<tr><td><b>Mac на Intel</b></td><td>часто до 1920 × 1080, новые — до 4096 × 2304</td><td>только с 6-го поколения Intel, до 4096 × 2304</td></tr>
+</table>
+<p>Если кадр больше предела видеокарты, программа сама кодирует его процессором и пишет об этом в задании. Если видеокарта откажет по другой причине — тоже сама перекодирует процессором.</p>
+
+<h4>Показ: как файл будет играть</h4>
+<table>
+<tr><th>Кодек</th><th>Кто распаковывает при показе</th><th>Предел, чтобы играло легко</th></tr>
+<tr><td><b>DXV, HAP</b></td><td>видеокарта (как текстуры)</td><td>до 16 384 по стороне — больше видеокарта не загрузит вообще</td></tr>
+<tr><td><b>H.264</b></td><td>видеокарта</td><td>до 4096 по стороне; больше — распаковывает процессор (тяжело), железные плееры могут не открыть</td></tr>
+<tr><td><b>H.265, AV1</b></td><td>видеокарта</td><td>до 8192 по стороне на современных видеокартах; больше — процессор</td></tr>
+<tr><td><b>ProRes, QuickTime Animation, PNG</b></td><td>процессор</td><td>до 4K легко, больше — нужен мощный процессор и быстрый диск</td></tr>
+</table>
+<div class="tip">Железные плееры (LED-контроллеры с медиаплеером, телевизоры, приставки) обычно открывают H.264 только до 4096 по ширине, H.265 — до 4096 или 8192. Узнайте предел своего плеера заранее.</div>
+
+<h4>Широкий кадр для LED-экрана (например, 8320 × 1248)</h4>
+<ul>
+<li><b>DXV или HAP</b> — лучший вариант для Resolume и медиасерверов: видеокарта играет до 16 384 по стороне, точка в точку. Минус — большие файлы.</li>
+<li><b>MP4 процессором</b> — файл маленький и правильный, но при показе его распаковывает процессор. На мощном компьютере играет, на слабом — с пропусками.</li>
+<li><b>Сложить кадр</b> — разрезать полосу на 2–3 части и поставить их друг под другом (8320 × 1248 → 2774 × 3744). Тогда видеокарта и кодирует, и играет MP4; на медиасервере части раскладывают обратно (в Resolume — Advanced Output).</li>
+<li><b>Разрезать на несколько файлов</b> — каждый в пределах видеокарты, играть их синхронно на разных слоях или выходах.</li>
+</ul>`],
   ['slides', 'Из картинок', `
 <h3>Ролик из картинок</h3>
 <ol>
@@ -2411,6 +2506,56 @@ const HELP_EN = [
 </table>
 <p>“With alpha” variants keep transparency. The list shows only the variants your build supports (e.g. AV1 is not available on every Mac).</p>
 <div class="tip">DXV files from VLP are currently larger than those from Alley: the textures are packed more simply. Resolume supports these files.</div>`],
+  ['limits', 'Resolution Limits', `
+<h3>How large a frame can be</h3>
+<p>The program itself has no limit. Limits come from codecs and GPUs — both when <b>encoding</b> and when the file is <b>played</b>. CPU figures were tested with the ffmpeg that ships with the program. GPU figures are typical values; the program measures your own GPU's limit at start-up and takes it into account.</p>
+<div class="tip">Below the “Output” line in the size settings the program tells you who will encode your file, whether a limit is exceeded and how it will play.</div>
+
+<h4>CPU encoding (works on any computer)</h4>
+<table>
+<tr><th>Codec</th><th>Longest side</th><th>Largest frame</th><th>Known-good example</th></tr>
+<tr><td><b>H.264</b></td><td>16,384</td><td>≈ 262 MP</td><td>16384 × 16000, 8320 × 1248</td></tr>
+<tr><td><b>H.265 (HEVC)</b></td><td>32,768</td><td>≈ 200 MP</td><td>16384 × 12288, 32768 × 512</td></tr>
+<tr><td><b>ProRes 422 / HQ / 4444</b></td><td>65,535</td><td>≈ 134 MP</td><td>16384 × 8192, 65535 × 256</td></tr>
+<tr><td><b>ProRes 4444 with alpha</b></td><td>32,768</td><td>≈ 67 MP</td><td>16384 × 4096</td></tr>
+<tr><td><b>HAP (all kinds)</b></td><td>32,768*</td><td>≈ 134 MP</td><td>16384 × 8192</td></tr>
+<tr><td><b>DXV (all kinds)</b></td><td>32,768*</td><td>≈ 134 MP</td><td>16384 × 8192</td></tr>
+<tr><td><b>VP9 (WebM)</b></td><td>16,384</td><td>≈ 67 MP</td><td>16384 × 2048, 8192 × 4352</td></tr>
+<tr><td><b>AV1</b></td><td>16,384 wide, 8,704 high</td><td>≈ 142 MP</td><td>16384 × 8704</td></tr>
+<tr><td><b>QuickTime Animation, PNG, GIF</b></td><td>65,535</td><td>≈ 134 MP</td><td>16384 × 8192</td></tr>
+</table>
+<p>* HAP and DXV can be encoded larger, but they only play up to 16,384 per side (see “Playback” below).<br>
+The larger the frame, the more memory it needs: a 16384 × 8192 frame takes several gigabytes while processing.</p>
+
+<h4>GPU encoding (the “Encode on GPU” check box)</h4>
+<p>The GPU encodes many times faster, but only H.264 and H.265 and only up to its own limit. It has two separate limits — width and height: a short frame does not allow a wider one.</p>
+<table>
+<tr><th>GPU</th><th>H.264</th><th>H.265</th></tr>
+<tr><td><b>NVIDIA</b> (NVENC)</td><td>up to 4096 × 4096</td><td>up to 8192 × 8192 (GTX 10xx and newer; older — up to 4096)</td></tr>
+<tr><td><b>Intel</b> (Quick Sync)</td><td>up to 4096 × 2304</td><td>up to 8192 × 8192 (10th gen and newer; older — up to 4096 × 2304)</td></tr>
+<tr><td><b>AMD</b> (AMF)</td><td>about 4096 × 2160</td><td>about 4096 × 2160, more on newer cards</td></tr>
+<tr><td><b>Mac Apple Silicon</b></td><td>up to 4096 × 2304</td><td>up to 8192 × 4320</td></tr>
+<tr><td><b>Intel Mac</b></td><td>often up to 1920 × 1080, newer — up to 4096 × 2304</td><td>6th-gen Intel and newer only, up to 4096 × 2304</td></tr>
+</table>
+<p>If the frame is larger than the GPU limit, the program encodes it on the CPU and says so in the job. If the GPU fails for any other reason, the program re-encodes on the CPU by itself.</p>
+
+<h4>Playback: how the file will play</h4>
+<table>
+<tr><th>Codec</th><th>Decoded by</th><th>Limit for easy playback</th></tr>
+<tr><td><b>DXV, HAP</b></td><td>GPU (as textures)</td><td>up to 16,384 per side — larger will not load at all</td></tr>
+<tr><td><b>H.264</b></td><td>GPU</td><td>up to 4096 per side; larger is decoded by the CPU (heavy), hardware players may refuse it</td></tr>
+<tr><td><b>H.265, AV1</b></td><td>GPU</td><td>up to 8192 per side on modern GPUs; larger — CPU</td></tr>
+<tr><td><b>ProRes, QuickTime Animation, PNG</b></td><td>CPU</td><td>easy up to 4K; larger needs a strong CPU and a fast disk</td></tr>
+</table>
+<div class="tip">Hardware players (LED controllers with a media player, TVs, set-top boxes) usually open H.264 only up to 4096 wide, H.265 up to 4096 or 8192. Check your player's limit in advance.</div>
+
+<h4>Wide frame for an LED screen (e.g. 8320 × 1248)</h4>
+<ul>
+<li><b>DXV or HAP</b> — the best choice for Resolume and media servers: the GPU plays up to 16,384 per side, pixel for pixel. Downside — large files.</li>
+<li><b>MP4 on the CPU</b> — a small, valid file, but playback is decoded by the CPU. Plays on a strong computer, drops frames on a weak one.</li>
+<li><b>Fold the frame</b> — cut the strip into 2–3 parts and stack them (8320 × 1248 → 2774 × 3744). The GPU then encodes and plays the MP4; the media server puts the parts back (Advanced Output in Resolume).</li>
+<li><b>Split into several files</b> — each within the GPU limit, played in sync on different layers or outputs.</li>
+</ul>`],
   ['slides', 'From Images', `
 <h3>Video from images</h3>
 <ol>
