@@ -456,3 +456,12 @@ body.dragging .splash-row .splash-logo { opacity: .35; }
 .encswitch .es-side.dis { opacity: .4; cursor: not-allowed; }
 .encswitch .es-side:first-child { flex: 0 0 auto; padding: 7px 16px; }
 .encswitch .es-side:last-child { flex: 1 1 auto; }
+/* CPU — синий тон, GPU — зелёный: и на переключателе, и в окошке под ним */
+.encswitch .es-side:first-child:not(.on) { color: #7fb2e8; }
+.encswitch .es-side:last-child:not(.on):not(.dis) { color: #7fd8a4; }
+.encswitch.cpu .es-side.on { background: #2f7bd6; color: #fff; box-shadow: 0 0 10px rgba(47, 123, 214, .5); }
+.encswitch.cpu { border-color: rgba(47, 123, 214, .55); }
+.encswitch.gpu { border-color: rgba(46, 204, 113, .5); }
+.gpubox.off { border-color: rgba(47, 123, 214, .55); }
+.gpubox.off .gb-status { background: rgba(47, 123, 214, .16); color: #8cc0f5; font-weight: 600; }
+.gpubox.off .gb-time .gb-row.cur { color: #a9d0f8; }
