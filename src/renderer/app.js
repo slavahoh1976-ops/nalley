@@ -600,8 +600,7 @@ function codecSections(s, onChange, o) {
         c.id === 'h264' ? field('Режим', sel(s.bitrateMode || 'vbr', [{ v: 'vbr', t: 'Переменный (VBR)' }, { v: 'cbr', t: 'Постоянный (CBR)' }], (val) => { s.bitrateMode = val; onChange(); })) : h('div')));
     }
     const hwEnc = c.hw && CAPS.hw[c.hw];
-    if (hwEnc && !v.alpha) vid.push(ck(`Кодировать видеокартой (${hwEnc.split('_')[1].toUpperCase()}) — в разы быстрее`, s.hw, (b) => { s.hw = b; onChange(); }));
-    if (c.hw) vid.push(gpuBox(s, o, c, v));
+    if (c.hw) vid.push(field('Чем кодировать', encSwitch(s, c, v, onChange)), gpuBox(s, o, c, v));
     if (c.speed && !(s.hw && hwEnc)) vid.push(field('Скорость кодирования', sel(s.speed, CAT.SPEEDS.map((x) => ({ v: x.id, t: x.name })), (val) => { s.speed = val; onChange(); })));
   }
   if (c.chunks) vid.push(field('Чанки HAP (для быстрого чтения 4K)', sel(String(s.chunks), [{ v: 'auto', t: 'Авто' }, ...[1, 2, 4, 8, 16].map((n) => ({ v: String(n), t: String(n) }))], (val) => { s.chunks = val; onChange(); })));
@@ -1709,13 +1708,29 @@ function learnSpeed(j) {
   } catch { /* */ }
 }
 
+// ── овальный переключатель «CPU | GPU (название карты)» вместо галочки «Кодировать видеокартой»
+function encSwitch(s, c, v, onChange) {
+  const en = window.I18N && I18N.lang === 'en', X = (ru, e) => (en ? e : ru);
+  const enc = CAPS && CAPS.hw && CAPS.hw[c.hw];
+  const card = (CAPS && CAPS.gpu) || (enc ? HW_NAMES[enc.split('_')[1]] : '') || '';
+  const gpuOk = !!enc && !v.alpha;
+  const why = !enc ? X(`Видеокарта не кодирует ${(LIMITS[c.id] || {}).name || c.name}`, `The GPU cannot encode ${(LIMITS[c.id] || {}).name || c.name}`) : v.alpha ? X('С альфой видеокарта не кодирует', 'The GPU does not encode with alpha') : '';
+  const useGpu = gpuOk && !!s.hw;
+  const side = (on, label, sub, ok, val, title) => h('button', { type: 'button', class: 'es-side' + (on ? ' on' : '') + (ok ? '' : ' dis'), title, disabled: !ok,
+    onclick: () => { if (!ok || !!s.hw === val) return; s.hw = val; onChange(); } }, h('b', {}, label), sub ? h('span', {}, sub) : null);
+  return h('div', { class: 'encswitch' + (useGpu ? ' gpu' : ' cpu'), 'data-no-tr': '' },
+    side(!useGpu, 'CPU', X('процессор', 'processor'), true, false, X('Кодировать процессором', 'Encode on the CPU')),
+    side(useGpu, 'GPU', card || X('видеокарта', 'graphics card'), gpuOk, true, gpuOk ? X('Кодировать видеокартой — в разы быстрее', 'Encode on the GPU — several times faster') : why));
+}
+
 // ── окошко «Видеокарта»: какая карта, до какого размера кодирует, и пойдёт ли этот файл через неё (зелёное) или нет (красное)
 function gpuBox(s, o, c, v) {
   const en = window.I18N && I18N.lang === 'en', X = (ru, e) => (en ? e : ru);
   const enc = CAPS && CAPS.hw && CAPS.hw[c.hw];
   const card = (CAPS && CAPS.gpu) || (enc ? HW_NAMES[enc.split('_')[1]] : '') || X('Видеокарта', 'GPU');
   const L = LIMITS[c.id] || { name: c.name };
-  const head = h('div', { class: 'gb-head' }, h('span', { class: 'gb-chip' }, 'GPU'), h('b', { 'data-no-tr': '' }, card));
+  const head = null; // название карты теперь на переключателе «CPU | GPU»; void card
+  void card;
   if (!enc) return h('div', { class: 'gpubox no', 'data-no-tr': '' }, head, h('div', { class: 'gb-status' }, X(`✕ Эта видеокарта не кодирует ${L.name} — кодирует процессор.`, `✕ This GPU cannot encode ${L.name} — the CPU will.`)));
   if (v.alpha) return h('div', { class: 'gpubox no', 'data-no-tr': '' }, head, h('div', { class: 'gb-status' }, X('✕ С альфой видеокарта не кодирует — кодирует процессор.', '✕ The GPU does not encode with alpha — the CPU will.')));
   const m = CAPS.hwMax && CAPS.hwMax[c.hw];
@@ -1727,7 +1742,7 @@ function gpuBox(s, o, c, v) {
   const list = marked.length > 1 && marked.some((x) => x.settings === s || x.info === o.info) ? marked.map((x) => ({ n: baseName(x.path), e: estimateSize(s, x.info) })) : [{ n: '', e: estimateSize(s, o.info) }];
   const ok = list.filter((x) => x.e && fits(x.e.W, x.e.H)), bad = list.filter((x) => x.e && !fits(x.e.W, x.e.H));
   let status, cls;
-  if (!s.hw) { status = X('Галочка выключена — кодирует процессор.', 'The box is unchecked — the CPU encodes.'); cls = 'off'; }
+  if (!s.hw) { status = X('Выбран CPU — кодирует процессор.', 'CPU selected — the processor encodes.'); cls = 'off'; }
   else if (list.length === 1) {
     const e = list[0].e; if (!e) return h('div', { class: 'gpubox', 'data-no-tr': '' }, head, h('div', { class: 'gb-lim' }, ...lim));
     status = fits(e.W, e.H) ? X(`✓ ${e.W} × ${e.H} — кодирует видеокарта`, `✓ ${e.W} × ${e.H} — encoded on the GPU`) : X(`✕ ${e.W} × ${e.H} — больше предела, кодирует процессор`, `✕ ${e.W} × ${e.H} — over the limit, the CPU encodes`);
@@ -2338,7 +2353,7 @@ const HELP = [
 </ul>
 <h3>Конвертация</h3>
 <h4>Простой режим (по умолчанию)</h4>
-<p>Новый файл сразу получает <b>простой режим</b>: размер, частота кадров, звук — как у исходника, меняется только кодек, а кодирование идёт самым быстрым способом (видеокартой, если она есть и кадр в её пределах, иначе процессором со скоростью «Очень быстро»). Остальное — размер, обрезку, частоту, качество — меняйте сами. Пока настройки не тронуты, вверху горит зелёная плашка «Простой режим»; кнопка «Вернуть „как у исходника“» возвращает его в один клик, кодек при этом остаётся.</p>
+<p>Новый файл сразу получает <b>простой режим</b>: размер, частота кадров, звук — как у исходника, меняется только кодек, а кодирование идёт самым быстрым способом (переключатель «CPU | GPU» стоит на GPU: видеокартой, если она есть и кадр в её пределах, иначе процессором со скоростью «Очень быстро»). Остальное — размер, обрезку, частоту, качество — меняйте сами. Пока настройки не тронуты, вверху горит зелёная плашка «Простой режим»; кнопка «Вернуть „как у исходника“» возвращает его в один клик, кодек при этом остаётся.</p>
 <h4>Несколько файлов — одни настройки</h4>
 <ul>
 <li>Галочка <b>«Все»</b> над списком отмечает все файлы или снимает отметку со всех.</li>
@@ -2404,7 +2419,7 @@ const HELP = [
 <p>* HAP и DXV закодировать можно и больше, но сыграть — только до 16 384 по стороне (см. «Показ» ниже).<br>
 Чем больше кадр, тем больше нужно оперативной памяти: кадр 16384 × 8192 занимает в работе несколько гигабайт.</p>
 
-<h4>Кодирование видеокартой (галочка «Кодировать видеокартой»)</h4>
+<h4>Кодирование видеокартой (переключатель «CPU | GPU»)</h4>
 <p>Видеокарта кодирует в разы быстрее, но только H.264 и H.265 и только до своего предела. У неё два отдельных предела — по ширине и по высоте: узкий кадр не позволяет сделать его шире.</p>
 <table>
 <tr><th>Видеокарта</th><th>H.264</th><th>H.265</th></tr>
@@ -2639,7 +2654,7 @@ const HELP_EN = [
 <p>* HAP and DXV can be encoded larger, but they only play up to 16,384 per side (see “Playback” below).<br>
 The larger the frame, the more memory it needs: a 16384 × 8192 frame takes several gigabytes while processing.</p>
 
-<h4>GPU encoding (the “Encode on GPU” check box)</h4>
+<h4>GPU encoding (the “CPU | GPU” switch)</h4>
 <p>The GPU encodes many times faster, but only H.264 and H.265 and only up to its own limit. It has two separate limits — width and height: a short frame does not allow a wider one.</p>
 <table>
 <tr><th>GPU</th><th>H.264</th><th>H.265</th></tr>
