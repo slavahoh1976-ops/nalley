@@ -1989,7 +1989,44 @@ function playerEnded() {
 }
 
 // ───────────────────────── очередь ─────────────────────────
-function parallelLimit() { return S.parallel === 'auto' ? clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4) : Number(S.parallel); }
+function parallelLimit() { return S.parallel === 'auto' ? 64 : Number(S.parallel); }
+// ── «Авто»: сколько файлов кодировать сразу, чтобы не было замедления. Каждое задание оценивается по нагрузке:
+// процессор (кодек, размер кадра, распаковка исходника), сессии видеокарты (у каждого производителя свой предел)
+// и оперативная память. Новое задание стартует, только если на него есть запас. Хотя бы одно идёт всегда.
+const GPU_SESSIONS = { nvenc: 3, qsv: 2, amf: 2, videotoolbox: 2 };
+const HEAVY = new Set(['h264', 'hevc', 'vp9', 'av1', 'prores']); // кодировщики, которые сами занимают все ядра
+function jobLoad(j) {
+  const sp = j.spec || {}, s = sp.settings || {}, cores = Math.max(2, (CAPS && CAPS.cpus) || 4);
+  const c = codecById(s.codec || 'h264'), v = c.variants.find((x) => x.id === s.variant) || {};
+  // размер кадра результата и исходника
+  const info = sp.info || (sp.clips && sp.clips[0] && sp.clips[0].info) || null;
+  const est = info ? estimateSize(s, info) : null;
+  const W = (est && est.W) || (sp.merge && sp.merge.w) || 1920, H = (est && est.H) || (sp.merge && sp.merge.h) || 1080;
+  const mp = (W * H) / 1e6, srcMp = info && info.width ? (info.width * info.height) / 1e6 : mp;
+  // распаковка исходника: DXV HQ, ProRes, H.264/H.265 большого размера — заметная доля процессора
+  const dec = Math.min(cores * 0.5, srcMp * (info && /prores|hevc|h264|dxv/.test(info.vcodec || '') ? 0.6 : 0.3));
+  const enc = c.hw && s.hw && !v.alpha && CAPS && CAPS.hw && CAPS.hw[c.hw];
+  const m = enc && CAPS.hwMax && CAPS.hwMax[c.hw];
+  const gpu = enc && (!m || (W <= m.w && H <= m.h && (!m.area || W * H <= m.area))) ? enc.split('_')[1] : null;
+  let cpu;
+  if (gpu) cpu = 1 + dec + mp * 0.3; // видеокарта кодирует, процессор только готовит кадры
+  else if (HEAVY.has(c.id)) cpu = Math.min(cores, cores * Math.min(1, mp / 2) + dec); // Full HD и больше — весь процессор
+  else cpu = 1.5 + dec + mp * 0.4; // HAP, DXV, Animation, PNG, GIF — почти однопоточные
+  // память: буферы кадров (у H.264/H.265 процессором — ещё и заглядывание вперёд)
+  const mem = W * H * 4 * (gpu ? 10 : c.id === 'h264' || c.id === 'hevc' ? 40 : 14) + 300e6;
+  return { cpu: Math.max(1, cpu), gpu, mem, W, H };
+}
+// можно ли запустить j рядом с уже идущими? → null или причина «почему нет»
+function canStart(j, running) {
+  if (!running.length) return null;
+  const cores = Math.max(2, (CAPS && CAPS.cpus) || 4), memCap = ((CAPS && CAPS.mem) || 8e9) * 0.45;
+  const L = jobLoad(j), cur = running.map(jobLoad);
+  const cpu = cur.reduce((t, x) => t + x.cpu, 0), mem = cur.reduce((t, x) => t + x.mem, 0);
+  if (L.gpu) { const n = cur.filter((x) => x.gpu === L.gpu).length; if (n >= (GPU_SESSIONS[L.gpu] || 2)) return 'gpu'; }
+  if (cpu + L.cpu > cores * 1.05) return 'cpu';
+  if (mem + L.mem > memCap) return 'mem';
+  return null;
+}
 function addJob(kind, title, sub, spec) {
   const job = { id: uid(), kind, title, sub, spec: Object.assign({ kind }, spec), status: 'wait', pct: 0, info: '' };
   job.spec.id = job.id;
@@ -2051,9 +2088,11 @@ function pump() {
   if (!S.running) return;
   let running = S.queue.filter((j) => j.status === 'run').length;
   const lim = parallelLimit();
+  S.parWhy = null;
   for (const j of S.queue) {
     if (running >= lim) break;
     if (j.status !== 'wait') continue;
+    if (S.parallel === 'auto') { const why = canStart(j, S.queue.filter((x) => x.status === 'run')); if (why) { S.parWhy = why; break; } } // запас кончился — ждём (порядок очереди сохраняется)
     j.status = 'run'; j.pct = 0; j.started = Date.now(); j.solo = running === 0; running++;
     if (running > 1) for (const x of S.queue) if (x.status === 'run') x.solo = false; // шло не одно — скорость не запоминаем
     api.startJob(j.spec);
@@ -2105,7 +2144,12 @@ function renderQueue() {
   if (!S.queue.length) { body.append(h('div', { class: 'empty-note' }, 'Очередь пуста. Добавьте файлы в «Конвертации», «Из картинок» или «Склейке» и нажмите «В очередь».')); }
   S.queue.forEach((j) => body.append(jobRow(j)));
   const done = S.queue.filter((j) => j.status === 'done').length;
-  $('qSummary').textContent = `готово ${done} из ${S.queue.length}` + (S.running ? '' : ' · очередь на паузе');
+  const runN = S.queue.filter((j) => j.status === 'run').length, waitN = S.queue.filter((j) => j.status === 'wait').length;
+  const WHY = { cpu: ['процессор занят полностью — ещё один файл только замедлит оба', 'the CPU is fully busy — another file would only slow both down'], gpu: ['у видеокарты кончились сессии кодирования', 'the GPU has no free encoding sessions'], mem: ['не хватит оперативной памяти на ещё один файл', 'not enough memory for another file'] };
+  const en = window.I18N && I18N.lang === 'en';
+  const par = S.parallel === 'auto' && S.running && runN ? (en ? ` · running ${runN} at once` : ` · одновременно ${runN}`) + (waitN && S.parWhy ? (en ? ` — not more: ${WHY[S.parWhy][1]}` : ` — не больше: ${WHY[S.parWhy][0]}`) : '') : '';
+  $('qSummary').textContent = (en ? `done ${done} of ${S.queue.length}` : `готово ${done} из ${S.queue.length}`) + par + (S.running ? '' : en ? ' · queue paused' : ' · очередь на паузе');
+  $('qSummary').setAttribute('data-no-tr', '');
   $('qToggle').textContent = S.running ? '⏸ Пауза очереди' : '▶ Продолжить';
 }
 function jobRow(j) {
@@ -2459,11 +2503,11 @@ const HELP = [
 </table>
 <div class="tip">Железные плееры (LED-контроллеры с медиаплеером, телевизоры, приставки) обычно открывают H.264 только до 4096 по ширине, H.265 — до 4096 или 8192. Узнайте предел своего плеера заранее.</div>
 
-<h4>Широкий кадр для LED-экрана (например, 8320 × 1248)</h4>
+<h4>Широкий кадр для LED-экрана (например, 8320 × 1248 — и шире, до 16 384 × 1248)</h4>
 <ul>
-<li><b>DXV или HAP</b> — лучший вариант для Resolume и медиасерверов: видеокарта играет до 16 384 по стороне, точка в точку. Минус — большие файлы.</li>
-<li><b>MP4 процессором</b> — файл маленький и правильный, но при показе его распаковывает процессор. На мощном компьютере играет, на слабом — с пропусками.</li>
-<li><b>Сложить кадр</b> — разрезать полосу на 2–3 части и поставить их друг под другом (8320 × 1248 → 2774 × 3744). Тогда видеокарта и кодирует, и играет MP4; на медиасервере части раскладывают обратно (в Resolume — Advanced Output).</li>
+<li><b>DXV или HAP</b> — лучший вариант для Resolume и медиасерверов: видеокарта играет кадр до 16 384 по стороне — например, 16384 × 1248 как есть, точка в точку. Минус — большие файлы.</li>
+<li><b>MP4 процессором</b> — H.264 и H.265 закодируют и 16384 × 1248. Файл маленький и правильный, но при показе его распаковывает процессор: на мощном компьютере играет, на слабом — с пропусками.</li>
+<li><b>Сложить кадр</b> — разрезать полосу на 2–3 части и поставить их друг под другом (8320 × 1248 → 3 части, 2774 × 3744 — H.264 и H.265 на видеокарте; 16384 × 1248 → 2 части, 8192 × 2496 — только H.265 на видеокарте). Тогда видеокарта и кодирует, и играет MP4; на медиасервере части раскладывают обратно (в Resolume — Advanced Output).</li>
 <li><b>Разрезать на несколько файлов</b> — каждый в пределах видеокарты, играть их синхронно на разных слоях или выходах.</li>
 </ul>`],
   ['slides', 'Из картинок', `
@@ -2489,7 +2533,7 @@ const HELP = [
 <h3>Очередь</h3>
 <ul>
 <li>Все задания собираются во вкладке <b>«Очередь»</b>. Статус: <b style="color:var(--acc)">в работе</b>, <b style="color:var(--green)">готово</b>, <b style="color:var(--red)">ошибка</b> (с причиной).</li>
-<li><b>Одновременно</b> — сколько заданий выполнять сразу. «Авто» подбирает по числу ядер процессора.</li>
+<li><b>Одновременно</b> — сколько заданий выполнять сразу. <b>«Авто — по нагрузке»</b> оценивает каждое задание: сколько оно займёт процессора (кодек, размер кадра, распаковка исходника), видеокарты (у NVIDIA до 3 сессий кодирования сразу, у Intel, AMD и Mac — 2) и памяти, и запускает следующее, только если на него есть запас. Например, два 4K-файла в H.264 процессором пойдут по одному — вместе они не быстрее, а вот несколько файлов в HAP или на видеокарте пойдут сразу. Почему сейчас не больше — написано справа вверху.</li>
 <li>«Пауза очереди» — новые задания не начинаются; «Убрать готовые» чистит список.</li>
 <li>У задания с ошибкой есть кнопка «повторить».</li>
 <li><b>Если конвертация не удалась</b>, задание пишет по-русски, что случилось и что сделать (например: «Видеокарта не приняла кадр 8320 × 1248 — он больше её предела. Что сделать: переключите на CPU…»). «Подробности» показывают исходный текст ffmpeg, «Скопировать для разработчика» — копирует всё вместе с командой.</li>
@@ -2696,11 +2740,11 @@ The larger the frame, the more memory it needs: a 16384 × 8192 frame takes seve
 </table>
 <div class="tip">Hardware players (LED controllers with a media player, TVs, set-top boxes) usually open H.264 only up to 4096 wide, H.265 up to 4096 or 8192. Check your player's limit in advance.</div>
 
-<h4>Wide frame for an LED screen (e.g. 8320 × 1248)</h4>
+<h4>Wide frame for an LED screen (e.g. 8320 × 1248 — and wider, up to 16,384 × 1248)</h4>
 <ul>
-<li><b>DXV or HAP</b> — the best choice for Resolume and media servers: the GPU plays up to 16,384 per side, pixel for pixel. Downside — large files.</li>
-<li><b>MP4 on the CPU</b> — a small, valid file, but playback is decoded by the CPU. Plays on a strong computer, drops frames on a weak one.</li>
-<li><b>Fold the frame</b> — cut the strip into 2–3 parts and stack them (8320 × 1248 → 2774 × 3744). The GPU then encodes and plays the MP4; the media server puts the parts back (Advanced Output in Resolume).</li>
+<li><b>DXV or HAP</b> — the best choice for Resolume and media servers: the GPU plays frames up to 16,384 per side — e.g. 16384 × 1248 as is, pixel for pixel. Downside — large files.</li>
+<li><b>MP4 on the CPU</b> — H.264 and H.265 encode even 16384 × 1248. A small, valid file, but playback is decoded by the CPU: plays on a strong computer, drops frames on a weak one.</li>
+<li><b>Fold the frame</b> — cut the strip into 2–3 parts and stack them (8320 × 1248 → 3 parts, 2774 × 3744 — H.264 and H.265 on the GPU; 16384 × 1248 → 2 parts, 8192 × 2496 — H.265 on the GPU only). The GPU then encodes and plays the MP4; the media server puts the parts back (Advanced Output in Resolume).</li>
 <li><b>Split into several files</b> — each within the GPU limit, played in sync on different layers or outputs.</li>
 </ul>`],
   ['slides', 'From Images', `
@@ -2726,7 +2770,7 @@ The larger the frame, the more memory it needs: a 16384 × 8192 frame takes seve
 <h3>Queue</h3>
 <ul>
 <li>All jobs are collected in the <b>“Queue”</b> tab. Status: <b style="color:var(--acc)">running</b>, <b style="color:var(--green)">done</b>, <b style="color:var(--red)">error</b> (with the reason).</li>
-<li><b>Parallel jobs</b> — how many jobs run at once. “Auto” picks a number based on CPU cores.</li>
+<li><b>Parallel jobs</b> — how many jobs run at once. <b>“Auto — by load”</b> estimates each job: how much CPU it needs (codec, frame size, decoding the source), GPU (NVIDIA up to 3 encoding sessions at once; Intel, AMD and Mac — 2) and memory, and starts the next one only if there is room. For example, two 4K H.264 files on the CPU run one by one — together they are not faster — while several HAP or GPU files run at once. Why not more right now is shown at the top right.</li>
 <li>“Pause Queue” — new jobs do not start; “Remove Finished” clears the list.</li>
 <li>A failed job has a “Retry” button.</li>
 <li><b>If a conversion fails</b>, the job says in plain words what happened and what to do (e.g. “The GPU rejected the 8320 × 1248 frame — it is over its limit. What to do: switch to CPU…”). “Details” shows the raw ffmpeg text, “Copy for the developer” copies everything together with the command.</li>
@@ -2995,7 +3039,7 @@ if (api.onSelftest) api.onSelftest(async ({ id, fn, args }) => {
   Object.assign(S.ndi, store.get('ndi', {})); if (S.ndi.name === 'NAlley') S.ndi.name = 'VLP'; /* программа переименована */ { const so = store.get('out', {}) || {}; S.out.fit = so.fit || 'contain'; S.out.rect = so.rect || null; }
   S.parallel = store.get('parallel', 'auto');
   const ps = $('parallelSel');
-  ps.append(h('option', { value: 'auto' }, `Авто (${clamp(Math.floor((CAPS.cpus || 4) / 4), 1, 4)})`), ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: String(n) }, n === 1 ? '1 — по очереди' : String(n))));
+  ps.append(h('option', { value: 'auto' }, 'Авто — по нагрузке'), ...[1, 2, 3, 4, 6, 8].map((n) => h('option', { value: String(n) }, n === 1 ? '1 — по очереди' : String(n))));
   ps.value = String(S.parallel);
   ps.onchange = () => { S.parallel = ps.value; store.set('parallel', S.parallel); pump(); };
   if (!CAPS.ok) modal((box) => box.append(h('h2', {}, 'Не найден ffmpeg'), h('p', {}, CAPS.error), h('p', { class: 'dim' }, 'Обычно ffmpeg встроен в программу. Если вы запускаете из исходников — положите ffmpeg в папку vendor/ffmpeg или укажите их через ⚙.')));

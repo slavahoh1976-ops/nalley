@@ -229,6 +229,7 @@
     'Свои настройки': 'Custom settings', 'Вернуть «как у исходника»': 'Back to “as source”',
     'Вернуть простой режим: всё как у исходника (размер, частота, звук), кодек остаётся, кодирование самое быстрое': 'Back to simple mode: everything as in the source (size, frame rate, audio), codec kept, fastest encoding',
     'Чем кодировать': 'Encode with',
+    'Авто — по нагрузке': 'Auto — by load',
     'Звук: вкл': 'Sound: on', 'Звук: выкл': 'Sound: off', 'Проект': 'Project',
     'Звук выключен — в зал ничего не идёт. Нажмите, чтобы включить': 'Sound is off — nothing goes to the room. Click to turn it on',
     'Звук включён — идёт в колонки и в NDI. Нажмите, чтобы выключить': 'Sound is on — it goes to the speakers and NDI. Click to turn it off',

@@ -102,7 +102,7 @@ async function detectCaps() {
   caps = {
     ok: true, ffmpeg: FF,
     version: (v.stdout.split('\n')[0] || '').replace('ffmpeg version ', '').split(' ')[0],
-    encoders: [...usable], hw, hwMax: null, gpu: '', ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
+    encoders: [...usable], hw, hwMax: null, gpu: '', ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length, mem: os.totalmem(),
   };
   measureHwLater(); // предел видеокарты и её название — в фоне, окно не ждёт
   return caps;
@@ -850,6 +850,13 @@ ipcMain.handle('proj:read', (_e, file) => { try { return readProject(String(file
 // ── замер скорости кодирования для «примерного времени»: 50 кадров 1920×1080 (с шумом — как живое видео),
 // кодек и настройки как у пользователя. Ответ — мегапикселей в секунду. Результат кешируется в настройках.
 let benchSrc = null; const benchBusy = new Map();
+// замер не мешает работе: по одному, с низким приоритетом и только когда очередь не кодирует
+let benchChain = Promise.resolve();
+const benchWait = async () => { for (let i = 0; i < 600 && [...jobs.values()].some((j) => j.proc && j.proc.exitCode === null); i++) await new Promise((r) => setTimeout(r, 2000)); };
+const runLow = (bin, args, opts = {}) => new Promise((resolve) => {
+  const p = execFile(bin, args, { maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...opts }, (err, stdout, stderr) => resolve({ err, stdout: String(stdout || ''), stderr: String(stderr || '') }));
+  try { os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW); } catch { /* */ }
+});
 async function benchSource() {
   if (benchSrc && fs.existsSync(benchSrc)) return benchSrc;
   const f = path.join(TMP, 'bench_1080.mkv');
@@ -864,21 +871,23 @@ ipcMain.handle('bench:enc', async (_e, k) => {
   cfg.bench = cfg.bench || {};
   if (cfg.bench[key]) return cfg.bench[key];
   if (benchBusy.has(key)) return benchBusy.get(key);
-  const p = (async () => {
+  const p = (benchChain = benchChain.then(async () => {
     try {
+      await benchWait();
       const src = await benchSource(), info = await probe(src);
       const out = path.join(TMP, 'bench_out.' + E.outputExt(E.mergeSettings({ codec: k.codec, variant: k.variant })));
       const b = E.buildConvert({ input: src, info, trim: { in: 0, out: null, cuts: [] }, settings: E.mergeSettings({ codec: k.codec, variant: k.variant, hw: k.hw, speed: k.speed, quality: k.quality, audio: { enabled: false } }), output: out }, caps);
       const args = b.args.slice(0, -1).filter((x, i, A) => !(x === '-progress' || A[i - 1] === '-progress' || x === '-stats_period' || A[i - 1] === '-stats_period'));
       args.push('-f', 'null', '-');
-      const t0 = Date.now(), r = await run(FF, args, { timeout: 120000 });
+      // низкий приоритет: если процессор занят чем-то ещё, замер уступает
+      const t0 = Date.now(), r = await runLow(FF, args, { timeout: 120000 });
       if (r.err) return { ok: false };
       const sec = (Date.now() - t0) / 1000, mpps = (50 * 1920 * 1080 / 1e6) / Math.max(sec, 0.05);
       const res = { ok: true, mpps: +mpps.toFixed(2) };
       cfg.bench[key] = res; try { writeJSON(CFG_FILE(), cfg); } catch { /* */ }
       return res;
     } catch { return { ok: false }; } finally { benchBusy.delete(key); }
-  })();
+  }));
   benchBusy.set(key, p);
   return p;
 });
