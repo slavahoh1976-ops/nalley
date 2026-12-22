@@ -18,7 +18,7 @@
     'void main(){vec2 q=uv*sc;vec4 c=texture2D(t0,q);' +
     // DXV HQ: яркость (и альфа у YG10) — t0, цветность Co/Cg — t1 в половинном размере; цвет уже умножен на альфу
     'if(mode>2.5){vec2 k=texture2D(t1,q*sc2).rg-vec2(.50196078);float y=c.r,a=mode>3.5?c.g:1.;' +
-    'gl_FragColor=vec4(clamp(vec3(y+k.x-k.y,y+k.y,y-k.x-k.y),0.,1.),a);return;}' +
+    'gl_FragColor=vec4(clamp(vec3(y+k.x-k.y,y+k.y,y-k.x-k.y),0.,1.)*a,a);return;}' + // цвет «как есть» → домножаем на альфу: прозрачное = чёрное
     'if(mode<.5){gl_FragColor=pm>.5?c:vec4(c.rgb*c.a,c.a);}' +
     'else{vec4 k=c-vec4(.50196078,.50196078,0.,0.);float s=k.z*31.875+1.;float co=k.x/s,cg=k.y/s,y=k.w;' +
     'vec3 rgb=clamp(vec3(y+co-cg,y+cg,y-co-cg),0.,1.);float a=mode>1.5?texture2D(t1,q).r:1.;gl_FragColor=vec4(rgb*a,a);}}';

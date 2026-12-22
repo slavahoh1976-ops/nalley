@@ -250,8 +250,7 @@ async function thumbnail(info) {
     // DXV HQ: сначала снимаем пометку YCoCg, выбираем и уменьшаем кадр, а цвет пересчитываем уже на маленьком (быстро)
     let vf = pick;
     if (info.ycgco) { const fx = E.ycgcoFix(!!info.alpha), c = fx.indexOf(','); vf = fx.slice(0, c) + ',' + pick + ',' + fx.slice(c + 1); }
-    // DXV с альфой хранит цвет домноженным — для миниатюры на шахматке возвращаем обычный цвет
-    const un = info.alpha && info.vcodec === 'dxv' ? ',format=gbrap,unpremultiply=inplace=1' : '';
+    const un = ''; // DXV с альфой хранит цвет «как есть» — для миниатюры ничего пересчитывать не нужно
     await run(FF, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', info.path, '-frames:v', '1', '-vf', vf + un + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
     // запасной вариант: самый первый кадр
     if (!fs.existsSync(out)) await run(FF, ['-hide_banner', '-v', 'error', '-y', '-i', info.path, '-frames:v', '1', '-vf', (info.ycgco ? E.ycgcoFix(!!info.alpha) + ',' : '') + 'scale=360:-2' + un + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
@@ -1134,6 +1133,31 @@ async function selftest(dir) {
         add('прозрачное → чёрное в MP4: ' + nm, !!px && px[0] < 16 && px[1] < 16 && px[2] < 16 && px[3] > 230, rr.err ? (rr.stderr || String(rr.err)).slice(-200) : `альфа ${inf.alpha}, прозрачная часть ${px && px.slice(0, 3).join(',')}, непрозрачная ${px && px[3]}`);
       }
     } catch (e) { add('прозрачное → чёрное в MP4', false, e.message); }
+    // DXV с альфой (как у Resolume: цвет «как есть», под прозрачным — любой цвет) → MP4: прозрачное должно стать чёрным, а не цветным
+    try {
+      const P = require('./engine/dxvpost.js'), HQ = require('./engine/dxvhq.js');
+      const half = path.join(T, 'половина.png'), W = 320, Hh = 180, N = 25;
+      const rgba = await new Promise((ok) => { const ch = require('child_process').spawn(FF, ['-v', 'error', '-i', half, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']); const bufs = []; ch.stdout.on('data', (d) => bufs.push(d)); ch.on('close', () => ok(Buffer.concat(bufs))); });
+      const stub = path.join(T, 'dxv заготовка.mov');
+      await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=s=16x16:r=25:d=${N / 25}`, '-c:v', 'hap', stub]);
+      const hqA = path.join(T, 'dxv hq альфа.mov');
+      P.remux(stub, hqA, { from: null, to: 'DXD3', name: 'Resolume DXV', show: { w: W, h: Hh }, frame: () => HQ.encodeFrame(rgba, W, Hh, true) });
+      const midA = path.join(T, 'dxv альфа hap.mov'), nA = path.join(T, 'dxv альфа.mov');
+      await run(FF, ['-hide_banner', '-v', 'error', '-y', '-loop', '1', '-t', '1', '-framerate', '25', '-i', half, '-c:v', 'hap', '-format', 'hap_alpha', '-compressor', 'none', '-chunks', '1', '-pix_fmt', 'rgba', midA]);
+      P.hapAlphaToDxv(midA, nA, { w: W, h: Hh });
+      for (const [nm, src] of [['DXV с альфой', nA], ['DXV HQ с альфой', hqA]]) {
+        const inf = await probe(src);
+        const out = path.join(T, `черный фон ${nm}.mp4`);
+        const b = E.buildConvert({ input: src, info: inf, trim: { in: 0, out: null, cuts: [] }, settings: E.mergeSettings({ codec: 'h264', variant: 'high', speed: 'veryfast', hw: false }), output: out }, caps);
+        const rr = await run(FF, b.args.filter((x, i, a) => x !== '-progress' && a[i - 1] !== '-progress' && x !== '-stats_period' && a[i - 1] !== '-stats_period'));
+        let px = null;
+        if (!rr.err) {
+          const raw = await new Promise((ok) => { const ch = require('child_process').spawn(FF, ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']); const bufs = []; ch.stdout.on('data', (d) => bufs.push(d)); ch.on('close', () => ok(Buffer.concat(bufs))); ch.on('error', () => ok(Buffer.alloc(0))); });
+          const i1 = (90 * W + 40) * 3, i2 = (90 * W + 280) * 3; px = [raw[i1], raw[i1 + 1], raw[i1 + 2], raw[i2]];
+        }
+        add('прозрачное → чёрное в MP4: ' + nm, !!px && px[0] < 16 && px[1] < 16 && px[2] < 16 && px[3] > 230, rr.err ? (rr.stderr || String(rr.err)).slice(-200) : `альфа ${inf.alpha}, прозрачная часть ${px && px.slice(0, 3).join(',')} (под ней в исходнике белое), непрозрачная ${px && px[3]}`);
+      }
+    } catch (e) { add('прозрачное → чёрное в MP4: DXV с альфой', false, e.message); }
     try { res = await ui('convert', clip, jobsSpec.map(([n, st]) => [n, st])); } catch (e) { res = { err: e.message }; }
     if (res.err) add('очередь', false, res.err);
     else {

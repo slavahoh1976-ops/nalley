@@ -27,7 +27,7 @@ function bc4(v, out, o) {
 
 /**
  * Один кадр RGBA (w×h, прямая альфа) → пакет DXV HQ.
- * alpha: YG10 (цвет домножается на альфу — так DXV хранит прозрачность).
+ * alpha: YG10 (цвет «как есть», прозрачность отдельно — как у Resolume).
  */
 function encodeFrame(rgba, w, h, alpha) {
   const CW = al(w, 16), CH = al(h, 4);
@@ -40,7 +40,7 @@ function encodeFrame(rgba, w, h, alpha) {
     for (let x = 0; x < CW; x++) {
       const p = px(x, y);
       let r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
-      if (alpha) { const a = rgba[p + 3]; A[y * CW + x] = a; if (a < 255) { r = (r * a + 127) / 255; g = (g * a + 127) / 255; b = (b * a + 127) / 255; } }
+      if (alpha) A[y * CW + x] = rgba[p + 3];
       Y[y * CW + x] = Math.min(255, Math.max(0, Math.round((r + 2 * g + b) / 4)));
     }
   }
@@ -50,7 +50,6 @@ function encodeFrame(rgba, w, h, alpha) {
       for (let k = 0; k < 4; k++) {
         const p = px(x * 2 + (k & 1), y * 2 + (k >> 1));
         let r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
-        if (alpha) { const a = rgba[p + 3]; if (a < 255) { r = r * a / 255; g = g * a / 255; b = b * a / 255; } }
         co += (r - b) / 2; cg += (-r + 2 * g - b) / 4;
       }
       CO[y * cw + x] = Math.min(255, Math.max(0, Math.round(co / 4 + 128)));

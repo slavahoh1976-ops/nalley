@@ -247,7 +247,7 @@
     const O = hqOps.o;
     if (y10) hqCocg(g, T, O[0], O[3]); else hqYo(g, T, O[0]);
     hqCocg(g, C, O[1], O[2]);
-    return { fmt: y10 ? 'yg10' : 'ycg6', data: T, chroma: C, tw, th, cw, ch, premult: y10 };
+    return { fmt: y10 ? 'yg10' : 'ycg6', data: T, chroma: C, tw, th, cw, ch, premult: false }; // цвет «как есть», как у Resolume
   }
 
   /** Кадр DXV → { fmt:'dxt1'|'dxt5'|'ycg6'|'yg10', data, tw, th, premult } */
@@ -267,7 +267,7 @@
     if (raw) tex.set(pkt.subarray(p, p + tex.length));
     else if (lz) lzf(pkt, p, tex);
     else if (fmt === 'dxt1') dxvDxt1(pkt, p, tex); else dxvDxt5(pkt, p, tex);
-    return { fmt, data: tex, tw, th, premult: fmt === 'dxt5' };
+    return { fmt, data: tex, tw, th, premult: false }; // DXV с альфой: цвет «как есть» — шейдер домножит сам
   }
 
   // ── HAP: секции «размер + тип», второе сжатие — snappy, «сложные» кадры — по кускам

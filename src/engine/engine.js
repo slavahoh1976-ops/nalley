@@ -197,13 +197,12 @@ function findVariant(codec, id) { return codec.variants.find((v) => v.id === id)
 // ffmpeg уже отдаёт домноженным — его не трогаем, чтобы края не темнели дважды.
 function onBlack(info) {
   if (!info || !info.alpha) return null;
-  // DXV с альфой (обычный DXT5 и HQ YG10) хранит цвет уже домноженным на альфу — достаточно отбросить альфу.
-  // Раньше у DXV HQ Alpha домножали второй раз — полупрозрачное темнело.
-  if (info.vcodec === 'dxv') return 'format=gbrp'; // альфу отбрасываем явно — иначе GIF унёс бы прозрачность
+  // DXV с альфой (как в Resolume) хранит цвет «как есть», прозрачность отдельно: под прозрачными точками бывает любой цвет
+  // (например, синее свечение) — поэтому, как и у всех кодеков, гасим по альфе в чёрный.
   return 'format=gbrap,premultiply=inplace=1,format=gbrp';
 }
-// в формат с альфой: цвет DXV возвращаем к обычному виду (делим на альфу), иначе края и полупрозрачное — тёмные
-const fromPremult = (info) => (info && info.alpha && info.vcodec === 'dxv' ? 'format=gbrap,unpremultiply=inplace=1' : null);
+// DXV хранит цвет не домноженным — переводить ничего не нужно (оставлено для совместимости вызовов)
+const fromPremult = () => null;
 // VP8/VP9 с альфой: встроенный декодер ffmpeg альфу не читает — нужен libvpx (ставится перед -i)
 const alphaDecoder = (info) => (info && info.alpha && /^vp[89]$/.test(info.vcodec || '') ? ['-c:v', info.vcodec === 'vp8' ? 'libvpx' : 'libvpx-vp9'] : []);
 function colorArg(bg, alpha) {
@@ -522,7 +521,7 @@ function buildConvert(job, caps = {}) {
   if (alpha) vf.push('format=rgba');
   vf.push(...size.filters);
   // DXV с альфой: после ffmpeg кадры перекладываются в DXV (поля до кратности 16 добавит src/engine/dxvpost.js)
-  if (variant.post === 'dxv-alpha') vf.push('format=gbrap,premultiply=inplace=1,format=rgba'); // DXV DXT5: цвет домножен на альфу
+  if (variant.post === 'dxv-alpha') vf.push('format=rgba'); // DXV DXT5: цвет «как есть», прозрачность отдельно — как у Resolume; //фу
   const post = variant.post ? { kind: variant.post, show: { w: size.W, h: size.H } } : null;
   const fi = num(s.fadeIn), fo = num(s.fadeOut);
   if (fi > 0) vf.push(`fade=t=in:st=0:d=${fi}${alpha ? ':alpha=1' : ''}`);
