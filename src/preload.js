@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('api', {
   playlistOpen: () => ipcRenderer.invoke('pl:open'),
   playlistRead: (f) => ipcRenderer.invoke('pl:read', f),
   projectSave: (d, name, file) => ipcRenderer.invoke('proj:save', d, name, file),
+  bench: (k) => ipcRenderer.invoke('bench:enc', k),
   projectOpen: () => ipcRenderer.invoke('proj:open'),
   projectRead: (f) => ipcRenderer.invoke('proj:read', f),
   expand: (paths) => ipcRenderer.invoke('fs:expand', paths),

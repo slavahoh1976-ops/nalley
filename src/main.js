@@ -812,6 +812,41 @@ ipcMain.handle('proj:open', async () => {
   try { return readProject(r.filePaths[0]); } catch (e) { return { ok: false, file: r.filePaths[0], error: e.message }; }
 });
 ipcMain.handle('proj:read', (_e, file) => { try { return readProject(String(file)); } catch (e) { return { ok: false, file, error: e.message }; } });
+// ── замер скорости кодирования для «примерного времени»: 50 кадров 1920×1080 (с шумом — как живое видео),
+// кодек и настройки как у пользователя. Ответ — мегапикселей в секунду. Результат кешируется в настройках.
+let benchSrc = null; const benchBusy = new Map();
+async function benchSource() {
+  if (benchSrc && fs.existsSync(benchSrc)) return benchSrc;
+  const f = path.join(TMP, 'bench_1080.mkv');
+  if (!fs.existsSync(f)) {
+    const r = await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=25:d=2', '-vf', 'noise=alls=8:allf=t', '-c:v', 'mjpeg', '-q:v', '3', '-pix_fmt', 'yuvj420p', f], { timeout: 60000 });
+    if (r.err) throw new Error('нет тестового ролика');
+  }
+  return (benchSrc = f);
+}
+ipcMain.handle('bench:enc', async (_e, k) => {
+  const key = `${caps && caps.version}|${k.codec}|${k.variant}|${k.hw ? 'gpu' : 'cpu'}|${k.speed || ''}|${k.quality || ''}`;
+  cfg.bench = cfg.bench || {};
+  if (cfg.bench[key]) return cfg.bench[key];
+  if (benchBusy.has(key)) return benchBusy.get(key);
+  const p = (async () => {
+    try {
+      const src = await benchSource(), info = await probe(src);
+      const out = path.join(TMP, 'bench_out.' + E.outputExt(E.mergeSettings({ codec: k.codec, variant: k.variant })));
+      const b = E.buildConvert({ input: src, info, trim: { in: 0, out: null, cuts: [] }, settings: E.mergeSettings({ codec: k.codec, variant: k.variant, hw: k.hw, speed: k.speed, quality: k.quality, audio: { enabled: false } }), output: out }, caps);
+      const args = b.args.slice(0, -1).filter((x, i, A) => !(x === '-progress' || A[i - 1] === '-progress' || x === '-stats_period' || A[i - 1] === '-stats_period'));
+      args.push('-f', 'null', '-');
+      const t0 = Date.now(), r = await run(FF, args, { timeout: 120000 });
+      if (r.err) return { ok: false };
+      const sec = (Date.now() - t0) / 1000, mpps = (50 * 1920 * 1080 / 1e6) / Math.max(sec, 0.05);
+      const res = { ok: true, mpps: +mpps.toFixed(2) };
+      cfg.bench[key] = res; try { writeJSON(CFG_FILE(), cfg); } catch { /* */ }
+      return res;
+    } catch { return { ok: false }; } finally { benchBusy.delete(key); }
+  })();
+  benchBusy.set(key, p);
+  return p;
+});
 ipcMain.handle('pl:read', (_e, file) => { try { return readPlaylist(String(file)); } catch (e) { return { ok: false, file, error: e.message }; } });
 ipcMain.handle('dialog:folder', async (_, title) => {
     const r = await dialog.showOpenDialog(win, { title: title || L('Папка', 'Folder'), properties: ['openDirectory', 'createDirectory'] });

@@ -1649,6 +1649,45 @@ function sizeAdvice(s, W, H) {
   return out;
 }
 
+// ── примерное время кодирования: скорость (Мп/с) — из замера на этом компьютере, потом уточняется по настоящим конвертациям
+const BENCH = new Map();
+const speedKey = (s, hw) => `${s.codec}|${s.variant}|${hw ? 'gpu' : 'cpu'}|${hw ? '' : s.speed || 'medium'}`; // качество на скорость почти не влияет
+function encSpeed(s, hw) {
+  const k = speedKey(s, hw), learned = (store.get('speedLearn', {}) || {})[k];
+  if (learned) return learned;
+  const b = BENCH.get(k);
+  if (b === undefined) {
+    BENCH.set(k, null); // замер идёт
+    api.bench({ codec: s.codec, variant: s.variant, hw, speed: hw ? '' : s.speed || 'medium', quality: 'high' }).then((r) => { BENCH.set(k, r && r.ok ? r.mpps : 0); if (S.mode === 'convert') renderSettings(); }).catch(() => BENCH.set(k, 0));
+  }
+  return b || null; // null — ещё считаем, 0 — не получилось
+}
+function itemFrames(s, it) {
+  const fps = s.fps && s.fps !== 'source' ? Number(s.fps) : (it.info && it.info.fps) || 25;
+  return (keptDuration(it) / (Number(s.playSpeed) || 1)) * fps;
+}
+function fmtDur(sec) {
+  const en = window.I18N && I18N.lang === 'en';
+  if (sec < 1) return en ? '< 1 s' : '< 1 с';
+  if (sec < 60) return `~${Math.ceil(sec)} ${en ? 's' : 'с'}`;
+  const m = Math.floor(sec / 60), ss = Math.round(sec % 60);
+  if (m < 60) return `~${m} ${en ? 'min' : 'мин'}${ss && m < 10 ? ` ${ss} ${en ? 's' : 'с'}` : ''}`;
+  return `~${Math.floor(m / 60)} ${en ? 'h' : 'ч'} ${String(m % 60).padStart(2, '0')} ${en ? 'min' : 'мин'}`;
+}
+// по завершении задания — запоминаем реальную скорость (только если задание шло одно, без соседей)
+function learnSpeed(j) {
+  try {
+    const sp = j.spec; if (!sp || sp.kind !== 'convert' || !j.solo || !j.W || !j.started || !j.finished) return;
+    const sec = (j.finished - j.started) / 1000; if (sec < 3) return;
+    const fps = sp.settings.fps && sp.settings.fps !== 'source' ? Number(sp.settings.fps) : (sp.info && sp.info.fps) || 25;
+    const mpps = (j.outDur || 0) * fps * j.W * j.H / 1e6 / sec; if (!(mpps > 0)) return;
+    const hwUsed = !!(sp.settings.hw && !(j.warnings || []).some((w) => /процессор|CPU/.test(w)));
+    const k = speedKey(sp.settings, hwUsed), all = store.get('speedLearn', {}) || {};
+    all[k] = all[k] ? +(all[k] * 0.5 + mpps * 0.5).toFixed(2) : +mpps.toFixed(2);
+    store.set('speedLearn', all);
+  } catch { /* */ }
+}
+
 // ── окошко «Видеокарта»: какая карта, до какого размера кодирует, и пойдёт ли этот файл через неё (зелёное) или нет (красное)
 function gpuBox(s, o, c, v) {
   const en = window.I18N && I18N.lang === 'en', X = (ru, e) => (en ? e : ru);
@@ -1679,7 +1718,26 @@ function gpuBox(s, o, c, v) {
         : X(`Видеокартой: ${ok.length}, процессором: ${bad.length} (больше предела: ${bad.map((x) => x.n).join(', ')})`, `GPU: ${ok.length}, CPU: ${bad.length} (over the limit: ${bad.map((x) => x.n).join(', ')})`);
     cls = !bad.length ? 'yes' : !ok.length ? 'no' : 'mix';
   }
-  return h('div', { class: 'gpubox ' + cls, 'data-no-tr': '' }, head, h('div', { class: 'gb-lim' }, h('div', { class: 'gb-cap' }, X('Может кодировать:', 'Can encode:')), ...lim), h('div', { class: 'gb-status' }, status));
+  // примерное время: процессором и видеокартой — на файл (или на все отмеченные)
+  const items = S.mode !== 'convert' ? [] : list.length > 1 ? marked : [S.convert.items.find((x) => x.settings === s || x.info === o.info)].filter(Boolean); // время — для конвертации
+  const cpu = encSpeed(s, false), gpu = encSpeed(s, true);
+  const tFor = (it, sp) => { const e = estimateSize(s, it.info); return e && sp ? itemFrames(s, it) * e.W * e.H / 1e6 / sp : null; };
+  const sum = (sp, onlyFit) => { let t = 0; for (const it of items) { const e = estimateSize(s, it.info); if (!e) continue; if (onlyFit && !fits(e.W, e.H)) continue; const x = tFor(it, sp); if (x == null) return null; t += x; } return t; };
+  let timeBox = null;
+  if (items.length) {
+    const spName = (CAT.SPEEDS.find((x) => x.id === (s.speed || 'medium')) || {}).name || '';
+    const val = (sp, onlyFit) => (sp === null ? X('замеряю скорость…', 'measuring…') : sp === 0 ? '—' : fmtDur(sum(sp, onlyFit) || 0));
+    const nFit = items.filter((it) => { const e = estimateSize(s, it.info); return e && fits(e.W, e.H); }).length;
+    const gpuVal = !nFit ? X('— не влезает', '— over the limit') : val(gpu, true) + (nFit < items.length ? X(` (${nFit} из ${items.length})`, ` (${nFit} of ${items.length})`) : '');
+    const rows = [
+      h('div', { class: 'gb-row' + (!s.hw || nFit < items.length ? ' cur' : '') }, h('span', {}, X('Процессором', 'On the CPU') + (spName ? ` · ${T(spName).replace(/\s*\(.*\)/, '')}` : '')), h('span', {}, val(cpu))),
+      h('div', { class: 'gb-row' + (s.hw && nFit ? ' cur' : '') }, h('span', {}, X('Видеокартой', 'On the GPU')), h('span', {}, gpuVal)), // подсвечен путь, по которому файл пойдёт на самом деле
+    ];
+    if (items.length > 1 && cpu && items.length <= 8) rows.push(h('div', { class: 'gb-files' }, ...items.map((it) => { const e = estimateSize(s, it.info), f = e && fits(e.W, e.H) && s.hw; const t = tFor(it, f ? gpu : cpu); return h('div', { class: 'gb-row' }, h('span', { class: 'gb-fn' }, baseName(it.path)), h('span', {}, (f ? 'GPU ' : 'CPU ') + (t == null ? '…' : fmtDur(t)))); })));
+    timeBox = h('div', { class: 'gb-time' }, h('div', { class: 'gb-cap' }, X(items.length > 1 ? `Примерное время (все ${items.length}):` : 'Примерное время:', items.length > 1 ? `Estimated time (all ${items.length}):` : 'Estimated time:')), ...rows,
+      h('div', { class: 'gb-note' }, X('По замеру на этом компьютере; уточняется после каждой конвертации. Если в очереди идут сразу несколько файлов — каждый дольше.', 'Measured on this computer and refined after every conversion. With several files running at once each takes longer.')));
+  }
+  return h('div', { class: 'gpubox ' + cls, 'data-no-tr': '' }, head, h('div', { class: 'gb-lim' }, h('div', { class: 'gb-cap' }, X('Может кодировать:', 'Can encode:')), ...lim), h('div', { class: 'gb-status' }, status), timeBox);
 }
 
 function renderListHead() { if (S.mode !== 'queue') $('listActions').replaceChildren(...listButtons()); }
@@ -1955,12 +2013,13 @@ function pump() {
   for (const j of S.queue) {
     if (running >= lim) break;
     if (j.status !== 'wait') continue;
-    j.status = 'run'; j.pct = 0; j.started = Date.now(); running++;
+    j.status = 'run'; j.pct = 0; j.started = Date.now(); j.solo = running === 0; running++;
+    if (running > 1) for (const x of S.queue) if (x.status === 'run') x.solo = false; // шло не одно — скорость не запоминаем
     api.startJob(j.spec);
   }
   renderQueue();
 }
-api.onJobStarted((d) => { const j = S.queue.find((x) => x.id === d.id); if (!j) return; j.output = d.output; j.warnings = d.warnings; j.command = d.command; j.dims = `${d.width}×${d.height}`; renderQueue(); });
+api.onJobStarted((d) => { const j = S.queue.find((x) => x.id === d.id); if (!j) return; j.output = d.output; j.warnings = d.warnings; j.command = d.command; j.dims = `${d.width}×${d.height}`; j.W = d.width; j.H = d.height; j.outDur = d.duration; renderQueue(); });
 api.onJobProgress((d) => {
   const j = S.queue.find((x) => x.id === d.id); if (!j) return;
   j.pct = d.pct; j.info = `${Math.round(d.pct * 100)}%  ·  ${d.fps ? d.fps.toFixed(0) + ' к/с' : ''}  ${d.speed && d.speed !== 'N/A' ? '· ' + d.speed : ''}`; j.eta = d.eta;
@@ -1970,7 +2029,7 @@ api.onJobDone((d) => {
   const j = S.queue.find((x) => x.id === d.id); if (!j) return;
   j.finished = Date.now();
   if (d.ok) {
-    j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size;
+    j.status = 'done'; j.pct = 1; j.output = d.output; j.size = d.size; learnSpeed(j);
     // готовый ролик сразу в плеер (кроме PNG-кадров и GIF)
     if (j.output && !/PNG$|\.gif$/i.test(j.output) && !S.player.items.some((x) => x.path === j.output)) addPaths([j.output], 'player', { autoplay: false }).then(() => { if (S.mode === 'player') renderList(); });
   }
