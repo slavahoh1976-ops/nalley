@@ -95,31 +95,55 @@ async function detectCaps() {
   for (const [k, list] of Object.entries(hwTry)) {
     for (const e of list) if (encoders.includes(e) && await works(e)) { hw[k] = e; break; }
   }
-  // предел видеокарты по ширине и высоте отдельно: NVIDIA кодирует H.264 не шире 4096, Mac на Intel — часто до 1920×1080.
-  // Проверка на 256×256 этого не показывает (так было с кадром 8320×1248 → «Invalid argument»).
-  const hwMax = {};
-  for (const [k, e] of Object.entries(hw)) {
-    let w = 0, h = 0;
-    for (const x of [8192, 4096, 1920]) if (await works(e, 'yuv420p', `${x}x256`)) { w = x; break; }
-    for (const y of [8192, 4096, 2304, 1088]) if (await works(e, 'yuv420p', `256x${y}`)) { h = y; break; }
-    if (!w || !h) { delete hw[k]; continue; } // и Full HD не берёт — кнопку видеокарты не показываем
-    // и целый кадр: часть видеокарт ограничивает ещё и площадь — берём самый большой кадр, который реально прошёл
-    let area = 0;
-    for (const [aw, ah] of [[w, h], [Math.min(w, 8192), Math.min(h, 4352)], [Math.min(w, 4096), Math.min(h, 2304)], [1920, 1088]]) {
-      if (await works(e, 'yuv420p', `${aw}x${ah}`)) { area = aw * ah; break; }
-    }
-    if (!area) { delete hw[k]; continue; }
-    hwMax[k] = { w, h, area };
-  }
   const hevcAlpha = encoders.includes('hevc_videotoolbox') && await works('hevc_videotoolbox', 'bgra');
   const usable = new Set(encoders);
   if (!hevcAlpha) usable.delete('hevc_videotoolbox');
   caps = {
     ok: true, ffmpeg: FF,
     version: (v.stdout.split('\n')[0] || '').replace('ffmpeg version ', '').split(' ')[0],
-    encoders: [...usable], hw, hwMax, gpu: await gpuName(), ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
+    encoders: [...usable], hw, hwMax: null, gpu: '', ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
   };
+  measureHwLater(); // предел видеокарты и её название — в фоне, окно не ждёт
   return caps;
+}
+// одна проверка возможностей на всех: при запуске и из окна одновременно — второй раз не запускаем
+let capsP = null;
+const detectCapsOnce = () => (capsP = capsP || detectCaps().finally(() => { capsP = null; }));
+
+// ── предел видеокарты по ширине и высоте отдельно (NVIDIA кодирует H.264 не шире 4096, Mac на Intel — часто до 1920×1080).
+// Проверка на 256×256 этого не показывает (так было с кадром 8320×1248 → «Invalid argument»).
+// Идёт в фоне (пробы по одному кадру), результат запоминается для этой видеокарты и версии ffmpeg — второй раз не меряем.
+async function measureHwLater() {
+  const c = caps; if (!c || !c.ok) return;
+  try {
+    c.gpu = await gpuName();
+    const key = `${c.version}|${c.gpu}|${JSON.stringify(c.hw)}`;
+    cfg.hwMaxCache = cfg.hwMaxCache || {};
+    let hm = cfg.hwMaxCache[key];
+    if (!hm) {
+      const one = async (e, size) => !(await run(FF, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', `color=s=${size}:r=25:d=0.04`, '-frames:v', '1', '-pix_fmt', 'yuv420p', '-c:v', e, '-f', 'null', '-'], { timeout: 20000 })).err;
+      hm = {};
+      for (const [k, e] of Object.entries(c.hw)) {
+        let w = 0, h = 0;
+        for (const x of [8192, 4096, 1920]) if (await one(e, `${x}x256`)) { w = x; break; }
+        for (const y of [8192, 4096, 2304, 1088]) if (await one(e, `256x${y}`)) { h = y; break; }
+        if (!w || !h) { hm[k] = { w: 0, h: 0, area: 0 }; continue; }
+        // и целый кадр: часть видеокарт ограничивает ещё и площадь — берём самый большой кадр, который реально прошёл
+        let area = 0;
+        for (const [aw, ah] of [[w, h], [Math.min(w, 8192), Math.min(h, 4352)], [Math.min(w, 4096), Math.min(h, 2304)], [1920, 1088]]) {
+          if (await one(e, `${aw}x${ah}`)) { area = aw * ah; break; }
+        }
+        hm[k] = { w: area ? w : 0, h: area ? h : 0, area };
+      }
+      cfg.hwMaxCache[key] = hm;
+      try { writeJSON(CFG_FILE(), cfg); } catch { /* */ }
+    }
+    if (caps !== c) return; // пока меряли, возможности перепроверили
+    // видеокарта, которая не берёт даже Full HD, — не предлагаем
+    for (const [k, m] of Object.entries(hm)) if (!m.area) delete c.hw[k];
+    c.hwMax = Object.fromEntries(Object.entries(hm).filter(([, m]) => m.area));
+    if (win && !win.isDestroyed()) win.webContents.send('caps:update', { hw: c.hw, hwMax: c.hwMax, gpu: c.gpu });
+  } catch { /* предел не измерен — остаётся запасной путь: видеокарта отказала → процессор */ }
 }
 
 // ─────────────── информация о файле ───────────────
@@ -225,9 +249,11 @@ async function thumbnail(info) {
     // DXV HQ: сначала снимаем пометку YCoCg, выбираем и уменьшаем кадр, а цвет пересчитываем уже на маленьком (быстро)
     let vf = pick;
     if (info.ycgco) { const fx = E.ycgcoFix(!!info.alpha), c = fx.indexOf(','); vf = fx.slice(0, c) + ',' + pick + ',' + fx.slice(c + 1); }
-    await run(FF, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', info.path, '-frames:v', '1', '-vf', vf + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
+    // DXV с альфой хранит цвет домноженным — для миниатюры на шахматке возвращаем обычный цвет
+    const un = info.alpha && info.vcodec === 'dxv' ? ',format=gbrap,unpremultiply=inplace=1' : '';
+    await run(FF, ['-hide_banner', '-v', 'error', '-y', '-ss', String(at), '-i', info.path, '-frames:v', '1', '-vf', vf + un + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
     // запасной вариант: самый первый кадр
-    if (!fs.existsSync(out)) await run(FF, ['-hide_banner', '-v', 'error', '-y', '-i', info.path, '-frames:v', '1', '-vf', (info.ycgco ? E.ycgcoFix(!!info.alpha) + ',' : '') + 'scale=360:-2' + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
+    if (!fs.existsSync(out)) await run(FF, ['-hide_banner', '-v', 'error', '-y', '-i', info.path, '-frames:v', '1', '-vf', (info.ycgco ? E.ycgcoFix(!!info.alpha) + ',' : '') + 'scale=360:-2' + un + (info.alpha ? ',format=rgba' : ''), ...(info.alpha ? [] : ['-q:v', '4']), out]);
   }
   return fs.existsSync(out) ? pathToFileURL(out).href + '?v=' + key.slice(0, 6) : '';
 }
@@ -363,7 +389,9 @@ async function startJob(spec) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
     try { if (out.output && !/%\d+d/.test(out.output)) fs.rmSync(out.output, { force: true }); } catch { /* */ }
     jobs.delete(id);
-    const why = String(res.error || '').split('\n').map((x) => x.trim()).filter(Boolean).pop() || 'ошибка кодировщика';
+    // причина — строка с сутью ошибки («Invalid argument», «Unknown encoder»…), а не итоговое «Conversion failed!»
+    const lines = String(res.error || '').split('\n').map((x) => x.trim()).filter((x) => x && !/^Conversion failed|Nothing was written|^frame=|^size=/i.test(x));
+    const why = (lines.filter((x) => /error|invalid|unknown|cannot|failed|not supported|unsupported/i.test(x)).pop() || lines.pop() || 'ошибка кодировщика').replace(/^\[[^\]]+\]\s*/, '');
     return startJob(Object.assign({}, spec, { settings: Object.assign({}, spec.settings, { hw: false }), _noHw: true, _hwErr: why.slice(0, 200) }));
   }
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -726,7 +754,7 @@ async function runUpdate(e, u) {
 // ─────────────── IPC ───────────────
 function setupIpc() {
   ipcMain.handle('app:init', async () => {
-    if (!caps) await detectCaps();
+    if (!caps) await detectCapsOnce();
     return {
       caps, cfg, platform: process.platform, version: app.getVersion(),
       catalog: { CODECS: E.CODECS, QUALITY_LEVELS: E.QUALITY_LEVELS, SPEEDS: E.SPEEDS, SIZE_PRESETS: E.SIZE_PRESETS, FPS_LIST: E.FPS_LIST, TRANSITIONS: E.TRANSITIONS, DEFAULT_SETTINGS: E.DEFAULT_SETTINGS, PRESETS: E.PRESETS },
@@ -1306,7 +1334,7 @@ app.whenReady().then(() => {
   cfg = readJSON(CFG_FILE(), {});
   buildMenu();
   setupIpc();
-  if (!caps) detectCaps().catch(() => {});
+  if (!caps) detectCapsOnce().catch(() => {});
   FFS_READY = createFrameServer(() => FF).then((sv) => { FFS = sv; }).catch(() => {});
   createWindow();
   const notify = (kind, d) => { if (win && !win.isDestroyed()) win.webContents.send('displays:changed', { kind, label: d && (d.label || `${d.bounds.width}×${d.bounds.height}`) }); };

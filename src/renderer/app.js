@@ -1512,6 +1512,8 @@ api.onDisplaysChanged((d) => {
   if (!$('outMenu').hidden) renderOutMenu();
 });
 $('soundBtn').onclick = () => setSound(!S.sound);
+// предел видеокарты и её название приходят из фона после запуска
+if (api.onCapsUpdate) api.onCapsUpdate((d) => { if (!CAPS) return; Object.assign(CAPS, d); if (S.mode === 'convert' || S.mode === 'slides' || S.mode === 'merge') renderSettings(); });
 I18N.onChange(() => { updProjBtn(); renderSettings(); }); // окошко видеокарты и подсказки собираются на нужном языке
 $('projBtn').onclick = (e) => { e.stopPropagation(); const m = $('projMenu'); m.hidden = !m.hidden; if (!m.hidden) renderProjMenu(); };
 document.addEventListener('click', (e) => { const m = $('projMenu'); if (!m.hidden && !m.contains(e.target)) m.hidden = true; });
@@ -1731,12 +1733,15 @@ function gpuBox(s, o, c, v) {
   const L = LIMITS[c.id] || { name: c.name };
   const head = null; // название карты теперь на переключателе «CPU | GPU»; void card
   void card;
-  if (!enc) return h('div', { class: 'gpubox no', 'data-no-tr': '' }, head, h('div', { class: 'gb-status' }, X(`✕ Эта видеокарта не кодирует ${L.name} — кодирует процессор.`, `✕ This GPU cannot encode ${L.name} — the CPU will.`)));
+  const anyHw = CAPS && CAPS.hw && Object.keys(CAPS.hw).length;
+  if (!enc) return h('div', { class: 'gpubox no', 'data-no-tr': '' }, head, h('div', { class: 'gb-status' }, anyHw
+    ? X(`✕ Эта видеокарта не кодирует ${L.name} — кодирует процессор.`, `✕ This GPU cannot encode ${L.name} — the CPU will.`)
+    : X('✕ Видеокарта, которая умеет кодировать видео, не найдена — кодирует процессор.', '✕ No GPU that can encode video was found — the CPU will encode.')));
   if (v.alpha) return h('div', { class: 'gpubox no', 'data-no-tr': '' }, head, h('div', { class: 'gb-status' }, X('✕ С альфой видеокарта не кодирует — кодирует процессор.', '✕ The GPU does not encode with alpha — the CPU will.')));
   const m = CAPS.hwMax && CAPS.hwMax[c.hw];
   const fits = (W, H) => !m || (W <= m.w && H <= m.h && (!m.area || W * H <= m.area));
   // пределы по обоим кодекам, которые умеет эта видеокарта
-  const lim = ['h264', 'hevc'].filter((k) => CAPS.hw[k]).map((k) => { const mm = CAPS.hwMax && CAPS.hwMax[k]; return h('div', { class: 'gb-row' + (k === c.id ? ' cur' : '') }, h('span', {}, LIMITS[k].name), h('span', {}, mm ? X('до ', 'up to ') + mm.w + '\u00a0×\u00a0' + mm.h : X('предел не измерен', 'not measured'))); });
+  const lim = ['h264', 'hevc'].filter((k) => CAPS.hw[k]).map((k) => { const mm = CAPS.hwMax && CAPS.hwMax[k]; return h('div', { class: 'gb-row' + (k === c.id ? ' cur' : '') }, h('span', {}, LIMITS[k].name), h('span', {}, mm ? X('до ', 'up to ') + mm.w + '\u00a0×\u00a0' + mm.h : CAPS.hwMax ? X('предел не измерен', 'not measured') : X('предел измеряется…', 'measuring the limit…'))); });
   // какие файлы: этот, или все отмеченные в режиме «Все отмеченные»
   const marked = S.mode === 'convert' && S.convert.group ? S.convert.items.filter((x) => x.checked !== false && !x.error && x.info) : [];
   const list = marked.length > 1 && marked.some((x) => x.settings === s || x.info === o.info) ? marked.map((x) => ({ n: baseName(x.path), e: estimateSize(s, x.info) })) : [{ n: '', e: estimateSize(s, o.info) }];

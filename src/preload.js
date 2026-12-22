@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('api', {
   onJobStarted: on('job:started'),
   onJobProgress: on('job:progress'),
   onJobDone: on('job:done'),
+  onCapsUpdate: on('caps:update'),
   onProxyProgress: on('proxy:progress'),
   onPreviewProgress: on('preview:progress'),
   onOutputCmd: on('output:cmd'),
