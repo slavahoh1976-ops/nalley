@@ -1136,7 +1136,9 @@ async function selftest(dir) {
     // DXV с альфой (как у Resolume: цвет «как есть», под прозрачным — любой цвет) → MP4: прозрачное должно стать чёрным, а не цветным
     try {
       const P = require('./engine/dxvpost.js'), HQ = require('./engine/dxvhq.js');
-      const half = path.join(T, 'половина.png'), W = 320, Hh = 180, N = 25;
+      // высота кратна 8 — как программа сама подгоняет для DXV HQ; под прозрачной половиной — белый цвет
+      const half = path.join(T, 'половина 176.png'), W = 320, Hh = 176, N = 25;
+      await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=white@0.0:s=${W}x${Hh},format=rgba,geq=r=255:g=255:b=255:a='255*gt(X,160)'`, '-frames:v', '1', half]);
       const rgba = await new Promise((ok) => { const ch = require('child_process').spawn(FF, ['-v', 'error', '-i', half, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']); const bufs = []; ch.stdout.on('data', (d) => bufs.push(d)); ch.on('close', () => ok(Buffer.concat(bufs))); });
       const stub = path.join(T, 'dxv заготовка.mov');
       await run(FF, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', `color=s=16x16:r=25:d=${N / 25}`, '-c:v', 'hap', stub]);
@@ -1153,7 +1155,7 @@ async function selftest(dir) {
         let px = null;
         if (!rr.err) {
           const raw = await new Promise((ok) => { const ch = require('child_process').spawn(FF, ['-v', 'error', '-i', out, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']); const bufs = []; ch.stdout.on('data', (d) => bufs.push(d)); ch.on('close', () => ok(Buffer.concat(bufs))); ch.on('error', () => ok(Buffer.alloc(0))); });
-          const i1 = (90 * W + 40) * 3, i2 = (90 * W + 280) * 3; px = [raw[i1], raw[i1 + 1], raw[i1 + 2], raw[i2]];
+          const i1 = (88 * W + 40) * 3, i2 = (88 * W + 280) * 3; px = [raw[i1], raw[i1 + 1], raw[i1 + 2], raw[i2]];
         }
         add('прозрачное → чёрное в MP4: ' + nm, !!px && px[0] < 16 && px[1] < 16 && px[2] < 16 && px[3] > 230, rr.err ? (rr.stderr || String(rr.err)).slice(-200) : `альфа ${inf.alpha}, прозрачная часть ${px && px.slice(0, 3).join(',')} (под ней в исходнике белое), непрозрачная ${px && px[3]}`);
       }

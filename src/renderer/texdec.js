@@ -238,15 +238,17 @@
   let hqOps = null;
   /** DXV HQ → { fmt:'ycg6'|'yg10', data (Y / Y+альфа), chroma (Co+Cg), tw, th, cw, ch } */
   function dxvHQ(pkt, w, h, tag) {
-    const tw = al(w, 16), th = al(h, 4), cw = tw / 2, ch = Math.floor(th / 8) * 4;
+    // цветность: размер как считает ffmpeg (слева направо, целыми) — при высоте, где половина не кратна 4, это «полряда» блоков лишних
+    const tw = al(w, 16), th = al(h, 4), cw = tw / 2, cBlocks = Math.floor(Math.floor((cw / 4) * th / 2) / 4), ch = Math.ceil(cBlocks / (cw / 4)) * 4;
     const y10 = tag === 'YG10', g = new Rd(pkt, 12);
-    const T = new Uint8Array(y10 ? tw * th : tw * th / 2), C = new Uint8Array(cw / 4 * (ch / 4) * 16);
+    const T = new Uint8Array(y10 ? tw * th : tw * th / 2), C0 = new Uint8Array(cBlocks * 16), C = cBlocks * 16 === cw / 4 * (ch / 4) * 16 ? C0 : new Uint8Array(cw / 4 * (ch / 4) * 16);
     if (pkt[6]) { T.set(pkt.subarray(12, 12 + T.length)); return { fmt: y10 ? 'yg10' : 'ycg6', data: T, chroma: C, tw, th, cw, ch }; }
     const n = tw * th;
     if (!hqOps || hqOps.n !== n) hqOps = { n, o: [new Uint8Array(n / 16), new Uint8Array(n / 32), new Uint8Array(n / 32), new Uint8Array(n / 16)] };
     const O = hqOps.o;
     if (y10) hqCocg(g, T, O[0], O[3]); else hqYo(g, T, O[0]);
-    hqCocg(g, C, O[1], O[2]);
+    hqCocg(g, C0, O[1], O[2]);
+    if (C !== C0) C.set(C0); // неполный ряд блоков дополняем нулями — текстура целыми рядами
     return { fmt: y10 ? 'yg10' : 'ycg6', data: T, chroma: C, tw, th, cw, ch, premult: false }; // цвет «как есть», как у Resolume
   }
 

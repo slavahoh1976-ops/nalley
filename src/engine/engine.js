@@ -12,10 +12,11 @@ const CODECS = [
     variants: [
       { id: 'dxt1', name: 'Normal Quality, No Alpha', alpha: false, encoder: 'dxv' },
       // High Quality (YCoCg): кадры кодирует сама программа (src/engine/dxvhq.js), ffmpeg даёт RGBA
-      { id: 'hq', name: 'High Quality, No Alpha', alpha: false, encoder: 'rawvideo', post: 'dxv-hq' },
+      // DXV HQ: цветность — в половинном размере блоками по 4 строки, поэтому высота кратна 8 (иначе ffmpeg и Resolume ждут на полряда блоков больше)
+      { id: 'hq', name: 'High Quality, No Alpha', alpha: false, encoder: 'rawvideo', post: 'dxv-hq', alignH: 8 },
       // DXT5 с альфой: текстуру делает кодировщик HAP Alpha, программа перекладывает её в DXV 3 (src/engine/dxvpost.js)
       { id: 'nqa', name: 'Normal Quality, With Alpha', alpha: true, encoder: 'hap', post: 'dxv-alpha' },
-      { id: 'hqa', name: 'High Quality, With Alpha', alpha: true, encoder: 'rawvideo', post: 'dxv-hq' },
+      { id: 'hqa', name: 'High Quality, With Alpha', alpha: true, encoder: 'rawvideo', post: 'dxv-hq', alignH: 8 },
     ],
   },
   {
@@ -242,7 +243,7 @@ function keptRanges(duration, trim) {
 }
 
 /** Итоговый размер кадра и цепочка фильтров масштаба. */
-function planSize(srcW, srcH, s, codec, alpha) {
+function planSize(srcW, srcH, s, codec, alpha, variant) {
   const sz = s.size || {};
   const scaler = sz.scaler || 'lanczos';
   const pad = colorArg(sz.bg, alpha);
@@ -263,8 +264,8 @@ function planSize(srcW, srcH, s, codec, alpha) {
     if (!th) th = Math.round(tw * h / w);
     W = tw; H = th;
   }
-  const m = codec.align || 1;
-  const AW = alignUp(W, m), AH = alignUp(H, m);
+  const m = codec.align || 1, mh = (variant && variant.alignH) || m;
+  const AW = alignUp(W, m), AH = alignUp(H, mh);
   const fit = mode === 'source' || mode === 'percent' ? 'stretch' : (sz.fit || 'fit');
   const needScale = W !== w || H !== h;
   if (fit === 'fit' && needScale) {
@@ -447,8 +448,8 @@ function buildConvert(job, caps = {}) {
     if (rot === 90 || rot === 270) [ow, oh] = [oh, ow];
     sizeS = Object.assign({}, s, { size: Object.assign({}, s.size, { mode: 'custom', w: ow, h: oh, fit: 'stretch' }) });
   }
-  const size = planSize(w, h, sizeS, codec, alpha);
-  if (size.aligned) warnings.push(`Размер подогнан до ${size.W}×${size.H} (кодеку нужна кратность ${codec.align}).`);
+  const size = planSize(w, h, sizeS, codec, alpha, variant);
+  if (size.aligned) warnings.push(`Размер подогнан до ${size.W}×${size.H} (кодеку нужна кратность ${codec.align}${variant && variant.alignH ? `, по высоте — ${variant.alignH}` : ''}).`);
 
   const srcFps = num(info.fps, 25) || 25;
   const outFps = s.fps === 'source' || !s.fps ? srcFps : num(s.fps, srcFps);
@@ -585,7 +586,7 @@ function buildSlideshow(job, caps = {}) {
   if (!images.length) throw new Error('Добавьте картинки.');
   const fps = num(sl.fps, 25) || 25;
   const W = alignUp(num(sl.w, 1920), codec.align || 1);
-  const H = alignUp(num(sl.h, 1080), codec.align || 1);
+  const H = alignUp(num(sl.h, 1080), (variant && variant.alignH) || codec.align || 1);
   const keepTransparent = alpha && (sl.bg === 'transparent' || !sl.bg);
   const work = 'yuva444p';
   const args = ['-hide_banner', '-y', '-nostdin'];
@@ -711,7 +712,7 @@ function buildMerge(job, caps = {}) {
   const first = clips[0].info || {};
   const fps = num(mg.fps, 0) || num(first.fps, 25) || 25;
   const W = alignUp(num(mg.w, 0) || num(first.width, 1920), codec.align || 1);
-  const H = alignUp(num(mg.h, 0) || num(first.height, 1080), codec.align || 1);
+  const H = alignUp(num(mg.h, 0) || num(first.height, 1080), (variant && variant.alignH) || codec.align || 1);
   const withAudio = !!codec.audio && s.audio && s.audio.enabled !== false && clips.some((c) => c.info && c.info.hasAudio);
   const pad = colorArg(mg.bg, alpha);
   const work = alpha ? 'yuva444p' : 'yuv444p';

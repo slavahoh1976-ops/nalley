@@ -777,8 +777,8 @@ function estimateSize(s, info) {
   } else if (z.mode === 'percent') { W = Math.round(w * z.percent / 100); H = Math.round(hh * z.percent / 100); }
   else if (z.mode === 'preset') [W, H] = z.preset.split('x').map(Number);
   else if (z.mode === 'custom') { W = z.w || Math.round(z.h * w / hh); H = z.h || Math.round(z.w * hh / w); }
-  const m = codecById(s.codec).align || 1;
-  const AW = Math.ceil(W / m) * m, AH = Math.ceil(H / m) * m;
+  const cd = codecById(s.codec), m = cd.align || 1, vr = cd.variants.find((x) => x.id === s.variant) || {}, mh = vr.alignH || m;
+  const AW = Math.ceil(W / m) * m, AH = Math.ceil(H / mh) * mh;
   return { W: AW, H: AH, note: AW !== W || AH !== H ? `подогнано до кратности ${m}` : '' };
 }
 function outputSection(s, owner, onChange) {
