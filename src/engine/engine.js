@@ -157,7 +157,9 @@ const TRANSITIONS = [
 
 const DEFAULT_SETTINGS = {
   codec: 'h264', variant: 'high', container: 'mp4',
-  quality: 'high', crf: 18, bitrate: 20, speed: 'medium', hw: false, chunks: 'auto',
+  // по умолчанию — простой режим: всё как у исходника, меняется только кодек, кодирование самое быстрое
+  // (видеокарта, если есть и кадр в её пределах; иначе процессор с самой быстрой скоростью)
+  quality: 'high', crf: 18, bitrate: 20, speed: 'veryfast', hw: true, chunks: 'auto',
   size: { mode: 'source', preset: '1920x1080', w: 1920, h: 1080, percent: 50, fit: 'fit', scaler: 'lanczos', bg: 'black' },
   crop: { l: 0, t: 0, r: 0, b: 0 }, cropOn: false, cropFit: 'keep',
   rotate: 0, flipH: false, flipV: false,

@@ -116,7 +116,21 @@ function makePlayerState() {
 const curList = () => S.player.lists.find((x) => x.id === S.player.cur) || S.player.lists[0];
 const liveList = () => S.player.lists.find((x) => x.id === S.player.live) || null;
 const liveItem = () => { const L = liveList(); return L && S.player.liveIdx >= 0 ? L.items[S.player.liveIdx] : null; };
-function defaultSettings() { return Object.assign(clone(CAT.DEFAULT_SETTINGS), clone(store.get('lastSettings', {}))); }
+// новый файл: простой режим (всё как у исходника, самое быстрое кодирование) + последний выбранный кодек и папка.
+// Размер, частота, обрезка и прочее с прошлого файла НЕ переносятся — их пользователь задаёт сам.
+const KEEP_KEYS = ['codec', 'variant', 'container', 'output'];
+function defaultSettings() {
+  const last = store.get('lastSettings', {}) || {}, d = clone(CAT.DEFAULT_SETTINGS);
+  for (const k of KEEP_KEYS) if (last[k] != null) d[k] = clone(last[k]);
+  return d;
+}
+// настройки совпадают с простым режимом для своего кодека?
+function isSimple(s) {
+  const d = fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), { codec: s.codec, variant: s.variant, container: s.container, output: s.output }));
+  const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { o[k] = canon(v[k]); return o; }, {}) : v);
+  const strip = (x) => { const y = clone(x); delete y.output; delete y.stillDur; return JSON.stringify(canon(y)); };
+  return strip(fixSettings(clone(s))) === strip(d);
+}
 
 // ───────────────────────── кодеки ─────────────────────────
 const codecById = (id) => CAT.CODECS.find((c) => c.id === id) || CAT.CODECS[0];
@@ -148,7 +162,9 @@ function outExt(s) {
 function fixSettings(s) {
   const c = codecById(s.codec);
   let v = c.variants.find((x) => x.id === s.variant);
-  if (!v) { v = c.variants.find(variantOk) || c.variants[0]; s.variant = v.id; }
+  // вариант по умолчанию при выборе кодека: для ProRes — 422 HQ (качество как у мастер-файла, а не Proxy)
+  const DEF_V = { prores: '3' };
+  if (!v) { v = c.variants.find((x) => x.id === DEF_V[c.id] && variantOk(x)) || c.variants.find(variantOk) || c.variants[0]; s.variant = v.id; }
   if (!c.containers.includes(s.container)) s.container = c.containers[0];
   return s;
 }
@@ -445,13 +461,15 @@ function colorPick(value, onchange, allowTransparent) {
 }
 
 // Сброс настроек конвертирования к заводским (папка сохранения не трогается; обрезка по времени остаётся)
+// сброс = простой режим для выбранного кодека: кодек и папка остаются, всё остальное — как у исходника, самое быстрое кодирование
 function freshSettings(old, extra) {
-  const n = fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), extra || {}));
+  const keep = {}; if (old) for (const k of ['codec', 'variant', 'container']) if (old[k] != null) keep[k] = old[k];
+  const n = fixSettings(Object.assign(clone(CAT.DEFAULT_SETTINGS), keep, extra || {}));
   if (old && old.output) n.output = clone(old.output);
   return n;
 }
 function resetBtn(onReset, many) {
-  return h('button', { class: 'btn sm ghost resetbtn', title: 'Вернуть заводские настройки: кодек, качество, размер, обрезку кадра, частоту, скорость, звук', onclick: () => {
+  return h('button', { class: 'btn sm ghost resetbtn', title: 'Вернуть простой режим: всё как у исходника (размер, частота, звук), кодек остаётся, кодирование самое быстрое', onclick: () => {
     if (!many) { onReset(false); toast('Настройки сброшены', 'ok'); return; }
     modal((box, close) => {
       box.append(h('h2', {}, 'Сбросить настройки конвертирования?'),
@@ -486,6 +504,9 @@ function renderSettings() {
       store.set('lastSettings', freshSettings(it.settings)); renderList(); renderSettings(); cropLayout();
     };
     body.append(h('div', { class: 'title-row' }, h('div', { class: 'subtitle' }, group ? `Отмечено файлов: ${marked.length}` : baseName(it.path)), resetBtn(reset, S.convert.items.length > 1)));
+    body.append(isSimple(it.settings)
+      ? h('div', { class: 'simplemode on' }, h('b', {}, 'Простой режим'), h('span', {}, ' — всё как у исходника, меняется только кодек; кодирование самое быстрое. Остальное настройте ниже, если нужно.'))
+      : h('div', { class: 'simplemode' }, h('span', {}, 'Свои настройки'), h('button', { class: 'btn sm ghost', onclick: () => { it.settings = freshSettings(it.settings); if (group) for (const x of marked) if (x !== it) x.settings = clone(it.settings); store.set('lastSettings', it.settings); renderList(); renderSettings(); cropLayout(); } }, 'Вернуть «как у исходника»')));
     if (groupable) {
       const b = (on, t) => h('button', { class: S.convert.group === on ? 'on' : '', onclick: () => { S.convert.group = on; renderSettings(); } }, t);
       body.append(h('div', { class: 'grpbox' + (group ? ' on' : '') },
@@ -2316,6 +2337,8 @@ const HELP = [
 <li><b>Новый проект (сброс)</b> — очищает все разделы и возвращает заводские настройки. Файлы на диске не удаляются, очередь продолжает работу.</li>
 </ul>
 <h3>Конвертация</h3>
+<h4>Простой режим (по умолчанию)</h4>
+<p>Новый файл сразу получает <b>простой режим</b>: размер, частота кадров, звук — как у исходника, меняется только кодек, а кодирование идёт самым быстрым способом (видеокартой, если она есть и кадр в её пределах, иначе процессором со скоростью «Очень быстро»). Остальное — размер, обрезку, частоту, качество — меняйте сами. Пока настройки не тронуты, вверху горит зелёная плашка «Простой режим»; кнопка «Вернуть „как у исходника“» возвращает его в один клик, кодек при этом остаётся.</p>
 <h4>Несколько файлов — одни настройки</h4>
 <ul>
 <li>Галочка <b>«Все»</b> над списком отмечает все файлы или снимает отметку со всех.</li>
@@ -2549,6 +2572,8 @@ const HELP_EN = [
 <li><b>New Project (reset)</b> clears all sections and restores default settings. Files on disk are not deleted; the queue keeps running.</li>
 </ul>
 <h3>Convert</h3>
+<h4>Simple mode (default)</h4>
+<p>A new file starts in <b>simple mode</b>: size, frame rate and audio stay as in the source, only the codec changes, and encoding uses the fastest way (the GPU if there is one and the frame fits its limits, otherwise the CPU at “Very fast”). Change size, crop, frame rate or quality yourself. While nothing is changed, a green “Simple mode” bar is shown at the top; the “Back to ‘as source’” button restores it in one click and keeps the codec.</p>
 <h4>Many files — one set of settings</h4>
 <ul>
 <li>The <b>All</b> check box above the list checks or unchecks every file.</li>
