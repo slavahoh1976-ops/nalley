@@ -401,3 +401,6 @@ body.mode-player #bLoop { display: none; }
 .splash-row .splash-logo.vl { flex: 0 0 28.6%; width: 28.6%; margin-bottom: -.3%; } /* по видимой высоте надписи VLP: у её картинки сверху поле */
 .splash-row .splash-logo.vlp { flex: 0 0 63%; width: 63%; }
 body.dragging .splash-row .splash-logo { opacity: .35; }
+
+/* значок звука у ползунка: при выключенном звуке — красный, как кнопка в шапке */
+#bMute.off { color: #ff8a8a; }

@@ -222,6 +222,8 @@
   // ── шаблоны с подставленными значениями
   Object.assign(EN, {
     'Проект сохранён: ': 'Project saved: ', 'Не удалось сохранить проект: ': 'Could not save the project: ', 'Не удалось открыть проект: ': 'Could not open the project: ', 'Проект: ': 'Project: ', 'Не удалось открыть проект': 'Could not open the project',
+    'Звук включён — нажмите, чтобы выключить (как кнопка «Звук» в шапке)': 'Sound is on — click to turn it off (same as the Sound button in the header)',
+    'Звук выключен — нажмите, чтобы включить (как кнопка «Звук» в шапке)': 'Sound is off — click to turn it on (same as the Sound button in the header)',
     'Звук: вкл': 'Sound: on', 'Звук: выкл': 'Sound: off', 'Проект': 'Project',
     'Звук выключен — в зал ничего не идёт. Нажмите, чтобы включить': 'Sound is off — nothing goes to the room. Click to turn it on',
     'Звук включён — идёт в колонки и в NDI. Нажмите, чтобы выключить': 'Sound is on — it goes to the speakers and NDI. Click to turn it off',

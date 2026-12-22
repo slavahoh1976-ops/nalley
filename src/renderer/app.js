@@ -1228,12 +1228,14 @@ $('bNextFrame').onclick = () => V.step(1);
 $('speedSel').onchange = (e) => { vid.playbackRate = Number(e.target.value); store.set('rate', vid.playbackRate); };
 $('bFull').onclick = () => { const st = $('stage'); if (document.fullscreenElement) document.exitFullscreen(); else if (st.requestFullscreen) st.requestFullscreen().catch(() => toggleBig(true)); };
 document.addEventListener('fullscreenchange', () => { $('bFull').classList.toggle('on', !!document.fullscreenElement); setTimeout(() => { FP._redraw(); cropLayout(); }, 100); });
-$('vol').oninput = (e) => { vid.volume = Number(e.target.value); vid.muted = false; setIcon('bMute', vid.volume > 0 ? 'vol' : 'mute'); store.set('vol', vid.volume); };
+$('vol').oninput = (e) => { vid.volume = Number(e.target.value); store.set('vol', vid.volume); updMuteIcon(); };
+// значок у ползунка показывает то же, что и выключатель в шапке
+function updMuteIcon() { setIcon('bMute', S.sound && vid.volume > 0 ? 'vol' : 'mute'); $('bMute').classList.toggle('off', !S.sound); $('bMute').title = S.sound ? 'Звук включён — нажмите, чтобы выключить (как кнопка «Звук» в шапке)' : 'Звук выключен — нажмите, чтобы включить (как кнопка «Звук» в шапке)'; }
 // повтор в просмотре (конвертация, из картинок, склейка) — запоминается
 S.prevLoop = !!store.get('prevLoop', true); // по умолчанию включён
 $('bLoop').classList.toggle('on', S.prevLoop);
 $('bLoop').onclick = () => { S.prevLoop = !S.prevLoop; store.set('prevLoop', S.prevLoop); $('bLoop').classList.toggle('on', S.prevLoop); };
-$('bMute').onclick = (e) => { e.preventDefault(); vid.muted = !vid.muted; setIcon('bMute', vid.muted || vid.volume === 0 ? 'mute' : 'vol'); };
+$('bMute').onclick = (e) => { e.preventDefault(); setSound(!S.sound); }; // одна кнопка с выключателем в шапке
 vid.volume = store.get('vol', 0.8); $('vol').value = vid.volume;
 $('bigBtn').onclick = () => toggleBig();
 $('stage').addEventListener('dblclick', () => toggleBig());
@@ -1617,6 +1619,7 @@ function setSound(on) {
   const b = $('soundBtn');
   b.classList.toggle('on', S.sound);
   b.querySelector('.ico').innerHTML = ICONS[S.sound ? 'vol' : 'mute'];
+  updMuteIcon();
   $('soundLabel').textContent = S.sound ? 'Звук: вкл' : 'Звук: выкл';
   b.title = S.sound ? 'Звук включён — идёт в колонки и в NDI. Нажмите, чтобы выключить' : 'Звук выключен — в зал ничего не идёт. Нажмите, чтобы включить';
   out('sound', { on: S.sound });

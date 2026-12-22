@@ -177,10 +177,15 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 // дальше не пускает («Function not implemented»). Снимаем пометку и переводим в RGB точной формулой.
 // Плоскости декодера ffmpeg: [0] Y, [1] Cg, [2] Co (полный диапазон, середина 128); после mergeplanes: G=Y, B=Cg, R=Co.
 function ycgcoFix(alpha) {
+  // DXV High Quality хранит цвет как YCoCg: R = Y+Co−Cg, G = Y+Cg−128, B = Y−Co−Cg+256 (Co, Cg со сдвигом 128).
+  // Раньше считали формулой geq — по точке, в 10 раз медленнее распаковки. Теперь colorchannelmixer (таблицы, многопоточно),
+  // результат байт в байт тот же. Сдвиги −128 и +256 берём из альфа-канала, равного 255: коэффициенты −128/255 и 256/255.
+  // Настоящую альфу (YG10) на это время откладываем в сторону и возвращаем после.
+  const mix = 'colorchannelmixer=rr=1:rg=1:rb=-1:ra=0:gr=0:gg=1:gb=1:ga=-128/255:br=-1:bg=1:bb=-1:ba=256/255:aa=1';
   // range=tv на входе — чтобы преобразование 4:2:0 → 4:4:4 не трогало значения; на выходе RGB полного диапазона
   return 'setparams=colorspace=unknown:range=tv,' + (alpha
-    ? "format=yuva444p,mergeplanes=0x00010203:gbrap,geq=r='clip(g(X,Y)+r(X,Y)-b(X,Y),0,255)':g='clip(g(X,Y)+b(X,Y)-128,0,255)':b='clip(g(X,Y)-r(X,Y)-b(X,Y)+256,0,255)':a='alpha(X,Y)'"
-    : "format=yuv444p,mergeplanes=0x000102:gbrp,geq=r='clip(g(X,Y)+r(X,Y)-b(X,Y),0,255)':g='clip(g(X,Y)+b(X,Y)-128,0,255)':b='clip(g(X,Y)-r(X,Y)-b(X,Y)+256,0,255)'") + ',setparams=range=pc';
+    ? `format=yuva444p,split[yc][ya];[ya]alphaextract[al];[yc]mergeplanes=0x000102:gbrp,format=gbrap,${mix},format=gbrp[rgb];[rgb][al]alphamerge,format=gbrap`
+    : `format=yuv444p,mergeplanes=0x000102:gbrp,format=gbrap,${mix},format=gbrp`) + ',setparams=range=pc';
 }
 function findCodec(id) { return CODECS.find((c) => c.id === id) || CODECS[0]; }
 function findVariant(codec, id) { return codec.variants.find((v) => v.id === id) || codec.variants[0]; }
@@ -190,9 +195,13 @@ function findVariant(codec, id) { return codec.variants.find((v) => v.id === id)
 // ffmpeg уже отдаёт домноженным — его не трогаем, чтобы края не темнели дважды.
 function onBlack(info) {
   if (!info || !info.alpha) return null;
-  if (info.vcodec === 'dxv' && !info.ycgco) return null;
+  // DXV с альфой (обычный DXT5 и HQ YG10) хранит цвет уже домноженным на альфу — достаточно отбросить альфу.
+  // Раньше у DXV HQ Alpha домножали второй раз — полупрозрачное темнело.
+  if (info.vcodec === 'dxv') return 'format=gbrp'; // альфу отбрасываем явно — иначе GIF унёс бы прозрачность
   return 'format=gbrap,premultiply=inplace=1,format=gbrp';
 }
+// в формат с альфой: цвет DXV возвращаем к обычному виду (делим на альфу), иначе края и полупрозрачное — тёмные
+const fromPremult = (info) => (info && info.alpha && info.vcodec === 'dxv' ? 'format=gbrap,unpremultiply=inplace=1' : null);
 // VP8/VP9 с альфой: встроенный декодер ffmpeg альфу не читает — нужен libvpx (ставится перед -i)
 const alphaDecoder = (info) => (info && info.alpha && /^vp[89]$/.test(info.vcodec || '') ? ['-c:v', info.vcodec === 'vp8' ? 'libvpx' : 'libvpx-vp9'] : []);
 function colorArg(bg, alpha) {
@@ -290,7 +299,13 @@ function containerFor(codec, s, variant) {
 function videoEncoderArgs(codec, variant, s, ctx) {
   const a = [];
   const q = s.quality || 'high';
-  const hwEnc = s.hw && codec.hw && ctx.caps && ctx.caps.hw && ctx.caps.hw[codec.hw];
+  let hwEnc = s.hw && codec.hw && ctx.caps && ctx.caps.hw && ctx.caps.hw[codec.hw];
+  // предел разрешения у видеокарты (многие Mac на Intel кодируют H.264 только до 1920×1080) — больше кодирует процессор
+  const hwMax = hwEnc && ctx.caps.hwMax && ctx.caps.hwMax[codec.hw];
+  if (hwMax && (ctx.W > hwMax.w || ctx.H > hwMax.h || (hwMax.area && ctx.W * ctx.H > hwMax.area))) {
+    if (ctx.warnings) ctx.warnings.push(`Видеокарта этого компьютера кодирует ${codec.name} кадр не больше ${hwMax.w}×${hwMax.h}, а здесь ${ctx.W}×${ctx.H} — кодирует процессор.`);
+    hwEnc = null;
+  }
   const bitrateFor = () => {
     if (q === 'bitrate') return num(s.bitrate, 20) * 1e6;
     const bpp = BPP[q] || BPP.high;
@@ -325,8 +340,10 @@ function videoEncoderArgs(codec, variant, s, ctx) {
     }
     case 'h264':
       if (hwEnc) {
-        a.push('-c:v', hwEnc, ...rateArgs(bitrateFor(), 'vbr'), '-pix_fmt', 'yuv420p');
-        if (hwEnc === 'h264_videotoolbox') a.push('-allow_sw', '1');
+        const vt = hwEnc === 'h264_videotoolbox';
+        // VideoToolbox: только средний битрейт — ограничение пика часть версий macOS отвергает
+        a.push('-c:v', hwEnc, ...(vt ? ['-b:v', `${Math.round(bitrateFor() / 1000)}k`] : rateArgs(bitrateFor(), 'vbr')), '-pix_fmt', 'yuv420p');
+        if (vt) a.push('-allow_sw', '1');
         a.push('-profile:v', variant.profile);
       } else {
         a.push('-c:v', 'libx264', '-preset', s.speed || 'medium', '-profile:v', variant.profile, '-pix_fmt', 'yuv420p');
@@ -339,7 +356,7 @@ function videoEncoderArgs(codec, variant, s, ctx) {
         a.push('-c:v', 'hevc_videotoolbox', '-alpha_quality', '0.75', '-pix_fmt', 'bgra',
           ...rateArgs(bitrateFor(), 'vbr'), '-allow_sw', '1');
       } else if (hwEnc) {
-        a.push('-c:v', hwEnc, ...rateArgs(bitrateFor(), 'vbr'), '-pix_fmt', variant.pix === 'yuv420p10le' && hwEnc !== 'hevc_videotoolbox' ? 'p010le' : variant.pix);
+        a.push('-c:v', hwEnc, ...(hwEnc === 'hevc_videotoolbox' ? ['-b:v', `${Math.round(bitrateFor() / 1000)}k`] : rateArgs(bitrateFor(), 'vbr')), '-pix_fmt', variant.pix === 'yuv420p10le' && hwEnc !== 'hevc_videotoolbox' ? 'p010le' : variant.pix);
         if (hwEnc === 'hevc_videotoolbox') a.push('-allow_sw', '1');
       } else {
         a.push('-c:v', 'libx265', '-preset', s.speed || 'medium', '-pix_fmt', variant.pix, '-x265-params', 'log-level=error');
@@ -477,6 +494,7 @@ function buildConvert(job, caps = {}) {
   const vf = [];
   if (info.ycgco) vf.push(ycgcoFix(!!info.alpha));
   if (!alpha && onBlack(info)) vf.push(onBlack(info));
+  if (alpha && fromPremult(info)) vf.push(fromPremult(info));
   if (cl || ct || cr || cb) vf.push(`crop=${sw - cl - cr}:${sh - ct - cb}:${cl}:${ct}`);
   if (rot === 90) vf.push('transpose=1');
   else if (rot === 180) vf.push('transpose=1,transpose=1');
@@ -535,7 +553,7 @@ function buildConvert(job, caps = {}) {
   if (hasAudio) args.push('-map', '[aout]');
   args.push('-map_metadata', '-1');
 
-  args.push(...videoEncoderArgs(codec, variant, s, { W: size.W, H: size.H, fps: outFps, container, caps }));
+  args.push(...videoEncoderArgs(codec, variant, s, { W: size.W, H: size.H, fps: outFps, container, caps, warnings }));
   if (codec.id === 'dxv') args.push('-strict', 'experimental');
   if (hasAudio) args.push(...audioEncoderArgs(codec, s, container));
   else args.push('-an');
@@ -729,6 +747,7 @@ function buildMerge(job, caps = {}) {
     }
     const f = alpha ? ['format=rgba'] : [];
     if (!alpha && onBlack(c.info)) f.unshift(onBlack(c.info));
+    if (alpha && fromPremult(c.info)) f.unshift(fromPremult(c.info));
     if (c.info && c.info.ycgco) f.unshift(ycgcoFix(!!c.info.alpha));
     if (mg.fit === 'fill') f.push(`scale=${W}:${H}:force_original_aspect_ratio=increase:flags=${mg.scaler}`, `crop=${W}:${H}`);
     else if (mg.fit === 'stretch') f.push(`scale=${W}:${H}:flags=${mg.scaler}`);

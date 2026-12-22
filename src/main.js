@@ -76,9 +76,21 @@ async function detectCaps() {
     hevc: ['hevc_videotoolbox', 'hevc_nvenc', 'hevc_qsv', 'hevc_amf'],
   };
   const hw = {};
-  const works = async (e, pix = 'yuv420p') => !(await run(FF, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=256x256:d=0.2', '-pix_fmt', pix, '-c:v', e, '-f', 'null', '-'], { timeout: 15000 })).err;
+  const works = async (e, pix = 'yuv420p', size = '256x256') => !(await run(FF, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', `color=s=${size}:d=0.2`, '-pix_fmt', pix, '-c:v', e, '-f', 'null', '-'], { timeout: 15000 })).err;
   for (const [k, list] of Object.entries(hwTry)) {
     for (const e of list) if (encoders.includes(e) && await works(e)) { hw[k] = e; break; }
+  }
+  // предел видеокарты по ширине и высоте отдельно: NVIDIA кодирует H.264 не шире 4096, Mac на Intel — часто до 1920×1080.
+  // Проверка на 256×256 этого не показывает (так было с кадром 8320×1248 → «Invalid argument»).
+  const hwMax = {};
+  for (const [k, e] of Object.entries(hw)) {
+    let w = 0, h = 0;
+    for (const x of [8192, 4096, 1920]) if (await works(e, 'yuv420p', `${x}x256`)) { w = x; break; }
+    for (const y of [8192, 4096, 2304, 1088]) if (await works(e, 'yuv420p', `256x${y}`)) { h = y; break; }
+    if (!w || !h) { delete hw[k]; continue; } // и Full HD не берёт — кнопку видеокарты не показываем
+    // и целый кадр: часть видеокарт ограничивает ещё и площадь
+    while (!(await works(e, 'yuv420p', `${Math.min(w, 4096)}x${Math.min(h, 2304)}`)) && (w > 1920 || h > 1088)) { w = Math.min(w, 1920); h = Math.min(h, 1088); }
+    hwMax[k] = { w, h, area: Math.min(w, 4096) * Math.min(h, 2304) };
   }
   const hevcAlpha = encoders.includes('hevc_videotoolbox') && await works('hevc_videotoolbox', 'bgra');
   const usable = new Set(encoders);
@@ -86,7 +98,7 @@ async function detectCaps() {
   caps = {
     ok: true, ffmpeg: FF,
     version: (v.stdout.split('\n')[0] || '').replace('ffmpeg version ', '').split(' ')[0],
-    encoders: [...usable], hw, ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
+    encoders: [...usable], hw, hwMax, ndi: !!loadNdi(), ndiError: ndiErr, hasXfade: /\sxfade\s/.test(flt.stdout), cpus: os.cpus().length,
   };
   return caps;
 }
@@ -303,8 +315,15 @@ async function startJob(spec) {
     const packets = out.output + '.dxv.part';
     const alphaV = !!(E.findCodec('dxv').variants.find((x) => x.id === spec.settings.variant) || {}).alpha;
     hq = { packets, worker: new Worker(wpath, { workerData: { w: built.width, h: built.height, alpha: alphaV, packets } }) };
-    hq.done = new Promise((res) => hq.worker.on('message', (m) => { if (m.type === 'listening') hq.port(m.port); else res(m); }).on('error', (e) => res({ type: 'error', message: e.message })));
-    const port = await new Promise((res) => { hq.port = res; });
+    // поток не запустился — задание завершается ошибкой, а не висит «В работе» на 0%
+    let portRes = null, portFail = null;
+    const portP = new Promise((res, rej) => { portRes = res; portFail = rej; });
+    hq.done = new Promise((res) => hq.worker.on('message', (m) => { if (m.type === 'listening') portRes(m.port); else res(m); })
+      .on('error', (e) => { portFail(e); res({ type: 'error', message: e.message }); })
+      .on('exit', (c) => { portFail(new Error('фоновый поток DXV HQ остановился (код ' + c + ')')); res({ type: 'error', message: 'фоновый поток остановился' }); }));
+    let port;
+    try { port = await Promise.race([portP, new Promise((_, rej) => setTimeout(() => rej(new Error('фоновый поток DXV HQ не ответил')), 20000))]); }
+    catch (e) { try { hq.worker.terminate(); } catch { /* */ } send('job:done', { ok: false, error: 'DXV HQ: ' + e.message }); jobs.delete(id); return; }
     args[gi + 1] = args[gi + 1].replace('[vout]', '[vpre]') + ';[vpre]split[vbig][vsm];[vsm]scale=16:16,setsar=1[vout];[vbig]format=rgba[vraw]';
     args.push('-map', '[vraw]', '-f', 'rawvideo', '-pix_fmt', 'rgba', `tcp://127.0.0.1:${port}`);
   }
@@ -316,8 +335,18 @@ async function startJob(spec) {
     args[gi + 1] = args[gi + 1].replace('[vout]', '[vpre]') + ';[vpre]split[vout][vsa];[vsa]alphaextract,format=gray[valpha]';
     args.push('-map', '[valpha]', '-f', 'rawvideo', '-y', alphaRaw);
   }
+  if (spec._hwErr) built.warnings = (built.warnings || []).concat(L(`Видеокарта не смогла закодировать этот файл — кодирует процессор. Причина: ${spec._hwErr}`, `The GPU could not encode this file — the CPU is encoding it. Reason: ${spec._hwErr}`));
   send('job:started', { output: out.reveal, width: built.width, height: built.height, duration: built.duration, warnings: built.warnings, command: 'ffmpeg ' + args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ') });
   const res = await runFfmpeg(id, args, built.duration, (p) => send('job:progress', p));
+  const hwUsed = !!(caps && caps.hw && Object.values(caps.hw).some((e) => args.includes(e)));
+  if (!res.ok && !res.canceled && hwUsed && !spec._noHw && !mid) {
+    // видеокарта не справилась — без лишних вопросов кодируем процессором, причину покажем в задании
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try { if (out.output && !/%\d+d/.test(out.output)) fs.rmSync(out.output, { force: true }); } catch { /* */ }
+    jobs.delete(id);
+    const why = String(res.error || '').split('\n').map((x) => x.trim()).filter(Boolean).pop() || 'ошибка кодировщика';
+    return startJob(Object.assign({}, spec, { settings: Object.assign({}, spec.settings, { hw: false }), _noHw: true, _hwErr: why.slice(0, 200) }));
+  }
   fs.rmSync(tmpDir, { recursive: true, force: true });
   if (mid) {
     if (res.ok) {
