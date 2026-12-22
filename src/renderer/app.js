@@ -2075,7 +2075,7 @@ api.onJobDone((d) => {
     if (j.output && !/PNG$|\.gif$/i.test(j.output) && !S.player.items.some((x) => x.path === j.output)) addPaths([j.output], 'player', { autoplay: false }).then(() => { if (S.mode === 'player') renderList(); });
   }
   else if (d.canceled) { j.status = 'canceled'; }
-  else { j.status = 'error'; j.error = d.error; toast(`Ошибка: ${j.title}`, 'err'); }
+  else { j.status = 'error'; j.error = d.error; j.explain = d.explain || null; const ex = j.explain && j.explain[window.I18N && I18N.lang === 'en' ? 'en' : 'ru']; toast(`${j.title}: ${ex ? ex.title : T('ошибка')}`, 'err', 7000); }
   pump(); renderQueue();
   if (!S.queue.some((x) => x.status === 'run' || x.status === 'wait')) {
     const ok = S.queue.filter((x) => x.status === 'done' && x.finished > Date.now() - 864e5).length;
@@ -2083,6 +2083,19 @@ api.onJobDone((d) => {
     void ok;
   }
 });
+// ошибка задания: что случилось, что сделать, и «Подробности» — исходный текст ffmpeg
+function errBlock(j) {
+  const en = window.I18N && I18N.lang === 'en', ex = j.explain && j.explain[en ? 'en' : 'ru'];
+  if (!ex) return h('div', { class: 'err' }, j.error);
+  const det = h('pre', { class: 'err-raw', hidden: true }, (j.explain.key ? j.explain.key + '\n\n' : '') + (j.explain.raw || j.error || ''));
+  return h('div', { class: 'errx', 'data-no-tr': '' },
+    h('div', { class: 'errx-t' }, '✕ ' + ex.title),
+    ex.hint ? h('div', { class: 'errx-h' }, (en ? 'What to do: ' : 'Что сделать: ') + ex.hint) : null,
+    h('div', { class: 'errx-btns' },
+      h('a', { href: '#', onclick: (e) => { e.preventDefault(); det.hidden = !det.hidden; e.target.textContent = det.hidden ? (en ? 'Details' : 'Подробности') : (en ? 'Hide details' : 'Скрыть подробности'); } }, en ? 'Details' : 'Подробности'),
+      h('a', { href: '#', onclick: (e) => { e.preventDefault(); try { navigator.clipboard.writeText(`${ex.title}\n${ex.hint || ''}\n\n${j.command || ''}\n\n${j.explain.raw || j.error || ''}`); toast(en ? 'Copied' : 'Скопировано', 'ok'); } catch { /* */ } } }, en ? 'Copy for the developer' : 'Скопировать для разработчика')),
+    det);
+}
 function renderQueue() {
   const wait = S.queue.filter((j) => j.status === 'wait' || j.status === 'run').length;
   $('qBadge').hidden = !wait; $('qBadge').textContent = wait;
@@ -2102,14 +2115,14 @@ function jobRow(j) {
     ondblclick: () => { if (j.status === 'done') api.showItem(j.output); } },
     h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, j.title), h('div', { class: 'sub' }, j.sub + (j.dims ? ' · ' + j.dims : '')),
       j.warnings && j.warnings.length ? h('div', { class: 'warn' }, j.warnings.join(' ')) : null,
-      j.error ? h('div', { class: 'err' }, j.error) : null),
+      j.error ? errBlock(j) : null),
     h('div', {}, h('div', { class: 'bar' }, h('div', { style: { width: Math.round((j.pct || 0) * 100) + '%' } })),
       h('div', { class: 'pinfo' }, h('span', { class: 'pi' }, j.status === 'run' ? j.info || 'запуск…' : j.status === 'done' ? `${fmtSize(j.size || 0)} · ${fmtTime((j.finished - j.started) / 1000, false)} · в плеере` : ''),
         h('span', { class: 'eta' }, j.status === 'run' && j.eta != null ? 'осталось ' + fmtTime(j.eta, false) : ''))),
     h('div', { class: 'acts' },
       h('span', { class: 'stpill ' + cls }, label),
       j.status === 'run' || j.status === 'wait' ? h('button', { class: 'xbtn', title: j.status === 'run' ? 'Остановить' : 'Убрать из очереди', onclick: () => { if (j.status === 'run') api.cancelJob(j.id); else { S.queue.splice(S.queue.indexOf(j), 1); renderQueue(); } } }, '✕') : null,
-      j.status === 'error' || j.status === 'canceled' ? h('button', { class: 'xbtn', title: 'Повторить', onclick: () => { j.status = 'wait'; j.error = null; j.pct = 0; pump(); } }, '↻') : null));
+      j.status === 'error' || j.status === 'canceled' ? h('button', { class: 'xbtn', title: 'Повторить', onclick: () => { j.status = 'wait'; j.error = null; j.explain = null; j.pct = 0; pump(); } }, '↻') : null));
   return el;
 }
 function updateJobRow(j) {
@@ -2479,6 +2492,8 @@ const HELP = [
 <li><b>Одновременно</b> — сколько заданий выполнять сразу. «Авто» подбирает по числу ядер процессора.</li>
 <li>«Пауза очереди» — новые задания не начинаются; «Убрать готовые» чистит список.</li>
 <li>У задания с ошибкой есть кнопка «повторить».</li>
+<li><b>Если конвертация не удалась</b>, задание пишет по-русски, что случилось и что сделать (например: «Видеокарта не приняла кадр 8320 × 1248 — он больше её предела. Что сделать: переключите на CPU…»). «Подробности» показывают исходный текст ffmpeg, «Скопировать для разработчика» — копирует всё вместе с командой.</li>
+<li>Если видеокарта отказала, программа сама перекодирует файл процессором и напишет причину — задание при этом не падает.</li>
 </ul>
 <div class="tip">Готовые файлы сразу сохраняются на диск и добавляются в Плеер — можно проверять, не дожидаясь всей очереди.</div>`],
   ['player', 'Плеер', `
@@ -2714,6 +2729,8 @@ The larger the frame, the more memory it needs: a 16384 × 8192 frame takes seve
 <li><b>Parallel jobs</b> — how many jobs run at once. “Auto” picks a number based on CPU cores.</li>
 <li>“Pause Queue” — new jobs do not start; “Remove Finished” clears the list.</li>
 <li>A failed job has a “Retry” button.</li>
+<li><b>If a conversion fails</b>, the job says in plain words what happened and what to do (e.g. “The GPU rejected the 8320 × 1248 frame — it is over its limit. What to do: switch to CPU…”). “Details” shows the raw ffmpeg text, “Copy for the developer” copies everything together with the command.</li>
+<li>If the GPU fails, the program re-encodes the file on the CPU by itself and states the reason — the job does not fail.</li>
 </ul>
 <div class="tip">Finished files are saved to disk and added to the Player immediately — you can check them without waiting for the whole queue.</div>`],
   ['player', 'Player', `

@@ -465,3 +465,11 @@ body.dragging .splash-row .splash-logo { opacity: .35; }
 .gpubox.off { border-color: rgba(47, 123, 214, .55); }
 .gpubox.off .gb-status { background: rgba(47, 123, 214, .16); color: #8cc0f5; font-weight: 600; }
 .gpubox.off .gb-time .gb-row.cur { color: #a9d0f8; }
+
+/* ошибка задания: понятное объяснение + подробности */
+.errx { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 90, 90, .1); border: 1px solid rgba(255, 90, 90, .35); }
+.errx-t { color: #ff7b7b; font-weight: 700; }
+.errx-h { margin-top: 4px; color: var(--text, #e6edf3); font-size: 12.5px; line-height: 1.4; }
+.errx-btns { margin-top: 6px; display: flex; gap: 14px; font-size: 12px; }
+.errx-btns a { color: var(--acc); text-decoration: none; }
+.err-raw { margin: 6px 0 0; max-height: 180px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, .35); color: var(--dim); font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }

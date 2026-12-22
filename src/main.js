@@ -8,6 +8,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const E = require('./engine/engine');
+const { explainError } = require('./engine/explain');
 const { createFrameServer } = require('./ffserve');
 let FFS = null, FFS_READY = null; // сервер кадров плеера
 
@@ -294,7 +295,7 @@ function runFfmpeg(id, args, duration, onProgress) {
       if (code === 0) return resolve({ ok: true });
       const lines = errTail.split('\n').map((l) => l.trim()).filter(Boolean);
       const msg = lines.filter((l) => /error|invalid|unsupported|not|failed|cannot/i.test(l)).slice(-3).join('\n') || lines.slice(-3).join('\n');
-      resolve({ ok: false, error: msg || `ffmpeg завершился с кодом ${code}` });
+      resolve({ ok: false, error: msg || `ffmpeg завершился с кодом ${code}`, raw: errTail }); // raw — весь хвост вывода: по нему объясняем ошибку
     });
   });
 }
@@ -328,7 +329,12 @@ function resolveOutput(spec, dims) {
 async function startJob(spec) {
   const id = spec.id;
   jobs.set(id, { canceled: false });
-  const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, Object.assign({ id }, data)); };
+  // ошибка — с понятным объяснением (что случилось и что сделать); сырой текст ffmpeg остаётся в «Подробностях»
+  const ectx = { codec: spec.settings && spec.settings.codec, hw: '', W: 0, H: 0 };
+  const send = (ch, data) => {
+    if (ch === 'job:done' && data && !data.ok && !data.canceled && data.error) data = Object.assign({}, data, { explain: explainError((data.raw || '') + '\n' + data.error, ectx), raw: undefined });
+    if (win && !win.isDestroyed()) win.webContents.send(ch, Object.assign({ id }, data));
+  };
   let built, out;
   try {
     const build = (o) => { const job = Object.assign({}, spec, { output: o }); return spec.kind === 'slideshow' ? E.buildSlideshow(job, caps) : spec.kind === 'merge' ? E.buildMerge(job, caps) : E.buildConvert(job, caps); };
@@ -380,18 +386,19 @@ async function startJob(spec) {
     args[gi + 1] = args[gi + 1].replace('[vout]', '[vpre]') + ';[vpre]split[vout][vsa];[vsa]alphaextract,format=gray[valpha]';
     args.push('-map', '[valpha]', '-f', 'rawvideo', '-y', alphaRaw);
   }
+  ectx.W = built.width; ectx.H = built.height;
   if (spec._hwErr) built.warnings = (built.warnings || []).concat(L(`Видеокарта не смогла закодировать этот файл — кодирует процессор. Причина: ${spec._hwErr}`, `The GPU could not encode this file — the CPU is encoding it. Reason: ${spec._hwErr}`));
   send('job:started', { output: out.reveal, width: built.width, height: built.height, duration: built.duration, warnings: built.warnings, command: 'ffmpeg ' + args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ') });
   const res = await runFfmpeg(id, args, built.duration, (p) => send('job:progress', p));
   const hwUsed = !!(caps && caps.hw && Object.values(caps.hw).some((e) => args.includes(e)));
+  ectx.hw = hwUsed ? Object.values(caps.hw).find((e) => args.includes(e)) : '';
   if (!res.ok && !res.canceled && hwUsed && !spec._noHw && !mid) {
     // видеокарта не справилась — без лишних вопросов кодируем процессором, причину покажем в задании
     fs.rmSync(tmpDir, { recursive: true, force: true });
     try { if (out.output && !/%\d+d/.test(out.output)) fs.rmSync(out.output, { force: true }); } catch { /* */ }
     jobs.delete(id);
-    // причина — строка с сутью ошибки («Invalid argument», «Unknown encoder»…), а не итоговое «Conversion failed!»
-    const lines = String(res.error || '').split('\n').map((x) => x.trim()).filter((x) => x && !/^Conversion failed|Nothing was written|^frame=|^size=/i.test(x));
-    const why = (lines.filter((x) => /error|invalid|unknown|cannot|failed|not supported|unsupported/i.test(x)).pop() || lines.pop() || 'ошибка кодировщика').replace(/^\[[^\]]+\]\s*/, '');
+    // причина — понятным языком (что не понравилось видеокарте), а не сырой текст ffmpeg
+    const ex = explainError((res.raw || '') + '\n' + res.error, ectx), why = L(ex.ru.title, ex.en.title) + (ex.key ? ` (${ex.key})` : '');
     return startJob(Object.assign({}, spec, { settings: Object.assign({}, spec.settings, { hw: false }), _noHw: true, _hwErr: why.slice(0, 200) }));
   }
   fs.rmSync(tmpDir, { recursive: true, force: true });
