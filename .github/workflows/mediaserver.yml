@@ -1,0 +1,132 @@
+name: Сборка Медиасервера (Windows)
+
+# Медиасервер (папка mediaserver/) — отдельная программа в репозитории VLP, к сборке VLP отношения не имеет.
+# Выпуск: метка mediaserver-v<версия>, никогда не «последний» — VLP проверяет обновления по последнему выпуску.
+# Медиасервер из mediaserver/index.html + оболочка mediaserver/desktop/electron.
+#  • Windows 10/11 x64 — Electron 33: установщик (без прав администратора) и версия без установки.
+#  • Самотест: программа запускается, генераторы играют, выход встаёт на дисплей и показывает картинку.
+# Всё выкладывается одним выпуском v<версия>.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mediaserver/index.html"
+      - "mediaserver/VERSION"
+      - "mediaserver/desktop/**"
+      - ".github/workflows/mediaserver.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mediaserver-build
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mediaserver
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Версия и программа
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = (Get-Content VERSION -Raw).Trim()
+          "VER=$ver" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          # версия в программе (MS_VERSION) = VERSION — иначе обновление будет предлагать одну и ту же версию
+          if (-not (Select-String -Path index.html -SimpleMatch "MS_VERSION = `"$ver`"" -Quiet)) { throw "В index.html MS_VERSION не равна VERSION ($ver)" }
+          New-Item -ItemType Directory -Force desktop/electron/web | Out-Null
+          Copy-Item index.html desktop/electron/web/index.html
+          Push-Location desktop/electron
+          npm version $ver --no-git-tag-version --allow-same-version
+          Pop-Location
+
+      - name: Зависимости
+        working-directory: mediaserver/desktop/electron
+        run: npm install --no-audit --no-fund
+
+      - name: Сборка (установщик + без установки)
+        working-directory: mediaserver/desktop/electron
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win nsis portable --x64 --publish never
+
+      - name: Проверка — тихая установка и самотест
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          $setup = "desktop/electron/dist/Mediaserver-Setup-$env:VER.exe"
+          $dir = "$env:RUNNER_TEMP\ms-inst"
+          $exe = "$dir\Mediaserver.exe"
+          for ($try = 1; $try -le 3 -and -not (Test-Path $exe); $try++) {
+            $i = Start-Process $setup -ArgumentList "/S", "/D=$dir" -PassThru
+            $i.WaitForExit(240000) | Out-Null
+            "Установщик, попытка ${try}: код выхода $($i.ExitCode)"
+            for ($k = 0; $k -lt 45 -and -not (Test-Path $exe); $k++) { Start-Sleep 2 }
+          }
+          if (-not (Test-Path $exe)) { $f = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Mediaserver.exe -ErrorAction SilentlyContinue | Select-Object -First 1; if ($f) { $exe = $f.FullName } }
+          "Программа: $exe (есть: $(Test-Path $exe))"
+          Start-Sleep 3
+          Get-Process "Mediaserver" -ErrorAction SilentlyContinue | Stop-Process -Force
+          $st = "$env:RUNNER_TEMP\selftest"
+          $env:MS_SELFTEST = $st
+          $p = Start-Process $exe -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill() }
+          if (Test-Path "$st\selftest.json") { Get-Content "$st\selftest.json"; Copy-Item "$st\selftest.json" selftest-windows.json } else { "НЕТ ОТЧЁТА САМОТЕСТА" }
+
+      - name: Файлы
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "desktop/electron/dist/Mediaserver-Setup-$env:VER.exe" out/
+          Copy-Item "desktop/electron/dist/Mediaserver-Portable-$env:VER.exe" out/
+          if (Test-Path selftest-windows.json) { Copy-Item selftest-windows.json out/ }
+          Get-ChildItem out | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: mediaserver/out/*
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: [windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: mediaserver/art
+
+      - name: Файлы выпуска
+        run: |
+          VER=$(tr -d ' \r\n' < VERSION); echo "VER=$VER" >> "$GITHUB_ENV"
+          mkdir -p files
+          cp art/windows/* files/
+          cp index.html "files/Mediaserver-Web-$VER.html"
+          ls -la files
+
+      - name: Публикация в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="mediaserver-v$VER"
+          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" files/* \
+            --title "Медиасервер $VER — Windows" \
+            --notes "**Windows 10/11 (x64):** Mediaserver-Setup-$VER.exe — установщик (без прав администратора); Mediaserver-Portable-$VER.exe — без установки.
+          Windows может предупредить «Неизвестный издатель» — «Подробнее» → «Выполнить в любом случае».
+          **Браузер:** Mediaserver-Web-$VER.html. Страница загрузки: https://slavahoh1976-ops.github.io/nalley/mediaserver/download/ · сборка ${{ github.run_number }}." \
+            --target "$GITHUB_SHA" --latest=false
