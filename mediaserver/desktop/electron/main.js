@@ -1,0 +1,236 @@
+// Медиасервер — настольная версия (Windows), оболочка Electron.
+// Внутри — та же программа, что в браузере (web/index.html). Оболочка добавляет:
+//   • живой список дисплеев и окна видеовыхода без рамки ровно по выбранному дисплею (по одному на каждый дисплей);
+//   • доступ к MIDI, микрофону и файлам без лишних вопросов;
+//   • автообновление с GitHub (установщик и версия без установки), файл сверяется по SHA-256.
+"use strict";
+const { app, BrowserWindow, Menu, screen, session, shell, ipcMain, net, globalShortcut } = require("electron");
+const path = require("path");
+
+const APP_TITLE = "Медиасервер";
+const INDEX = path.join(__dirname, "web", "index.html");
+const PRELOAD = path.join(__dirname, "preload.js");
+const ICON = path.join(__dirname, "build", "icon.png");
+const MAC = process.platform === "darwin";
+const REPO = "slavahoh1976-ops/nalley"; // выпуски медиасервера: метки mediaserver-v<версия>
+
+// видео без ограничений автозапуска и без «засыпания» в фоне
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+
+const FIRST = app.requestSingleInstanceLock();
+if (!FIRST) app.quit();
+
+let main = null;
+let pendingDisp = null;          // дисплей для следующего окна выхода
+const outs = new Map();          // id дисплея → окно выхода
+
+function displaysInfo() {
+  const prim = screen.getPrimaryDisplay().id;
+  const mine = main && !main.isDestroyed() ? screen.getDisplayMatching(main.getBounds()).id : prim;
+  return screen.getAllDisplays().map((d, i) => ({
+    id: String(d.id), index: i + 1, label: d.label || "Дисплей " + (i + 1),
+    w: Math.round(d.bounds.width * (d.scaleFactor || 1)), h: Math.round(d.bounds.height * (d.scaleFactor || 1)),
+    scale: d.scaleFactor || 1, hz: d.displayFrequency || 0, primary: d.id === prim, current: d.id === mine,
+    busy: outs.has(String(d.id)), internal: !!d.internal
+  }));
+}
+
+// окно выхода открывает сама страница (window.open('', 'msout-<id>')) — ей нужен прямой доступ к окну, чтобы рисовать кадры.
+// Здесь окну задаются рамка, положение и поведение.
+function outOptions(frameName) {
+  const id = String(frameName).slice(6);
+  const d = screen.getAllDisplays().find((x) => String(x.id) === id);
+  if (!d) return null;
+  const toSelf = !!(main && !main.isDestroyed() && screen.getDisplayMatching(main.getBounds()).id === d.id);
+  const b = d.bounds;
+  return { d, toSelf, opts: {
+    x: b.x, y: b.y, width: b.width, height: b.height, show: false, frame: false, resizable: false, movable: false,
+    minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, enableLargerThanScreen: true,
+    skipTaskbar: !toSelf, focusable: toSelf, alwaysOnTop: !toSelf, backgroundColor: "#000000",
+    title: "Выход — " + APP_TITLE, autoHideMenuBar: true,
+    webPreferences: { backgroundThrottling: false, spellcheck: false }
+  } };
+}
+function placeOut(win, d, toSelf) {
+  const b = d.bounds, id = String(d.id);
+  outs.set(id, win);
+  win.setMenuBarVisibility(false);
+  if (!toSelf) win.setAlwaysOnTop(true, "screen-saver");
+  win.setBounds(b, false);
+  if (toSelf) { win.show(); win.focus(); } else win.showInactive();
+  setTimeout(() => { if (!win.isDestroyed()) win.setBounds(b, false); }, 150);
+  setTimeout(() => { if (!win.isDestroyed()) win.setBounds(b, false); }, 600);
+  if (!toSelf && main && !main.isDestroyed()) main.focus();
+  win.on("closed", () => { if (outs.get(id) === win) outs.delete(id); });
+  try { globalShortcut.unregister("CommandOrControl+Shift+D"); globalShortcut.register("CommandOrControl+Shift+D", () => closeOutputs()); } catch (e) { /* занято */ }
+}
+function closeOutputs() { for (const w of outs.values()) if (!w.isDestroyed()) w.close(); outs.clear(); }
+function hideLost() { for (const [id, w] of outs) if (!screen.getAllDisplays().some((d) => String(d.id) === id)) { if (!w.isDestroyed()) w.close(); outs.delete(id); } }
+
+function createMain() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  main = new BrowserWindow({
+    x: wa.x, y: wa.y, width: Math.min(wa.width, 1600), height: Math.min(wa.height, 1000),
+    minWidth: Math.min(1000, wa.width), minHeight: Math.min(620, wa.height),
+    backgroundColor: "#0e1013", title: APP_TITLE, icon: ICON, show: false,
+    webPreferences: { preload: PRELOAD, contextIsolation: false, nodeIntegration: false, sandbox: false, spellcheck: false, backgroundThrottling: false }
+  });
+  main.once("ready-to-show", () => { main.maximize(); main.show(); });
+  main.on("page-title-updated", (e) => { e.preventDefault(); main.setTitle(APP_TITLE); });
+  main.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (/^msout-/.test(frameName || "")) {
+      const o = outOptions(frameName);
+      if (!o) return { action: "deny" };
+      pendingDisp = o;
+      return { action: "allow", overrideBrowserWindowOptions: o.opts };
+    }
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  main.webContents.on("did-create-window", (win, det) => {
+    if (/^msout-/.test(det.frameName || "") && pendingDisp) { const o = pendingDisp; pendingDisp = null; placeOut(win, o.d, o.toSelf); }
+  });
+  main.on("closed", () => { closeOutputs(); main = null; app.quit(); });
+  main.loadFile(INDEX);
+  if (process.env.MS_SELFTEST) selftest(process.env.MS_SELFTEST);
+}
+
+// Самопроверка для автосборки: MS_SELFTEST=<папка> — программа грузится, генераторы играют,
+// выход встаёт ровно на дисплей 1 и показывает картинку, Ctrl+Shift+D гасит выход.
+function selftest(dir) {
+  const fs = require("fs");
+  const rep = { ok: false };
+  const done = () => { try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "selftest.json"), JSON.stringify(rep, null, 1)); } catch (e) { /* нет папки */ } app.exit(rep.ok ? 0 : 1); };
+  setTimeout(() => { rep.timeout = true; done(); }, 100000);
+  rep.console = [];
+  main.webContents.on("console-message", (e, lvl, msg, line, src) => { if (rep.console.length < 30) rep.console.push(String(lvl) + " " + String(msg).slice(0, 300) + " @" + line); });
+  main.webContents.once("did-finish-load", async () => {
+    const js = (code) => main.webContents.executeJavaScript(code, true);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      await wait(2500);
+      rep.step = "version"; rep.version = await js("__ms.version");
+      rep.native = await js("__ms.native");
+      rep.step = "layers"; rep.layers = await js("__ms.layerCount()");
+      rep.playing = await js("__ms.playing()");
+      rep.displays = displaysInfo().map((d) => d.index + ": " + d.label + " " + d.w + "x" + d.h);
+      const d0 = screen.getAllDisplays()[0];
+      rep.step = "output"; await js(`__ms.refreshDisplays().then(() => __ms.outOpen(${JSON.stringify(String(d0.id))})); true`);
+      await wait(4000);
+      const w = outs.get(String(d0.id));
+      const near = (a, b) => ["x", "y", "width", "height"].every((k) => Math.abs(a[k] - b[k]) <= 2);
+      rep.output = w && !w.isDestroyed() ? { visible: w.isVisible(), bounds: w.getBounds(), display: d0.bounds } : null;
+      rep.outputOnDisplay = !!(rep.output && rep.output.visible && near(rep.output.bounds, d0.bounds));
+      rep.step = "lit"; rep.outputLit = await js("__ms.outLit()");
+      closeOutputs();
+      await wait(800);
+      rep.closed = outs.size === 0;
+      rep.step = "idb"; rep.idb = await js("__ms.idbOk()");
+      rep.updateKind = updateKind();
+      rep.ok = rep.native === true && rep.layers >= 1 && rep.playing >= 1 && rep.outputOnDisplay && rep.outputLit > 0 && rep.closed && rep.idb === true;
+    } catch (e) { rep.error = String(e && e.stack || e); }
+    done();
+  });
+}
+
+ipcMain.handle("ms-displays-info", () => displaysInfo());
+ipcMain.handle("ms-output-prep", () => true);
+ipcMain.on("ms-output-close-all", () => closeOutputs());
+
+// ---------- обновление ----------
+const updateKind = () => MAC ? "mac" : process.env.PORTABLE_EXECUTABLE_DIR ? "portable" : "setup";
+ipcMain.handle("ms-update-kind", () => updateKind());
+function dlNode(url, tmp, onProg, hops) {
+  const https = require("https"), fs = require("fs");
+  return new Promise((res, rej) => {
+    const rq = https.get(url, { headers: { "User-Agent": "Mediaserver/" + app.getVersion(), Accept: "application/octet-stream" }, timeout: 30000 }, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        r.resume();
+        if ((hops || 0) > 6) return rej(new Error("слишком много переадресаций"));
+        return dlNode(new URL(r.headers.location, url).toString(), tmp, onProg, (hops || 0) + 1).then(res, rej);
+      }
+      if (r.statusCode !== 200) { r.resume(); return rej(new Error("ответ сервера " + r.statusCode)); }
+      const total = +r.headers["content-length"] || 0, w = fs.createWriteStream(tmp);
+      let got = 0, last = 0;
+      r.on("data", (d) => { got += d.length; const now = Date.now(); if (onProg && now - last > 200) { last = now; onProg(total ? got / total : -1); } });
+      r.on("error", rej); w.on("error", rej);
+      w.on("finish", () => (total && got !== total ? rej(new Error("файл скачался не целиком")) : res(got)));
+      r.pipe(w);
+    });
+    rq.on("timeout", () => rq.destroy(new Error("нет ответа от сервера")));
+    rq.on("error", rej);
+  });
+}
+async function dlElectron(url, tmp, onProg) {
+  const fs = require("fs");
+  const r = await net.fetch(url, { redirect: "follow", credentials: "omit", headers: { "User-Agent": "Mediaserver/" + app.getVersion() } });
+  if (!r.ok) throw new Error("ответ сервера " + r.status);
+  const total = +r.headers.get("content-length") || 0, w = fs.createWriteStream(tmp), rd = r.body.getReader();
+  let got = 0, last = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    if (!w.write(Buffer.from(value))) await new Promise((res) => w.once("drain", res));
+    got += value.length;
+    const now = Date.now();
+    if (onProg && now - last > 200) { last = now; onProg(total ? got / total : -1); }
+  }
+  await new Promise((res, rej) => w.end((e) => (e ? rej(e) : res())));
+  if (total && got !== total) throw new Error("файл скачался не целиком");
+}
+async function download(url, dest, onProg) {
+  const fs = require("fs"), tmp = dest + ".part";
+  try { await dlNode(url, tmp, onProg); }
+  catch (e1) {
+    try { await dlElectron(url, tmp, onProg); }
+    catch (e2) { try { fs.unlinkSync(tmp); } catch (x) { /* нет файла */ } throw new Error("не скачалось: " + (e1.message || e1) + "; вторая попытка: " + (e2.message || e2)); }
+  }
+  fs.renameSync(tmp, dest);
+  if (onProg) onProg(1);
+  return dest;
+}
+function sha256File(f) {
+  return new Promise((res, rej) => { const h = require("crypto").createHash("sha256"), s = require("fs").createReadStream(f); s.on("data", (d) => h.update(d)); s.on("end", () => res(h.digest("hex"))); s.on("error", rej); });
+}
+async function checkSha(f, want) {
+  if (!/^[0-9a-f]{64}$/i.test(want || "")) return;
+  const got = await sha256File(f);
+  if (got.toLowerCase() !== want.toLowerCase()) { try { require("fs").unlinkSync(f); } catch (x) { /* уже нет */ } throw new Error("файл повреждён при скачивании (не сошлась контрольная сумма) — попробуйте ещё раз"); }
+}
+ipcMain.handle("ms-update", async (e, u) => {
+  const { spawn } = require("child_process"), os = require("os");
+  const name = String(u && u.name || "").replace(/[\\/:*?"<>|]/g, "_"), url = String(u && u.url || "");
+  if (!url.startsWith("https://github.com/" + REPO + "/releases/download/mediaserver-v") || !name) throw new Error("неверная ссылка обновления");
+  const prog = (p) => { try { e.sender.send("ms-update-progress", p); } catch (x) { /* окно закрыто */ } };
+  const kind = updateKind();
+  if (kind === "portable") {
+    const f = await download(url, path.join(process.env.PORTABLE_EXECUTABLE_DIR, name), prog);
+    await checkSha(f, u.sha256);
+    spawn(f, [], { detached: true, stdio: "ignore" }).unref();
+    setTimeout(() => app.quit(), 500);
+    return "portable";
+  }
+  const f = await download(url, path.join(os.tmpdir(), name), prog);
+  await checkSha(f, u.sha256);
+  spawn(f, ["/S", "--updated", "--force-run"], { detached: true, stdio: "ignore" }).unref();
+  setTimeout(() => app.quit(), 500);
+  return "setup";
+});
+
+app.on("second-instance", () => { if (main) { if (main.isMinimized()) main.restore(); main.focus(); } });
+
+app.whenReady().then(() => {
+  if (!FIRST) return;
+  Menu.setApplicationMenu(null);
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(true));
+  session.defaultSession.setPermissionCheckHandler(() => true);
+  session.defaultSession.on("will-download", (e, item) => { item.setSaveDialogOptions({ title: "Сохранить" }); });
+  const notify = (kind, d) => { if (main && !main.isDestroyed()) main.webContents.send("ms-display-event", { kind, label: d ? (d.label || d.bounds.width + "×" + d.bounds.height) : "" }); };
+  screen.on("display-removed", (e, d) => { hideLost(); notify("removed", d); });
+  screen.on("display-added", (e, d) => notify("added", d));
+  createMain();
+});
+app.on("window-all-closed", () => app.quit());
+app.on("will-quit", () => { try { globalShortcut.unregisterAll(); } catch (e) { /* нет */ } });

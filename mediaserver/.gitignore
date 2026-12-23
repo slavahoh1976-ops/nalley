@@ -1,0 +1,6 @@
+desktop/electron/node_modules/
+desktop/electron/dist/
+desktop/electron/web/
+out/
+art/
+*.log
