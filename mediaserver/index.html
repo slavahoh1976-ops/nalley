@@ -62,7 +62,7 @@ input[type=color]{width:100%;height:26px;border:1px solid var(--line);border-rad
 body.nt .tq{display:none}body.ncf .cf{display:none}body.nbar .top>.bar{display:none}body.bigcol [data-col]{min-height:54px;font-size:16px;font-weight:700}body.nspd .hfad:has(input[data-k=speed]){display:none}body.nst footer{display:none}
 .slot.q{animation:qb .2s infinite alternate}@keyframes qb{to{border-color:var(--ok)}}
 </style>
-<div class="title"><span class="dot"></span><span id="winTitle">Медиасервер — Без названия (1920×1080)</span><button id="ms-ver" type="button" class="ms-ver" title="Проверить обновления"><span id="ms-ver-no">v1.0.1</span></button></div>
+<div class="title"><span class="dot"></span><span id="winTitle">Медиасервер — Без названия (1920×1080)</span><button id="ms-ver" type="button" class="ms-ver" title="Проверить обновления"><span id="ms-ver-no">v1.0.2</span></button></div>
 <nav class="menu" id="menu"></nav>
 
 <style>
@@ -292,7 +292,7 @@ footer b{color:var(--ink);font-weight:500}footer .clk{margin-inline-start:auto}
     </section>
     <aside class="ao-right" id="aoProps"></aside>
   </div>
-  <div class="ao-foot"><button type="button" id="aoCancel">Отмена</button><button type="button" id="aoSave" class="on">Сохранить и закрыть</button></div>
+  <div class="ao-foot"><button type="button" id="aoCancel" title="Вернуть выход как было до открытия редактора">Отменить правки</button><button type="button" id="aoSave" class="on" title="Правки уже на экране — просто закрыть">Готово</button></div>
   <input type="file" id="aoFile" accept="image/*" hidden>
 </div>
 <div class="dk-ghost" id="dkGhost" hidden></div><div class="dk-hint" id="dkHint" hidden></div>
@@ -311,6 +311,7 @@ footer b{color:var(--ink);font-weight:500}footer .clk{margin-inline-start:auto}
 .pc>.bd{flex:1;overflow:auto;padding:8px;min-height:0}
 .mon-bd{flex:1;display:flex;flex-direction:column;min-height:0;padding:6px}
 .smp{padding:10px}.smtc{font:700 34px/1.1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:1px;text-align:center;padding:10px 0;background:#000;border-radius:6px;color:#e8f3ff}.smst{display:flex;align-items:center;gap:6px;justify-content:center;margin:6px 0 10px;color:var(--mute)}.smn{color:var(--mute);margin:6px 0 0}.notes{width:100%;height:100%;min-height:160px;box-sizing:border-box;background:transparent;color:inherit;border:0;padding:10px;resize:none;font:inherit;outline:none}
+.slot.dragging{opacity:.4}
 .tcsig{display:inline-block;width:8px;height:8px;border-radius:50%;background:#444;margin:0 4px;vertical-align:middle}.tcsig.on{background:#2fdc6a;box-shadow:0 0 6px #2fdc6a}.tcsig.bad{background:#e5484d}#tcDev{max-width:140px}
 .mon-bd canvas.mon{flex:1;min-height:0;width:100%;height:100%;object-fit:contain;background:#000}
 .mon-bd .cap{margin:4px 0 0}
@@ -434,7 +435,7 @@ dialog h2{margin:0;padding:10px;text-align:center;font-size:15px;font-weight:500
   <div class="dact"><button type="button" id="csCancel">Отмена</button><button type="button" id="csApply" class="on">Применить</button></div>
 </dialog>
 <div id="helpP" class="helpp"><b>Справка</b><button type="button" data-help-x aria-label="Закрыть справку">×</button><p>Наведи мышь на элемент интерфейса — здесь появится, что он делает.</p></div>
-<footer><span>Медиасервер · v1.0.1</span><span id="stClock" class="stclock">--:--</span><span>Композиция <b id="stRes">1920×1080</b></span><span>В эфире <b id="stAct">0</b></span><span>FPS <b id="stFps">0</b></span><span title="Самая долгая пауза между кадрами за секунду">рывок <b id="stJit">0</b> мс</span><span title="Сколько кадров таймкода не показалось на экране за секунду">TC пропуск <b id="stTcs">0</b></span><span>правый клик по параметру — по умолчанию, по остальному — меню · 1–9 колонки · пробел пауза · B затемнение · F выход</span><span class="clk" id="clock"></span></footer>
+<footer><span>Медиасервер · v1.0.2</span><span id="stClock" class="stclock">--:--</span><span>Композиция <b id="stRes">1920×1080</b></span><span>В эфире <b id="stAct">0</b></span><span title="Чем собирается кадр (Настройки → Обработка кадра)">кадр: <b id="stEng">—</b> · <b id="stWork">0</b> мс</span><span>FPS <b id="stFps">0</b></span><span title="Самая долгая пауза между кадрами за секунду">рывок <b id="stJit">0</b> мс</span><span title="Сколько кадров таймкода не показалось на экране за секунду">TC пропуск <b id="stTcs">0</b></span><span>правый клик по параметру — по умолчанию, по остальному — меню · 1–9 колонки · пробел пауза · B затемнение · F выход</span><span class="clk" id="clock"></span></footer>
 
 <svg id="svgf" width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lumA" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/></filter><filter id="lumAi" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/><feComponentTransfer><feFuncA type="table" tableValues="1 0"/></feComponentTransfer></filter></svg>
 <div class="menu" id="ctx" hidden><div class="dd" role="menu"></div></div>
@@ -548,7 +549,7 @@ const ROUTER={name:'Видеомаршрутизатор',group:'route',get par(
     return[['src','Источник','','',[['L','Слой'],['cell','Ячейка клипа'],['comp','Композиция (прошлый кадр)']],'L','sel'],
       ['ly','Слой','','',ls.map((L,i)=>['L'+i,L.name]),'L0','sel'],['col','Колонка №',1,Math.max(1,nc),1,1,'num'],['dk','Дека ячейки','','',ds.map((d,i)=>['D'+i,d.name]),'D0','sel']]},
   draw(c,w,h,t,p){
-    if(p.src==='comp'){if(S._last)c.drawImage(S._last,0,0,w,h);return}
+    if(p.src==='comp'){S._lastWant=FN;if(S._last)c.drawImage(S._last,0,0,w,h);return}
     const li=+String(p.ly).slice(1),L=layers[li];
     if(p.src==='cell'){const di=+String(p.dk).slice(1),ci=Math.round(p.col)-1,cl=decks[di]?.grid[li]?.[ci];
       if(!cl){msgCard(c,w,h,'Видеомаршрутизатор',`${decks[di]?.name||'дека'} · ${L?L.name:'слой'} · колонка ${ci+1}: пусто`);return}
@@ -1321,7 +1322,7 @@ function openColP(c){S.selKind='col';S.selColP=c;renderGrid();renderClip()}
 function select(li,ci){S.selKind='clip';S.selC=[li,ci];S.selL=li;stop(S.pv);const c=selClip();S.pv=c?make(c):null;renderGrid();renderTab();renderClip()}
 
 /* ---------- рендер ---------- */
-const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');
+const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let CVO=cv;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');
 function rect(sw,sh,w,h,fit){if(fit==='stretch')return[0,0,w,h];const k=fit==='fit'?Math.min(w/sw,h/sh):Math.max(w/sw,h/sh);return[(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k]}
 const ID={tx:0,ty:0,sc:1,rot:0,blend:'source-over',fit:'fill',fx:[]};
 const T=(c,o)=>{const ax=o.ax||0,ay=o.ay||0;c.translate(o.tx+ax,o.ty+ay);c.rotate(o.rot*Math.PI/180);c.scale(o.sc,o.sc);c.translate(-ax,-ay)};
@@ -1355,35 +1356,41 @@ let last=performance.now(),fc=0,ft=last;
 function frame(now){
   requestAnimationFrame(frame);{const g=now-(frame._r||now);frame._r=now;if(g>(frame._mg||0))frame._mg=g}
   if(S.fps!=='auto'&&now-last<1000/S.fps-2)return;
-  const dt=Math.min(100,now-last);last=now;FN++;
+  const dt=Math.min(100,now-last);last=now;FN++;const tW0=performance.now();
   const {w,h}=S.comp;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-  x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.fillStyle='#000';x.fillRect(0,0,w,h);
-  fftTick();const act=composeLayers(now,dt,w,h);
+  const GPU=gpuMode()&&GPX.begin(w,h);S.gpuOn=!!GPU;DRAWF=GPU?gpuDraw:null;
+  if(!GPU){x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.fillStyle='#000';x.fillRect(0,0,w,h)}
+  fftTick();const act=composeLayers(now,dt,w,h);DRAWF=null;
+  /* кадр с видеокарты; эффекты на всю композицию и надписи поверх — дальше старым путём на 2D-холсте */
+  const cpl0=posts(S.fx),needOv=S.outOff||S.showTest||S.showFps||S.showInfo||S.ident>now;let CV2=!GPU;
+  {const st=16/Math.max(16,S.bodur);S.boV+=Math.max(-st,Math.min(st,(S.bo?1:0)-S.boV))}
+  if(GPU){if(cpl0.length||needOv){GPX.end(0);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.drawImage(GPX.canvas,0,0);CVO=cv;CV2=true}
+    else CVO=GPX.end(1-S.master*(1-S.boV))}else CVO=cv;
   layers.forEach((L,li)=>{const el=S.V.ltr&&$(`[data-li="${li}"] .lpos i`);if(el){const f=lposFrac(L);el.style.width=f<0?'0':(f*100).toFixed(2)+'%'}});
   if(S.V.pmon){const lm=$('#lmon');if(lm&&lm.offsetParent){const src=layerCanvas(S.selL);if(src){const g=lm.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,lm.width,lm.height);g.drawImage(src,0,0,lm.width,lm.height)}}}
-  const cpl=posts(S.fx);if(cpl.length){const b=bufc(S,'_c',w,h);b.getContext('2d').drawImage(cv,0,0);const out=runPosts(cpl,b,S,w,h);
+  const cpl=CV2?cpl0:[];if(cpl.length){const b=bufc(S,'_c',w,h);b.getContext('2d').drawImage(cv,0,0);const out=runPosts(cpl,b,S,w,h);
     x.setTransform(1,0,0,1,0,0);x.filter='none';x.globalAlpha=1;x.globalCompositeOperation='source-over';x.fillStyle='#000';x.fillRect(0,0,w,h);x.drawImage(out,0,0)}
-  const st=16/Math.max(16,S.bodur);S.boV+=Math.max(-st,Math.min(st,(S.bo?1:0)-S.boV));
   const dark=1-S.master*(1-S.boV);
-  if(dark>.001){x.filter='none';x.globalAlpha=dark;x.globalCompositeOperation='source-over';x.fillStyle='#000';x.fillRect(0,0,w,h)}
-  if(!S._last)S._last=document.createElement('canvas');if(S._last.width!==w||S._last.height!==h){S._last.width=w;S._last.height=h}S._last.getContext('2d').drawImage(cv,0,0);
-  overlays(now,w,h);
+  if(CV2&&dark>.001){x.filter='none';x.globalAlpha=dark;x.globalCompositeOperation='source-over';x.fillStyle='#000';x.fillRect(0,0,w,h)}
+  if(FN-(S._lastWant||-99)<5){if(!S._last)S._last=document.createElement('canvas');if(S._last.width!==w||S._last.height!==h){S._last.width=w;S._last.height=h}S._last.getContext('2d').drawImage(CVO,0,0)}
+  if(CV2)overlays(now,w,h);
   tcTick(now,dt);
-  {const src=S.monSrc==='prev'?pv:monSource(S.monSrc)||cv;if(mc.width!==src.width||mc.height!==src.height){mc.width=src.width;mc.height=src.height}mcx.clearRect(0,0,mc.width,mc.height);mcx.drawImage(src,0,0);
+  {const src=S.monSrc==='prev'?pv:monSource(S.monSrc)||CVO;if(MCS.w>0){const d=devicePixelRatio||1,k=Math.min(1,MCS.w*d/src.width,MCS.h*d/src.height),tw=Math.max(1,Math.round(src.width*k)),th=Math.max(1,Math.round(src.height*k));if(mc.width!==tw||mc.height!==th){mc.width=tw;mc.height=th}mcx.clearRect(0,0,tw,th);mcx.drawImage(src,0,0,tw,th)}
    const cap=monName(S.monSrc);if($('#capComp').textContent!==cap)$('#capComp').textContent=cap}
   if(document.fullscreenElement===OC)renderScreen(outScreen(),OC);
   if(OW.size)outFrame();
   if(AO.open)aoDraw();
   const ph=Math.round(pv.width*h/w);if(pv.height!==ph)pv.height=ph;
   px.setTransform(1,0,0,1,0,0);px.globalAlpha=1;px.filter='none';px.globalCompositeOperation='source-over';px.fillStyle='#000';px.fillRect(0,0,pv.width,pv.height);
-  if(S.pvSrc!=='prev'){const src=monSource(S.pvSrc)||cv;px.clearRect(0,0,pv.width,pv.height);px.drawImage(src,0,0,pv.width,pv.height);if(S.pv)tick(S.pv,dt,null)}
+  if(S.pvSrc!=='prev'){const src=monSource(S.pvSrc)||CVO;px.clearRect(0,0,pv.width,pv.height);px.drawImage(src,0,0,pv.width,pv.height);if(S.pv)tick(S.pv,dt,null)}
   else if(S.pv){tick(S.pv,dt,null);px.setTransform(pv.width/w,0,0,pv.width/w,0,0);draw(px,S.pv,1,null,w,h,0)}
-  EXM.forEach(m=>{if(!m.cv||!m.cv.isConnected||PEL[m.id].hidden)return;const src=m.src==='prev'?pv:monSource(m.src)||cv;if(m.cv.width!==src.width||m.cv.height!==src.height){m.cv.width=src.width;m.cv.height=src.height}
-    m.cx.clearRect(0,0,m.cv.width,m.cv.height);m.cx.drawImage(src,0,0);const cp=m.src==='prev'?'Превью':monName(m.src);if(m.cap.textContent!==cp)m.cap.textContent=cp});
+  EXM.forEach(m=>{if(!m.cv||!m.cv.isConnected||PEL[m.id].hidden)return;const src=m.src==='prev'?pv:monSource(m.src)||CVO,k=Math.min(1,960/src.width),tw=Math.round(src.width*k),th=Math.round(src.height*k);if(m.cv.width!==tw||m.cv.height!==th){m.cv.width=tw;m.cv.height=th}
+    m.cx.clearRect(0,0,tw,th);m.cx.drawImage(src,0,0,tw,th);const cp=m.src==='prev'?'Превью':monName(m.src);if(m.cap.textContent!==cp)m.cap.textContent=cp});
   {const bp=(now-(S.bOff||0))/60000*S.bpm,bi=Math.floor(bp);$('#lamp').classList.toggle('hit',(bp%1)<.15);if(bi!==S.lastBeat){if(S.lastBeat!=null&&S.metro)metroClick(bi%4===0);S.lastBeat=bi}}
   const phE=$('#ph'),ts=liveSrc()||S.pv;
   if(phE&&ts){const f=posOf(ts);phE.style.left=(f*100)+'%';$('#tlab').style.left=(f*100)+'%';$('#tlab').textContent=secOf(ts).toFixed(2).padStart(5,'0')}
-  fc++;if(now-ft>1000){S.fpsv=Math.round(fc*1000/(now-ft));$('#stFps').textContent=S.fpsv;$('#stJit').textContent=Math.round(frame._mg||0);frame._mg=0;$('#stTcs').textContent=tcTick._sk||0;tcTick._sk=0;$('#stAct').textContent=act;fc=0;ft=now;
+  {const wk=performance.now()-tW0;S.work=(S.work||wk)*.9+wk*.1;BENCH.n++;BENCH.w+=wk}
+  fc++;if(now-ft>1000){$('#stEng').textContent=S.gpuOn?'видеокарта':'процессор';$('#stWork').textContent=(S.work||0).toFixed(1);S.fpsv=Math.round(fc*1000/(now-ft));$('#stFps').textContent=S.fpsv;$('#stJit').textContent=Math.round(frame._mg||0);frame._mg=0;$('#stTcs').textContent=tcTick._sk||0;tcTick._sk=0;$('#stAct').textContent=act;fc=0;ft=now;
     const d=new Date();$('#clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 }
 function testCard(c,w,h){
@@ -1531,7 +1538,7 @@ function renderGrid(){
       <div class="lv"><div class="live${L.cur?' on':''}" style="${L.cur&&L.cur.m.thumb?`background-image:url(${L.cur.m.thumb})`:''}" title="Сейчас в эфире на слое"></div>
         <div class="tq${L.trans==='cut'?' cut':''}"><button type="button" data-a="trans" class="${L.trans==='fade'?'on':''}" title="Тип перехода между клипами">${L.trans==='fade'?'Плавно':'Резко'}</button><label class="tqn"><input type="number" data-o="L${li}" data-k="tdur" data-m="0.001" min="0" max="10" step="0.05" value="${+(L.tdur/1000).toFixed(2)}" aria-label="Время перехода, секунд: ${esc(L.name)}">с</label></div>${S.V.ltr?`<div class="ltp">${[['lprev','⏮','Предыдущий клип слоя'],['ldir-1','◀','Назад'],['ldir0','❚❚','Пауза'],['ldir1','▶','Вперёд'],['lnext','⏭','Следующий клип слоя']].map(([a,t,l])=>`<button type="button" data-lt="${a}" class="${L.cur&&('ldir'+L.cur.clip.dir)===a?'on':''}" title="${l}" aria-label="${l}: ${esc(L.name)}">${t}</button>`).join('')}</div><div class="lpos" data-lpos="${li}" title="Позиция клипа — клик, чтобы перемотать${L.bl>0?' · Beat Looper '+L.bl:''}"><i></i></div>`:''}</div>
       ${G()[li].map((cl,ci)=>{const m=cl&&byId(cl.mid),on=liveOn&&L.active===ci,sl=S.selC&&S.selC[0]===li&&S.selC[1]===ci;
-        return `<div class="slot${cl?' f':''}${on?' on':''}${sl?' sel':''}${cl&&cl.fx.length?' fxd':''}${S.msel.has(li+':'+ci)?' msel':''}" data-ci="${ci}">${cl&&cl.pers?'<span class="spers" title="Постоянный клип">📌</span>':''}${cl&&cl.tgt==='sel'?'<span class="stgt" title="Играет на выбранном слое">⇢</span>':''}<button type="button" class="th" data-p="play" style="${m&&(cl.thumb||m.thumb)?`background-image:url(${cl.thumb||m.thumb})`:''}" aria-label="Запустить: ${esc(L.name)}, колонка ${ci+1}"></button><button type="button" class="nm" data-p="sel" aria-label="Настройки клипа: ${esc(L.name)}, колонка ${ci+1}" style="${cl&&cl.color&&!on?`background:${cl.color};color:#fff`:''}">${cl?esc(cl.name):''}</button>${cl&&cl.tc?`<span class="stc">⏱ ${esc(cl.tcv)}</span>`:''}</div>`}).join('')}
+        return `<div class="slot${cl?' f':''}${on?' on':''}${sl?' sel':''}${cl&&cl.fx.length?' fxd':''}${S.msel.has(li+':'+ci)?' msel':''}" data-ci="${ci}"${cl?' draggable="true"':''}>${cl&&cl.pers?'<span class="spers" title="Постоянный клип">📌</span>':''}${cl&&cl.tgt==='sel'?'<span class="stgt" title="Играет на выбранном слое">⇢</span>':''}<button type="button" class="th" data-p="play" style="${m&&(cl.thumb||m.thumb)?`background-image:url(${cl.thumb||m.thumb})`:''}" aria-label="Запустить: ${esc(L.name)}, колонка ${ci+1}"></button><button type="button" class="nm" data-p="sel" aria-label="Настройки клипа: ${esc(L.name)}, колонка ${ci+1}" style="${cl&&cl.color&&!on?`background:${cl.color};color:#fff`:''}">${cl?esc(cl.name):''}</button>${cl&&cl.tc?`<span class="stc">⏱ ${esc(cl.tcv)}</span>`:''}</div>`}).join('')}
     </div>`;
   }
 
@@ -1606,13 +1613,26 @@ grid.addEventListener('pointerdown',e=>{
   trigger(li,ci);select(li,ci);
   const up=()=>{removeEventListener('pointerup',up);const L=layers[li];if(L.cur&&L.cur.clip===cl){clearLayer(li);renderGrid()}};addEventListener('pointerup',up);
 });
-grid.addEventListener('dragover',e=>{const s=e.target.closest('.slot');if(!s)return;e.preventDefault();$$('.slot.over').forEach(o=>o.classList.remove('over'));s.classList.add('over')});
+/* перетаскивание клипов между ячейками и слоями: просто — перенос (занятая ячейка меняется местами), с Ctrl/Alt — копия */
+grid.addEventListener('dragstart',e=>{const s=e.target.closest('.slot');if(!s||!s.classList.contains('f'))return;const li=+s.closest('[data-li]').dataset.li,ci=+s.dataset.ci;
+  e.dataTransfer.setData('text/plain','clip:'+li+':'+ci);e.dataTransfer.effectAllowed='copyMove';s.classList.add('dragging');DRG.from=[li,ci]});
+grid.addEventListener('dragend',()=>{$$('.slot.dragging,.slot.over').forEach(o=>o.classList.remove('dragging','over'));DRG.from=null});
+grid.addEventListener('dragover',e=>{const s=e.target.closest('.slot');if(!s)return;e.preventDefault();if(DRG.from)e.dataTransfer.dropEffect=e.ctrlKey||e.altKey||e.metaKey?'copy':'move';$$('.slot.over').forEach(o=>o.classList.remove('over'));s.classList.add('over')});
+const DRG={from:null};
 grid.addEventListener('dragleave',e=>{const s=e.target.closest('.slot');if(s)s.classList.remove('over')});
 grid.addEventListener('drop',e=>{
   const s=e.target.closest('.slot');if(!s)return;e.preventDefault();
   const li=+s.closest('[data-li]').dataset.li,ci=+s.dataset.ci;if(layers[li].lock){renderGrid();return}
   if(e.dataTransfer.files.length){addFiles(e.dataTransfer.files,li,ci);return}
   const d=e.dataTransfer.getData('text/plain');
+  if(d.startsWith('clip:')){const[,a,b]=d.split(':').map(Number);DRG.from=null;$$('.slot.dragging').forEach(o=>o.classList.remove('dragging'));
+    if(a===li&&b===ci){renderGrid();return}if(layers[a]&&layers[a].lock){toast('Слой '+(layers[a].name||'')+' заблокирован');renderGrid();return}
+    const g=G(),src=g[a]&&g[a][b];if(!src){renderGrid();return}
+    if(e.ctrlKey||e.altKey||e.metaKey){const cp=clone(src);g[li][ci]=cp;toast('Клип скопирован')}
+    else{const dst=g[li][ci];g[li][ci]=src;g[a][b]=dst||null;
+      /* играющий клип уехал на другой слой — старый слой гасим, чтобы не играл «ниоткуда» */
+      if(a!==li&&layers[a].cur&&layers[a].cur.clip===src)clearLayer(a);if(dst&&a!==li&&layers[li].cur&&layers[li].cur.clip===dst)clearLayer(li)}
+    select(li,ci);renderGrid();renderTCL();return}
   if(d.startsWith('fx:')){const cl=G()[li][ci];if(cl){cl.fx.push(newFx(d.slice(3)));select(li,ci)}else renderGrid();return}
   const id=+d;if(byId(id)){G()[li][ci]=newClip(id);select(li,ci)}else renderGrid();
 });
@@ -1961,7 +1981,7 @@ function frameOf(s){const {w,h}=S.comp,c=document.createElement('canvas');c.widt
 function addImage(cnv,name){cnv.toBlob(b=>{if(!b)return;const m={id:nid++,name,kind:'image',url:URL.createObjectURL(b),file:b,fkey:'snap'+Date.now()+'_'+Math.random().toString(36).slice(2,6),fname:name+'.png',thumb:cover(cnv,cnv.width,cnv.height),nw:cnv.width,nh:cnv.height};
   m.res=m.nw+'×'+m.nh;m.info='снимок · '+m.res;media.push(m);S.btab='files';S.bsel=m.id;renderBr()},'image/png')}
 const hhmm=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+'.'+String(d.getMinutes()).padStart(2,'0')+'.'+String(d.getSeconds()).padStart(2,'0')};
-function snapOut(){const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;c.getContext('2d').drawImage(cv,0,0);addImage(c,'Снимок выхода '+hhmm())}
+function snapOut(){const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;c.getContext('2d').drawImage(CVO,0,0);addImage(c,'Снимок выхода '+hhmm())}
 function snapClip(){const c=selClip();if(c)addImage(frameOf(liveSrc()||S.pv),c.name+' — снимок '+hhmm())}
 function thumbClip(){const c=selClip();if(!c)return;const f=frameOf(liveSrc()||S.pv);c.thumb=cover(f,f.width,f.height)}
 function resizeClip(mode){const c=selClip();if(!c)return;const [nw,nh]=natSize(byId(c.mid)),{w,h}=S.comp;
@@ -2164,14 +2184,14 @@ renderDock();
 /* ===================== РАСШИРЕННЫЙ ВЫХОД: экраны, срезы, маски ===================== */
 const newSlice=(id,w,h,cw,ch)=>({id,name:'Срез '+id,on:true,src:'comp',in:{cx:(cw||w)/2,cy:(ch||h)/2,w:cw||w,h:ch||h,rot:0},out:{cx:w/2,cy:h/2,w,h,rot:0},pts:null,flip:'none',key:false,bbg:false,br:0,ct:0,r:0,g:0,b:0,soft:{on:false,l:0,r:0,t:0,b:0,gm:1}});
 const newScreen=id=>({id,name:'Экран '+id,dev:id===1?'display':'virtual',w:S.comp.w,h:S.comp.h,op:1,br:0,ct:0,r:0,g:0,b:0,on:true,gIn:'',gOut:'',slices:[newSlice(1,S.comp.w,S.comp.h)],masks:[]});
-const OC=$('#oc'),mc=$('#mc'),mcx=mc.getContext('2d');let FN=0;const LBUF=[],IB=new WeakMap(),SCV=new Map(),GIMG={};
+const OC=$('#oc'),mc=$('#mc'),mcx=mc.getContext('2d'),MCS={w:1,h:1};try{new ResizeObserver(e=>{const r=e[0].contentRect;MCS.w=r.width;MCS.h=r.height}).observe(mc)}catch(e){MCS.w=1920;MCS.h=1080}let FN=0;const LBUF=[],IB=new WeakMap(),SCV=new Map(),GIMG={};
 function outScreen(){const L=S.out.screens;return L.find(s=>(s.dev==='display'||/^disp:/.test(s.dev||''))&&s.on)||L[0]}
 function layerCanvas(i){const L=layers[i];if(!L)return null;let b=LBUF[i];if(!b)b=LBUF[i]={c:document.createElement('canvas'),f:-1};const{w,h}=S.comp;
   if(b.c.width!==w||b.c.height!==h){b.c.width=w;b.c.height=h}
   if(b.f!==FN){b.f=FN;const g=b.c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.filter='none';g.globalCompositeOperation='source-over';g.clearRect(0,0,w,h);if(L.cur&&!L.byp&&!L.vmute)draw(g,L.cur,L.op*(L.mst??1),L,w,h,0)}
   return b.c}
 function screenCv(sc){let c=SCV.get(sc.id);if(!c){c=document.createElement('canvas');SCV.set(sc.id,c)}return renderScreen(sc,c)}
-function srcCanvas(src,depth,self){if(src==='comp')return cv;if(src==='prev')return pv;if(src[0]==='L')return layerCanvas(+src.slice(1));
+function srcCanvas(src,depth,self){if(src==='comp')return CVO;if(src==='prev')return pv;if(src[0]==='L')return layerCanvas(+src.slice(1));
   if(src[0]==='S'&&depth<1){const sc=(AO.open?AO.d:S.out).screens.find(s=>'S'+s.id===src);if(sc&&sc!==self){const c=SCV.get('x'+sc.id)||document.createElement('canvas');SCV.set('x'+sc.id,c);return renderScreen(sc,c,depth+1)}}return null}
 const RGBF={};function rgbF(r,g,b){if(!r&&!g&&!b)return '';const k=[r,g,b].map(Math.round).join('_').replace(/-/g,'m'),id='rg'+k;
   if(!RGBF[id]){RGBF[id]=1;const v=x=>Math.max(0,1+x/100).toFixed(3);$('#svgf').insertAdjacentHTML('beforeend',`<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${v(r)} 0 0 0 0 0 ${v(g)} 0 0 0 0 0 ${v(b)} 0 0 0 0 0 1 0"/></filter>`)}return `url(#${id})`}
@@ -2205,8 +2225,14 @@ function renderScreen(sc,c,depth=0){
   if(c._f===FN&&c._sc===sc)return c;c._f=FN;c._sc=sc;if(c.width!==sc.w||c.height!==sc.h){c.width=sc.w;c.height=sc.h}
   const g=c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.filter='none';g.globalCompositeOperation='source-over';g.fillStyle='#000';g.fillRect(0,0,sc.w,sc.h);
   if(!sc.on)return c;
-  for(const sl of sc.slices){if(!sl.on)continue;const src=srcCanvas(sl.src,depth,sc);if(!src)continue;const ib=sliceInput(sl,src);
-    g.save();g.globalAlpha=sc.op;const f=[`brightness(${100+sl.br+sc.br}%)`,`contrast(${100+sl.ct+sc.ct}%)`,rgbF(sl.r+sc.r,sl.g+sc.g,sl.b+sc.b)].join(' ').trim();g.filter=f;
+  for(const sl of sc.slices){if(!sl.on)continue;const src=srcCanvas(sl.src,depth,sc);if(!src)continue;
+    const bb=(sl.br||0)+(sc.br||0),cc=(sl.ct||0)+(sc.ct||0),f=[bb?`brightness(${100+bb}%)`:'',cc?`contrast(${100+cc}%)`:'',rgbF(sl.r+sc.r,sl.g+sc.g,sl.b+sc.b)].join(' ').trim();
+    /* быстрый путь: срез без поворота входа, отражения и мягких краёв рисуется прямо из источника, без промежуточного холста */
+    const si=sl.in;if(!sl.pts&&!si.rot&&!/^[hvb]$/.test(sl.flip||'')&&!(sl.soft&&sl.soft.on)){const kx=src.width/S.comp.w,ky=src.height/S.comp.h,o=sl.out;
+      g.save();g.globalAlpha=sc.op;g.filter=f||'none';g.translate(o.cx,o.cy);if(o.rot)g.rotate(o.rot*Math.PI/180);if(sl.bbg){g.fillStyle='#000';g.fillRect(-o.w/2,-o.h/2,o.w,o.h)}
+      g.drawImage(src,(si.cx-si.w/2)*kx,(si.cy-si.h/2)*ky,si.w*kx,si.h*ky,-o.w/2,-o.h/2,o.w,o.h);g.restore();continue}
+    const ib=sliceInput(sl,src);
+    g.save();g.globalAlpha=sc.op;g.filter=f||'none';
     if(sl.pts){if(sl.bbg){g.fillStyle='#000';g.beginPath();sl.pts.forEach((p,k)=>k?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.fill()}warp(g,ib,sl.pts)}
     else{const o=sl.out;g.translate(o.cx,o.cy);g.rotate(o.rot*Math.PI/180);if(sl.bbg){g.fillStyle='#000';g.fillRect(-o.w/2,-o.h/2,o.w,o.h)}g.drawImage(ib,-o.w/2,-o.h/2,o.w,o.h)}
     g.restore()}
@@ -2229,8 +2255,11 @@ function aoDef(o,k){const sc=curSc();if(['op'].includes(k))return 1;if(k==='gm')
 function aoPush(){AO.undo.push(JSON.stringify(AO.d));if(AO.undo.length>80)AO.undo.shift();AO.redo=[]}
 function aoUndo(r){const a=r?AO.redo:AO.undo,b=r?AO.undo:AO.redo;if(!a.length)return;b.push(JSON.stringify(AO.d));AO.d=JSON.parse(a.pop());aoFix();aoRender()}
 function aoFix(){if(!curSc())AO.sel={t:'scr',sc:AO.d.screens[0].id,id:0};if(AO.sel.t==='sl'&&!curSl()||AO.sel.t==='mk'&&!curMk())AO.sel={t:'scr',sc:curSc().id,id:0}}
-function openAO(){if(NATIVE&&!openAO._r){openAO._r=1;refreshDisplays().then(()=>{openAO._r=0;if(AO.open)aoRender()})}AO.d=clone(S.out);AO.undo=[];AO.redo=[];AO.open=true;AO.pan={x:0,y:0};const sc=outScreen();AO.sel={t:'sl',sc:sc.id,id:sc.slices[0]?.id||0};aoFix();$('#ao').hidden=false;aoPresetUI();aoRender()}
-function closeAO(save){if(save){S.out=clone(AO.d);try{localStorage.setItem('ms-out',JSON.stringify(S.out))}catch(e){}syncOutputs()}AO.open=false;$('#ao').hidden=true}
+function openAO(){if(NATIVE&&!openAO._r){openAO._r=1;refreshDisplays().then(()=>{openAO._r=0;if(AO.open)aoRender()})}AO.orig=clone(S.out);AO.d=clone(S.out);S.out=AO.d;AO.sig=aoSig();AO.undo=[];AO.redo=[];AO.open=true;AO.pan={x:0,y:0};const sc=outScreen();AO.sel={t:'sl',sc:sc.id,id:sc.slices[0]?.id||0};aoFix();$('#ao').hidden=false;aoPresetUI();aoRender()}
+/* правки выхода живые: редактор правит S.out напрямую; «Отмена» возвращает то, что было до открытия */
+function aoSig(){return JSON.stringify((S.out.screens||[]).map(x=>[x.id,x.dev,x.on,x.w,x.h]))}
+function aoLive(){if(S.out!==AO.d)S.out=AO.d;const g=aoSig();if(g!==AO.sig){AO.sig=g;try{syncOutputs()}catch(e){}}clearTimeout(aoLive._t);aoLive._t=setTimeout(()=>{try{localStorage.setItem('ms-out',JSON.stringify(S.out))}catch(e){}},400)}
+function closeAO(save){if(save){S.out=AO.d}else if(AO.orig){S.out=AO.orig}try{localStorage.setItem('ms-out',JSON.stringify(S.out))}catch(e){}AO.orig=null;syncOutputs();AO.open=false;$('#ao').hidden=true}
 const nid2=a=>a.reduce((m,x)=>Math.max(m,x.id),0)+1;
 function aoAdd(kind,shape){const sc=curSc();
   if(kind==='scr'){const n=newScreen(nid2(AO.d.screens));n.dev='virtual';AO.d.screens.push(n);AO.sel={t:'scr',sc:n.id,id:0}}
@@ -2246,6 +2275,7 @@ function aoDup(){const sc=curSc();if(AO.sel.t==='sl'){const s=clone(curSl());s.i
   else{const n=clone(sc);n.id=nid2(AO.d.screens);n.name=nextName(n.name,AO.d.screens.map(x=>x.name));n.dev='virtual';AO.d.screens.push(n);AO.sel={t:'scr',sc:n.id,id:0}}aoPush();aoRender()}
 const SHI={rect:'▭',ellipse:'◯',tri:'△',hex:'⬡'};
 function aoRender(){
+  if(AO.open)aoLive();
   $$('[data-aot]').forEach(b=>b.classList.toggle('on',b.dataset.aot===AO.tab));
   $('#aoInfo').textContent=AO.tab==='in'?`Композиция ${S.comp.w}×${S.comp.h}`:`${curSc().name} · ${curSc().w}×${curSc().h}`;
   $('#aoModes').hidden=AO.tab!=='out';$$('[data-aa=pts],[data-aa=trf]').forEach(b=>b.classList.toggle('on',b.dataset.aa===AO.mode));
@@ -2296,11 +2326,11 @@ function aoView(){const st=$('#aoStage'),r=st.getBoundingClientRect(),dpr=device
   return{z,ox:r.width/2-W*z/2+AO.pan.x,oy:r.height/2-H*z/2+AO.pan.y,W,H,dpr,r}}
 function corners(o){const c=Math.cos(o.rot*Math.PI/180),s=Math.sin(o.rot*Math.PI/180);return[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[o.cx+a*o.w/2*c-b*o.h/2*s,o.cy+a*o.w/2*s+b*o.h/2*c])}
 function guideImg(url){if(!url)return null;let i=GIMG[url];if(!i){i=new Image();i.src=url;GIMG[url]=i}return i.complete&&i.naturalWidth?i:null}
-function aoDraw(){if(!AO.open)return;const v=aoView(),g=aog,sc=curSc(),z=v.z;
+function aoDraw(){if(!AO.open)return;if(S.out!==AO.d)S.out=AO.d;{const g=aoSig();if(g!==AO.sig){AO.sig=g;try{syncOutputs()}catch(e){}}}const v=aoView(),g=aog,sc=curSc(),z=v.z;
   g.setTransform(v.dpr,0,0,v.dpr,0,0);g.fillStyle='#2b3038';g.fillRect(0,0,v.r.width,v.r.height);
   const S2=(x,y)=>[v.ox+x*z,v.oy+y*z];
   g.fillStyle='#000';g.fillRect(v.ox,v.oy,v.W*z,v.H*z);
-  if(AO.tab==='in'){g.globalAlpha=.85;g.drawImage(cv,v.ox,v.oy,v.W*z,v.H*z);g.globalAlpha=1}else{g.drawImage(renderScreen(sc,SCV.get('ed')||(SCV.set('ed',document.createElement('canvas')),SCV.get('ed'))),v.ox,v.oy,v.W*z,v.H*z)}
+  if(AO.tab==='in'){g.globalAlpha=.85;g.drawImage(CVO,v.ox,v.oy,v.W*z,v.H*z);g.globalAlpha=1}else{g.drawImage(renderScreen(sc,SCV.get('ed')||(SCV.set('ed',document.createElement('canvas')),SCV.get('ed'))),v.ox,v.oy,v.W*z,v.H*z)}
   const gi=guideImg(AO.tab==='in'?sc.gIn:sc.gOut);if(gi){g.globalAlpha=.45;g.drawImage(gi,v.ox,v.oy,v.W*z,v.H*z);g.globalAlpha=1}
   if(AO.snap){g.strokeStyle='rgba(255,255,255,.08)';g.lineWidth=1;g.beginPath();const st=AO_STEP();for(let x=0;x<=v.W;x+=st){const[a]=S2(x,0);g.moveTo(a+.5,v.oy);g.lineTo(a+.5,v.oy+v.H*z)}for(let y=0;y<=v.H;y+=st){const[,b]=S2(0,y);g.moveTo(v.ox,b+.5);g.lineTo(v.ox+v.W*z,b+.5)}g.stroke()}
   g.strokeStyle='rgba(58,210,159,.5)';g.setLineDash([5,4]);g.strokeRect(v.ox+.5,v.oy+.5,v.W*z,v.H*z);g.setLineDash([]);
@@ -2412,7 +2442,7 @@ function aoKey(e){const k=e.key,sl=curSl(),mk=curMk(),st=e.shiftKey?10:1;
   const o=mk||(sl&&(AO.tab==='in'?sl.in:(sl.pts?null:sl.out)));if(o){o.cx+=d[0];o.cy+=d[1]}else if(sl&&sl.pts)sl.pts=sl.pts.map(p=>[p[0]+d[0],p[1]+d[1]]);aoProps()}
 
 /* ---------- мониторы: что показывать ---------- */
-function monSource(key){if(key==='comp')return cv;if(key==='prev')return null;if(key[0]==='L')return layerCanvas(+key.slice(1));if(key[0]==='S'){const sc=S.out.screens.find(s=>'S'+s.id===key);return sc?screenCv(sc):cv}return cv}
+function monSource(key){if(key==='comp')return CVO;if(key==='prev')return null;if(key[0]==='L')return layerCanvas(+key.slice(1));if(key[0]==='S'){const sc=S.out.screens.find(s=>'S'+s.id===key);return sc?screenCv(sc):CVO}return CVO}
 function monName(key){if(key==='comp')return 'Композиция · '+S.comp.w+'×'+S.comp.h;if(key==='prev')return 'Превью';if(key[0]==='L')return 'Слой · '+(layers[+key.slice(1)]?.name||'');const sc=S.out.screens.find(s=>'S'+s.id===key);return sc?'Выход · '+sc.name+' · '+sc.w+'×'+sc.h:'—'}
 function monMenu(which,btn){const xm=EXM.find(m=>m.id===which),cur=xm?xm.src:which==='mon'?S.monSrc:S.pvSrc,set=v=>{if(xm){xm.src=v;saveExtra()}else if(which==='mon')S.monSrc=v;else S.pvSrc=v},r=btn.getBoundingClientRect();
   openCtx({preventDefault(){},clientX:r.left,clientY:r.bottom+2},[{h:'Монитор'},{t:'Композиция',chk:cur==='comp',a:()=>set('comp')},{t:'Превью',chk:cur==='prev',a:()=>set('prev')},
@@ -2580,7 +2610,7 @@ function serialize(){const refs=[],ix=new Map();
   media.forEach(m=>{if(m.kind!=='gen')ref(m.id)});
   return{type:'mediaserver-composition',v:1,COLS,S:S2,layers:L2,decks:D2,media:refs,deck:S.deck}}
 
-function compThumb(){try{const c=document.createElement('canvas');c.width=192;c.height=Math.round(192*cv.height/cv.width);c.getContext('2d').drawImage(cv,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.6)}catch(e){return ''}}
+function compThumb(){try{const c=document.createElement('canvas');c.width=192;c.height=Math.round(192*cv.height/cv.width);c.getContext('2d').drawImage(CVO,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.6)}catch(e){return ''}}
 function saveComp(name){const doc=serialize();doc.S.name=name;
   const files=media.filter(m=>m.kind!=='gen'&&m.file&&m.fkey&&!m.path);
   return idbDo('blobs','readwrite',st=>{files.forEach(m=>st.put(m.file,m.fkey))})
@@ -2760,7 +2790,7 @@ document.addEventListener('click',e=>{const d=e.target.closest('[data-mapdel]');
   const g=e.target.closest('[data-mapgo]');if(g){gd.close();mapMode(g.dataset.mapgo);return}if(e.target.closest('[data-mapclr]')){MAP.b=[];mapSave();mapList()}});
 
 /* ---------- таймлайн таймкода: метки колонок и клипов ---------- */
-const TL={s:0,span:120,auto:true,drag:null};
+const TL={s:0,span:120,auto:true,drag:null};const TLW={w:0};setTimeout(()=>{try{new ResizeObserver(e=>{TLW.w=e[0].contentRect.width}).observe($('#tclb'))}catch(e){}},0);
 function tlMarks(){const out=[];
   S.cols.forEach((m,c)=>{if(m&&m.tc){const v=parseTC(m.tcv);if(!isNaN(v))out.push({k:'col',c,t:v,name:colName(c),color:m.color||'#ffe14a'})}});
   G().forEach((r,li)=>r.forEach((cl,ci)=>{if(cl&&cl.tc){const v=parseTC(cl.tcv);if(!isNaN(v))out.push({k:'clip',li,ci,t:v,name:cl.name,sub:layers[li]?.name,color:cl.color||layers[li]?.color||'#3ad29f'})}}));
@@ -2785,7 +2815,7 @@ function renderTCL(){const box=$('#tclb');if(!box||S.V.tcl===0)return;if(TL.auto
 function tlHead(){const p=$('#tclp');if(!p||S.V.tcl===0)return;const t=tcNow();
   /* идёт таймкод: курсор держится на 75%, шкала плавно едет; перемотали назад — вид встаёт к курсору */
   if(!TL.drag&&performance.now()-(TL.user||0)>3000&&tcRunning()){const x=tlX(t);let ns=null;if(x>75)ns=t-TL.span*.75;else if(x<0)ns=Math.max(0,t-TL.span*.1);
-    if(ns!=null){const W=$('#tclb').clientWidth||1000;if(Math.abs(ns-TL.s)/TL.span*W>=1||x<0){TL.s=ns;renderTCL();return}}}
+    if(ns!=null){const W=TLW.w||1000;if(Math.abs(ns-TL.s)/TL.span*W>=1||x<0){TL.s=ns;renderTCL();return}}}
   p.style.left=tlX(t)+'%'}
 function tlSeek(t){if(isXtc(S.tcSrc))return toast('Таймкод внешний: перемотка идёт от источника');if(S.tcSrc==='clock')return toast('Источник — часы компьютера: перемотка не работает');S.tcOff=Math.max(0,t);S.tcBase=performance.now();S.tcLast=null;tlHead()}
 function tlTime(e){const r=$('#tclb').getBoundingClientRect();return TL.s+(e.clientX-r.left)/r.width*TL.span}
@@ -2869,6 +2899,74 @@ const MASKS=[['none','Нет'],['alpha','По альфе'],['luma','По ярк�
 /* ---------- сборка кадра со слоями, группами и масками ---------- */
 const GBUF={c:document.createElement('canvas')},MBUF={c:document.createElement('canvas')};
 function bufOf(B,w,h){if(B.c.width!==w||B.c.height!==h){B.c.width=w;B.c.height=h}const g=B.c.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.filter='none';g.globalCompositeOperation='source-over';g.clearRect(0,0,w,h);return g}
+/* ---------- сборка кадра на видеокарте (WebGL2): слои → текстуры → проходы шейдера ---------- */
+const GPX=(()=>{let c=null,gl=null,ok=null,P=null,PO=null,U={},UO={},A=null,B=null,W=0,H=0;const TX=new WeakMap();
+  const VS=`#version 300 es
+void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0.,1.);}`;
+  /* режимы наложения по W3C (как у 2D-холста): co = (1-ab)·cs + (1-as)·cb + as·ab·B(Cb,Cs) */
+  const FS=`#version 300 es
+precision highp float;uniform sampler2D Bt,Lt;uniform vec2 R;uniform mat3 M;uniform vec4 Q;uniform float A;uniform int BM;out vec4 o;
+vec3 bl(vec3 cb,vec3 cs){if(BM==1)return cs*cb;if(BM==2)return cs+cb-cs*cb;if(BM==3)return mix(2.*cs*cb,1.-2.*(1.-cs)*(1.-cb),step(.5,cb));if(BM==4)return abs(cb-cs);return cs;}
+void main(){ivec2 ip=ivec2(gl_FragCoord.xy);vec4 b=texelFetch(Bt,ip,0);vec2 p=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y);
+ vec3 q=M*vec3(p,1.);vec2 uv=(q.xy-Q.xy)/Q.zw;vec4 s=vec4(0);
+ if(uv.x>=0.&&uv.y>=0.&&uv.x<=1.&&uv.y<=1.)s=texture(Lt,uv)*A;
+ if(BM==5){o=vec4(min(b.rgb+s.rgb,1.),min(1.,b.a+s.a));return;}
+ vec3 Cs=s.a>0.?s.rgb/s.a:vec3(0),Cb=b.a>0.?b.rgb/b.a:vec3(0);
+ o=vec4((1.-b.a)*s.rgb+(1.-s.a)*b.rgb+s.a*b.a*bl(Cb,Cs),s.a+b.a*(1.-s.a));}`;
+  const FO=`#version 300 es
+precision highp float;uniform sampler2D Bt;uniform float D;out vec4 o;
+void main(){vec4 b=texelFetch(Bt,ivec2(gl_FragCoord.xy),0);o=vec4(b.rgb*(1.-D),1.);}`;
+  const BMS={'source-over':0,multiply:1,screen:2,overlay:3,difference:4,lighter:5};
+  function mk(v,f){const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(x));return x};
+    const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,v));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p}
+  function init(){if(ok!==null)return ok;try{c=document.createElement('canvas');gl=c.getContext('webgl2',{alpha:false,premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+      if(!gl)return ok=false;P=mk(VS,FS);PO=mk(VS,FO);['Bt','Lt','R','M','Q','A','BM'].forEach(n=>U[n]=gl.getUniformLocation(P,n));['Bt','D'].forEach(n=>UO[n]=gl.getUniformLocation(PO,n));
+      gl.bindVertexArray(gl.createVertexArray());c.addEventListener('webglcontextlost',e=>{e.preventDefault();ok=false});ok=true}catch(e){console.warn('GPX',e);ok=false}return ok}
+  function tgt(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,W,H);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f}}
+  function begin(w,h){if(!init())return false;if(W!==w||H!==h){[A,B].forEach(x=>{if(x){gl.deleteTexture(x.t);gl.deleteFramebuffer(x.f)}});W=w;H=h;c.width=w;c.height=h;A=tgt();B=tgt()}
+    gl.bindFramebuffer(gl.FRAMEBUFFER,A.f);gl.viewport(0,0,W,H);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);return true}
+  function tex(src){let t=TX.get(src);const img=src.tagName==='IMG';if(t&&img&&t.done)return t.t;
+    if(!t){t={t:gl.createTexture()};TX.set(src,t);gl.bindTexture(gl.TEXTURE_2D,t.t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)}
+    gl.bindTexture(gl.TEXTURE_2D,t.t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);if(img)t.done=1;return t.t}
+  /* inv — обратная матрица (DOMMatrix): пиксель композиции → координаты слоя; q — прямоугольник клипа в координатах слоя */
+  function layer(src,inv,q,a,bm){if(!ok||a<=.001)return;let lt;try{lt=tex(src)}catch(e){return}
+    gl.bindFramebuffer(gl.FRAMEBUFFER,B.f);gl.viewport(0,0,W,H);gl.useProgram(P);
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,A.t);gl.uniform1i(U.Bt,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,lt);gl.uniform1i(U.Lt,1);
+    gl.uniform2f(U.R,W,H);gl.uniformMatrix3fv(U.M,false,[inv.a,inv.b,0,inv.c,inv.d,0,inv.e,inv.f,1]);gl.uniform4f(U.Q,q[0],q[1],q[2]||1,q[3]||1);gl.uniform1f(U.A,Math.min(1,a));gl.uniform1i(U.BM,BMS[bm]??0);
+    gl.drawArrays(gl.TRIANGLES,0,3);const x=A;A=B;B=x}
+  function end(dark){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);gl.useProgram(PO);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,A.t);gl.uniform1i(UO.Bt,0);gl.uniform1f(UO.D,dark||0);gl.drawArrays(gl.TRIANGLES,0,3);return c}
+  return{begin,layer,end,get ok(){return init()},get canvas(){return c}};
+})();
+/* матрица слоя: те же T(), что у 2D-холста, но в DOMMatrix */
+function layerMat(L,cl,w,h,comp){const m=new DOMMatrix(),fc={translate:(a,b)=>m.translateSelf(a,b),rotate:r=>m.rotateSelf(r*180/Math.PI),scale:(a,b)=>m.scaleSelf(a,b??a)};
+  fc.translate(w/2,h/2);if(comp)T(fc,S);T(fc,L);T(fc,cl);return m}
+/* слой на видеокарту; CSS-фильтры клипа/слоя/композиции — через 2D-буфер этого слоя */
+function gpuDraw(c,s,a,L,w,h,comp){const cl=s.clip,a0=a;a*=cl.op;if(a<=.001)return;
+  let src,sw,sh;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
+  if(s.m.kind==='gen'){if(s.cv.width!==w||s.cv.height!==h){s.cv.width=w;s.cv.height=h}const g=s.cv.getContext('2d');g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,w,h);s.m.gen.draw(g,w,h,s.gt,cl.p);src=s.cv;sw=w;sh=h}
+  else if(s.ff){src=s.el.canvas;sw=s.m.nw;sh=s.m.nh;if(!s.el.framesDrawn)return}
+  else if(s.m.kind==='video'){src=s.el;sw=src.videoWidth;sh=src.videoHeight;if(!sw||src.readyState<2)return}
+  else{src=s.el;sw=src.naturalWidth;sh=src.naturalHeight;if(!sw)return}
+  L=L||ID;const bm=cl.blend&&cl.blend!=='layer'?cl.blend:L.blend;
+  const pl=[...posts(cl.fx),...posts(L.fx)],f=[chF(cl.ch),filt(cl.fx),filt(L.fx),comp?filt(S.fx):''].join(' ').trim();
+  if(f||pl.length){const b=bufc(s,'_g',w,h),g=b.getContext('2d');g.clearRect(0,0,w,h);draw(g,s,a0,Object.assign(Object.create(L),{blend:'source-over'}),w,h,comp);
+    GPX.layer(b,new DOMMatrix(),[0,0,w,h],1,bm);return}
+  const r=cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,L.fit);
+  GPX.layer(src,layerMat(L,cl,w,h,comp).inverse(),[r[0]-w/2,r[1]-h/2,r[2],r[3]],a,bm)}
+function gpuMode(){const m=BENCH.force||(P.gpu==='cpu'?'cpu':P.gpu==='gpu'?'gpu':(P.gpuAuto||'gpu'));return m==='gpu'&&GPX.ok&&!layers.some(L=>(L.mask&&L.mask!=='none')||grpOf(L))}
+
+let DRAWF=null;
+/* подбор режима: по очереди видеокарта и процессор на текущей композиции, побеждает больший FPS, при равенстве — меньшее время кадра */
+const BENCH={force:null,n:0,w:0,run:false};
+function benchEngines(){if(BENCH.run)return Promise.resolve(null);BENCH.run=true;const res={};const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  return (async()=>{for(const m of GPX.ok?['gpu','cpu']:['cpu']){BENCH.force=m;await wait(700);BENCH.n=0;BENCH.w=0;const t0=performance.now();await wait(2500);const T=(performance.now()-t0)/1000;
+      res[m]={fps:Math.round(BENCH.n/T),ms:BENCH.n?BENCH.w/BENCH.n:0}}
+    BENCH.force=null;BENCH.run=false;const g=res.gpu,c=res.cpu;let win='cpu';if(g&&(!c||g.fps>c.fps+2||(Math.abs(g.fps-c.fps)<=2&&g.ms<=c.ms)))win='gpu';
+    P.gpuAuto=win;P.gpuRes=res;prefsSave();return {win,res}})()}
+const engTxt=r=>!r?'':Object.entries(r).map(([k,v])=>(k==='gpu'?'видеокарта':'процессор')+': '+v.fps+' к/с, '+v.ms.toFixed(1)+' мс на кадр').join(' · ');
 function composeLayers(now,dt,w,h){
   const solo=layers.some(L=>L.solo),gsolo=S.groups.some(g=>g.solo);let act=0,gcur=null,gx=null;
   const flush=()=>{if(!gcur)return;const g=gcur;x.save();x.setTransform(1,0,0,1,0,0);x.filter='none';x.globalAlpha=g.op*(g.mst??1)*S.op;x.globalCompositeOperation=g.blend||'source-over';x.drawImage(GBUF.c,0,0);x.restore();gcur=null};
@@ -2882,8 +2980,8 @@ function composeLayers(now,dt,w,h){
     if(L.mask&&L.mask!=='none'){if(vis){const mb=bufOf(MBUF,w,h);if(L.prev)draw(mb,L.prev,a*(1-k),L,w,h,1);if(L.cur)draw(mb,L.cur,a*k,L,w,h,1);
         tg.save();tg.setTransform(1,0,0,1,0,0);tg.globalAlpha=1;tg.globalCompositeOperation='destination-in';tg.filter=maskFilter(L.mask);tg.drawImage(MBUF.c,0,0);tg.restore()}
       if(L.prev&&k>=1){stop(L.prev);L.prev=null}return}
-    if(L.prev){if(vis)draw(tg,L.prev,a*(1-k),L,w,h,1);if(k>=1){stop(L.prev);L.prev=null}}
-    if(L.cur&&vis)draw(tg,L.cur,a*k,L,w,h,1);
+    if(L.prev){if(vis)(DRAWF||draw)(tg,L.prev,a*(1-k),L,w,h,1);if(k>=1){stop(L.prev);L.prev=null}}
+    if(L.cur&&vis)(DRAWF||draw)(tg,L.cur,a*k,L,w,h,1);
   });flush();
   return act}
 
@@ -2926,6 +3024,7 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-sla="ao"]'))ope
 /* ---------- настройки программы ---------- */
 const P={lang:'ru',tdur:500,auto:0,zoom:100,confirmNew:true};
 try{Object.assign(P,JSON.parse(localStorage.getItem('ms-prefs')||'{}'))}catch(e){}
+setTimeout(()=>{if((P.gpu||'auto')==='auto'&&!P.gpuAuto)benchEngines().then(x=>{if(x)toast('Подобран режим обработки: '+(x.win==='gpu'?'видеокарта':'процессор')+' (Настройки → Обработка кадра)')})},8000);
 function prefsSave(){try{localStorage.setItem('ms-prefs',JSON.stringify(P))}catch(e){}}
 function applyPrefs(){document.documentElement.style.zoom=P.zoom!==100?P.zoom/100:'';setLang(P.lang);clearInterval(P._t);if(P.auto>0)P._t=setInterval(()=>{if(CF.saved)saveComp(CF.saved)},P.auto*60000)}
 function openPrefs(){const o=(v,t,cur)=>`<option value="${v}"${String(cur)===String(v)?' selected':''}>${t}</option>`;
@@ -2939,10 +3038,13 @@ function openPrefs(){const o=(v,t,cur)=>`<option value="${v}"${String(cur)===Str
     <label class="pr w"><span>Наложение новых слоёв</span><select id="pfBl">${BLENDS.map(([v,t])=>o(v,t,S.defblend||'source-over')).join('')}</select></label>
     <label class="pr w"><span>Смещение старта клипа, мс</span><input type="number" id="pfCso" min="0" max="500" step="5" value="${P.cso||0}"></label>
     <label class="pr w"><span>Цель новых клипов</span><select id="pfTgt">${o('own','Свой слой',S.deftgt||'own')}${o('sel','Выбранный слой',S.deftgt||'own')}</select></label>
+    <label class="pr w"><span>Обработка кадра</span><select id="pfGpu">${o('auto','Авто — самое быстрое'+(P.gpuAuto?' (сейчас: '+(P.gpuAuto==='gpu'?'видеокарта':'процессор')+')':''),P.gpu||'auto')}${o('gpu','Видеокарта'+(GPX.ok?'':' — недоступна'),P.gpu||'auto')}${o('cpu','Процессор',P.gpu||'auto')}</select></label>
+    <div class="pr w"><span>Оптимальная производительность</span><span><button type="button" id="pfBench">Найти оптимальную</button></span></div>
+    <p id="pfBenchRes" style="color:var(--mute);margin:2px 0 8px">${P.gpuRes?'Последний замер — '+engTxt(P.gpuRes):'Замер по 2,5 с прогоняет обе схемы на текущей композиции и выбирает быстрее.'}</p>
     <label class="pr w"><span>Частота кадров</span><select id="pfFps">${o('auto','Как у экрана',S.fps)}${[25,30,50,60].map(f=>o(f,f+' к/с',S.fps)).join('')}</select></label>
     <label class="pr w"><span>Спрашивать перед «Новая композиция»</span><span><input type="checkbox" id="pfConf"${P.confirmNew?' checked':''}></span></label>
     <p style="color:var(--mute);margin:8px 0 0">Автосохранение пишет в последнюю сохранённую композицию (⌘S). Смещение старта: клип начинается чуть дальше по времени — компенсирует задержку при запуске по MIDI/OSC.</p></div>`,'Готово',()=>{
-    P.lang=$('#pfLang').value;P.zoom=+$('#pfZoom').value;P.auto=+$('#pfAuto').value;P.tdur=Math.max(0,+$('#pfTdur').value||0);P.confirmNew=$('#pfConf').checked;
+    P.gpu=$('#pfGpu').value;P.lang=$('#pfLang').value;P.zoom=+$('#pfZoom').value;P.auto=+$('#pfAuto').value;P.tdur=Math.max(0,+$('#pfTdur').value||0);P.confirmNew=$('#pfConf').checked;
     S.deftrig=$('#pfTrig').value;S.deftgt=$('#pfTgt').value;S.deftmode=$('#pfTm').value;S.defblend=$('#pfBl').value;P.cso=Math.max(0,Math.min(500,+$('#pfCso').value||0));const f=$('#pfFps').value;S.fps=f==='auto'?'auto':+f;prefsSave();save();applyPrefs();renderAll()});gd.classList.add('wide')}
 
 /* ---------- English: перевод интерфейса ---------- */
@@ -2970,7 +3072,7 @@ function setLang(l){LANG=l;if(l==='en'){document.documentElement.lang='en';trNod
   else{document.documentElement.lang='ru';if(LOBS){LOBS.disconnect();LOBS=null}const w=n=>{if(n.nodeType===3){if(n._ru!=null){n.nodeValue=n._ru;n._ru=null}return}if(n.nodeType!==1)return;['title','aria-label','placeholder'].forEach(a=>{const v=n.getAttribute('data-ru-'+a);if(v!=null){n.setAttribute(a,v);n.removeAttribute('data-ru-'+a)}});n.childNodes.forEach(w)};w(document.body)}}
 
 /* ---------- версия, обновление и вывод на дисплеи (настольная программа) ---------- */
-const MS_VERSION = "1.0.1", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
+const MS_VERSION = "1.0.2", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
 const NATIVE = !!window.PS_NATIVE;
 let NDISP=[],updInfo=null,updAsked=false,updBusy=false;
 const OW=new Map(); /* дисплей → {win,cv,sc} */
@@ -3079,6 +3181,7 @@ function settings(){return{comp:S.comp,bpm:S.bpm,master:S.master,bodur:S.bodur,n
 function save(){try{localStorage.setItem('ms-settings3',JSON.stringify(settings()))}catch(e){}}
 window.claude?.hot?.snapshot?.(settings);
 function renderAll(){renderGrid();renderDecks();renderTab();renderClip();renderBr();renderTCL();renderSlices();renderSmpte();const nt=$('#pNotes');if(nt&&document.activeElement!==nt)nt.value=S.notes||''}
+const SMV={w:0};setTimeout(()=>{try{new ResizeObserver(e=>{SMV.w=e[0].contentRect.width}).observe($('#pSmpte'))}catch(e){SMV.w=1}},0);
 /* панель SMPTE: крупный таймкод, источник, сигнал и что им управляется */
 function renderSmpte(){const el=$('#pSmpte');if(!el)return;const o=(v,t)=>`<option value="${v}"${S.tcSrc===v?' selected':''}>${t}</option>`;
   let nc=0,nk=0;decks.forEach(d=>d.grid.forEach(r=>r&&r.forEach(c=>{if(c&&c.tmode==='tc')nc++;if(c&&c.tc)nk++})));const ncol=S.cols.filter(c=>c.tc).length;
@@ -3086,9 +3189,12 @@ function renderSmpte(){const el=$('#pSmpte');if(!el)return;const o=(v,t)=>`<opti
    <label class="pr w"><span>Источник</span><select id="smSrc">${o('int','Внутренний')}${o('clock','Часы ПК')}${o('mtc','MTC (MIDI)')}${o('ltc','LTC (аудиовход)')}${o('art','Art-Net TC')}</select></label>
    <p class="smn">Клипов ведёт таймкод: <b>${nc}</b> · клипов запускается по TC: <b>${nk}</b> · колонок по TC: <b>${ncol}</b></p>
    <p class="smn">Режим «Таймкод (SMPTE)» включается в свойствах клипа → Транспорт.</p>`}
-function smpteTick(){const t=$('#smTc');if(!t||!t.offsetParent)return;t.textContent=fmtTC(tcNow());const x=isXtc(S.tcSrc),on=x?xtcLive():tcRunning(),g=$('#smSig');g.classList.toggle('on',on);g.classList.toggle('bad',x&&!!XTC.err);
+function smpteTick(){const t=$('#smTc');if(!t||!S.V.smpte||!SMV.w)return;t.textContent=fmtTC(tcNow());const x=isXtc(S.tcSrc),on=x?xtcLive():tcRunning(),g=$('#smSig');g.classList.toggle('on',on);g.classList.toggle('bad',x&&!!XTC.err);
   $('#smTx').textContent=x?(on?'Сигнал есть · '+XTC.fps+' к/с'+(XTC.hold?' · стоп (позиция)':'')+' · '+xtcDiag():XTC.err||'Нет сигнала'):on?'Идёт · '+S.tcfps+' к/с':'Стоит · '+S.tcfps+' к/с'}
 document.addEventListener('change',e=>{if(e.target.id==='smSrc'){const t=$('#tcSrc');t.value=e.target.value;t.dispatchEvent(new Event('change',{bubbles:true}))}else if(e.target.id==='tcSrc')renderSmpte()});
+document.addEventListener('click',e=>{if(e.target.id!=='pfBench')return;const b=e.target,r=$('#pfBenchRes');b.disabled=true;b.textContent='Замеряю… 6 с';
+  benchEngines().then(x=>{b.disabled=false;b.textContent='Найти оптимальную';if(!x)return;r.textContent='Лучше: '+(x.win==='gpu'?'видеокарта':'процессор')+' — '+engTxt(x.res);
+    const sel=$('#pfGpu');if(sel){sel.value='auto';sel.options[0].text='Авто — самое быстрое (сейчас: '+(x.win==='gpu'?'видеокарта':'процессор')+')'}toast('Оптимальный режим: '+(x.win==='gpu'?'видеокарта':'процессор'))})});
 document.addEventListener('input',e=>{if(e.target.id==='pNotes'){S.notes=e.target.value;clearTimeout(renderSmpte._n);renderSmpte._n=setTimeout(()=>{try{save()}catch(x){}},800)}});
 
 function start(d){
