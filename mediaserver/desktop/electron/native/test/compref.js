@@ -60,25 +60,39 @@ const BMS = { 'source-over': 0, multiply: 1, screen: 2, overlay: 3, difference: 
 function bl(BM, cb, cs) {
   return cb.map((b, i) => { const s = cs[i]; if (BM === 1) return s * b; if (BM === 2) return s + b - s * b; if (BM === 3) return b >= 0.5 ? 1 - 2 * (1 - s) * (1 - b) : 2 * s * b; if (BM === 4) return Math.abs(b - s); return s; });
 }
-/** Композиция: layers [{img, inv:[a,b,c,d,e,f], q:[x,y,w,h], a, bm}] → RGBA8 (непрозрачный, с затемнением) */
-function composite(W, H, layers, dark) {
-  let A = new Uint8Array(W * H * 4); for (let i = 3; i < A.length; i += 4) A[i] = 255;
-  for (const L of layers) {
-    if (L.a <= 0.001) continue;
-    const B = new Uint8Array(W * H * 4), [a, b, c, d, e, f] = L.inv, Q = L.q, al = Math.min(1, L.a), BM = BMS[L.bm] ?? 0;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const k = (y * W + x) * 4, px = x + 0.5, py = y + 0.5, bb = [A[k] / 255, A[k + 1] / 255, A[k + 2] / 255, A[k + 3] / 255];
-      const u = (a * px + c * py + e - Q[0]) / (Q[2] || 1), v = (b * px + d * py + f - Q[1]) / (Q[3] || 1);
-      let s = [0, 0, 0, 0]; if (u >= 0 && v >= 0 && u <= 1 && v <= 1) s = sample(L.img, u, v, true).map((z) => z * al);
-      let o;
-      if (BM === 5) o = [Math.min(bb[0] + s[0], 1), Math.min(bb[1] + s[1], 1), Math.min(bb[2] + s[2], 1), Math.min(1, bb[3] + s[3])];
-      else { const Cs = s[3] > 0 ? s.slice(0, 3).map((z) => z / s[3]) : [0, 0, 0], Cb = bb[3] > 0 ? bb.slice(0, 3).map((z) => z / bb[3]) : [0, 0, 0], X = bl(BM, Cb, Cs);
-        o = [0, 1, 2].map((i) => (1 - bb[3]) * s[i] + (1 - s[3]) * bb[i] + s[3] * bb[3] * X[i]).concat(s[3] + bb[3] * (1 - s[3])); }
-      for (let i = 0; i < 4; i++) B[k + i] = q8(o[i]);
-    }
-    A = B;
+/** Композиция: layers [{img, inv:[a,b,c,d,e,f], q:[x,y,w,h], a, bm}] → RGBA8 (непрозрачный, с затемнением).
+ *  Метки {op:'gb'} / {op:'ge', a, bm} — группа (свой прозрачный кадр, потом на кадр ниже); {op:'mb'} / {op:'me', m} — маска
+ *  (1 альфа, 2 яркость, 3 яркость инверсия) — как в d3dcomp.hpp и composeLayers программы. */
+function layerOn(A, W, H, L) {
+  const B = new Uint8Array(W * H * 4), [a, b, c, d, e, f] = L.inv, Q = L.q, al = Math.min(1, L.a), BM = typeof L.bm === 'number' ? L.bm : (BMS[L.bm] ?? 0);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4, px = x + 0.5, py = y + 0.5, bb = [A[k] / 255, A[k + 1] / 255, A[k + 2] / 255, A[k + 3] / 255];
+    const u = (a * px + c * py + e - Q[0]) / (Q[2] || 1), v = (b * px + d * py + f - Q[1]) / (Q[3] || 1);
+    let s = [0, 0, 0, 0]; if (u >= 0 && v >= 0 && u <= 1 && v <= 1) s = sample(L.img, u, v, true).map((z) => z * al);
+    let o;
+    if (BM === 5) o = [Math.min(bb[0] + s[0], 1), Math.min(bb[1] + s[1], 1), Math.min(bb[2] + s[2], 1), Math.min(1, bb[3] + s[3])];
+    else { const Cs = s[3] > 0 ? s.slice(0, 3).map((z) => z / s[3]) : [0, 0, 0], Cb = bb[3] > 0 ? bb.slice(0, 3).map((z) => z / bb[3]) : [0, 0, 0], X = bl(BM, Cb, Cs);
+      o = [0, 1, 2].map((i) => (1 - bb[3]) * s[i] + (1 - s[3]) * bb[i] + s[3] * bb[3] * X[i]).concat(s[3] + bb[3] * (1 - s[3])); }
+    for (let i = 0; i < 4; i++) B[k + i] = q8(o[i]);
   }
-  const out = new Uint8Array(W * H * 4);
+  return B;
+}
+function composite(W, H, layers, dark) {
+  const root = new Uint8Array(W * H * 4); for (let i = 3; i < root.length; i += 4) root[i] = 255;
+  const st = [root];
+  for (const L of layers) {
+    if (L.op === 'gb' || L.op === 'mb') { st.push(new Uint8Array(W * H * 4)); continue; }
+    if (L.op === 'ge') { if (st.length < 2) continue; const g = st.pop(); st[st.length - 1] = layerOn(st[st.length - 1], W, H, { img: { px: g, w: W, h: H }, inv: [1, 0, 0, 1, 0, 0], q: [0, 0, W, H], a: L.a, bm: L.bm }); continue; }
+    if (L.op === 'me') { if (st.length < 2) continue; const m = st.pop(), A = st[st.length - 1], B = new Uint8Array(W * H * 4);
+      for (let i = 0; i < A.length; i += 4) { const ma = m[i + 3] / 255; let f = ma;
+        if (L.m > 1.5) { const c = ma > 0 ? [m[i] / 255 / ma, m[i + 1] / 255 / ma, m[i + 2] / 255 / ma] : [0, 0, 0]; f = c[0] * 0.2125 + c[1] * 0.7154 + c[2] * 0.0721; if (L.m > 2.5) f = 1 - f; }
+        f = cl(f); for (let c = 0; c < 4; c++) B[i + c] = q8(A[i + c] / 255 * f); }
+      st[st.length - 1] = B; continue; }
+    if (L.a <= 0.001) continue;
+    st[st.length - 1] = layerOn(st[st.length - 1], W, H, L);
+  }
+  while (st.length > 1) { const g = st.pop(); st[st.length - 1] = layerOn(st[st.length - 1], W, H, { img: { px: g, w: W, h: H }, inv: [1, 0, 0, 1, 0, 0], q: [0, 0, W, H], a: 1, bm: 0 }); }
+  const A = st[0], out = new Uint8Array(W * H * 4);
   for (let i = 0; i < out.length; i += 4) { out[i] = q8(A[i] / 255 * (1 - dark)); out[i + 1] = q8(A[i + 1] / 255 * (1 - dark)); out[i + 2] = q8(A[i + 2] / 255 * (1 - dark)); out[i + 3] = 255; }
   return out;
 }

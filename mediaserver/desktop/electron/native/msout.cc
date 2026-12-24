@@ -15,7 +15,9 @@
 #include "core/texdec.hpp"
 #include "core/d3dcomp.hpp"
 #include "core/engine_core.hpp"
+#include "core/fxrun.hpp"
 #include <mmsystem.h>
+#include <wincodec.h>
 #include <atomic>
 #include <map>
 #include <memory>
@@ -350,6 +352,7 @@ struct CompState {
   ComPtr<ID3D11Device> dev;
   ComPtr<ID3D11DeviceContext> ctx;
   std::unique_ptr<ms::Comp> c;
+  std::unique_ptr<ms::FxRun> fx;
   std::map<int, ms::CompLayer> layers;
   std::string adapter;
   bool warp = false;
@@ -362,7 +365,7 @@ Napi::Value CompOpen(const Napi::CallbackInfo& info) {
   bool warp = info.Length() > 0 && info[0].IsObject() && info[0].As<Napi::Object>().Get("warp").ToBoolean().Value();
   std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
-  CS.c.reset(); CS.layers.clear(); CS.dev.Reset(); CS.ctx.Reset();
+  CS.fx.reset(); CS.c.reset(); CS.layers.clear(); CS.dev.Reset(); CS.ctx.Reset();
   if (!warp && G.dev) { CS.dev = G.dev; CS.ctx = G.ctx; CS.adapter = narrow(G.adapter); }
   else if (!warp && makeDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, CS.dev, CS.ctx)) { protect(CS.ctx.Get()); CS.adapter = "видеокарта по умолчанию"; }
   else if (makeDevice(nullptr, D3D_DRIVER_TYPE_WARP, CS.dev, CS.ctx)) { protect(CS.ctx.Get()); CS.adapter = "WARP (программный)"; warp = true; }
@@ -374,6 +377,28 @@ Napi::Value CompOpen(const Napi::CallbackInfo& info) {
   r.Set("ok", ok); r.Set("err", CS.c->err); r.Set("adapter", CS.adapter); r.Set("warp", warp);
   if (!ok) CS.c.reset();
   return r;
+}
+
+/** Цепочка эффектов из программы ([{k,id,P,C0,C1,KC,st,notch,diff,effOnly,tl,gw,on,n,sim}]) → FxItem. */
+std::vector<ms::FxItem> fxList(const Napi::Value& v) {
+  std::vector<ms::FxItem> out;
+  if (!v.IsArray()) return out;
+  auto A = v.As<Napi::Array>();
+  for (uint32_t i = 0; i < A.Length(); i++) {
+    if (!A.Get(i).IsObject()) continue;
+    Napi::Object x = A.Get(i).As<Napi::Object>();
+    ms::FxItem e;
+    auto str = [&](const char* k) { Napi::Value z = x.Get(k); return z.IsString() ? z.ToString().Utf8Value() : std::string(); };
+    auto num = [&](const char* k, float d) { Napi::Value z = x.Get(k); return z.IsNumber() ? z.ToNumber().FloatValue() : d; };
+    auto bl = [&](const char* k) { return x.Get(k).ToBoolean().Value(); };
+    auto arr = [&](const char* k, float* dst, int n) { Napi::Value z = x.Get(k); if (!z.IsArray()) return; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < (uint32_t)n && j < a.Length(); j++) dst[j] = a.Get(j).ToNumber().FloatValue(); };
+    e.k = str("k"); e.id = str("id"); e.st = str("st");
+    arr("P", e.P, 8); arr("C0", e.C0, 4); arr("C1", e.C1, 4);
+    e.KC = num("KC", 1); e.tl = num("tl", 0); e.gw = num("gw", 0); e.n = int(num("n", 1));
+    e.notch = bl("notch"); e.diff = bl("diff"); e.effOnly = bl("effOnly"); e.on = bl("on"); e.sim = bl("sim");
+    out.push_back(e);
+  }
+  return out;
 }
 
 bool bytesOf(const Napi::Object& o, const char* k, std::vector<uint8_t>& v) {
@@ -423,6 +448,68 @@ Napi::Value CompLayerDraw(const Napi::CallbackInfo& info) {
   return info.Env().Undefined();
 }
 
+// fx.run(RGBA8 сверху вниз, w, h, цепочка, t, удары) → RGBA8 — для проверок эффектов против WebGL программы
+Napi::Value FxRunJs(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
+  std::lock_guard<std::mutex> l(CS.m);
+  if (!CS.c || info.Length() < 6 || !info[0].IsTypedArray()) return env.Null();
+  if (!CS.fx) { CS.fx = std::make_unique<ms::FxRun>(); if (!CS.fx->init(CS.dev.Get(), CS.ctx.Get())) { std::string e = CS.fx->err; CS.fx.reset(); return Napi::String::New(env, e); } }
+  auto a = info[0].As<Napi::Uint8Array>();
+  const int w = info[1].ToNumber().Int32Value(), h = info[2].ToNumber().Int32Value();
+  if ((int64_t)a.ByteLength() < (int64_t)w * h * 4) return env.Null();
+  D3D11_TEXTURE2D_DESC d = {}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  D3D11_SUBRESOURCE_DATA sd = {a.Data(), UINT(w * 4), 0};
+  ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11ShaderResourceView> srv;
+  if (FAILED(CS.dev->CreateTexture2D(&d, &sd, &t)) || FAILED(CS.dev->CreateShaderResourceView(t.Get(), nullptr, &srv))) return env.Null();
+  ID3D11ShaderResourceView* r = CS.fx->run(srv.Get(), w, h, fxList(info[3]), info[4].ToNumber().DoubleValue(), info[5].ToNumber().DoubleValue(), info.Length() > 6 && info[6].ToBoolean().Value());
+  if (!r) return env.Null();
+  ComPtr<ID3D11Resource> res; r->GetResource(&res);
+  ComPtr<ID3D11Texture2D> rt; res.As(&rt);
+  std::vector<uint8_t> px;
+  if (!CS.c->readback(rt.Get(), px)) return env.Null();
+  auto ab = Napi::ArrayBuffer::New(env, px.size());
+  memcpy(ab.Data(), px.data(), px.size());
+  return Napi::Uint8Array::New(env, px.size(), ab, 0);
+}
+// fx.gen(имя, P[8], C0[4], C1[4], t, w, h) → RGBA8 (цвет умножен на альфу) — проверка генераторов против canvas программы
+Napi::Value FxGenJs(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
+  std::lock_guard<std::mutex> l(CS.m);
+  if (!CS.c || info.Length() < 7) return env.Null();
+  if (!CS.fx) { CS.fx = std::make_unique<ms::FxRun>(); if (!CS.fx->init(CS.dev.Get(), CS.ctx.Get())) { CS.fx.reset(); return env.Null(); } }
+  float P[8] = {0}, C0[4] = {0}, C1[4] = {0};
+  auto arr = [&](int i, float* d, int n) { if (!info[i].IsArray()) return; auto a = info[i].As<Napi::Array>(); for (uint32_t j = 0; j < (uint32_t)n && j < a.Length(); j++) d[j] = a.Get(j).ToNumber().FloatValue(); };
+  arr(1, P, 8); arr(2, C0, 4); arr(3, C1, 4);
+  ID3D11ShaderResourceView* r = CS.fx->gen(info[0].ToString().Utf8Value(), P, C0, C1, info[4].ToNumber().DoubleValue(), info[5].ToNumber().Int32Value(), info[6].ToNumber().Int32Value());
+  if (!r) return env.Null();
+  ComPtr<ID3D11Resource> res; r->GetResource(&res); ComPtr<ID3D11Texture2D> rt; res.As(&rt);
+  std::vector<uint8_t> px;
+  if (!CS.c->readback(rt.Get(), px)) return env.Null();
+  auto ab = Napi::ArrayBuffer::New(env, px.size()); memcpy(ab.Data(), px.data(), px.size());
+  return Napi::Uint8Array::New(env, px.size(), ab, 0);
+}
+// fx.compileAll() → {failed, bad[]}: все шейдеры эффектов компилятором Direct3D
+Napi::Value FxCompileAll(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
+  std::lock_guard<std::mutex> l(CS.m);
+  Napi::Object r = Napi::Object::New(env);
+  if (!CS.c) return r;
+  if (!CS.fx) { CS.fx = std::make_unique<ms::FxRun>(); if (!CS.fx->init(CS.dev.Get(), CS.ctx.Get())) { r.Set("err", CS.fx->err); CS.fx.reset(); return r; } }
+  r.Set("failed", CS.fx->compileAll());
+  Napi::Array b = Napi::Array::New(env); for (size_t i = 0; i < CS.fx->bad.size(); i++) b.Set(uint32_t(i), CS.fx->bad[i]);
+  r.Set("bad", b);
+  return r;
+}
+
+// groupBegin() / groupEnd(прозрачность, режим) / maskBegin() / maskEnd(вид 1..3) — для проверок, как в движке
+Napi::Value CompGB(const Napi::CallbackInfo& info) { std::lock_guard<std::recursive_mutex> cx(CTX); std::lock_guard<std::mutex> l(CS.m); if (CS.c) CS.c->groupBegin(); return info.Env().Undefined(); }
+Napi::Value CompGE(const Napi::CallbackInfo& info) { std::lock_guard<std::recursive_mutex> cx(CTX); std::lock_guard<std::mutex> l(CS.m); if (CS.c) CS.c->groupEnd(info.Length() > 0 ? info[0].ToNumber().FloatValue() : 1.f, info.Length() > 1 ? info[1].ToNumber().Int32Value() : 0); return info.Env().Undefined(); }
+Napi::Value CompMB(const Napi::CallbackInfo& info) { std::lock_guard<std::recursive_mutex> cx(CTX); std::lock_guard<std::mutex> l(CS.m); if (CS.c) CS.c->maskBegin(); return info.Env().Undefined(); }
+Napi::Value CompME(const Napi::CallbackInfo& info) { std::lock_guard<std::recursive_mutex> cx(CTX); std::lock_guard<std::mutex> l(CS.m); if (CS.c) CS.c->maskEnd(info.Length() > 0 ? info[0].ToNumber().Int32Value() : 1); return info.Env().Undefined(); }
+
 Napi::Value pixels(Napi::Env env, ID3D11Texture2D* t) {
   std::vector<uint8_t> px;
   if (!t || !CS.c->readback(t, px)) return env.Null();
@@ -455,12 +542,26 @@ Napi::Value CompLayerPixels(const Napi::CallbackInfo& info) {
 Napi::Value CompClose(const Napi::CallbackInfo& info) {
   std::lock_guard<std::mutex> l(CS.m);
   if (info.Length() > 0 && info[0].IsNumber()) CS.layers.erase(info[0].ToNumber().Int32Value());
-  else { CS.layers.clear(); CS.c.reset(); CS.ctx.Reset(); CS.dev.Reset(); }
+  else { CS.layers.clear(); CS.fx.reset(); CS.c.reset(); CS.ctx.Reset(); CS.dev.Reset(); }
   return info.Env().Undefined();
 }
 
 // ── движок: часы, слои, распаковка (core/engine_core.hpp) → композиция на видеокарте → сразу на выходы. Без JS на пути кадра.
+/** Порядок рисования сцены: слои и метки групп и масок (как composeLayers в программе). */
+struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  // k: 0 слой, 1 группа+, 2 группа−, 3 маска+, 4 маска−
+/** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
+struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  std::mutex pm;
+  std::map<int, EngPend> pend;          // ждут загрузки на видеокарту
+  std::map<int, uint64_t> shownVer;     // что уже на видеокарте
+  std::map<int, std::string> imgPath;   // картинки: какой файл грузится/загружен
+  std::atomic<uint64_t> pver{0};
+  std::mutex om;
+  ms::FxRun fx;
+  bool fxOk = false;
+  std::atomic<double> bpm{120}, beat0{0}, beatT{0};  // удары: beat0 в момент beatT (часы движка)
+  std::vector<EngOp> ops;
   std::mutex m;  // запуск/остановка
   std::unique_ptr<ms::EngineCore> core;
   ms::Comp comp;
@@ -528,8 +629,49 @@ void engineLoop() {
     {
       std::lock_guard<std::recursive_mutex> cx(CTX);
       for (auto& d : draws) if (d.up) ES.comp.frame(ES.cl[d.L->cfg.id], *d.up, d.L->vw, d.L->vh);
+      {  // картинки и генераторы с текстом: новые точки — на видеокарту (без ожидания: что пришло к такту, то и показываем)
+        std::lock_guard<std::mutex> pl(ES.pm);
+        for (auto& d : draws) {
+          const int id = d.L->cfg.id;
+          auto it = ES.pend.find(id);
+          if (it == ES.pend.end() || ES.shownVer[id] == it->second.ver) continue;
+          if (ES.comp.setPixels(ES.cl[id], it->second.w, it->second.h, it->second.px.data())) ES.shownVer[id] = it->second.ver;
+          ES.pend.erase(it);
+        }
+      }
       if (ES.comp.begin(ES.W, ES.H)) {
-        for (auto& d : draws) ES.comp.layer(ES.cl[d.L->cfg.id], d.L->cfg.inv, d.L->cfg.q, d.L->cfg.alpha, d.L->cfg.bm);
+        std::vector<EngOp> ops;
+        { std::lock_guard<std::mutex> ol(ES.om); ops = ES.ops; }
+        std::map<int, const ms::EngineCore::Draw*> byId;
+        for (auto& d : draws) byId[d.L->cfg.id] = &d;
+        for (const auto& o : ops) {
+          if (o.k == 0) {
+            auto it = byId.find(o.id);
+            if (it == byId.end()) continue;
+            const auto& c = it->second->L->cfg;
+            ID3D11ShaderResourceView* gsrc = nullptr;  // генератор шейдером — свой кадр размером с композицию
+            if (c.kind == 2) {
+              if (!ES.fxOk) continue;
+              gsrc = ES.fx.gen(c.gen, c.gP, c.gC0, c.gC1, it->second->L->posAt(t), ES.W, ES.H);
+              if (!gsrc) continue;
+            }
+            if (c.fx.empty() || !ES.fxOk) {
+              if (gsrc) ES.comp.layerSrv(gsrc, c.inv, c.q, c.alpha, c.bm); else ES.comp.layer(ES.cl[o.id], c.inv, c.q, c.alpha, c.bm);
+              continue;
+            }
+            // эффекты: источник — в кадр композиции на своё место, цепочка, результат — с матрицей слоя на весь кадр
+            const float r[4] = {c.q[0] + ES.W / 2.f, c.q[1] + ES.H / 2.f, c.q[2], c.q[3]};
+            ID3D11ShaderResourceView* in = gsrc ? ES.comp.place(gsrc, r) : ES.comp.place(ES.cl[o.id], r);
+            const double beats = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
+            ID3D11ShaderResourceView* res = in ? ES.fx.run(in, ES.W, ES.H, c.fx, t, beats, true) : nullptr;
+            const float qf[4] = {-ES.W / 2.f, -ES.H / 2.f, float(ES.W), float(ES.H)};
+            if (res) ES.comp.layerSrv(res, c.inv, qf, c.alpha, c.bm);
+          }
+          else if (o.k == 1) ES.comp.groupBegin();
+          else if (o.k == 2) ES.comp.groupEnd(o.a, o.bm);
+          else if (o.k == 3) ES.comp.maskBegin();
+          else if (o.k == 4) ES.comp.maskEnd(o.m);
+        }
         ES.comp.end(ES.dark);
         feedOutputs(ES.comp.out());
         std::unique_lock<std::mutex> sl(ES.sm);
@@ -564,6 +706,7 @@ void engineLoop() {
 void engineStop() {
   ES.run = false;
   if (ES.th.joinable()) ES.th.join();
+  { std::lock_guard<std::mutex> l(ES.pm); ES.pend.clear(); ES.shownVer.clear(); ES.imgPath.clear(); }
   std::lock_guard<std::recursive_mutex> cx(CTX);
   ES.cl.clear();
   ES.core.reset();
@@ -582,6 +725,7 @@ Napi::Value EngStart(const Napi::CallbackInfo& info) {
   {
     std::lock_guard<std::recursive_mutex> cx(CTX);
     if (!ES.comp.device() && !ES.comp.init(G.dev.Get(), G.ctx.Get())) { r.Set("ok", false); r.Set("err", ES.comp.err); return r; }
+    if (!ES.fxOk) ES.fxOk = ES.fx.init(G.dev.Get(), G.ctx.Get());
   }
   ES.core = std::make_unique<ms::EngineCore>();
   ES.core->tickSec = 1.0 / std::max(10.0, std::min(240.0, num("fps", 60)));
@@ -596,6 +740,48 @@ Napi::Value EngStart(const Napi::CallbackInfo& info) {
 }
 
 // set({w, h, dark, layers: [{id, path, play, pos?, rate, loop, inv[6], q[4], a, bm}]}) — слои снизу вверх; pos задан — перемотка/запуск
+/** Картинка с диска: читается в своём потоке (WIC), цвет сразу умножен на альфу; такт движка её не ждёт. */
+void engLoadImage(int id, const std::string& path) {
+  { std::lock_guard<std::mutex> l(ES.pm); auto it = ES.imgPath.find(id); if (it != ES.imgPath.end() && it->second == path) return; ES.imgPath[id] = path; }
+  std::thread([id, path] {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::wstring wp(MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wp[0], int(wp.size()));
+    ComPtr<IWICImagingFactory> f; ComPtr<IWICBitmapDecoder> dec; ComPtr<IWICBitmapFrameDecode> fr; ComPtr<IWICFormatConverter> cv;
+    UINT w = 0, h = 0;
+    EngPend p;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) &&
+        SUCCEEDED(f->CreateDecoderFromFilename(wp.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(f->CreateFormatConverter(&cv)) &&
+        SUCCEEDED(cv->Initialize(fr.Get(), GUID_WICPixelFormat32bppPRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+        SUCCEEDED(cv->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+      p.px.resize(size_t(w) * h * 4);
+      if (SUCCEEDED(cv->CopyPixels(nullptr, w * 4, UINT(p.px.size()), p.px.data()))) {
+        p.w = int(w); p.h = int(h); p.ver = ++ES.pver;
+        std::lock_guard<std::mutex> l(ES.pm);
+        if (ES.imgPath[id] == path) ES.pend[id] = std::move(p);
+      }
+    }
+    CoUninitialize();
+  }).detach();
+}
+
+// pix(id, w, h, RGBA без умножения на альфу) — картинка генератора с текстом
+Napi::Value EngPix(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 4 || !info[3].IsTypedArray()) return env.Undefined();
+  auto a = info[3].As<Napi::TypedArray>();
+  const int w = info[1].ToNumber().Int32Value(), h = info[2].ToNumber().Int32Value();
+  if (w <= 0 || h <= 0 || (int64_t)a.ByteLength() < (int64_t)w * h * 4) return env.Undefined();
+  const uint8_t* src = (const uint8_t*)a.ArrayBuffer().Data() + a.ByteOffset();
+  EngPend p; p.w = w; p.h = h; p.px.resize(size_t(w) * h * 4);
+  for (size_t i = 0; i < p.px.size(); i += 4) { const unsigned al = src[i + 3]; p.px[i] = uint8_t((src[i] * al + 127) / 255); p.px[i + 1] = uint8_t((src[i + 1] * al + 127) / 255); p.px[i + 2] = uint8_t((src[i + 2] * al + 127) / 255); p.px[i + 3] = uint8_t(al); }
+  p.ver = ++ES.pver;
+  std::lock_guard<std::mutex> l(ES.pm);
+  ES.pend[info[0].ToNumber().Int32Value()] = std::move(p);
+  return env.Undefined();
+}
+
 Napi::Value EngSet(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
   if (!ES.core || info.Length() < 1 || !info[0].IsObject()) return env.Null();
@@ -603,12 +789,25 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
   if (o.Get("w").IsNumber()) ES.W = std::max(16, o.Get("w").ToNumber().Int32Value());
   if (o.Get("h").IsNumber()) ES.H = std::max(16, o.Get("h").ToNumber().Int32Value());
   if (o.Get("dark").IsNumber()) ES.dark = o.Get("dark").ToNumber().FloatValue();
+  if (o.Get("bpm").IsNumber() && o.Get("beat").IsNumber()) { ES.bpm = o.Get("bpm").ToNumber().DoubleValue(); ES.beat0 = o.Get("beat").ToNumber().DoubleValue(); ES.beatT = ES.core->now(); }
   std::vector<ms::LayerCfg> list;
+  std::vector<EngOp> ops;
   if (o.Get("layers").IsArray()) {
     auto A = o.Get("layers").As<Napi::Array>();
     for (uint32_t i = 0; i < A.Length(); i++) {
       if (!A.Get(i).IsObject()) continue;
       Napi::Object x = A.Get(i).As<Napi::Object>();
+      if (x.Get("op").IsString()) {  // метка группы или маски
+        const std::string k = x.Get("op").ToString().Utf8Value();
+        EngOp e;
+        e.k = k == "gb" ? 1 : k == "ge" ? 2 : k == "mb" ? 3 : k == "me" ? 4 : -1;
+        if (e.k < 0) continue;
+        if (x.Get("a").IsNumber()) e.a = x.Get("a").ToNumber().FloatValue();
+        if (x.Get("bm").IsNumber()) e.bm = x.Get("bm").ToNumber().Int32Value();
+        if (x.Get("m").IsNumber()) e.m = x.Get("m").ToNumber().Int32Value();
+        ops.push_back(e);
+        continue;
+      }
       ms::LayerCfg c;
       c.id = x.Get("id").ToNumber().Int32Value();
       c.path = x.Get("path").ToString().Utf8Value();
@@ -620,10 +819,21 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("q").IsArray()) { auto v = x.Get("q").As<Napi::Array>(); for (uint32_t k = 0; k < 4 && k < v.Length(); k++) c.q[k] = v.Get(k).ToNumber().FloatValue(); }
       if (x.Get("a").IsNumber()) c.alpha = x.Get("a").ToNumber().FloatValue();
       if (x.Get("bm").IsNumber()) c.bm = x.Get("bm").ToNumber().Int32Value();
+      c.fx = fxList(x.Get("fx"));
+      if (x.Get("kind").IsNumber()) c.kind = x.Get("kind").ToNumber().Int32Value();
+      if (x.Get("gen").IsString()) c.gen = x.Get("gen").ToString().Utf8Value();
+      if (x.Get("sw").IsNumber()) c.sw = x.Get("sw").ToNumber().Int32Value();
+      if (x.Get("sh").IsNumber()) c.sh = x.Get("sh").ToNumber().Int32Value();
+      auto farr = [&](const char* k, float* d, int n) { Napi::Value z = x.Get(k); if (!z.IsArray()) return; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < (uint32_t)n && j < a.Length(); j++) d[j] = a.Get(j).ToNumber().FloatValue(); };
+      farr("gP", c.gP, 8); farr("gC0", c.gC0, 4); farr("gC1", c.gC1, 4);
+      if (c.kind == 1) engLoadImage(c.id, c.path);
       list.push_back(c);
+      EngOp e; e.id = c.id; ops.push_back(e);
     }
   }
-  return Napi::String::New(env, ES.core->set(list));
+  std::string r = ES.core->set(list);
+  { std::lock_guard<std::mutex> ol(ES.om); ES.ops = std::move(ops); }
+  return Napi::String::New(env, r);
 }
 
 Napi::Value EngStats(const Napi::CallbackInfo& info) {
@@ -691,12 +901,27 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   comp.Set("begin", Napi::Function::New(env, CompBegin));
   comp.Set("layer", Napi::Function::New(env, CompLayerDraw));
   comp.Set("end", Napi::Function::New(env, CompEnd));
+  comp.Set("groupBegin", Napi::Function::New(env, CompGB));
+  comp.Set("groupEnd", Napi::Function::New(env, CompGE));
+  comp.Set("maskBegin", Napi::Function::New(env, CompMB));
+  comp.Set("maskEnd", Napi::Function::New(env, CompME));
   comp.Set("layerPixels", Napi::Function::New(env, CompLayerPixels));
   comp.Set("close", Napi::Function::New(env, CompClose));
   exports.Set("comp", comp);
+  Napi::Object fx = Napi::Object::New(env);
+  fx.Set("run", Napi::Function::New(env, FxRunJs));
+  fx.Set("compileAll", Napi::Function::New(env, FxCompileAll));
+  fx.Set("gen", Napi::Function::New(env, FxGenJs));
+  fx.Set("intHash", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {
+    std::lock_guard<std::recursive_mutex> cx(CTX); std::lock_guard<std::mutex> l(CS.m);
+    if (CS.c && !CS.fx) { CS.fx = std::make_unique<ms::FxRun>(); if (!CS.fx->init(CS.dev.Get(), CS.ctx.Get())) CS.fx.reset(); }
+    if (CS.fx) { CS.fx->intHash = info.Length() > 0 && info[0].ToBoolean().Value(); CS.fx->reset(); }
+    return info.Env().Undefined(); }));
+  exports.Set("fx", fx);
   Napi::Object eng = Napi::Object::New(env);
   eng.Set("start", Napi::Function::New(env, EngStart));
   eng.Set("set", Napi::Function::New(env, EngSet));
+  eng.Set("pix", Napi::Function::New(env, EngPix));
   eng.Set("stats", Napi::Function::New(env, EngStats));
   eng.Set("snapshot", Napi::Function::New(env, EngSnapshot));
   eng.Set("stop", Napi::Function::New(env, EngStop));

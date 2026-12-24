@@ -25,6 +25,13 @@ function scenes() {
     { f: 'dxt1', inv: R.layerInv(W, H, 0, 0, 0, 1.25, 1.25), q: [-160, -90, 320, 180], a: 1, bm: 'source-over' },
     { f: 'ycg6', inv: R.layerInv(W, H, 10, 10, 33, 1.1, 0.9), q: [-128, -72, 256, 144], a: 0.9, bm: 'screen' },
     { f: 'ycocg+a', inv: R.layerInv(W, H, -20, 5, -8, 0.7, 0.7), q: [-160, -90, 320, 180], a: 1, bm: 'source-over' }] });
+  // группы и маски (как composeLayers: группа — свой прозрачный кадр; маска вырезает кадр под собой)
+  const base = { f: 'ycocg', inv: R.layerInv(W, H, 0, 0, 0, W / 320, H / 180), q: [-160, -90, 320, 180], a: 1, bm: 'source-over' };
+  const top = (f, tx, rot, a, bm) => ({ f, inv: R.layerInv(W, H, tx, -8, rot, 0.8, 0.8), q: f === 'yg10' || f === 'ycg6' ? [-128, -72, 256, 144] : [-160, -90, 320, 180], a, bm });
+  out.push({ name: 'группа: прозрачность и Экран', W, H, dark: 0.1, layers: [base, { op: 'gb' }, top('dxt5', 20, 10, 1, 'source-over'), top('yg10', -40, -20, 0.8, 'multiply'), { op: 'ge', a: 0.6, bm: 'screen' }] });
+  out.push({ name: 'маска по альфе', W, H, dark: 0, layers: [base, top('dxt1', 30, 5, 1, 'source-over'), { op: 'mb' }, top('ycocg+a', -10, -15, 0.9, 'source-over'), { op: 'me', m: 1 }] });
+  out.push({ name: 'маска по яркости', W, H, dark: 0, layers: [base, { op: 'mb' }, top('dxt5', 0, 20, 1, 'source-over'), { op: 'me', m: 2 }, top('ycg6', 40, 0, 0.5, 'lighter')] });
+  out.push({ name: 'маска инверсия в группе', W, H, dark: 0.2, layers: [base, { op: 'gb' }, top('yg10', 0, 0, 1, 'source-over'), { op: 'mb' }, top('ycocg', 25, 30, 1, 'source-over'), { op: 'me', m: 3 }, { op: 'ge', a: 0.85, bm: 'overlay' }] });
   return out;
 }
 module.exports = { frames, scenes };

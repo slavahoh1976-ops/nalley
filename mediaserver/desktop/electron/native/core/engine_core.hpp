@@ -7,6 +7,7 @@
 //  • Такт движка берёт для каждого слоя кадр своего времени. Не готов — остаётся прошлый кадр, это считается опозданием.
 #pragma once
 #include "player.hpp"
+#include "fxitem.hpp"
 #include <cmath>
 #include <functional>
 #include <set>
@@ -25,6 +26,11 @@ struct LayerCfg {
   float q[4] = {0, 0, 1, 1};          // прямоугольник клипа в координатах слоя
   float alpha = 1;
   int bm = 0;            // режим наложения 0..5
+  std::vector<FxItem> fx;  // эффекты: клип кладётся в кадр композиции, цепочка, потом — с матрицей слоя на весь кадр
+  int kind = 0;          // 0 — клип DXV/HAP; 1 — картинка (path); 2 — генератор шейдером (gen); 3 — генератор картинкой (присылает программа)
+  std::string gen;
+  float gP[8] = {0}, gC0[4] = {0}, gC1[4] = {0};
+  int sw = 0, sh = 0;    // размер источника (картинка, генератор)
 };
 
 struct ELayer {
@@ -131,9 +137,16 @@ class EngineCore {
     for (const auto& c : list) {
       keep.insert(c.id);
       auto& L = layers_[c.id];
-      if (!L || L->cfg.path != c.path) {
+      if (!L || L->cfg.kind != c.kind || L->cfg.path != c.path || L->cfg.gen != c.gen) {
         auto n = std::make_shared<ELayer>();
         n->cfg = c;
+        if (c.kind != 0) {  // не клип: распаковки нет, только часы (время генератора)
+          n->fps = 60; n->count = 1; n->vw = c.sw; n->vh = c.sh;
+          n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
+          L = std::move(n);
+          order_.push_back(c.id);
+          continue;
+        }
         std::string e;
         if (!n->dec.open(c.path, cacheBytes, 1, e)) { errs += "слой " + std::to_string(c.id) + ": " + e + "\n"; layers_.erase(c.id); continue; }
         n->fps = n->dec.ix.fps > 0 ? n->dec.ix.fps : 25;
@@ -143,6 +156,13 @@ class EngineCore {
         ELayer* raw = n.get();
         n->th = std::thread([raw] { raw->decodeLoop(); });
         L = std::move(n);
+      } else if (c.kind != 0) {
+        ELayer& x = *L;
+        if (c.setPos) { x.pos0 = c.pos; x.t0 = t; }
+        else if (c.rate != x.rate || c.play != x.play) { x.pos0 = x.posAt(t); x.t0 = t; }
+        x.rate = c.rate; x.play = c.play; x.cfg = c; x.vw = c.sw; x.vh = c.sh;
+        order_.push_back(c.id);
+        continue;
       } else {
         ELayer& x = *L;
         if (c.setPos) { x.pos0 = c.pos; x.t0 = t; }
@@ -174,6 +194,7 @@ class EngineCore {
       if (it == layers_.end()) continue;
       auto Lp = it->second;
       ELayer& L = *Lp;
+      if (L.cfg.kind != 0) { out.push_back({Lp, nullptr}); continue; }  // картинка, генератор — без распаковки
       const int idx = L.indexAt(L.posAt(t));
       std::vector<int> w = L.upcoming(t, per);  // кадры ближайших тактов
       std::shared_ptr<const Tex> up;

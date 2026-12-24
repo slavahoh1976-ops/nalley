@@ -35,13 +35,43 @@ app.whenReady().then(async () => {
     await js(`__ms.clipSet(0,1,'ch','1011');1`); await sleep(1500);
     rep.withFx = await js('__ms.engState()');
     const st2 = await js(`window.PS_NATIVE.eng('stats')`); rep.withFxActive = st2 && st2.active; rep.withFxLayers = st2 && (st2.layers || []).length;
+    await js(`__ms.clipSet(0,1,'fx',[{t:'posterize',on:true,n:'Постеризация',p:{n:5}},{t:'n_fire',on:true,n:'Огонь',p:Object.fromEntries(__ms.efx().n_fire.par.map(q=>[q[0],q[5]]))},{t:'blur',on:true,n:'Размытие',p:{v:4}}]);1`); await sleep(2500);
+    const sf = await js(`window.PS_NATIVE.eng('stats')`); rep.withShaderFx = { active: sf && sf.active, layers: sf && (sf.layers || []).length, why: (await js('__ms.engState()')).why, renderMs: sf && sf.renderMs && +sf.renderMs.toFixed(2) };
+    await js(`__ms.clipSet(0,1,'fx',[]);1`);
     await js(`__ms.clipSet(0,1,'ch','1111');1`); await sleep(1500);
     const st3 = await js(`window.PS_NATIVE.eng('stats')`); rep.back = st3 && { active: st3.active, layers: (st3.layers || []).length };
+    // группа и маска: экраны по-прежнему ведёт движок C++
+    rep.grp = await js(`__ms.grpNew(1)`); await sleep(1500);
+    const sg = await js(`window.PS_NATIVE.eng('stats')`); rep.withGroup = { active: sg && sg.active, layers: sg && (sg.layers || []).length, why: (await js('__ms.engState()')).why };
+    await js(`__ms.layerSet(1,'mask','luma');1`); await sleep(1500);
+    const sm = await js(`window.PS_NATIVE.eng('stats')`); rep.withMask = { active: sm && sm.active, layers: sm && (sm.layers || []).length, why: (await js('__ms.engState()')).why };
+    // генераторы и картинка — тоже движок: плазма (шейдер), текст (картинкой), PNG с диска
+    await js(`__ms.layerSet(1,'mask','none');1`);
+    const png = path.join(require('os').tmpdir(), 'ms-test.png'); fs.writeFileSync(png, makePng(64, 36));
+    const src3 = {};
+    for (const [nm, how] of [['Плазма', 'gen'], ['Текст', 'gen'], ['Тестовая сетка', 'gen'], ['png', 'img']]) {
+      const m3 = how === 'gen' ? await js(`__ms.genMid(${JSON.stringify(nm)})`) : await js(`__ms.addPath(${JSON.stringify(png)})`);
+      if (how === 'img') await sleep(2500);
+      await js(`__ms.putClip(2,1,${m3});__ms.col(1);1`); await sleep(2500);
+      const st4 = await js(`window.PS_NATIVE.eng('stats')`); const why = (await js('__ms.engState()')).why;
+      src3[nm] = { mid: m3, active: st4 && st4.active, layers: st4 && (st4.layers || []).length, why };
+    }
+    rep.sources = src3;
     const L = (rep.stats && rep.stats.layers) || [];
-    rep.ok = !!(rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === false && rep.back && rep.back.active && rep.back.layers === 2 &&
+    rep.ok = !!(rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === true && rep.withFxLayers === 2 && rep.back && rep.back.active && rep.back.layers === 2 && rep.withGroup.active && Object.values(rep.sources).every((x) => x.active && x.layers >= 3) && rep.withShaderFx.active && rep.withShaderFx.layers === 2 && rep.withGroup.layers === 2 && rep.withMask.active && rep.withMask.layers === 2 &&
       rep.out && Object.values(rep.out.outs).some((o) => o.frames > 0));
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   rep.consoleErr = errs.slice(0, 6);
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });
 async function window_outEngine(js) { return js(`window.PS_NATIVE.outEngine('native')`); }
+
+// маленький PNG (RGBA) без сторонних библиотек: градиент с прозрачностью
+function makePng(w, h) {
+  const zlib = require('zlib'), raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; for (let x = 0; x < w; x++) { const k = y * (w * 4 + 1) + 1 + x * 4; raw[k] = x * 4; raw[k + 1] = y * 7; raw[k + 2] = 200; raw[k + 3] = x < 8 ? 0 : 255; } }
+  const crc = (b) => { let c = ~0; for (const v of b) { c ^= v; for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1)); } return ~c >>> 0; };
+  const chunk = (t, d) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}

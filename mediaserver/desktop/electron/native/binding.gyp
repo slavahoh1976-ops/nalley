@@ -24,7 +24,9 @@
               "d3dcompiler.lib",
               "user32.lib",
               "gdi32.lib",
-              "winmm.lib"
+              "winmm.lib",
+              "windowscodecs.lib",
+              "ole32.lib"
             ],
             "msvs_settings": {
               "VCCLCompilerTool": {

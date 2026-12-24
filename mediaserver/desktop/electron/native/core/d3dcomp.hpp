@@ -73,6 +73,20 @@ float4 lay(float4 pos : SV_Position) : SV_Target {
   float3 Cs = s.a > 0.0 ? s.rgb / s.a : float3(0, 0, 0), Cb = b.a > 0.0 ? b.rgb / b.a : float3(0, 0, 0);
   return float4((1.0 - b.a) * s.rgb + (1.0 - s.a) * b.rgb + s.a * b.a * bl(Cb, Cs), s.a + b.a * (1.0 - s.a));
 }
+// ── маска слоя (как destination-in в программе): текущий кадр × значение маски.
+//    1 — по альфе; 2 — по яркости (luminanceToAlpha SVG, цвет без умножения на альфу); 3 — по яркости, инверсия
+cbuffer Msk : register(b0) { float MM; float3 _m; }
+float4 msk(float4 pos : SV_Position) : SV_Target {
+  float4 b = t0.Load(int3(int2(pos.xy), 0));
+  float4 m = t1.Load(int3(int2(pos.xy), 0));
+  float f = m.a;
+  if (MM > 1.5) {
+    float3 c = m.a > 0.0 ? m.rgb / m.a : float3(0, 0, 0);
+    f = dot(c, float3(0.2125, 0.7154, 0.0721));
+    if (MM > 2.5) f = 1.0 - f;
+  }
+  return b * saturate(f);
+}
 // ── выход: затемнение, непрозрачный кадр (как FO в GPX)
 cbuffer Out : register(b0) { float D; float3 _o; }
 float4 outp(float4 pos : SV_Position) : SV_Target {
@@ -83,6 +97,7 @@ float4 outp(float4 pos : SV_Position) : SV_Target {
 struct CbDec { float sc[2], sc2[2], rt[2], mode, pm, noA, pad[3]; };
 struct CbLay { float M0[4], M1[4], Q[4], A; int BM; float pad[2]; };
 struct CbOut { float D, pad[3]; };
+struct CbMsk { float MM, pad[3]; };
 
 struct Rt {
   ComPtr<ID3D11Texture2D> t;
@@ -121,7 +136,7 @@ class Comp {
     };
     if (FAILED(D3DCompile(d3dc::kHlsl, strlen(d3dc::kHlsl), "comp", nullptr, nullptr, "vs", "vs_4_0", 0, 0, &b, &e))) { err = e ? (const char*)e->GetBufferPointer() : "vs"; return false; }
     if (FAILED(dev_->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs_))) { err = "vs"; return false; }
-    if (!ps("dec", psDec_) || !ps("lay", psLay_) || !ps("outp", psOut_)) return false;
+    if (!ps("dec", psDec_) || !ps("lay", psLay_) || !ps("outp", psOut_) || !ps("msk", psMsk_)) return false;
     D3D11_SAMPLER_DESC sd = {};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -131,7 +146,7 @@ class Comp {
       D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = (size + 15) / 16 * 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
       return SUCCEEDED(dev_->CreateBuffer(&bd, nullptr, &out));
     };
-    if (!cb(sizeof(d3dc::CbDec), cbDec_) || !cb(sizeof(d3dc::CbLay), cbLay_) || !cb(sizeof(d3dc::CbOut), cbOut_)) { err = "cbuffer"; return false; }
+    if (!cb(sizeof(d3dc::CbDec), cbDec_) || !cb(sizeof(d3dc::CbLay), cbLay_) || !cb(sizeof(d3dc::CbOut), cbOut_) || !cb(sizeof(d3dc::CbMsk), cbMsk_)) { err = "cbuffer"; return false; }
     D3D11_RASTERIZER_DESC rd = {}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE;
     dev_->CreateRasterizerState(&rd, &rs_);
     D3D11_BLEND_DESC bd = {}; bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
@@ -164,16 +179,64 @@ class Comp {
 
   /** Начало кадра композиции: чёрный непрозрачный фон (как GPX.begin). */
   bool begin(int w, int h) {
-    if (!target(A_, w, h) || !target(B_, w, h) || !target(out_, w, h)) return false;
-    W_ = w; H_ = h;
-    const float k[4] = {0, 0, 0, 1};
-    ctx_->ClearRenderTargetView(A_.rtv.Get(), k);
+    W_ = w; H_ = h; depth_ = 0;
+    if (!push(true)) return false;
+    if (!target(out_, w, h)) return false;
+    return true;
+  }
+  /** Группа слоёв: дальше слои ложатся на её прозрачный кадр; groupEnd кладёт его на кадр ниже с прозрачностью и наложением группы. */
+  bool groupBegin() { depth_++; return push(false); }
+  void groupEnd(float alpha, int bm) {
+    if (depth_ == 0) return;
+    d3dc::Rt& g = stk_[depth_].a;
+    depth_--;
+    const float id[6] = {1, 0, 0, 1, 0, 0}, q[4] = {0, 0, float(W_), float(H_)};
+    layerSrv(g.srv.Get(), id, q, alpha, bm);
+  }
+  /** Маска: слои между maskBegin и maskEnd рисуются в отдельный кадр; он вырезает кадр ниже (1 альфа, 2 яркость, 3 яркость инверсия). */
+  bool maskBegin() { depth_++; return push(false); }
+  void maskEnd(int mode) {
+    if (depth_ == 0) return;
+    d3dc::Rt& m = stk_[depth_].a;
+    depth_--;
+    d3dc::CbMsk c = {}; c.MM = float(mode);
+    ctx_->UpdateSubresource(cbMsk_.Get(), 0, nullptr, &c, 0, 0);
+    Surf& s = stk_[depth_];
+    ID3D11ShaderResourceView* srv[2] = {s.a.srv.Get(), m.srv.Get()};
+    draw(s.b, psMsk_.Get(), cbMsk_.Get(), srv, 2);
+    std::swap(s.a, s.b);
+  }
+  int depth() const { return int(depth_); }
+  /** Клип — в прозрачный кадр композиции (вход для эффектов, как буфер в программе): r — прямоугольник в точках, сверху слева. */
+  ID3D11ShaderResourceView* place(const CompLayer& L, const float r[4]) { return L.has ? place(L.color.srv.Get(), r) : nullptr; }
+  ID3D11ShaderResourceView* place(ID3D11ShaderResourceView* src, const float r[4]) {
+    if (!src || !target(fxin_, W_, H_)) return nullptr;
+    if (!target(z_, W_, H_)) return nullptr;
+    if (!zClear_) { const float k0[4] = {0, 0, 0, 0}; ctx_->ClearRenderTargetView(z_.rtv.Get(), k0); zClear_ = true; }
+    d3dc::CbLay c = {};
+    c.M0[0] = 1; c.M1[1] = 1;
+    c.Q[0] = r[0]; c.Q[1] = r[1]; c.Q[2] = r[2] ? r[2] : 1.f; c.Q[3] = r[3] ? r[3] : 1.f;
+    c.A = 1; c.BM = 0;
+    ctx_->UpdateSubresource(cbLay_.Get(), 0, nullptr, &c, 0, 0);
+    ID3D11ShaderResourceView* srv[2] = {z_.srv.Get(), src};
+    draw(fxin_, psLay_.Get(), cbLay_.Get(), srv, 2);
+    return fxin_.srv.Get();
+  }
+  /** Готовые точки (RGBA8, цвет умножен на альфу, сверху вниз) — как цвет слоя: картинка, генератор с текстом. */
+  bool setPixels(CompLayer& L, int w, int h, const uint8_t* px) {
+    if (!target(L.color, w, h)) return false;
+    ctx_->UpdateSubresource(L.color.t.Get(), 0, nullptr, px, UINT(w * 4), 0);
+    L.has = true;
     return true;
   }
   /** inv — обратная матрица слоя (a b c d e f, как DOMMatrix), q — прямоугольник клипа в координатах слоя. */
   void layer(const CompLayer& L, const float inv[6], const float q[4], float alpha, int bm) {
+    if (!L.has) return;
+    layerSrv(L.color.srv.Get(), inv, q, alpha, bm);
+  }
+  void layerSrv(ID3D11ShaderResourceView* src, const float inv[6], const float q[4], float alpha, int bm) {
     using namespace d3dc;
-    if (!L.has || alpha <= 0.001f) return;
+    if (alpha <= 0.001f) return;
     CbLay c = {};
     c.M0[0] = inv[0]; c.M0[1] = inv[2]; c.M0[2] = inv[4];
     c.M1[0] = inv[1]; c.M1[1] = inv[3]; c.M1[2] = inv[5];
@@ -181,15 +244,17 @@ class Comp {
     c.A = alpha > 1 ? 1.f : alpha;
     c.BM = bm;
     ctx_->UpdateSubresource(cbLay_.Get(), 0, nullptr, &c, 0, 0);
-    ID3D11ShaderResourceView* srv[2] = {A_.srv.Get(), L.color.srv.Get()};
-    draw(B_, psLay_.Get(), cbLay_.Get(), srv, 2);
-    std::swap(A_, B_);
+    Surf& s = stk_[depth_];
+    ID3D11ShaderResourceView* srv[2] = {s.a.srv.Get(), src};
+    draw(s.b, psLay_.Get(), cbLay_.Get(), srv, 2);
+    std::swap(s.a, s.b);
   }
   /** Конец кадра: затемнение; результат — текстура out() (её покажут выходы). */
   void end(float dark) {
+    while (depth_ > 0) groupEnd(1.f, 0);  // незакрытые группы/маски — как есть
     d3dc::CbOut c = {}; c.D = dark;
     ctx_->UpdateSubresource(cbOut_.Get(), 0, nullptr, &c, 0, 0);
-    ID3D11ShaderResourceView* srv[1] = {A_.srv.Get()};
+    ID3D11ShaderResourceView* srv[1] = {stk_[0].a.srv.Get()};
     draw(out_, psOut_.Get(), cbOut_.Get(), srv, 1);
   }
   ID3D11Texture2D* out() const { return out_.t.Get(); }
@@ -215,13 +280,26 @@ class Comp {
   ComPtr<ID3D11Device> dev_;
   ComPtr<ID3D11DeviceContext> ctx_;
   ComPtr<ID3D11VertexShader> vs_;
-  ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_;
+  ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_, psMsk_;
   ComPtr<ID3D11SamplerState> smp_;
-  ComPtr<ID3D11Buffer> cbDec_, cbLay_, cbOut_;
+  ComPtr<ID3D11Buffer> cbDec_, cbLay_, cbOut_, cbMsk_;
   ComPtr<ID3D11RasterizerState> rs_;
   ComPtr<ID3D11BlendState> bs_;
-  d3dc::Rt A_, B_, out_;
+  struct Surf { d3dc::Rt a, b; };
+  std::vector<Surf> stk_;  // [0] — композиция, выше — группы и маски
+  size_t depth_ = 0;
+  d3dc::Rt out_, fxin_, z_;
+  bool zClear_ = false;
   int W_ = 0, H_ = 0;
+  bool push(bool root) {
+    if (depth_ > 16) { err = "слишком глубокая вложенность"; return false; }
+    if (stk_.size() <= depth_) stk_.resize(depth_ + 1);
+    Surf& s = stk_[depth_];
+    if (!target(s.a, W_, H_) || !target(s.b, W_, H_)) return false;
+    const float k0[4] = {0, 0, 0, 0}, k1[4] = {0, 0, 0, 1};
+    ctx_->ClearRenderTargetView(s.a.rtv.Get(), root ? k1 : k0);
+    return true;
+  }
 
   bool upload(d3dc::Bc& b, DXGI_FORMAT f, int w, int h, const std::vector<uint8_t>& data) {
     const UINT blk = (f == DXGI_FORMAT_BC1_UNORM || f == DXGI_FORMAT_BC4_UNORM) ? 8 : 16, pitch = UINT(w / 4) * blk;
@@ -239,6 +317,7 @@ class Comp {
   }
   bool target(d3dc::Rt& r, int w, int h) {
     if (r.t && r.w == w && r.h == h) return true;
+    if (&r == &z_) zClear_ = false;
     r = d3dc::Rt();
     D3D11_TEXTURE2D_DESC d = {};
     d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;

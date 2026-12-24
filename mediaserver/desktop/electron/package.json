@@ -37,6 +37,7 @@
       "build/icon.png",
       "package.json",
       "transcode.js",
+      "netio.js",
       "native/build/Release/msout.node",
       "native/build/Release/msdec.node"
     ],

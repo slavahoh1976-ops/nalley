@@ -212,18 +212,15 @@ function selftest(dir) {
 
 ipcMain.handle("ms-displays-info", () => displaysInfo());
 // Art-Net Timecode (OpTimeCode 0x9700) с пульта по сети, UDP 6454
-let artSock = null;
-ipcMain.handle("ms-artc", (e, on) => new Promise((res) => {
-  if (artSock) { try { artSock.close(); } catch (x) {} artSock = null; }
-  if (!on) return res({ ok: true });
-  const dgram = require("dgram");const sk = dgram.createSocket({ type: "udp4", reuseAddr: true });
-  sk.on("message", (m) => {
-    if (m.length < 19 || m.toString("latin1", 0, 7) !== "Art-Net" || m.readUInt16LE(8) !== 0x9700) return;
-    if (main && !main.isDestroyed()) main.webContents.send("ms-artc-tc", { f: m[14], s: m[15], m: m[16], h: m[17], ty: m[18] & 3 });
-  });
-  sk.on("error", (err) => { try { sk.close(); } catch (x) {} if (artSock === sk) artSock = null; res({ ok: false, err: String(err.code || err.message) }); });
-  sk.bind(6454, () => { artSock = sk; res({ ok: true }); });
-}));
+// сеть: OSC, DMX (Art-Net, sACN) и Art-Net таймкод — модуль netio.js; Art-Net слушается одним сокетом
+const { NetIO } = require("./netio");
+const NET = new NetIO((ch, d) => { if (main && !main.isDestroyed()) main.webContents.send(ch, d); });
+const NETCFG = { artnet: false, tc: false, sacn: [] };
+ipcMain.handle("ms-artc", (e, on) => { NETCFG.tc = !!on; return NET.dmxConfig(NETCFG).then((i) => ({ ok: !on || i.artnet.on, err: i.artnet.err })); });
+ipcMain.handle("ms-osc-cfg", (e, c) => NET.oscConfig(c || {}));
+ipcMain.on("ms-osc-send", (e, addr, args) => { NET.oscSend(addr, args); });
+ipcMain.handle("ms-dmx-cfg", (e, c) => { NETCFG.artnet = !!(c && c.artnet); NETCFG.sacn = (c && c.sacn) || []; return NET.dmxConfig(NETCFG); });
+ipcMain.handle("ms-net-info", () => NET.info());
 ipcMain.handle("ms-output-prep", () => true);
 // движок воспроизведения C++ (msout.node: engine.*): запуск — только когда выходы уже получили кадр (устройство видеокарты известно)
 ipcMain.handle("ms-eng", (e, cmd, arg) => {
@@ -244,6 +241,7 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }
   return { ok: false, err: "неизвестная команда" };
 });
+ipcMain.on("ms-eng-pix", (e, id, w, h, px) => { try { if (NOUT && NOUT.engine && NOUT.engine.pix) NOUT.engine.pix(id, w, h, px); } catch (er) { /* */ } });
 ipcMain.on("ms-eng-set", (e, m) => { try { if (NOUT && NOUT.engine) { const err = NOUT.engine.set(m); if (err && main && !main.isDestroyed()) main.webContents.send("ms-eng-err", err); } } catch (er) { /* */ } });
 ipcMain.handle("ms-out-engine", (e, m) => { OUT_ENGINE = m === "native" ? "native" : "web"; if (OUT_ENGINE === "web") OUT_FAIL = ""; return { engine: OUT_ENGINE, available: !!NOUT, err: NOUT_ERR, fail: OUT_FAIL }; });
 ipcMain.handle("ms-out-stats", () => {

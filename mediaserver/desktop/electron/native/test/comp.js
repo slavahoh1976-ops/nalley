@@ -22,8 +22,11 @@ app.whenReady().then(() => {
     rep.sc = {};
     for (const s of S.scenes()) {
       N.comp.begin(s.W, s.H);
-      for (const l of s.layers) N.comp.layer(ids[l.f], l.inv, l.q, l.a, R.BMS[l.bm]);
-      const px = N.comp.end(s.dark, true), img = R.composite(s.W, s.H, s.layers.map((l) => Object.assign({}, l, { img: ref[l.f] })), s.dark);
+      for (const l of s.layers) {
+        if (l.op === 'gb') N.comp.groupBegin(); else if (l.op === 'ge') N.comp.groupEnd(l.a, R.BMS[l.bm]); else if (l.op === 'mb') N.comp.maskBegin(); else if (l.op === 'me') N.comp.maskEnd(l.m);
+        else N.comp.layer(ids[l.f], l.inv, l.q, l.a, R.BMS[l.bm]);
+      }
+      const px = N.comp.end(s.dark, true), img = R.composite(s.W, s.H, s.layers.map((l) => l.op ? l : Object.assign({}, l, { img: ref[l.f] })), s.dark);
       let lit = 0; for (let i = 0; i < img.length; i += 4) lit += img[i] + img[i + 1] + img[i + 2];
       rep.sc[s.name] = px ? Object.assign(R.diff(px, img, 3), { яркость: Math.round(lit / (img.length / 4) / 3) }) : { err: 'нет кадра' };
     }
@@ -33,7 +36,7 @@ app.whenReady().then(() => {
     rep.speed = { устройство: rep.open.adapter, 'мс на кадр 1080p, 3 слоя': +((Date.now() - t0) / n).toFixed(2) };
     N.comp.close();
     const all = [...Object.values(rep.dec), ...Object.values(rep.sc)];
-    rep.ok = !!rep.open.ok && all.length === 13 && all.every((x) => x.bad === 0);
+    rep.ok = !!rep.open.ok && all.length === 17 && all.every((x) => x.bad === 0);
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.quit();
 });
