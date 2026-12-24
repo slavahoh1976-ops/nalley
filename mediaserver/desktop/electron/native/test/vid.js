@@ -36,6 +36,13 @@ app.whenReady().then(async () => {
     await check('перемотка');
     rep.set3 = N.engine.set({ layers: L({ rate: 2 }) });    // вдвое быстрее, по кругу
     await check('x2');
+    // как у пользователя: видео со звуком (AAC стерео) и обложкой первой дорожкой — движок должен показать тот же кадр
+    { const av = mp4.replace(/\.mp4$/, '_av.mp4'), png = mp4.replace(/\.mp4$/, '_cov.png');
+      cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=32x32', '-frames:v', '1', png]);
+      cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-i', png, '-i', mp4, '-f', 'lavfi', '-i', 'sine=f=440:d=4:sample_rate=48000', '-filter_complex', '[2]aformat=channel_layouts=stereo[a]', '-map', '0:v', '-map', '1:v', '-map', '[a]', '-c:v:0', 'png', '-disposition:v:0', 'attached_pic', '-c:v:1', 'copy', '-c:a', 'aac', '-shortest', av]);
+      rep.av_дорожки = cp.spawnSync(ff, ['-hide_banner', '-i', av]).stderr.toString().split('\n').filter((x) => /Stream/.test(x)).map((x) => x.trim());
+      N.engine.set({ layers: L({ id: 3, path: av, pos: 1.0 }) });
+      await check('со_звуком'); }
     // битый файл: движок должен отказаться (err), а не показывать чёрное
     const bad = mp4.replace(/\.mp4$/, '_bad.mp4'); fs.writeFileSync(bad, Buffer.alloc(50000, 7));
     N.engine.set({ layers: L({ id: 2, path: bad }) });
@@ -43,7 +50,7 @@ app.whenReady().then(async () => {
     { const st = N.engine.stats(0.4), l = st.layers && st.layers.find((x) => x.id === 2) || (st.layers && st.layers[0]); rep['битый'] = { err: l && l.err }; }
     N.engine.stop(); N.close('v');
     const ok1 = (x) => x && x.по_цвету >= 0 && Math.abs(x.по_цвету - x.движок_показал) <= 1;
-    rep.ok = ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err);
+    rep.ok = ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err) && ok1(rep['со_звуком']) && !rep['со_звуком'].err;
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });

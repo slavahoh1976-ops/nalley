@@ -64,7 +64,16 @@ class VDec {
     // кадр далеко от того, что распаковывается (перемотка, начало) — перезапуск с него
     const int ahead = dist(pos_, i);
     // распаковка идёт наперёд (до 6 кадров) — это не перемотка; перезапуск — если нужный кадр уже позади и его нет, или далеко впереди
-    if (start_ < 0 || (ahead < -8 && !ready_.count(i)) || ahead > int(fps * 2)) { if (restartAt_ < 0 || restartAt_ != i) restartAt_ = i; cv_.notify_all(); }
+    if (start_ < 0 || (ahead < -8 && !ready_.count(i)) || ahead > int(fps * 2)) {
+      if (restartAt_ < 0 || restartAt_ != i) restartAt_ = i;
+      cv_.notify_all();
+    }
+    {  // настоящие перезапуски ffmpeg за 8 с: распаковка всё время отстаёт — лучше отдать клип старому пути, чем дёргать
+      const uint64_t rc = restarts; const auto now = std::chrono::steady_clock::now();
+      if (rc != rsSeen_) { rsSeen_ = rc; rs_.push_back(now); }
+      while (!rs_.empty() && now - rs_.front() > std::chrono::seconds(8)) rs_.erase(rs_.begin());
+      if (rs_.size() > 8) { l.unlock(); char b[96]; snprintf(b, sizeof b, "ffmpeg не успевает распаковывать %dx%d %.0f к/с", w, h, fps); fail(b); return nullptr; }
+    }
     auto it = ready_.find(i);
     std::shared_ptr<const VFrame> r;
     if (it != ready_.end()) r = it->second;
@@ -92,6 +101,8 @@ class VDec {
   HANDLE proc_ = nullptr, rd_ = nullptr;
   std::mutex pm_, em_;
   std::string ferr_, log_;
+  std::vector<std::chrono::steady_clock::time_point> rs_;
+  uint64_t rsSeen_ = 0;
   std::chrono::steady_clock::time_point spawnT_;
   uint64_t dec0_ = 0;
   void fail(const std::string& why) {
@@ -127,10 +138,12 @@ class VDec {
     killProc();
     char ss[64]; snprintf(ss, sizeof ss, "%.6f", from / fps);
     char rr[32]; snprintf(rr, sizeof rr, "%.6f", fps);
-    std::wstring cmd = L"\"" + wide(ff_) + L"\" -hide_banner -loglevel error -nostdin ";
+    std::wstring cmd = L"\"" + wide(ff_) + L"\" -hide_banner -loglevel error -nostdin -hwaccel auto ";
     if (loop) cmd += L"-stream_loop -1 ";
-    cmd += L"-ss " + wide(ss) + L" -i \"" + wide(path_) + L"\" -an -sn -dn -map 0:v:0 -fps_mode cfr -r " + wide(rr) + L" ";
-    cmd += rgba ? L"-vf format=rgba -pix_fmt rgba " : L"-vf scale=out_color_matrix=bt709:out_range=tv,format=nv12 -pix_fmt nv12 ";
+    cmd += L"-ss " + wide(ss) + L" -i \"" + wide(path_) + L"\" -an -sn -dn -map 0:V:0? -fps_mode cfr -r " + wide(rr) + L" ";
+    // размер — ровно тот, что ждёт движок (видео с неквадратным пикселем, поворот с телефона и т.п. не сдвинут кадр)
+    char sz[48]; snprintf(sz, sizeof sz, "scale=%d:%d", w, h);
+    cmd += rgba ? L"-vf " + wide(sz) + L",format=rgba -pix_fmt rgba " : L"-vf " + wide(sz) + L":out_color_matrix=bt709:out_range=tv,format=nv12 -pix_fmt nv12 ";
     cmd += L"-f rawvideo pipe:1";
     SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
     HANDLE r = nullptr, w = nullptr;
