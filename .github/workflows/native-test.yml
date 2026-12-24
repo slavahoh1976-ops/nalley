@@ -16,6 +16,11 @@ jobs:
           node-version: "20"
       - name: Зависимости
         run: npm install --no-audit --no-fund
+      - name: Окружение компилятора C++ (Visual Studio)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Сборка msout.node
         shell: pwsh
         run: |

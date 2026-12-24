@@ -69,6 +69,11 @@ jobs:
         working-directory: mediaserver/desktop/electron
         run: npm install --no-audit --no-fund
 
+      - name: Окружение компилятора C++ (Visual Studio)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Движок вывода C++ (Direct3D 11)
         shell: pwsh
         working-directory: mediaserver/desktop/electron
