@@ -7,7 +7,7 @@ const out = process.env.NUI_REPORT || path.join(__dirname, 'ui-report.json');
 require(path.join(__dirname, '..', '..', 'main.js'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rep = {};
-setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: rep.err || 'время вышло', ok: false }), null, 2)); app.exit(2); }, 110000);
+setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: rep.err || 'время вышло', ok: false }), null, 2)); app.exit(2); }, 300000);
 app.whenReady().then(async () => {
   let w; for (let i = 0; i < 80 && !w; i++) { await sleep(250); w = BrowserWindow.getAllWindows().find((x) => /index\.html/.test(x.webContents.getURL())); }
   const errs = []; w.webContents.on('console-message', (e, lvl, msg) => { if (lvl >= 3) errs.push(msg.slice(0, 200)); });

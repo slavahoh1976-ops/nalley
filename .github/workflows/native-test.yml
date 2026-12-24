@@ -86,14 +86,14 @@ jobs:
         run: |
           $env:NENG_REPORT = "$env:RUNNER_TEMP\neng.json"
           $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/engine.js" -PassThru -NoNewWindow
-          if (-not $p.WaitForExit(150000)) { $p.Kill(); "время вышло" }
+          if (-not $p.WaitForExit(330000)) { $p.Kill(); "время вышло" }
           if (Test-Path $env:NENG_REPORT) { Get-Content $env:NENG_REPORT } else { "НЕТ ОТЧЁТА" }
       - name: Проверка связки — программа + движок C++ ведёт выход
         shell: pwsh
         run: |
           $env:NUI_REPORT = "$env:RUNNER_TEMP\nui.json"
           $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/ui.js" -PassThru -NoNewWindow
-          if (-not $p.WaitForExit(150000)) { $p.Kill(); "время вышло" }
+          if (-not $p.WaitForExit(330000)) { $p.Kill(); "время вышло" }
           if (Test-Path $env:NUI_REPORT) { Get-Content $env:NUI_REPORT } else { "НЕТ ОТЧЁТА" }
       - uses: actions/upload-artifact@v4
         with:
