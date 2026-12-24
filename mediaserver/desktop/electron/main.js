@@ -311,6 +311,27 @@ ipcMain.handle("ms-diag", async (e, d, vids) => {
     return { file };
   } catch (er) { return { err: String(er && er.message || er) }; }
 });
+// звук клипа DXV/HAP: дорожка — в WAV (один раз на файл, в папке временных файлов); играет программа рядом с картинкой
+const AWAV = new Map();
+ipcMain.handle("ms-audio-wav", (e, file) => {
+  const fs = require("fs"), crypto = require("crypto");
+  let st; try { st = fs.statSync(String(file)); } catch (er) { return { err: "нет файла" }; }
+  const key = crypto.createHash("md5").update(String(file) + "|" + st.size + "|" + st.mtimeMs).digest("hex").slice(0, 16);
+  if (AWAV.has(key)) return AWAV.get(key);
+  const dir = path.join(app.getPath("temp"), "mediaserver-audio"), out = path.join(dir, key + ".wav");
+  const pr = new Promise((res) => {
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (er) { /* */ }
+    if (fs.existsSync(out) && fs.statSync(out).size > 1000) return res({ file: out });
+    const ff = ffmpegPath(app); if (!ff) return res({ err: "ffmpeg не найден" });
+    const tmp = out + ".part.wav"; let err = "";
+    const p = require("child_process").spawn(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", String(file), "-vn", "-sn", "-dn", "-map", "0:a:0", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", tmp], { windowsHide: true });
+    p.stderr.on("data", (b) => { if (err.length < 4000) err += b; });
+    p.on("error", (er) => res({ err: String(er.message || er) }));
+    p.on("close", (code) => { try { if (code === 0) { fs.renameSync(tmp, out); return res({ file: out }); } } catch (er) { /* */ } res({ err: err.trim().split("\n").pop() || "код " + code }); });
+  });
+  AWAV.set(key, pr); pr.then((r) => { if (!r || !r.file) AWAV.delete(key); });
+  return pr;
+});
 ipcMain.on("ms-eng-pix", (e, id, w, h, px) => { try { if (NOUT && NOUT.engine && NOUT.engine.pix) NOUT.engine.pix(id, w, h, px); } catch (er) { /* */ } });
 ipcMain.on("ms-eng-set", (e, m) => { try { if (NOUT && NOUT.engine) { const err = NOUT.engine.set(m); if (err && main && !main.isDestroyed()) main.webContents.send("ms-eng-err", err); } } catch (er) { /* */ } });
 ipcMain.handle("ms-out-engine", (e, m) => { OUT_ENGINE = m === "native" ? "native" : "web"; if (OUT_ENGINE === "web") OUT_FAIL = ""; return { engine: OUT_ENGINE, available: !!NOUT, err: NOUT_ERR, fail: OUT_FAIL }; });
