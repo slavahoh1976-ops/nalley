@@ -69,6 +69,13 @@ app.whenReady().then(async () => {
       rep.decoders = require('child_process').spawnSync(ff, ['-hide_banner', '-decoders']).stdout.toString().split('\n').filter((x) => /\b(aac|mp3|mp3float|opus|vorbis|ac3|eac3|pcm_s16le|flac|h264|hevc|vp9|av1|libdav1d|prores|mpeg4|mjpeg|png)\b/.test(x)).map((x) => x.trim().slice(0, 40));
       rep.wave = await js(`window.PS_NATIVE.wave(${JSON.stringify(mp4)}).then(r=>({n:r&&r.peaks&&r.peaks.length,err:r&&r.err,info:r&&r.info,env:!!(r&&r.env)}))`);
       rep.aacDec = require('child_process').spawnSync(ff, ['-hide_banner', '-i', mp4, '-vn', '-f', 'null', '-']).stderr.toString().slice(-400);
+      // DXV/HAP со звуком: звук должен играть рядом с картинкой
+      { const hap = path.join(require('os').tmpdir(), 'ms-ui-hap.mov');
+        require('child_process').execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=8', '-f', 'lavfi', '-i', 'sine=f=440:d=8', '-ac', '2', '-c:v', 'hap', '-c:a', 'pcm_s16le', '-shortest', hap]);
+        const mh = await js(`__ms.addPath(${JSON.stringify(hap)})`); await sleep(6000);
+        await js(`__ms.putClip(2,1,${mh});__ms.col(1);1`); await sleep(5000);
+        const a1 = await js('__ms.auState()'); await sleep(1500); const a2 = await js('__ms.auState()');
+        rep.hapAudio = { a1: a1[2], a2: a2[2] }; }
       const os5 = await js(`window.PS_NATIVE.outStats()`); rep.mp4.out = os5 && Object.values(os5.outs || {}).map((v) => ({ frames: v.frames, presents: v.presents }));
     }
     const L = (rep.stats && rep.stats.layers) || [];

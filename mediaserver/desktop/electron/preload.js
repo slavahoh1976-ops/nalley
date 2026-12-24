@@ -24,7 +24,8 @@ window.PS_NATIVE = {
   eng: (cmd, arg) => ipcRenderer.invoke("ms-eng", String(cmd), arg == null ? null : arg),
   engSet: (m) => ipcRenderer.send("ms-eng-set", m),
   wave: (file) => ipcRenderer.invoke("ms-wave", file),
-  diag: (d, vids) => ipcRenderer.invoke("ms-diag", d, vids),  // диагностика файлом в «Загрузки»  // огибающая звука клипа (или null)
+  diag: (d, vids) => ipcRenderer.invoke("ms-diag", d, vids),
+  audioWav: (file) => ipcRenderer.invoke("ms-audio-wav", file),  // звук клипа DXV/HAP → WAV  // диагностика файлом в «Загрузки»  // огибающая звука клипа (или null)
   engPix: (id, w, h, px) => ipcRenderer.send("ms-eng-pix", id, w, h, px),  // картинка генератора (RGBA без умножения на альфу)
   onEngErr: (fn) => { ipcRenderer.removeAllListeners("ms-eng-err"); ipcRenderer.on("ms-eng-err", (e, v) => fn(String(v || ""))); },
   onOutFallback: (fn) => { ipcRenderer.removeAllListeners("ms-out-fallback"); ipcRenderer.on("ms-out-fallback", (e, v) => fn(v || {})); },

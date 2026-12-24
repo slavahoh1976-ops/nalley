@@ -96,8 +96,8 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .fl.a,.fl.a.on{background:#9a4d72;color:#fff}.fl.v,.fl.v.on{background:#3e8f6b;color:#fff}.fl.s{background:#3e8f6b;color:#fff}.fl.m{background:#3a414c}
 .lf{grid-row:1;display:block;background:#15181d;border-radius:4px;padding:0}
 .vfad{position:relative;width:100%;height:100%;cursor:ns-resize;touch-action:none;--v:1}
-.vfad .am{position:absolute;top:10px;bottom:10px;width:4px;border-radius:2px;pointer-events:none;overflow:hidden;background:linear-gradient(to top,#2fd67a 0%,#2fd67a 66%,#ffd23a 84%,#ff3b5c 97%)}.vfad .am.l{left:0}.vfad .am.r{right:0}
-.vfad .am b{position:absolute;left:0;right:0;top:0;height:100%;background:#0b0e12;transition:height .06s linear}.vfad .am.hot{box-shadow:0 0 4px #ff3b5c}
+.vfad .am{position:absolute;top:2px;bottom:2px;width:4px;border-radius:2px;pointer-events:none;overflow:hidden;background:linear-gradient(to top,#2fd67a 0%,#2fd67a 66%,#ffd23a 84%,#ff3b5c 97%)}.vfad .am.l{left:0}.vfad .am.r{right:0}
+.vfad .am b{position:absolute;left:0;right:0;top:0;height:100%;background:#1a2027;transition:height .06s linear}.vfad .am.hot{box-shadow:0 0 4px #ff3b5c}
 .vfad input,.hfad input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
 .vfad i{position:absolute;left:50%;width:2px;margin-left:-1px;opacity:.6;bottom:0;height:calc((100% - 20px)*var(--v) + 10px);background:#2a3a35;border-radius:1px}
 .vfad .fl{position:absolute;left:0;right:0;bottom:calc((100% - 20px)*var(--v));height:20px;cursor:grab}
@@ -1516,7 +1516,7 @@ window.__ms={scrTest:(scJson,px,W,H)=>{/* экран как рисует про�
   try{renderScreen(sc,out)}finally{srcCanvas=old;S.comp.w=oc.w;S.comp.h=oc.h}
   const d=scrDesc(sc);return{px:Array.from(out.getContext('2d').getImageData(0,0,sc.w,sc.h).data),desc:d}},genCanvas:(name,pp,T,w,h)=>{const G=GEN.find(x=>x.name===name);if(!G||!ENGGEN[name])return null;const p={...defP(G.par),...(pp||{})},a=document.createElement('canvas');a.width=w;a.height=h;
   G.draw(a.getContext('2d'),w,h,T*1000,p);const U=genU(name,p);return{px:Array.from(a.getContext('2d').getImageData(0,0,w,h).data),U:{P:Array.from(U.P),C0:Array.from(U.C0),C1:Array.from(U.C1)}}},
- mediaId:name=>{const m=media.find(x=>x.name===name);return m?m.id:null},mediaSet:(id,k,v)=>{const m=media.find(x=>x.id===id);if(m)m[k]=v;return !!m},genMid:name=>{const m=media.find(x=>x.kind==='gen'&&x.gen&&x.gen.name===name);return m?m.id:null},enggenSrc:()=>Object.fromEntries(Object.entries(ENGGEN).map(([k,v])=>[k,v.gl])),genTest:(name,pp,T)=>{const G=GEN.find(x=>x.name===name),X=ENGGEN[name];if(!G||!X)return null;const w=320,h=180,p={...defP(G.par),...(pp||{})};
+ mediaId:name=>{const m=media.find(x=>x.name===name);return m?m.id:null},auState:()=>layers.map(L=>{const s=L.cur;return s&&s.au?{t:+s.au.currentTime.toFixed(2),paused:s.au.paused,v:+(s.el.currentTime||0).toFixed(2),wav:s.m.awav}:s?{none:1,awav:s.m.awav,trk:s.m.trk}:null}),mediaSet:(id,k,v)=>{const m=media.find(x=>x.id===id);if(m)m[k]=v;return !!m},genMid:name=>{const m=media.find(x=>x.kind==='gen'&&x.gen&&x.gen.name===name);return m?m.id:null},enggenSrc:()=>Object.fromEntries(Object.entries(ENGGEN).map(([k,v])=>[k,v.gl])),genTest:(name,pp,T)=>{const G=GEN.find(x=>x.name===name),X=ENGGEN[name];if(!G||!X)return null;const w=320,h=180,p={...defP(G.par),...(pp||{})};
   const a=document.createElement('canvas');a.width=w;a.height=h;const g=a.getContext('2d');G.draw(g,w,h,T*1000,p);const A=g.getImageData(0,0,w,h).data;
   const U=genU(name,p);window.__fxT=T;window.__glErr=null;const out=GLX.run([{t:'g:'+name,E:{gl:X.gl,par:[]},U,p}],a,w,h);window.__fxT=undefined;if(!out)return null;
   const gl=out.getContext('webgl2'),bb=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,bb);
@@ -1651,7 +1651,18 @@ function make(clip){
   else s.cv=document.createElement('canvas');
   return s;
 }
-function stop(s){audioStop(s);if(s&&s.ff){ffKill(s.el);return}if(s&&s.m.kind==='video'){s.el.pause();s.el.removeAttribute('src');s.el.load()}}
+/* звук клипа DXV/HAP: плеер DXV звук не играет — ffmpeg один раз вынимает дорожку в WAV, она идёт рядом, по часам картинки */
+function ffAudio(s,vol,v,dir,r){const m=s.m;if(!NATIVE||!window.PS_NATIVE.audioWav||!m.path||!(m.trk&&m.trk.audio&&m.trk.audio.codec))return;
+  if(m.awav===undefined){m.awav=null;window.PS_NATIVE.audioWav(m.path).then(x=>{m.awav=x&&x.file||0;if(x&&x.err)m.waveErr=x.err}).catch(()=>{m.awav=0})}
+  if(!m.awav)return;
+  if(!s.au){const a=new Audio();a.preload='auto';a.src=window.PS_NATIVE.fileUrl(m.awav);s.au=a;
+    /* индикатор: уровень снимаем с огибающей файла (m.env), а если её нет — с этого звука */}
+  const a=s.au;if(a.setSinkId&&a.sinkId!==(P.aoutDev||''))audioSink(a);
+  a.muted=vol<=0;if(vol>0)a.volume=Math.min(1,vol);
+  const play=!S.paused&&!s.held&&dir>0&&r>0&&!v.paused;
+  if(play){if(a.paused)a.play().catch(()=>{});const pr=Math.max(.0625,Math.min(16,r));if(Math.abs(a.playbackRate-pr)>.001)a.playbackRate=pr}else if(!a.paused)a.pause();
+  const t=v.currentTime||0;if(a.readyState>=1&&Math.abs(a.currentTime-t)>(play?.12:.04))a.currentTime=t}
+function stop(s){audioStop(s);if(s&&s.au){try{s.au.pause();s.au.removeAttribute('src');s.au.load()}catch(e){}s.au=null}if(s&&s.ff){ffKill(s.el);return}if(s&&s.m.kind==='video'){s.el.pause();s.el.removeAttribute('src');s.el.load()}}
 const isLive=m=>!!(m&&m.gen&&(m.gen.group||m.gen.name==='Пусто'));
 const natSize=m=>m.kind==='gen'||!m.nw?[S.comp.w,S.comp.h]:[m.nw,m.nh];
 const clipDur=(cl,m)=>m.kind==='video'&&m.dur?(cl.out-cl.in)*m.dur:cl.len;
@@ -1676,6 +1687,7 @@ function tick(s,dt,L,li){
   const nat=cl.loop==='loop'&&cl.tmode!=='tc'&&dir>0&&cl.in<=.001&&cl.out>=.999;if(v.loop!==nat)v.loop=nat;
   if(s.ff){const bm=cl.fblend||'auto';if(v.blend!==bm)v.blend=bm}
   const vol=L?S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*cl.vol:0;
+  if(s.ff)ffAudio(s,vol,v,dir,r);
   if(v.setSinkId&&v.sinkId!==(P.aoutDev||''))audioSink(v);
   if(audioRoute(s,L)){v.muted=false;v.volume=1;s.ag.g.gain.value=vol}else{v.muted=vol<=0;if(vol>0)v.volume=Math.min(1,vol)}
   if(!v.duration)return;
