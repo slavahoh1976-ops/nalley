@@ -51,6 +51,20 @@ jobs:
           npm version $ver --no-git-tag-version --allow-same-version
           Pop-Location
 
+      - name: ffmpeg для медиа-менеджера (лёгкая сборка VLP из выпуска ffmpeg-win)
+        shell: pwsh
+        working-directory: mediaserver/desktop/electron
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force ffmpeg | Out-Null
+          curl.exe -fL --retry 3 -o ff.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ffmpeg-win/ffmpeg-win.zip"
+          7z x ff.zip -offtmp -y | Out-Null
+          Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination ffmpeg/ffmpeg.exe
+          Remove-Item ff.zip, fftmp -Recurse -Force
+          $e = ffmpeg/ffmpeg.exe -hide_banner -encoders
+          if (-not ($e -match ' hap ')) { throw "в ffmpeg нет кодера HAP" }
+          "::notice::ffmpeg: $([math]::Round((Get-Item ffmpeg/ffmpeg.exe).Length/1MB,1)) МБ, HAP есть"
+
       - name: Зависимости
         working-directory: mediaserver/desktop/electron
         run: npm install --no-audit --no-fund

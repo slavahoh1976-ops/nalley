@@ -13,6 +13,10 @@ window.PS_NATIVE = {
   artTC: (on, fn) => { ipcRenderer.removeAllListeners("ms-artc-tc"); if (on) ipcRenderer.on("ms-artc-tc", (e, t) => fn(t)); return ipcRenderer.invoke("ms-artc", !!on); },
   ffServer: () => ipcRenderer.invoke("ms-ff"),
   ffProbe: (p) => ipcRenderer.invoke("ms-ff-probe", String(p)),
+  tcAvail: () => ipcRenderer.invoke("ms-tc-avail"),
+  tcStart: (j) => ipcRenderer.invoke("ms-tc-start", j),
+  tcCancel: (id) => ipcRenderer.invoke("ms-tc-cancel", String(id)),
+  onTc: (fn) => { ipcRenderer.removeAllListeners("ms-tc-ev"); ipcRenderer.on("ms-tc-ev", (e, ev) => fn(ev || {})); },
   updateKind: () => ipcRenderer.invoke("ms-update-kind"),
   update: (u) => ipcRenderer.invoke("ms-update", { url: String(u.url), name: String(u.name), sha256: String(u.sha256 || "") }),
   onUpdateProgress: (fn) => { ipcRenderer.removeAllListeners("ms-update-progress"); ipcRenderer.on("ms-update-progress", (e, p) => fn(p)); }

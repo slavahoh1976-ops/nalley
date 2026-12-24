@@ -19,13 +19,40 @@
     "appId": "io.github.slavahoh1976-ops.mediaserver",
     "productName": "Медиасервер",
     "copyright": "© 2026 VIDEO LAND",
-    "electronLanguages": ["ru", "en-US"],
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "web/**", "vlp/**", "build/icon.png", "package.json"],
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**",
+      "vlp/**",
+      "build/icon.png",
+      "package.json",
+      "transcode.js"
+    ],
     "win": {
       "icon": "build/icon.ico",
       "executableName": "Mediaserver",
-      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }]
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -36,7 +63,9 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Медиасервер",
       "uninstallDisplayName": "Медиасервер",
-      "installerLanguages": ["ru_RU"],
+      "installerLanguages": [
+        "ru_RU"
+      ],
       "language": "1049",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
@@ -44,6 +73,17 @@
       "deleteAppDataOnUninstall": false,
       "artifactName": "Mediaserver-Setup-${version}.exe"
     },
-    "portable": { "artifactName": "Mediaserver-Portable-${version}.exe" }
+    "portable": {
+      "artifactName": "Mediaserver-Portable-${version}.exe"
+    },
+    "extraResources": [
+      {
+        "from": "ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   }
 }

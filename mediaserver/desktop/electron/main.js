@@ -14,10 +14,11 @@ const ICON = path.join(__dirname, "build", "icon.png");
 const MAC = process.platform === "darwin";
 // DXV 3 / DXV HQ / HAP: сервер кадров и распаковщик из VLP (папка vlp/ — копия src/ffserve.js, src/engine/dxvpost.js, src/renderer/ffplayer.js, texdec*.js)
 const { createFrameServer } = require("./vlp/ffserve");
-// ffmpeg в медиасервер не входит: если сервер кадров всё же попробует его запустить — не падать
+// ffmpeg — лёгкая сборка VLP (папка ffmpeg/ рядом с программой): перекодировка в HAP в медиа-менеджере
+const { createTranscoder, ffmpegPath } = require("./transcode");
 process.on("uncaughtException", (e) => console.error("ошибка:", e && e.message || e));
 let FFS = null;
-const ffReady = app.whenReady().then(() => createFrameServer(() => "ffmpeg-нет-в-медиасервере")).then((s) => (FFS = s)).catch((e) => { console.error("сервер кадров:", e); FFS = null; });
+const ffReady = app.whenReady().then(() => createFrameServer(() => ffmpegPath(app) || "ffmpeg-нет-в-медиасервере")).then((s) => (FFS = s)).catch((e) => { console.error("сервер кадров:", e); FFS = null; });
 function dxvKind(file) {
   const fs = require("fs"); let fd;
   try {
@@ -39,6 +40,10 @@ ipcMain.handle("ms-ff-probe", (e, p) => {
     return { ok: true, size: require("fs").statSync(String(p)).size, fourcc: ix.fourcc, w: ix.w, h: ix.h, fps: ix.fps || 25, count: ix.count, kind: /^DX/.test(ix.fourcc) ? dxvKind(String(p)) : "" };
   } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 });
+const TC = createTranscoder(app, (e) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("ms-tc-ev", e); });
+ipcMain.handle("ms-tc-avail", () => TC.available());
+ipcMain.handle("ms-tc-start", (e, j) => TC.start({ id: String(j.id), src: String(j.src), fmt: String(j.fmt || "auto"), maxW: +j.maxW || 0, dir: j.dir ? String(j.dir) : "" }));
+ipcMain.handle("ms-tc-cancel", (e, id) => TC.cancel(id));
 const REPO = "slavahoh1976-ops/nalley"; // выпуски медиасервера: метки mediaserver-v<версия>
 
 // видео без ограничений автозапуска и без «засыпания» в фоне
@@ -102,7 +107,7 @@ function createMain() {
     x: wa.x, y: wa.y, width: Math.min(wa.width, 1600), height: Math.min(wa.height, 1000),
     minWidth: Math.min(1000, wa.width), minHeight: Math.min(620, wa.height),
     backgroundColor: "#0e1013", title: APP_TITLE, icon: ICON, show: false,
-    webPreferences: { preload: PRELOAD, contextIsolation: false, nodeIntegration: false, sandbox: false, spellcheck: false, backgroundThrottling: false }
+    webPreferences: { preload: PRELOAD, contextIsolation: false, nodeIntegration: false, nodeIntegrationInWorker: true, sandbox: false, spellcheck: false, backgroundThrottling: false }
   });
   main.once("ready-to-show", () => { main.maximize(); main.show(); });
   main.on("page-title-updated", (e) => { e.preventDefault(); main.setTitle(APP_TITLE); });
@@ -155,6 +160,7 @@ function selftest(dir) {
       await wait(800);
       rep.closed = outs.size === 0;
       rep.step = "idb"; rep.idb = await js("__ms.idbOk()");
+      rep.step = "tc"; rep.tc = await require("./transcode").selfTest(app);
       rep.updateKind = updateKind();
       rep.ok = rep.native === true && rep.layers >= 1 && rep.playing >= 1 && rep.outputOnDisplay && rep.outputLit > 0 && rep.closed && rep.idb === true;
     } catch (e) { rep.error = String(e && e.stack || e); }
