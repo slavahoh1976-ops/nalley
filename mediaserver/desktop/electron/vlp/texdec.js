@@ -81,12 +81,13 @@
     let o = 0;
     while (p < src.length && o < out.length) {
       const c = src[p++];
-      if (c < 32) { const l = c + 1; out.set(src.subarray(p, p + l), o); p += l; o += l; }
+      if (c < 32) { const l = c + 1; if (o + l > out.length || p + l > src.length) throw new Error('LZF: кадр обрезан'); out.set(src.subarray(p, p + l), o); p += l; o += l; }
       else {
-        let l = c >> 5; if (l === 7) l += src[p++];
+        let l = c >> 5; if (l === 7) { if (p >= src.length) throw new Error('LZF: кадр обрезан'); l += src[p++]; }
+        if (p >= src.length) throw new Error('LZF: кадр обрезан');
         let r = o - ((c & 0x1f) << 8) - src[p++] - 1; l += 2;
         if (r < 0) throw new Error('LZF: ссылка назад');
-        while (l--) out[o++] = out[r++];
+        while (l-- && o < out.length) out[o++] = out[r++];
       }
     }
   }
@@ -274,29 +275,36 @@
 
   // ── HAP: секции «размер + тип», второе сжатие — snappy, «сложные» кадры — по кускам
   function snappy(src, p, end, out, o) {
+    const E = (m) => { throw new Error('snappy: ' + m); }, olen = out.length;
     let len = 0, shift = 0, b;
-    do { b = src[p++]; len |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
+    do { if (p >= end || shift > 28) E('длина'); b = src[p++]; len += (b & 0x7f) * 2 ** shift; shift += 7; } while (b & 0x80);
+    if (o + len > olen) E('за границей');
     const stop = o + len;
     while (p < end && o < stop) {
       const tag = src[p++], t = tag & 3;
       if (t === 0) {
         let l = tag >> 2;
-        if (l >= 60) { const k = l - 59; l = 0; for (let i = 0; i < k; i++) l |= src[p++] << (8 * i); }
-        l += 1; out.set(src.subarray(p, p + l), o); p += l; o += l;
+        if (l >= 60) { const k = l - 59; l = 0; for (let i = 0; i < k; i++) { if (p >= end) E('обрезан'); l += src[p++] * 2 ** (8 * i); } }
+        l += 1; if (o + l > olen || p + l > end) E('за границей');
+        out.set(src.subarray(p, p + l), o); p += l; o += l;
       } else {
         let l, off;
-        if (t === 1) { l = ((tag >> 2) & 7) + 4; off = ((tag >> 5) << 8) | src[p++]; }
-        else if (t === 2) { l = (tag >> 2) + 1; off = src[p] | (src[p + 1] << 8); p += 2; }
-        else { l = (tag >> 2) + 1; off = rd32(src, p); p += 4; }
-        let r = o - off; if (r < 0) throw new Error('snappy: ссылка назад');
+        if (t === 1) { if (p >= end) E('обрезан'); l = ((tag >> 2) & 7) + 4; off = ((tag >> 5) << 8) | src[p++]; }
+        else if (t === 2) { if (p + 2 > end) E('обрезан'); l = (tag >> 2) + 1; off = src[p] | (src[p + 1] << 8); p += 2; }
+        else { if (p + 4 > end) E('обрезан'); l = (tag >> 2) + 1; off = rd32(src, p); p += 4; }
+        if (off > o) E('ссылка назад');
+        if (o + l > olen) E('за границей');
+        let r = o - off;
         while (l--) out[o++] = out[r++];
       }
     }
     return o;
   }
   function section(b, p) {
+    if (p + 4 > b.length) throw new Error('HAP: секция обрезана');
     let size = b[p] | (b[p + 1] << 8) | (b[p + 2] << 16), type = b[p + 3], hdr = 4;
-    if (size === 0) { size = rd32(b, p + 4); hdr = 8; }
+    if (size === 0) { if (p + 8 > b.length) throw new Error('HAP: секция обрезана'); size = rd32(b, p + 4); hdr = 8; }
+    if (p + hdr + size > b.length) throw new Error('HAP: секция обрезана');
     return { type, start: p + hdr, end: p + hdr + size };
   }
   const HAP_FMT = { 0x0b: 'dxt1', 0x0e: 'dxt5', 0x0f: 'ycocg', 0x01: 'bc4' };
@@ -313,15 +321,17 @@
       for (let p = di.start; p < di.end;) {
         const s = section(b, p);
         if (s.type === 0x02) comps = b.subarray(s.start, s.end);
-        else if (s.type === 0x03) { sizes = []; for (let q = s.start; q < s.end; q += 4) sizes.push(rd32(b, q)); }
-        else if (s.type === 0x04) { offs = []; for (let q = s.start; q < s.end; q += 4) offs.push(rd32(b, q)); }
+        else if (s.type === 0x03) { sizes = []; for (let q = s.start; q + 4 <= s.end; q += 4) sizes.push(rd32(b, q)); }
+        else if (s.type === 0x04) { offs = []; for (let q = s.start; q + 4 <= s.end; q += 4) offs.push(rd32(b, q)); }
         p = s.end;
       }
       if (!comps || !sizes) throw new Error('HAP: нет таблицы кусков');
       let src = di.end, o = 0;
       for (let i = 0; i < sizes.length; i++) {
-        const a = offs ? di.end + offs[i] : src, e = a + sizes[i];
-        if (comps[i] === 0x0b) o = snappy(b, a, e, out, o); else { out.set(b.subarray(a, e), o); o += sizes[i]; }
+        const a = offs && i < offs.length ? di.end + offs[i] : src, e = a + sizes[i];
+        if (e > b.length) throw new Error('HAP: кусок за границей');
+        if (i < comps.length && comps[i] === 0x0b) o = snappy(b, a, e, out, o);
+        else { if (o + sizes[i] > out.length) throw new Error('HAP: кусок за границей'); out.set(b.subarray(a, e), o); o += sizes[i]; }
         src = e;
       }
     } else throw new Error('HAP: неизвестное сжатие');
