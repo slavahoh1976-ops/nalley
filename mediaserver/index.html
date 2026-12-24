@@ -130,7 +130,9 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .slot .th:hover{filter:brightness(1.2)}
 .ctrks{display:grid;gap:3px;margin:4px 0 6px}.ctrk{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;align-items:center;padding:4px 6px;border-radius:4px;font-size:11px;line-height:1.35}
 .ctrk b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ctrk span{display:block;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ctrk.au{background:#5a2a45;border-left:3px solid #ff3f8e}.ctrk.vi{background:#1f4a3c;border-left:3px solid #3ad29f}
+.ctrk.au{background:#5a2a45;border-left:3px solid #ff3f8e;position:relative;overflow:hidden}.ctrk.au>*{position:relative}
+.ctrk.au .twf{position:absolute;left:4px;right:4px;top:3px;bottom:3px;pointer-events:none}.ctrk.au .twf .wave{position:absolute;inset:0;width:100%;height:100%;transform:none}.ctrk.au .twf .wave path{fill:#ff3f8e88;stroke:#ff7ab0;stroke-width:.6;vector-effect:non-scaling-stroke}
+.ctrk.au.wv{min-height:44px}.ctrk.au.wv .tw.ti{background:#0000}.ctrk.au.wv b,.ctrk.au.wv span{text-shadow:0 1px 2px #000,0 0 4px #000}.ctrk.vi{background:#1f4a3c;border-left:3px solid #3ad29f}
 .ctrk .tw{display:block;width:52px;height:30px;border-radius:3px;background:#0005 center/cover no-repeat;position:relative}.ctrk .tw.ti{display:grid;place-items:center;font-size:16px;color:#ff7ab0}
 .ctrk .tw .wave{position:absolute;inset:4px;width:auto;height:auto;left:3px;right:3px;top:5px;bottom:5px;transform:none}.ctrk .tw .wave path{fill:#ff3f8e;stroke:#ff7ab0;stroke-width:.6;vector-effect:non-scaling-stroke}
 .slot .th{position:relative}.slot .appie{position:absolute;left:50%;top:50%;width:38%;max-width:44px;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 2px #000)}
@@ -1573,7 +1575,7 @@ function audioMeters(){layers.forEach((L,li)=>{let pl=0,pr=0;for(const s of [L.c
     if(!e&&s&&s.ag&&s.ag.an){const pk=an=>{if(!an)return 0;an.getFloatTimeDomainData(AMB);let p=0;for(let i=0;i<AMB.length;i++){const x=Math.abs(AMB[i]);if(x>p)p=x}return p};pl=Math.max(pl,pk(s.ag.an));pr=Math.max(pr,pk(s.ag.an2||s.ag.an));continue}
     if(!e||!v||v.paused||s.m.kind!=='video')continue;
     const g=S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(s.clip.vol??1),i=Math.floor(v.currentTime*e.hz);if(i<0||i>=e.l.length)continue;pl=Math.max(pl,e.l[i]/255*g);pr=Math.max(pr,e.r[i]/255*g)}
-  L._al=Math.max(pl,(L._al||0)*.86);L._ar=Math.max(pr,(L._ar||0)*.86);
+  {const pk=Math.max(pl,pr);L._al=L._ar=Math.max(pk,(L._al||0)*.86)}
   const f=grid.querySelector(`[data-li="${li}"] .vfad[data-tg="amute"]`);if(!f)return;for(const [c,lv] of [['l',L._al],['r',L._ar]]){const el=f.querySelector('.am.'+c);if(!el)continue;
     const db=lv>1e-4?20*Math.log10(lv):-80,h=Math.max(0,Math.min(1,(db+60)/60));el.firstChild.style.height=((1-h)*100).toFixed(1)+'%';el.classList.toggle('hot',db>-1)}})}
 setInterval(()=>{try{audioMeters()}catch(e){}},50);
@@ -2348,7 +2350,6 @@ function renderClip(){
   $('#pClip').innerHTML=`<div class="chead" style="background-image:url(${m.thumb||''})"><input type="text" data-o="clip" data-k="name" value="${esc(c.name)}" aria-label="Имя клипа"><span class="st${live?' on':''}">${live?'в эфире':'не в эфире'}</span></div>
     ${clipTracks(c,m)}
     ${dash('cl')}
-    ${SEC('cinfo','Файл',clipInfo(c,m))}
     ${!plain?SEC('ctrans','Транспорт',`
       <div class="tl"><span class="tlab" id="tlab">00.00</span>
         <div class="trk" id="trk"><div class="rg" style="left:${pct(c.in)};right:${pct(1-c.out)}"></div><i class="hd hin" data-h="in" style="left:${pct(c.in)}" title="Вход"></i><i class="hd hout" data-h="out" style="left:${pct(c.out)}" title="Выход"></i><b class="ph" id="ph"></b></div></div>
@@ -2529,8 +2530,8 @@ function brHtml(K){
     const body=roots.map(r=>{const kids=media.filter(m=>m.parent===r.id&&(hit(m.name)||hit(r.name)));if(!hit(r.name)&&!kids.length)return '';return node('g'+r.id,ti(r),kids.map(k=>node('g'+k.id,ti(k),'')).join(''))}).join('');
     const grp=(g)=>media.filter(m=>m.kind==='gen'&&m.gen.group===g&&hit(m.name)).map(m=>node('g'+m.id,ti(m),'')).join('');
     h=cat('gens','ГЕНЕРАТОРЫ','#3ad29f',body||'<p class="empty">Ничего не найдено</p>')+
-      cat('cap','УСТРОЙСТВА ЗАХВАТА','#3ad29f',grp('cap')+'<p style="color:var(--mute);margin:4px 2px 8px;font-size:12px">Карты захвата (Blackmagic, AJA), NDI и Spout/Syphon — в нативной версии.</p>')+
-      cat('route','МАРШРУТИЗАЦИЯ','#3ad29f',grp('route')+'<p style="color:var(--mute);margin:4px 2px 8px;font-size:12px">Повторяет другой слой, конкретную ячейку клипа или всю композицию. Что именно — выбирается в свойствах клипа.</p>');
+      cat('cap','УСТРОЙСТВА ЗАХВАТА','#3ad29f',grp('cap'))+
+      cat('route','МАРШРУТИЗАЦИЯ','#3ad29f',grp('route'));
   }else if(K==='fx'){
     const ti=(spec,name,en)=>`<button type="button" class="ti" draggable="true" data-efx="${spec}">${esc(name)}${en&&en!==name?`<small>${esc(en)}</small>`:''}</button>`;
     const list=(au,nt)=>Object.entries(EFX).filter(([k,E])=>!!E.au===au&&(au||(E.cat==='notch')===!!nt)).sort((a,b)=>byName(a[1].n,b[1].n)).map(([k,E])=>{const me=hit(E.n)||hit(E.en||'');const kids=(E.pre||[]).map((p,i)=>[i,p[0]]).filter(([i,n])=>hit(n)||me);
@@ -3292,9 +3293,9 @@ let COMPS=[];const SESSION='\u0000сессия';function refreshComps(){return c
 /* дорожки клипа, как у Resolume: звук (розовая) и видео (зелёная) — кодек, частота, каналы, размер, к/с, длительность */
 function clipTracks(c,m){if(!m||m.kind!=='video')return '';const t=m.trk||{},chn=x=>({stereo:'стерео',mono:'моно'})[x]||x,fn=esc(m.fname||m.name),du=m.dur?fmtT(m.dur):'';
   const au=t.audio||(m.hasAudio?{}:null),vi=t.video||(m.ff?{codec:m.ff.label,size:m.nw+'x'+m.nh,fps:m.ff.fps}:m.nw?{codec:'',size:m.nw+'x'+m.nh,fps:m.fps}:null);
-  return `<div class="ctrks">${au?`<div class="ctrk au" title="Звуковая дорожка">${m.wave?`<span class="tw">${waveSvg(m.wave)}</span>`:'<span class="tw ti">♪</span>'}<div><b>${fn}</b><span>Звук${au.codec?': '+esc(au.codec):''}${au.hz?', '+(au.hz/1000).toFixed(1).replace('.0','')+' кГц':''}${au.ch?', '+esc(chn(au.ch)):''}</span><span>${du}</span></div></div>`:''}
+  return `<div class="ctrks">${au?`<div class="ctrk au${m.wave?' wv':''}" title="Звуковая дорожка${m.path?'\n'+esc(m.path):''}${m.waveErr?'\nволна не прочитана: '+esc(m.waveErr):''}">${m.wave?`<span class="twf">${waveSvg(m.wave)}</span>`:''}<span class="tw ti">♪</span><div><b>${fn}</b><span>Звук${au.codec?': '+esc(au.codec):''}${au.hz?', '+(au.hz/1000).toFixed(1).replace('.0','')+' кГц':''}${au.ch?', '+esc(chn(au.ch)):''}</span><span>${du}</span></div></div>`:''}
     ${vi?`<div class="ctrk vi" title="Видеодорожка"><span class="tw" style="${m.thumb?`background-image:url(${m.thumb})`:''}"></span><div><b>${fn}</b><span>Видео${vi.codec?': '+esc(vi.codec):''}${vi.size?', '+esc(String(vi.size).replace('x','×')):''}${vi.fps?', '+String(vi.fps).replace('.',',')+' к/с':''}</span><span>${du}</span></div></div>`:''}</div>`}
-function waveSvg(w){if(!w||!w.length)return '';const n=w.length;let d='M0 10';for(let i=0;i<n;i++)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10-w[i]*9).toFixed(1);for(let i=n-1;i>=0;i--)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10+w[i]*9).toFixed(1);
+function waveSvg(w){if(!w||!w.length)return '';{const mx=Math.max(...w);if(mx>.02&&mx<1)w=w.map(v=>v/mx)}/* по высоте — во весь прямоугольник */const n=w.length;let d='M0 10';for(let i=0;i<n;i++)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10-w[i]*9).toFixed(1);for(let i=n-1;i>=0;i--)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10+w[i]*9).toFixed(1);
   return `<svg class="wave" viewBox="0 0 240 20" preserveAspectRatio="none" aria-hidden="true"><path d="${d}Z"/></svg>`}
 function waveBlob(m){if(m.wave!==undefined||!m.file||m.file.size>200e6)return;m.wave=null;const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,8000);
   m.file.arrayBuffer().then(b=>ac.decodeAudioData(b)).then(ab=>{const N=240,ch=ab.getChannelData(0),n=ch.length,out=new Array(N).fill(0);for(let i=0;i<n;i+=4){const k=Math.min(N-1,Math.floor(i*N/n)),v=Math.abs(ch[i]);if(v>out[k])out[k]=v}
@@ -3767,7 +3768,7 @@ function engSrc(s,a,L,w,h,comp){if(!ENG.rec)return;const cl=s.clip;a*=cl.op;if(a
   /* видео не DXV/HAP (H.264, HEVC, ProRes…): распаковывает ffmpeg в движке; назад — пока старым путём */
   else if(!s.ff&&s.m.kind==='video'&&s.m.path&&!ENG.bad.has(s.m.path)&&s.m.nw&&s.m.nh&&s.m.dur&&s.el&&s.el.readyState>=2){
     if((s.clip.dir||1)*(s.bdir||1)<0)return engNo('видео не DXV/HAP назад — перекодируй в DXV/HAP: '+s.m.name);
-    const fps=s.m.fps||25;src={kind:4,sw:s.m.nw,sh:s.m.nh,vpath:s.m.path,vfps:fps,vcount:Math.max(1,Math.round(s.m.dur*fps)),valpha:/\.(mov)$/i.test(s.m.path)&&!!s.m.alpha}}
+    const fps=(s.m.trk&&s.m.trk.video&&s.m.trk.video.fps)||s.m.fps||25;src={kind:4,sw:s.m.nw,sh:s.m.nh,vpath:s.m.path,vfps:fps,vcount:Math.max(1,Math.round(s.m.dur*fps)),valpha:/\.(mov)$/i.test(s.m.path)&&!!s.m.alpha}}
   if(!src)return engNo((s.m.kind==='gen'?'генератор «'+(G&&G.name)+'»':s.m.kind==='image'?'картинка не с диска':s.ff?'клип ещё не готов':'не DXV/HAP')+': '+s.m.name);
   L=L||ID;const bm=cl.blend&&cl.blend!=='layer'?cl.blend:L.blend;
   /* эффекты — в том же порядке, что рисует canvas: каналы, CSS клипа, обработка клипа и слоя, CSS слоя, CSS композиции */

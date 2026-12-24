@@ -65,7 +65,7 @@ class VDec {
     std::unique_lock<std::mutex> l(m_);
     want_ = i;
     late = false;
-    if (!failed && start_ >= 0 && decoded == dec0_ && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(3)) { l.unlock(); fail("ffmpeg не отдал ни одного кадра"); return nullptr; }
+    if (!failed && start_ >= 0 && decoded == dec0_ && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(6)) { l.unlock(); fail("ffmpeg не отдал ни одного кадра"); return nullptr; }
     if (failed) return nullptr;
     // кадр далеко от того, что распаковывается (перемотка, начало) — перезапуск с него
     const int ahead = dist(pos_, i);
@@ -175,7 +175,7 @@ class VDec {
     if (attr) DeleteProcThreadAttributeList(si.lpAttributeList);
     CloseHandle(w); if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     if (!ok) { CloseHandle(r); err = "ffmpeg не запустился"; fail("ffmpeg не запустился (" + ff_ + ")"); return false; }
-    spawnT_ = std::chrono::steady_clock::now(); dec0_ = decoded;
+    { std::lock_guard<std::mutex> l(m_); spawnT_ = std::chrono::steady_clock::now(); }
     CloseHandle(pi.hThread);
     std::lock_guard<std::mutex> l(pm_);
     proc_ = pi.hProcess; rd_ = r;
@@ -197,6 +197,7 @@ class VDec {
         if (stop_) return;
         from = wrap(restartAt_); restartAt_ = -1;
         start_ = from; pos_ = from;
+        spawnT_ = std::chrono::steady_clock::now(); dec0_ = decoded;  // отсчёт «3 с без кадров» — с этого запуска
         ready_.clear();
       }
       if (!spawn(from)) { std::lock_guard<std::mutex> l(m_); start_ = -1; continue; }
