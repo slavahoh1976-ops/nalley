@@ -38,7 +38,7 @@ struct ELayer {
   // распаковка
   std::thread th;
   std::mutex m;
-  std::condition_variable cv;
+  std::condition_variable cv, rdy;  // cv — работа потоку распаковки; rdy — кадр готов (такт может его коротко подождать)
   bool stop = false;
   std::vector<int> want;
   std::map<int, std::shared_ptr<const Tex>> ready;
@@ -58,6 +58,15 @@ struct ELayer {
     dec.close();
   }
   double posAt(double now) const { return play ? pos0 + (now - t0) * rate : pos0; }
+  /** Кадры ближайших тактов по порядку времени: каждый кадр подряд (сколько дёшево), а дальше — кадры будущих тактов. */
+  std::vector<int> upcoming(double t, double per) const {
+    std::vector<int> w;
+    const double speed = std::abs(rate) * fps, step = speed > 0 ? std::min(per, 1.0 / speed) : per, horizon = std::max(per * 2.5, step);
+    for (double dt = 0; dt <= horizon + 1e-9 && w.size() < 12; dt += step) { int j = indexAt(posAt(t + dt)); if (std::find(w.begin(), w.end(), j) == w.end()) w.push_back(j); }
+    for (int k = 3; k < 8 && w.size() < 14; k++) { int j = indexAt(posAt(t + k * per)); if (std::find(w.begin(), w.end(), j) == w.end()) w.push_back(j); }
+    if (!play && w.empty()) w.push_back(indexAt(pos0));
+    return w;
+  }
   int indexAt(double p) const {
     if (count <= 0) return 0;
     long long i = (long long)std::floor(p * fps + 1e-6);
@@ -96,8 +105,9 @@ struct ELayer {
       last = i;
       dec.plan(i, 4, dir);  // чтение наперёд: следующие кадры в сторону воспроизведения
       std::lock_guard<std::mutex> l(m);
-      if (!ok) { err = e.empty() ? "кадр не прочитан" : e; ready[i] = nullptr; continue; }  // битый кадр не просим снова
+      if (!ok) { err = e.empty() ? "кадр не прочитан" : e; ready[i] = nullptr; rdy.notify_all(); continue; }  // битый кадр не просим снова
       ready[i] = t;
+      rdy.notify_all();
     }
   }
 };
@@ -141,6 +151,9 @@ class EngineCore {
         x.cfg = c;
       }
       order_.push_back(c.id);
+      ELayer& x = *layers_[c.id];
+      { std::lock_guard<std::mutex> lk(x.m); x.want = x.upcoming(t, std::max(tickSec, avgDt_)); }
+      x.cv.notify_one();
     }
     for (auto it = layers_.begin(); it != layers_.end();) it = keep.count(it->first) ? std::next(it) : layers_.erase(it);
     return errs;
@@ -155,25 +168,33 @@ class EngineCore {
     if (lastTick_ > 0 && t > lastTick_) { const double dt = std::min(0.5, t - lastTick_); avgDt_ = avgDt_ > 0 ? avgDt_ * 0.8 + dt * 0.2 : dt; }
     lastTick_ = t;
     const double per = std::max(tickSec, avgDt_);
+    double budget = std::min(0.004, tickSec * 0.3);  // на все слои за такт
     for (int id : order_) {
       auto it = layers_.find(id);
       if (it == layers_.end()) continue;
       auto Lp = it->second;
       ELayer& L = *Lp;
       const int idx = L.indexAt(L.posAt(t));
-      std::vector<int> w;  // кадры ближайших тактов
-      for (int k = 0; k < 8 && w.size() < 6; k++) { int j = L.indexAt(L.posAt(t + k * per)); if (std::find(w.begin(), w.end(), j) == w.end()) w.push_back(j); }
+      std::vector<int> w = L.upcoming(t, per);  // кадры ближайших тактов
       std::shared_ptr<const Tex> up;
       {
-        std::lock_guard<std::mutex> lk(L.m);
+        std::unique_lock<std::mutex> lk(L.m);
+        L.want = w;
         auto r = L.ready.find(idx);
+        if (r == L.ready.end() && idx != L.shown && budget > 0) {
+          // кадр этого такта ещё распаковывается (перемотка, смена направления) — коротко ждём его, а не показываем старый
+          L.cv.notify_one();
+          const auto w0 = std::chrono::steady_clock::now();
+          L.rdy.wait_for(lk, std::chrono::duration<double>(budget), [&] { return L.ready.count(idx) > 0 || L.stop; });
+          budget -= std::chrono::duration<double>(std::chrono::steady_clock::now() - w0).count();
+          r = L.ready.find(idx);
+        }
         if (r != L.ready.end() && r->second) { if (idx != L.shown) { up = r->second; L.shown = idx; L.changes++; } }
         else if (idx != L.shown) L.late++;
         for (auto x = L.ready.begin(); x != L.ready.end();) {  // готовые, но уже не нужные кадры — долой
           bool need = x->first == L.shown || std::find(w.begin(), w.end(), x->first) != w.end();
           x = need ? std::next(x) : L.ready.erase(x);
         }
-        L.want = w;
         L.hist.push_back({t, idx, L.shown});
         if (L.hist.size() > 2000) L.hist.pop_front();
       }
