@@ -258,6 +258,7 @@ class Comp {
     draw(out_, psOut_.Get(), cbOut_.Get(), srv, 1);
   }
   ID3D11Texture2D* out() const { return out_.t.Get(); }
+  ID3D11ShaderResourceView* outSrv() const { return out_.srv.Get(); }
   int width() const { return W_; }
   int height() const { return H_; }
 

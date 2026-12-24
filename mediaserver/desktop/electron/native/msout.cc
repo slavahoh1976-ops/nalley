@@ -16,6 +16,7 @@
 #include "core/d3dcomp.hpp"
 #include "core/engine_core.hpp"
 #include "core/fxrun.hpp"
+#include "core/screen.hpp"
 #include <mmsystem.h>
 #include <wincodec.h>
 #include <atomic>
@@ -357,6 +358,7 @@ struct CompState {
   std::string adapter;
   bool warp = false;
 } CS;
+std::unique_ptr<ms::ScreenRun> CSCR;  // экраны для проверок (на устройстве CS)
 
 std::string narrow(const std::wstring& w) { std::string a; for (wchar_t c : w) a += c < 128 ? (char)c : '?'; return a; }
 
@@ -365,7 +367,7 @@ Napi::Value CompOpen(const Napi::CallbackInfo& info) {
   bool warp = info.Length() > 0 && info[0].IsObject() && info[0].As<Napi::Object>().Get("warp").ToBoolean().Value();
   std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
-  CS.fx.reset(); CS.c.reset(); CS.layers.clear(); CS.dev.Reset(); CS.ctx.Reset();
+  CSCR.reset(); CS.fx.reset(); CS.c.reset(); CS.layers.clear(); CS.dev.Reset(); CS.ctx.Reset();
   if (!warp && G.dev) { CS.dev = G.dev; CS.ctx = G.ctx; CS.adapter = narrow(G.adapter); }
   else if (!warp && makeDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, CS.dev, CS.ctx)) { protect(CS.ctx.Get()); CS.adapter = "видеокарта по умолчанию"; }
   else if (makeDevice(nullptr, D3D_DRIVER_TYPE_WARP, CS.dev, CS.ctx)) { protect(CS.ctx.Get()); CS.adapter = "WARP (программный)"; warp = true; }
@@ -399,6 +401,24 @@ std::vector<ms::FxItem> fxList(const Napi::Value& v) {
     out.push_back(e);
   }
   return out;
+}
+
+/** Экран из программы (scrDesc в index.html) → ScrDesc. */
+ms::ScrDesc scrDesc(const Napi::Object& x) {
+  ms::ScrDesc d;
+  auto num = [](const Napi::Object& o, const char* k, float def) { Napi::Value z = o.Get(k); return z.IsNumber() ? z.ToNumber().FloatValue() : def; };
+  auto arr = [](const Napi::Value& z, float* dst, int n) { if (!z.IsArray()) return false; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < (uint32_t)n && j < a.Length(); j++) dst[j] = a.Get(j).ToNumber().FloatValue(); return true; };
+  if (x.Get("keys").IsArray()) { auto a = x.Get("keys").As<Napi::Array>(); for (uint32_t j = 0; j < a.Length(); j++) d.keys.push_back(a.Get(j).ToString().Utf8Value()); }
+  d.w = int(num(x, "w", 0)); d.h = int(num(x, "h", 0)); d.op = num(x, "op", 1); d.on = !x.Has("on") || x.Get("on").ToBoolean().Value();
+  if (x.Get("slices").IsArray()) { auto a = x.Get("slices").As<Napi::Array>(); for (uint32_t j = 0; j < a.Length(); j++) { if (!a.Get(j).IsObject()) continue; Napi::Object l = a.Get(j).As<Napi::Object>(); ms::ScrSlice s;
+    arr(l.Get("in"), s.in, 5); arr(l.Get("out"), s.out, 5);
+    if (l.Get("pts").IsArray()) { s.pts.resize(8); arr(l.Get("pts"), s.pts.data(), 8); }
+    s.flip = int(num(l, "flip", 0)); s.soft = arr(l.Get("soft"), s.sf, 5); s.bbg = l.Get("bbg").ToBoolean().Value(); s.fast = l.Get("fast").ToBoolean().Value();
+    s.br = num(l, "br", 0); s.ct = num(l, "ct", 0); arr(l.Get("rgb"), s.rgb, 3);
+    d.slices.push_back(s); } }
+  if (x.Get("masks").IsArray()) { auto a = x.Get("masks").As<Napi::Array>(); for (uint32_t j = 0; j < a.Length(); j++) { if (!a.Get(j).IsObject()) continue; Napi::Object m = a.Get(j).As<Napi::Object>(); ms::ScrMask k;
+    k.keep = m.Get("keep").ToBoolean().Value(); k.shape = int(num(m, "shape", 0)); arr(m.Get("c"), k.c, 5); d.masks.push_back(k); } }
+  return d;
 }
 
 bool bytesOf(const Napi::Object& o, const char* k, std::vector<uint8_t>& v) {
@@ -490,6 +510,25 @@ Napi::Value FxGenJs(const Napi::CallbackInfo& info) {
   auto ab = Napi::ArrayBuffer::New(env, px.size()); memcpy(ab.Data(), px.data(), px.size());
   return Napi::Uint8Array::New(env, px.size(), ab, 0);
 }
+// scr.render(кадр RGBA8 (цвет умножен на альфу), W, H, экран) → RGBA8 экрана — проверка против renderScreen программы
+Napi::Value ScrRenderJs(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
+  std::lock_guard<std::mutex> l(CS.m);
+  if (!CS.c || info.Length() < 4 || !info[0].IsTypedArray() || !info[3].IsObject()) return env.Null();
+  if (!CSCR) { CSCR = std::make_unique<ms::ScreenRun>(); if (!CSCR->init(CS.dev.Get(), CS.ctx.Get())) { std::string e = CSCR->err; CSCR.reset(); return Napi::String::New(env, e); } }
+  auto a = info[0].As<Napi::Uint8Array>();
+  const int w = info[1].ToNumber().Int32Value(), h = info[2].ToNumber().Int32Value();
+  D3D11_TEXTURE2D_DESC d = {}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  D3D11_SUBRESOURCE_DATA sd = {a.Data(), UINT(w * 4), 0};
+  ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11ShaderResourceView> srv;
+  if (FAILED(CS.dev->CreateTexture2D(&d, &sd, &t)) || FAILED(CS.dev->CreateShaderResourceView(t.Get(), nullptr, &srv))) return env.Null();
+  ID3D11Texture2D* r = CSCR->render(scrDesc(info[3].As<Napi::Object>()), srv.Get(), w, h, 0);
+  std::vector<uint8_t> px;
+  if (!r || !CS.c->readback(r, px)) return env.Null();
+  auto ab = Napi::ArrayBuffer::New(env, px.size()); memcpy(ab.Data(), px.data(), px.size());
+  return Napi::Uint8Array::New(env, px.size(), ab, 0);
+}
 // fx.compileAll() → {failed, bad[]}: все шейдеры эффектов компилятором Direct3D
 Napi::Value FxCompileAll(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
@@ -542,7 +581,7 @@ Napi::Value CompLayerPixels(const Napi::CallbackInfo& info) {
 Napi::Value CompClose(const Napi::CallbackInfo& info) {
   std::lock_guard<std::mutex> l(CS.m);
   if (info.Length() > 0 && info[0].IsNumber()) CS.layers.erase(info[0].ToNumber().Int32Value());
-  else { CS.layers.clear(); CS.fx.reset(); CS.c.reset(); CS.ctx.Reset(); CS.dev.Reset(); }
+  else { CS.layers.clear(); CSCR.reset(); CS.fx.reset(); CS.c.reset(); CS.ctx.Reset(); CS.dev.Reset(); }
   return info.Env().Undefined();
 }
 
@@ -552,6 +591,9 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  ms::ScreenRun scr;
+  bool scrOk = false;
+  std::vector<ms::ScrDesc> screens;   // под om
   std::mutex pm;
   std::map<int, EngPend> pend;          // ждут загрузки на видеокарту
   std::map<int, uint64_t> shownVer;     // что уже на видеокарте
@@ -596,11 +638,14 @@ bool ensureDevice(bool warp, std::string& err) {
   return true;
 }
 
-void feedOutputs(ID3D11Texture2D* src) {
+/** byKey — окна, у которых свой экран (слайсы, маски); остальные показывают композицию src. */
+void feedOutputs(ID3D11Texture2D* compTex, const std::map<std::string, ID3D11Texture2D*>& byKey = {}) {
   std::vector<std::shared_ptr<Out>> outs;
   { std::lock_guard<std::mutex> lk(OM); for (auto& kv : OUTS) outs.push_back(kv.second); }
-  D3D11_TEXTURE2D_DESC d; src->GetDesc(&d);
   for (auto& o : outs) {
+    auto bk = byKey.find(o->key);
+    ID3D11Texture2D* src = bk != byKey.end() && bk->second ? bk->second : compTex;
+    D3D11_TEXTURE2D_DESC d; src->GetDesc(&d);
     std::lock_guard<std::mutex> lk(o->m);
     D3D11_TEXTURE2D_DESC cd = {};
     if (o->tex) o->tex->GetDesc(&cd);
@@ -673,7 +718,16 @@ void engineLoop() {
           else if (o.k == 4) ES.comp.maskEnd(o.m);
         }
         ES.comp.end(ES.dark);
-        feedOutputs(ES.comp.out());
+        std::map<std::string, ID3D11Texture2D*> byKey;
+        if (ES.scrOk) {
+          std::vector<ms::ScrDesc> scs;
+          { std::lock_guard<std::mutex> ol(ES.om); scs = ES.screens; }
+          for (size_t i = 0; i < scs.size(); i++) {
+            ID3D11Texture2D* tx = ES.scr.render(scs[i], ES.comp.outSrv(), ES.W, ES.H, i);
+            for (auto& k : scs[i].keys) byKey[k] = tx;
+          }
+        }
+        feedOutputs(ES.comp.out(), byKey);
         std::unique_lock<std::mutex> sl(ES.sm);
         if (ES.wantSnap) {
           ES.comp.readback(ES.comp.out(), ES.snap);
@@ -726,6 +780,7 @@ Napi::Value EngStart(const Napi::CallbackInfo& info) {
     std::lock_guard<std::recursive_mutex> cx(CTX);
     if (!ES.comp.device() && !ES.comp.init(G.dev.Get(), G.ctx.Get())) { r.Set("ok", false); r.Set("err", ES.comp.err); return r; }
     if (!ES.fxOk) ES.fxOk = ES.fx.init(G.dev.Get(), G.ctx.Get());
+    if (!ES.scrOk) ES.scrOk = ES.scr.init(G.dev.Get(), G.ctx.Get());
   }
   ES.core = std::make_unique<ms::EngineCore>();
   ES.core->tickSec = 1.0 / std::max(10.0, std::min(240.0, num("fps", 60)));
@@ -831,6 +886,15 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       EngOp e; e.id = c.id; ops.push_back(e);
     }
   }
+  if (o.Get("screens").IsArray()) {
+    std::vector<ms::ScrDesc> scs;
+    auto A = o.Get("screens").As<Napi::Array>();
+    for (uint32_t i = 0; i < A.Length(); i++) {
+      if (!A.Get(i).IsObject()) continue;
+      scs.push_back(scrDesc(A.Get(i).As<Napi::Object>()));
+    }
+    std::lock_guard<std::mutex> ol(ES.om); ES.screens = std::move(scs);
+  }
   std::string r = ES.core->set(list);
   { std::lock_guard<std::mutex> ol(ES.om); ES.ops = std::move(ops); }
   return Napi::String::New(env, r);
@@ -918,6 +982,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     if (CS.fx) { CS.fx->intHash = info.Length() > 0 && info[0].ToBoolean().Value(); CS.fx->reset(); }
     return info.Env().Undefined(); }));
   exports.Set("fx", fx);
+  Napi::Object scr = Napi::Object::New(env);
+  scr.Set("render", Napi::Function::New(env, ScrRenderJs));
+  exports.Set("scr", scr);
   Napi::Object eng = Napi::Object::New(env);
   eng.Set("start", Napi::Function::New(env, EngStart));
   eng.Set("set", Napi::Function::New(env, EngSet));

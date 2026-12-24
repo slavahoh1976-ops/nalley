@@ -1489,7 +1489,11 @@ vec4 kuw(vec2 u,float r,vec2 px){vec3 m0=vec3(0),m1=m0,m2=m0,m3=m0,s0=m0,s1=m0,s
       tl:+e.p.tl||0,gw:+e.p.gw||0,on:!!e.p.on,n:+e.p.n||1,sim:!!E.sim}})}eng.n=0;
   return{run,test,eng,src:()=>({HEAD:HEAD0,VS,POSTB}),get ok(){return init()}};
 })();
-window.__ms={genCanvas:(name,pp,T,w,h)=>{const G=GEN.find(x=>x.name===name);if(!G||!ENGGEN[name])return null;const p={...defP(G.par),...(pp||{})},a=document.createElement('canvas');a.width=w;a.height=h;
+window.__ms={scrTest:(scJson,px,W,H)=>{/* экран как рисует программа (renderScreen) из кадра px W×H + описание для движка */
+  const sc=JSON.parse(scJson),cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px),W,H),0,0);
+  const old=srcCanvas,oc={...S.comp};srcCanvas=()=>cv;S.comp.w=W;S.comp.h=H;FN++;const out=document.createElement('canvas');
+  try{renderScreen(sc,out)}finally{srcCanvas=old;S.comp.w=oc.w;S.comp.h=oc.h}
+  const d=scrDesc(sc);return{px:Array.from(out.getContext('2d').getImageData(0,0,sc.w,sc.h).data),desc:d}},genCanvas:(name,pp,T,w,h)=>{const G=GEN.find(x=>x.name===name);if(!G||!ENGGEN[name])return null;const p={...defP(G.par),...(pp||{})},a=document.createElement('canvas');a.width=w;a.height=h;
   G.draw(a.getContext('2d'),w,h,T*1000,p);const U=genU(name,p);return{px:Array.from(a.getContext('2d').getImageData(0,0,w,h).data),U:{P:Array.from(U.P),C0:Array.from(U.C0),C1:Array.from(U.C1)}}},
  genMid:name=>{const m=media.find(x=>x.kind==='gen'&&x.gen&&x.gen.name===name);return m?m.id:null},enggenSrc:()=>Object.fromEntries(Object.entries(ENGGEN).map(([k,v])=>[k,v.gl])),genTest:(name,pp,T)=>{const G=GEN.find(x=>x.name===name),X=ENGGEN[name];if(!G||!X)return null;const w=320,h=180,p={...defP(G.par),...(pp||{})};
   const a=document.createElement('canvas');a.width=w;a.height=h;const g=a.getContext('2d');G.draw(g,w,h,T*1000,p);const A=g.getImageData(0,0,w,h).data;
@@ -1758,11 +1762,20 @@ function engNo(why){if(ENG.rec&&!ENG.why)ENG.why=why}
 function simpleScreen(sc){if(!sc||!sc.on||Math.abs((sc.op??1)-1)>.001||sc.br||sc.ct||sc.r||sc.g||sc.b||(sc.masks||[]).some(m=>m.on))return false;
   const L=sc.slices.filter(x=>x.on);if(L.length!==1)return false;const l=L[0],i=l.in,o=l.out,W=S.comp.w,H=S.comp.h,n=(a,b)=>Math.abs(a-b)<.5;
   return l.src==='comp'&&!l.pts&&!l.key&&(l.flip||'none')==='none'&&!(l.soft&&l.soft.on)&&!l.br&&!l.ct&&!l.r&&!l.g&&!l.b&&!i.rot&&!o.rot&&n(i.cx,W/2)&&n(i.cy,H/2)&&n(i.w,W)&&n(i.h,H)&&n(o.cx,sc.w/2)&&n(o.cy,sc.h/2)&&n(o.w,sc.w)&&n(o.h,sc.h)}
+/* экран для движка: всё, что рисует renderScreen, — числами */
+function scrDesc(sc){const n=v=>+v||0;return{keys:[],w:sc.w,h:sc.h,on:sc.on!==false,op:sc.op??1,
+  slices:sc.slices.filter(l=>l.on).map(l=>({in:[l.in.cx,l.in.cy,l.in.w,l.in.h,n(l.in.rot)],out:[l.out.cx,l.out.cy,l.out.w,l.out.h,n(l.out.rot)],pts:l.pts?l.pts.flat():null,
+    flip:l.flip==='h'?1:l.flip==='v'?2:l.flip==='b'?3:0,soft:l.soft&&l.soft.on?[n(l.soft.l),n(l.soft.r),n(l.soft.t),n(l.soft.b),l.soft.gm||1]:null,bbg:!!l.bbg,
+    br:n(l.br)+n(sc.br),ct:n(l.ct)+n(sc.ct),rgb:[n(l.r)+n(sc.r),n(l.g)+n(sc.g),n(l.b)+n(sc.b)],fast:!l.pts&&!n(l.in.rot)&&!/^[hvb]$/.test(l.flip||'')&&!(l.soft&&l.soft.on)})),
+  masks:sc.masks.filter(m=>m.on).map(m=>({keep:m.mode==='keep',shape:m.shape==='ellipse'?1:m.shape==='tri'?2:m.shape==='hex'?3:0,c:[m.cx,m.cy,m.w,m.h,n(m.rot)]}))}}
 function engOff(){if(ENG.on){ENG.on=false;ENG.epoch++;ENG.last='';window.PS_NATIVE.eng('active',false);window.PS_NATIVE.engSet({layers:[]})}}
 function engFrame(gpu,over,w,h,dark){
   if(!ENG.rec){if(ENG.on)engOff();return}
   if(over)engNo('эффекты композиции или надписи поверх');
-  OW.forEach(o=>{const sc=(o.sc!=null&&S.out.screens.find(x=>x.id===o.sc))||outScreen();if(!simpleScreen(sc))engNo('экран «'+(sc&&sc.name||'?')+'»: срезы, маски или цвет')});
+  /* экраны: слайсы, маски и цвет строит движок; источник слайса пока только композиция */
+  const scr=new Map();OW.forEach((o,key)=>{const sc=(o.sc!=null&&S.out.screens.find(x=>x.id===o.sc))||outScreen();if(!sc||simpleScreen(sc))return;
+    const bad=sc.slices.find(l=>l.on&&l.src!=='comp');if(bad)return engNo('экран «'+sc.name+'»: источник слайса «'+bad.name+'» — не композиция');
+    const d=scr.get(sc)||scrDesc(sc);d.keys.push(String(key));scr.set(sc,d)});
   ENG.whyShown=ENG.why;if(ENG.why){engOff();ENG.rec=null;return}
   if(!ENG.started){const t=performance.now();if(!ENG.pend&&t>ENG.retry){ENG.pend=true;window.PS_NATIVE.eng('start',{w,h,cacheMB:P.ramMB||512}).then(r=>{ENG.pend=false;if(r&&r.ok){ENG.started=true;ENG.runN=(ENG.runN||0)+1;ENG.adapter=r.adapter}else{ENG.err=r&&r.err;ENG.retry=performance.now()+(r&&r.wait?500:5000)}})}
     ENG.why=ENG.err&&!ENG.pend?'не запустился: '+ENG.err:'запускается';ENG.rec=null;return}
@@ -1775,7 +1788,7 @@ function engFrame(gpu,over,w,h,dark){
       return o}
     const o={id,path:s.m.path,play:!v.paused,rate:Math.max(.01,v.playbackRate||1)*(v.reverse?-1:1),loop:v.loop?0:1,inv:r.inv,q:r.q,a:r.a,bm:r.bm};if(r.fx)o.fx=r.fx;
     const k=v.gen+'|'+v.paused+'|'+ENG.epoch;if(s._ek!==k){s._ek=k;o.pos=v.currentTime}return o});
-  const msg={w,h,dark,layers,bpm:S.bpm},sig=JSON.stringify(msg);msg.beat=performance.now()/60000*S.bpm;if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
+  const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]},sig=JSON.stringify(msg);msg.beat=performance.now()/60000*S.bpm;if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
   if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
   if(!ENG.on){e.textContent='старый путь';e.style.color='';sp.title='Экраны сейчас ведёт программа. Почему: '+(OW.size?(ENG.whyShown||'—'):'выход на экран не открыт')+(P.outEng!=='native'?'\nНужен «Вывод на экраны: Движок C++» в Настройках':'');return}

@@ -1,0 +1,97 @@
+name: Проверка движка C++ — вывод и распаковка (без выпуска)
+on:
+  push:
+    branches: [native-test]
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mediaserver/desktop/electron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Программа и ffmpeg (для проверки связки)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force web, ffmpeg | Out-Null
+          Copy-Item ../../index.html web/index.html
+          curl.exe -fL --retry 3 -o ff.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ffmpeg-win/ffmpeg-win.zip"
+          7z x ff.zip -offtmp -y | Out-Null
+          Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination ffmpeg/ffmpeg.exe
+          Remove-Item ff.zip, fftmp -Recurse -Force
+      - name: Зависимости
+        run: npm install --no-audit --no-fund
+      - name: Окружение компилятора C++ (Visual Studio)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Сборка msout.node и msdec.node
+        shell: pwsh
+        run: |
+          $ev = node -p "require('electron/package.json').version"
+          "Electron $ev"
+          npx node-gyp rebuild --directory native --target=$ev --arch=x64 --dist-url=https://electronjs.org/headers
+          Get-Item native/build/Release/*.node | Format-Table Name, Length
+      - name: Запуск проверки
+        shell: pwsh
+        run: |
+          $env:NOUT_REPORT = "$env:RUNNER_TEMP\nout.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/main.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(90000)) { $p.Kill() }
+          if (Test-Path $env:NOUT_REPORT) { Get-Content $env:NOUT_REPORT; Copy-Item $env:NOUT_REPORT nout.json } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка распаковщика (C++ против JS)
+        shell: pwsh
+        run: |
+          $env:NDEC_REPORT = "$env:RUNNER_TEMP\ndec.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/dec.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { $p.Kill() }
+          if (Test-Path $env:NDEC_REPORT) { Get-Content $env:NDEC_REPORT; Copy-Item $env:NDEC_REPORT ndec.json } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка композитора Direct3D (против эталона) и эталона против WebGL
+        shell: pwsh
+        run: |
+          $env:NCOMP_REPORT = "$env:RUNNER_TEMP\ncomp.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/comp.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(180000)) { $p.Kill() }
+          if (Test-Path $env:NCOMP_REPORT) { Get-Content $env:NCOMP_REPORT } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка эффектов — WebGL программы против движка C++ (все шейдерные эффекты)
+        shell: pwsh
+        run: |
+          $env:NFX_REPORT = "$env:RUNNER_TEMP\nfx.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/fx.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $env:NFX_REPORT) { Get-Content $env:NFX_REPORT } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка экранов — renderScreen программы против движка C++ (слайсы, трапеция, маски)
+        shell: pwsh
+        run: |
+          $env:NSCR_REPORT = "$env:RUNNER_TEMP\nscr.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/scr.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(200000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $env:NSCR_REPORT) { Get-Content $env:NSCR_REPORT } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка движка C++ целиком (диск → распаковка → композиция → окно выхода)
+        shell: pwsh
+        run: |
+          $env:NENG_REPORT = "$env:RUNNER_TEMP\neng.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/engine.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $env:NENG_REPORT) { Get-Content $env:NENG_REPORT } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка связки — программа + движок C++ ведёт выход
+        shell: pwsh
+        run: |
+          $env:NUI_REPORT = "$env:RUNNER_TEMP\nui.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/ui.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $env:NUI_REPORT) { Get-Content $env:NUI_REPORT } else { "НЕТ ОТЧЁТА" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nout
+          path: |
+            mediaserver/desktop/electron/nout.json
+            mediaserver/desktop/electron/ndec.json
+            mediaserver/desktop/electron/native/build/Release/*.node
+          if-no-files-found: warn
