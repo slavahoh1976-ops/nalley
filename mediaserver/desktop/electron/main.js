@@ -322,6 +322,8 @@ ipcMain.handle("ms-audio-wav", (e, file) => {
   const pr = new Promise((res) => {
     try { fs.mkdirSync(dir, { recursive: true }); } catch (er) { /* */ }
     if (fs.existsSync(out) && fs.statSync(out).size > 1000) return res({ file: out });
+    // PCM (DXV/HAP из Alley) — прямо из файла, доли секунды даже на тяжёлых роликах; иначе — ffmpeg
+    try { if (require("./movpcm.js").pcmToWav(String(file), out + ".part.wav")) { fs.renameSync(out + ".part.wav", out); return res({ file: out }); } } catch (er) { /* не вышло — ffmpeg */ }
     const ff = ffmpegPath(app); if (!ff) return res({ err: "ffmpeg не найден" });
     const tmp = out + ".part.wav"; let err = "";
     const p = require("child_process").spawn(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", String(file), "-vn", "-sn", "-dn", "-map", "0:a:0", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", tmp], { windowsHide: true });
