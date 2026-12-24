@@ -21,7 +21,7 @@
     "copyright": "© 2026 VIDEO LAND",
     "electronLanguages": ["ru", "en-US"],
     "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "web/**", "build/icon.png", "package.json"],
+    "files": ["main.js", "preload.js", "web/**", "vlp/**", "build/icon.png", "package.json"],
     "win": {
       "icon": "build/icon.ico",
       "executableName": "Mediaserver",

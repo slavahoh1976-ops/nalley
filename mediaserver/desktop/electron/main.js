@@ -12,6 +12,33 @@ const INDEX = path.join(__dirname, "web", "index.html");
 const PRELOAD = path.join(__dirname, "preload.js");
 const ICON = path.join(__dirname, "build", "icon.png");
 const MAC = process.platform === "darwin";
+// DXV 3 / DXV HQ / HAP: сервер кадров и распаковщик из VLP (папка vlp/ — копия src/ffserve.js, src/engine/dxvpost.js, src/renderer/ffplayer.js, texdec*.js)
+const { createFrameServer } = require("./vlp/ffserve");
+// ffmpeg в медиасервер не входит: если сервер кадров всё же попробует его запустить — не падать
+process.on("uncaughtException", (e) => console.error("ошибка:", e && e.message || e));
+let FFS = null;
+const ffReady = app.whenReady().then(() => createFrameServer(() => "ffmpeg-нет-в-медиасервере")).then((s) => (FFS = s)).catch((e) => { console.error("сервер кадров:", e); FFS = null; });
+function dxvKind(file) {
+  const fs = require("fs"); let fd;
+  try {
+    fd = fs.openSync(file, "r"); const buf = Buffer.alloc(1 << 20);
+    for (let pos = 0, i = 0; i < 24; i++, pos += buf.length - 8) {
+      const n = fs.readSync(fd, buf, 0, buf.length, pos); if (n <= 0) break;
+      const b = buf.subarray(0, n);
+      for (const [tag, kind] of [["6GCY", "ycg6"], ["01GY", "yg10"], ["5TXD", "dxt5"], ["1TXD", "dxt1"]]) if (b.indexOf(tag) >= 0) return kind;
+      if (n < buf.length) break;
+    }
+  } catch (e) { /* нет файла */ } finally { if (fd) try { fs.closeSync(fd); } catch (e) { /* */ } }
+  return "";
+}
+ipcMain.handle("ms-ff", async () => { await ffReady; return FFS ? { port: FFS.port, token: FFS.token } : null; });
+ipcMain.handle("ms-ff-probe", (e, p) => {
+  try {
+    const ix = require("./vlp/engine/dxvpost.js").movIndex(String(p));
+    if (!ix || !ix.gpu) return { ok: false, fourcc: ix && ix.fourcc };
+    return { ok: true, size: require("fs").statSync(String(p)).size, fourcc: ix.fourcc, w: ix.w, h: ix.h, fps: ix.fps || 25, count: ix.count, kind: /^DX/.test(ix.fourcc) ? dxvKind(String(p)) : "" };
+  } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
+});
 const REPO = "slavahoh1976-ops/nalley"; // выпуски медиасервера: метки mediaserver-v<версия>
 
 // видео без ограничений автозапуска и без «засыпания» в фоне
@@ -136,6 +163,19 @@ function selftest(dir) {
 }
 
 ipcMain.handle("ms-displays-info", () => displaysInfo());
+// Art-Net Timecode (OpTimeCode 0x9700) с пульта по сети, UDP 6454
+let artSock = null;
+ipcMain.handle("ms-artc", (e, on) => new Promise((res) => {
+  if (artSock) { try { artSock.close(); } catch (x) {} artSock = null; }
+  if (!on) return res({ ok: true });
+  const dgram = require("dgram");const sk = dgram.createSocket({ type: "udp4", reuseAddr: true });
+  sk.on("message", (m) => {
+    if (m.length < 19 || m.toString("latin1", 0, 7) !== "Art-Net" || m.readUInt16LE(8) !== 0x9700) return;
+    if (main && !main.isDestroyed()) main.webContents.send("ms-artc-tc", { f: m[14], s: m[15], m: m[16], h: m[17], ty: m[18] & 3 });
+  });
+  sk.on("error", (err) => { try { sk.close(); } catch (x) {} if (artSock === sk) artSock = null; res({ ok: false, err: String(err.code || err.message) }); });
+  sk.bind(6454, () => { artSock = sk; res({ ok: true }); });
+}));
 ipcMain.handle("ms-output-prep", () => true);
 ipcMain.on("ms-output-close-all", () => closeOutputs());
 
