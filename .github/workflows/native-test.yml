@@ -73,6 +73,13 @@ jobs:
           $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/scr.js" -PassThru -NoNewWindow
           if (-not $p.WaitForExit(200000)) { $p.Kill(); "время вышло" }
           if (Test-Path $env:NSCR_REPORT) { Get-Content $env:NSCR_REPORT } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка видео не DXV/HAP в движке C++ (ffmpeg → кадры по часам)
+        shell: pwsh
+        run: |
+          $env:NVID_REPORT = "$env:RUNNER_TEMP\nvid.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/vid.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(130000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $env:NVID_REPORT) { Get-Content $env:NVID_REPORT } else { "НЕТ ОТЧЁТА" }
       - name: Проверка движка C++ целиком (диск → распаковка → композиция → окно выхода)
         shell: pwsh
         run: |

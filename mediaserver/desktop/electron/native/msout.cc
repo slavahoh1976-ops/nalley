@@ -54,6 +54,7 @@ struct Gpu {
   std::wstring adapter;
   std::string err;
 } G;
+std::atomic<unsigned> PREF_VEN{0}, PREF_DEV{0};  // видеокарта, на которой рисует программа (Chromium): движок — на ней же
 // Контекст видеокарты один на всех (потоки выходов, кадры программы, движок): последовательность команд — под этой блокировкой.
 std::recursive_mutex CTX;
 
@@ -628,7 +629,18 @@ bool ensureDevice(bool warp, std::string& err) {
   std::lock_guard<std::mutex> gl(G.m);
   if (G.dev) return true;
   ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx;
-  bool ok = (!warp && makeDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, dev, ctx)) || makeDevice(nullptr, D3D_DRIVER_TYPE_WARP, dev, ctx);
+  bool ok = false;
+  if (!warp && PREF_VEN) {  // ноутбук с двумя видеокартами: та же, что у программы, — иначе её кадры не открыть
+    ComPtr<IDXGIFactory1> f;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&f)))) {
+      ComPtr<IDXGIAdapter1> ad;
+      for (UINT i = 0; !ok && f->EnumAdapters1(i, &ad) != DXGI_ERROR_NOT_FOUND; i++, ad.Reset()) {
+        DXGI_ADAPTER_DESC1 ds; ad->GetDesc1(&ds);
+        if (ds.VendorId == PREF_VEN && (!PREF_DEV || ds.DeviceId == PREF_DEV)) ok = makeDevice(ad.Get(), D3D_DRIVER_TYPE_UNKNOWN, dev, ctx);
+      }
+    }
+  }
+  ok = ok || (!warp && makeDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, dev, ctx)) || makeDevice(nullptr, D3D_DRIVER_TYPE_WARP, dev, ctx);
   if (!ok) { err = "Direct3D 11 не запустился"; return false; }
   if (!buildPipeline(dev.Get(), G.vs, G.ps, G.smp, err)) return false;
   protect(ctx.Get());
@@ -674,6 +686,7 @@ void engineLoop() {
     {
       std::lock_guard<std::recursive_mutex> cx(CTX);
       for (auto& d : draws) if (d.up) ES.comp.frame(ES.cl[d.L->cfg.id], *d.up, d.L->vw, d.L->vh);
+      for (auto& d : draws) if (d.vf) ES.comp.frameVideo(ES.cl[d.L->cfg.id], d.vf->px.data(), d.vf->w, d.vf->h, d.vf->rgba);
       {  // картинки и генераторы с текстом: новые точки — на видеокарту (без ожидания: что пришло к такту, то и показываем)
         std::lock_guard<std::mutex> pl(ES.pm);
         for (auto& d : draws) {
@@ -784,6 +797,7 @@ Napi::Value EngStart(const Napi::CallbackInfo& info) {
   }
   ES.core = std::make_unique<ms::EngineCore>();
   ES.core->tickSec = 1.0 / std::max(10.0, std::min(240.0, num("fps", 60)));
+  if (o.Get("ffmpeg").IsString()) ES.core->ffmpeg = o.Get("ffmpeg").ToString().Utf8Value();
   ES.core->cacheBytes = size_t(std::max(0.0, num("cacheMB", 512))) << 20;
   ES.W = std::max(16, int(num("w", 1920))); ES.H = std::max(16, int(num("h", 1080)));
   ES.ticks = 0; ES.overrun = 0; ES.fed = 0;
@@ -879,6 +893,9 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("gen").IsString()) c.gen = x.Get("gen").ToString().Utf8Value();
       if (x.Get("sw").IsNumber()) c.sw = x.Get("sw").ToNumber().Int32Value();
       if (x.Get("sh").IsNumber()) c.sh = x.Get("sh").ToNumber().Int32Value();
+      if (x.Get("vfps").IsNumber()) c.vfps = x.Get("vfps").ToNumber().DoubleValue();
+      if (x.Get("vcount").IsNumber()) c.vcount = x.Get("vcount").ToNumber().Int32Value();
+      c.valpha = x.Get("valpha").ToBoolean().Value();
       auto farr = [&](const char* k, float* d, int n) { Napi::Value z = x.Get(k); if (!z.IsArray()) return; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < (uint32_t)n && j < a.Length(); j++) d[j] = a.Get(j).ToNumber().FloatValue(); };
       farr("gP", c.gP, 8); farr("gC0", c.gC0, 4); farr("gC1", c.gC1, 4);
       if (c.kind == 1) engLoadImage(c.id, c.path);
@@ -922,6 +939,7 @@ Napi::Value EngStats(const Napi::CallbackInfo& info) {
       double first = x.hist.empty() ? 0 : x.hist.front().t;
       for (auto& h : x.hist) if (h.t - first > warm) { tot++; if (h.want != h.shown) bad++; } }
     o.Set("ticks", double(tot)); o.Set("wrong", double(bad));
+    if (x.vd) { o.Set("vrestarts", double(x.vd->restarts)); o.Set("vdecoded", double(x.vd->decoded)); }
     L.Set(n++, o);
   });
   r.Set("layers", L);
@@ -993,6 +1011,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   eng.Set("snapshot", Napi::Function::New(env, EngSnapshot));
   eng.Set("stop", Napi::Function::New(env, EngStop));
   exports.Set("engine", eng);
+  exports.Set("prefer", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {
+    PREF_VEN = info.Length() > 0 ? info[0].ToNumber().Uint32Value() : 0; PREF_DEV = info.Length() > 1 ? info[1].ToNumber().Uint32Value() : 0;
+    return info.Env().Undefined(); }));
   return exports;
 }
 
