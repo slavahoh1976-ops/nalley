@@ -47,7 +47,13 @@ class VDec {
     { std::lock_guard<std::mutex> l(m_); stop_ = true; }
     cv_.notify_all();
     { std::lock_guard<std::mutex> l(pm_); if (proc_) TerminateProcess(proc_, 0); }  // поток чтения проснётся: труба закрылась
-    if (th_.joinable()) th_.join();
+    if (th_.joinable()) {
+      // если чтение всё же висит (труба у чужого процесса) — прерываем его, ждём не вечно
+      HANDLE th; { std::lock_guard<std::mutex> l(pm_); th = thH_; }
+      while (th && WaitForSingleObject(th, 50) == WAIT_TIMEOUT) { CancelSynchronousIo(th); std::lock_guard<std::mutex> l(pm_); if (proc_) TerminateProcess(proc_, 0); }
+      th_.join();
+      std::lock_guard<std::mutex> l(pm_); if (thH_) { CloseHandle(thH_); thH_ = nullptr; }
+    }
     killProc();
     std::lock_guard<std::mutex> l(m_);
     ready_.clear();
@@ -93,6 +99,7 @@ class VDec {
  private:
   std::string ff_, path_;
   std::thread th_;
+  HANDLE thH_ = nullptr;  // ручка потока чтения — прервать зависшее чтение
   std::mutex m_;
   std::condition_variable cv_;
   bool stop_ = false;
@@ -153,10 +160,19 @@ class VDec {
     if (log_.empty()) { wchar_t tp[MAX_PATH]; GetTempPathW(MAX_PATH, tp); char nm[64]; snprintf(nm, sizeof nm, "ms-vdec-%lu-%p.log", GetCurrentProcessId(), (void*)this);
       std::wstring w2 = std::wstring(tp) + wide(nm); int n2 = WideCharToMultiByte(CP_UTF8, 0, w2.c_str(), -1, nullptr, 0, nullptr, nullptr); log_.resize(n2); WideCharToMultiByte(CP_UTF8, 0, w2.c_str(), -1, &log_[0], n2, nullptr, nullptr); if (!log_.empty() && log_.back() == '\0') log_.pop_back(); }
     HANDLE nul = CreateFileW(wide(log_).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, 0, nullptr);
-    STARTUPINFOW si = {sizeof si}; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = w; si.hStdError = nul; si.hStdInput = nullptr;
+    // ffmpeg получает ТОЛЬКО свои ручки: иначе он унаследует трубы соседних ffmpeg, и их чтение никогда не увидит конца (программа зависает)
+    STARTUPINFOEXW si = {}; si.StartupInfo.cb = sizeof si; si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdOutput = w; si.StartupInfo.hStdError = nul != INVALID_HANDLE_VALUE ? nul : nullptr; si.StartupInfo.hStdInput = nullptr;
+    HANDLE inh[2] = {w, si.StartupInfo.hStdError}; const int nInh = si.StartupInfo.hStdError ? 2 : 1;
+    SIZE_T asz = 0; InitializeProcThreadAttributeList(nullptr, 1, 0, &asz);
+    std::vector<uint8_t> ab(asz); si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(ab.data());
+    bool attr = InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &asz) && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inh, nInh * sizeof(HANDLE), nullptr, nullptr);
     PROCESS_INFORMATION pi = {};
     std::vector<wchar_t> buf(cmd.begin(), cmd.end()); buf.push_back(0);
-    const BOOL ok = CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    BOOL ok;
+    { static std::mutex spawnM; std::lock_guard<std::mutex> sl(spawnM);  // на всякий случай: трубы и запуск — по одному
+      ok = CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | (attr ? EXTENDED_STARTUPINFO_PRESENT : 0), nullptr, nullptr, attr ? &si.StartupInfo : &si.StartupInfo, &pi); }
+    if (attr) DeleteProcThreadAttributeList(si.lpAttributeList);
     CloseHandle(w); if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     if (!ok) { CloseHandle(r); err = "ffmpeg не запустился"; fail("ffmpeg не запустился (" + ff_ + ")"); return false; }
     spawnT_ = std::chrono::steady_clock::now(); dec0_ = decoded;
@@ -172,6 +188,7 @@ class VDec {
     return true;
   }
   void run() {
+    { HANDLE h = nullptr; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, SYNCHRONIZE | THREAD_TERMINATE | 0x0001 /*THREAD_TERMINATE для CancelSynchronousIo*/, FALSE, 0); std::lock_guard<std::mutex> l(pm_); thH_ = h; }
     for (;;) {
       int from;
       {

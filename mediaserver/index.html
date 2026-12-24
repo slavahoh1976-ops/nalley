@@ -96,7 +96,8 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .fl.a,.fl.a.on{background:#9a4d72;color:#fff}.fl.v,.fl.v.on{background:#3e8f6b;color:#fff}.fl.s{background:#3e8f6b;color:#fff}.fl.m{background:#3a414c}
 .lf{grid-row:1;display:block;background:#15181d;border-radius:4px;padding:0}
 .vfad{position:relative;width:100%;height:100%;cursor:ns-resize;touch-action:none;--v:1}
-.vfad .am{position:absolute;bottom:0;width:3px;height:0;background:linear-gradient(to top,#2fd67a 0%,#2fd67a 70%,#ffd23a 88%,#ff3b5c 100%);background-size:100% var(--amh,60px);background-position:bottom;border-radius:1px;pointer-events:none;transition:height .05s linear}.vfad .am.hot{box-shadow:0 0 4px #ff3b5c}.vfad .am.l{left:1px}.vfad .am.r{right:1px}
+.vfad .am{position:absolute;top:10px;bottom:10px;width:4px;border-radius:2px;pointer-events:none;overflow:hidden;background:linear-gradient(to top,#2fd67a 0%,#2fd67a 66%,#ffd23a 84%,#ff3b5c 97%)}.vfad .am.l{left:0}.vfad .am.r{right:0}
+.vfad .am b{position:absolute;left:0;right:0;top:0;height:100%;background:#0b0e12;transition:height .06s linear}.vfad .am.hot{box-shadow:0 0 4px #ff3b5c}
 .vfad input,.hfad input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
 .vfad i{position:absolute;left:50%;width:2px;margin-left:-1px;opacity:.6;bottom:0;height:calc((100% - 20px)*var(--v) + 10px);background:#2a3a35;border-radius:1px}
 .vfad .fl{position:absolute;left:0;right:0;bottom:calc((100% - 20px)*var(--v));height:20px;cursor:grab}
@@ -1574,7 +1575,7 @@ function audioMeters(){layers.forEach((L,li)=>{let pl=0,pr=0;for(const s of [L.c
     const g=S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(s.clip.vol??1),i=Math.floor(v.currentTime*e.hz);if(i<0||i>=e.l.length)continue;pl=Math.max(pl,e.l[i]/255*g);pr=Math.max(pr,e.r[i]/255*g)}
   L._al=Math.max(pl,(L._al||0)*.86);L._ar=Math.max(pr,(L._ar||0)*.86);
   const f=grid.querySelector(`[data-li="${li}"] .vfad[data-tg="amute"]`);if(!f)return;for(const [c,lv] of [['l',L._al],['r',L._ar]]){const el=f.querySelector('.am.'+c);if(!el)continue;
-    const db=lv>1e-4?20*Math.log10(lv):-80,h=Math.max(0,Math.min(1,(db+60)/60));el.style.height=(h*100).toFixed(1)+'%';el.classList.toggle('hot',db>-1)}})}
+    const db=lv>1e-4?20*Math.log10(lv):-80,h=Math.max(0,Math.min(1,(db+60)/60));el.firstChild.style.height=((1-h)*100).toFixed(1)+'%';el.classList.toggle('hot',db>-1)}})}
 setInterval(()=>{try{audioMeters()}catch(e){}},50);
 function audioSink(v){const id=(typeof P!=='undefined'&&P.aoutDev)||'';try{if(v){if(v.setSinkId&&v.sinkId!==id)v.setSinkId(id).catch(()=>{});return}if(AC&&AC.setSinkId&&AC.sinkId!==id)AC.setSinkId(id).catch(()=>{});
   layers.forEach(L=>[L.cur,L.prev].forEach(s=>{if(s&&s.el&&s.el.setSinkId)audioSink(s.el)}))}catch(e){}}
@@ -2062,7 +2063,7 @@ function renderGrid(){
         <button type="button" class="lx" data-a="clr" title="Очистить слой" aria-label="Очистить слой">✕</button>
         <div class="lbs"><div class="lb2"><button type="button" data-a="byp" class="${L.byp?'on':''}" title="Bypass — скрыть слой">B</button><button type="button" data-a="solo" class="${L.solo?'on':''}" title="Solo">S</button></div>
           <select data-o="L${li}" data-k="blend" aria-label="Наложение: ${esc(L.name)}">${BLENDS.map(([v,t])=>`<option value="${v}"${L.blend===v?' selected':''}>${t}</option>`).join('')}</select></div>
-        ${[['mst','M','m','Мастер слоя',L.mst??1,''],['vol','A','a','Громкость слоя (клик — выкл/вкл звук)',L.vol,L.amute?' off':''],['op','V','v','Видео: прозрачность (клик — выкл/вкл видео)',L.op,L.vmute?' off':'']].map(([k,t,c,tt,val,off])=>`<div class="lf"><div class="vfad" data-tg="${k==='vol'?'amute':k==='op'?'vmute':''}" title="${tt}"><input type="range" class="vfi" data-o="L${li}" data-k="${k}" data-f="pct" data-m="100" min="0" max="100" value="${Math.round(val*100)}" tabindex="-1" aria-label="${tt}: ${esc(L.name)}"><i></i>${k==='vol'?'<b class="am l" aria-hidden="true"></b><b class="am r" aria-hidden="true"></b>':''}<span class="fl ${c}${off}">${t}</span></div></div>`).join('')}
+        ${[['mst','M','m','Мастер слоя',L.mst??1,''],['vol','A','a','Громкость слоя (клик — выкл/вкл звук)',L.vol,L.amute?' off':''],['op','V','v','Видео: прозрачность (клик — выкл/вкл видео)',L.op,L.vmute?' off':'']].map(([k,t,c,tt,val,off])=>`<div class="lf"><div class="vfad" data-tg="${k==='vol'?'amute':k==='op'?'vmute':''}" title="${tt}"><input type="range" class="vfi" data-o="L${li}" data-k="${k}" data-f="pct" data-m="100" min="0" max="100" value="${Math.round(val*100)}" tabindex="-1" aria-label="${tt}: ${esc(L.name)}"><i></i>${k==='vol'?'<span class="am l" aria-hidden="true"><b></b></span><span class="am r" aria-hidden="true"><b></b></span>':''}<span class="fl ${c}${off}">${t}</span></div></div>`).join('')}
         <div class="ln2" data-a="sel" draggable="true" data-ldrag="${li}">${L.lock?'🔒 ':''}${esc(L.name)}${L.fx.length?' <span style="color:#b9a2ff">ƒ</span>':''}${L.ab?` <span class="labk" title="Кроссфейдер: сторона ${L.ab}">${L.ab}</span>`:''}<button type="button" class="lcmp" data-a="cmp" title="Свернуть слой в строку" aria-label="Свернуть слой: ${esc(L.name)}">−</button></div>
         ${S.V.bar?`<div class="lab"><button type="button" data-a="A" class="${L.ab==='A'?'on':''}" title="Кроссфейдер A">A</button><button type="button" data-a="B" class="${L.ab==='B'?'on':''}" title="Кроссфейдер B">B</button></div>`:''}
       </div>
@@ -4001,7 +4002,7 @@ function setLang(l){LANG=l;if(l==='en'){document.documentElement.lang='en';trNod
   else{document.documentElement.lang='ru';if(LOBS){LOBS.disconnect();LOBS=null}const w=n=>{if(n.nodeType===3){if(n._ru!=null){n.nodeValue=n._ru;n._ru=null}return}if(n.nodeType!==1)return;['title','aria-label','placeholder'].forEach(a=>{const v=n.getAttribute('data-ru-'+a);if(v!=null){n.setAttribute(a,v);n.removeAttribute('data-ru-'+a)}});n.childNodes.forEach(w)};w(document.body)}}
 
 /* ---------- версия, обновление и вывод на дисплеи (настольная программа) ---------- */
-const MS_VERSION = "1.0.11", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
+const MS_VERSION = "1.0.12", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
 const NATIVE = !!window.PS_NATIVE;
 let NDISP=[],updInfo=null,updAsked=false,updBusy=false;
 const OW=new Map(); /* дисплей → {win,cv,sc} */

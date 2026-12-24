@@ -23,6 +23,7 @@ jobs:
           curl.exe -fL --retry 3 -o ff.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ffmpeg-win/ffmpeg-win.zip"
           7z x ff.zip -offtmp -y | Out-Null
           Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination ffmpeg/ffmpeg.exe
+          Get-ChildItem (Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName -Filter *.dll | Copy-Item -Destination ffmpeg/
           Remove-Item ff.zip, fftmp -Recurse -Force
       - name: Зависимости
         run: npm install --no-audit --no-fund
