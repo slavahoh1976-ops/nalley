@@ -223,6 +223,7 @@ class EngineCore {
         const int idx = L.indexAt(L.posAt(t));
         bool late = false;
         auto f = L.vd->get(idx, late);
+        if (L.vd->failed) { std::lock_guard<std::mutex> lk(L.m); if (L.err.empty()) L.err = L.vd->error(); continue; }
         if (late && idx != L.shown) L.late++;
         Draw d{Lp, nullptr, nullptr};
         if (f && f != L.vlast) { d.vf = f; L.vlast = f; L.changes++; }

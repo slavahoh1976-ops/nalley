@@ -18,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <chrono>
 #include <vector>
 
 namespace ms {
@@ -29,6 +30,8 @@ class VDec {
   std::string err;
   int w = 0, h = 0, count = 1; double fps = 25; bool rgba = false, loop = true;
   std::atomic<uint64_t> restarts{0}, decoded{0};
+  std::atomic<bool> failed{false};  // ffmpeg не отдал ни кадра — движок отказывается от файла (программа покажет его старым путём)
+  std::string error() { std::lock_guard<std::mutex> l(em_); return ferr_; }
 
   ~VDec() { close(); }
   bool open(const std::string& ffmpeg, const std::string& path, int w_, int h_, double fps_, int count_, bool alpha, bool loop_) {
@@ -56,6 +59,8 @@ class VDec {
     std::unique_lock<std::mutex> l(m_);
     want_ = i;
     late = false;
+    if (!failed && start_ >= 0 && decoded == dec0_ && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(3)) { l.unlock(); fail("ffmpeg не отдал ни одного кадра"); return nullptr; }
+    if (failed) return nullptr;
     // кадр далеко от того, что распаковывается (перемотка, начало) — перезапуск с него
     const int ahead = dist(pos_, i);
     // распаковка идёт наперёд (до 6 кадров) — это не перемотка; перезапуск — если нужный кадр уже позади и его нет, или далеко впереди
@@ -85,7 +90,20 @@ class VDec {
   int want_ = 0, start_ = -1, pos_ = 0, restartAt_ = -1;  // pos_ — номер следующего кадра из трубы
   std::map<int, std::shared_ptr<const VFrame>> ready_;
   HANDLE proc_ = nullptr, rd_ = nullptr;
-  std::mutex pm_;
+  std::mutex pm_, em_;
+  std::string ferr_, log_;
+  std::chrono::steady_clock::time_point spawnT_;
+  uint64_t dec0_ = 0;
+  void fail(const std::string& why) {
+    std::string tail;
+    if (!log_.empty()) {  // что написал ffmpeg
+      FILE* f = _wfopen(wide(log_).c_str(), L"rb");
+      if (f) { char b[2048]; size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); tail.assign(b, n); }
+    }
+    while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r')) tail.pop_back();
+    { std::lock_guard<std::mutex> l(em_); ferr_ = why + (tail.empty() ? "" : ": " + tail.substr(tail.size() > 300 ? tail.size() - 300 : 0)); }
+    failed = true;
+  }
 
   int wrap(int i) const { return loop ? ((i % count) + count) % count : std::max(0, std::min(count - 1, i)); }
   /** На сколько кадров a раньше b (по кругу — кратчайшее вперёд/назад). */
@@ -118,13 +136,17 @@ class VDec {
     HANDLE r = nullptr, w = nullptr;
     if (!CreatePipe(&r, &w, &sa, 1 << 22)) { err = "труба"; return false; }
     SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
-    HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    // вывод ffmpeg об ошибках — во временный файл (если кадров не будет — причину покажем)
+    if (log_.empty()) { wchar_t tp[MAX_PATH]; GetTempPathW(MAX_PATH, tp); char nm[64]; snprintf(nm, sizeof nm, "ms-vdec-%lu-%p.log", GetCurrentProcessId(), (void*)this);
+      std::wstring w2 = std::wstring(tp) + wide(nm); int n2 = WideCharToMultiByte(CP_UTF8, 0, w2.c_str(), -1, nullptr, 0, nullptr, nullptr); log_.resize(n2); WideCharToMultiByte(CP_UTF8, 0, w2.c_str(), -1, &log_[0], n2, nullptr, nullptr); if (!log_.empty() && log_.back() == '\0') log_.pop_back(); }
+    HANDLE nul = CreateFileW(wide(log_).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, 0, nullptr);
     STARTUPINFOW si = {sizeof si}; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = w; si.hStdError = nul; si.hStdInput = nullptr;
     PROCESS_INFORMATION pi = {};
     std::vector<wchar_t> buf(cmd.begin(), cmd.end()); buf.push_back(0);
     const BOOL ok = CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
     CloseHandle(w); if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
-    if (!ok) { CloseHandle(r); err = "ffmpeg не запустился"; return false; }
+    if (!ok) { CloseHandle(r); err = "ffmpeg не запустился"; fail("ffmpeg не запустился (" + ff_ + ")"); return false; }
+    spawnT_ = std::chrono::steady_clock::now(); dec0_ = decoded;
     CloseHandle(pi.hThread);
     std::lock_guard<std::mutex> l(pm_);
     proc_ = pi.hProcess; rd_ = r;
@@ -157,6 +179,7 @@ class VDec {
         auto f = std::make_shared<VFrame>();
         f->w = w; f->h = h; f->rgba = rgba; f->px.resize(frameBytes());
         if (!readAll(f->px.data(), f->px.size())) {  // конец файла (без круга) или ffmpeg закрылся
+          if (decoded == dec0_) { bool st; { std::lock_guard<std::mutex> l(m_); st = stop_ || restartAt_ >= 0; } if (!st) { fail("ffmpeg закрылся, не отдав кадров"); break; } }
           std::unique_lock<std::mutex> l(m_);
           if (!loop) cv_.wait(l, [&] { return stop_ || restartAt_ >= 0; });  // последний кадр остаётся
           else restartAt_ = pos_;
