@@ -12,6 +12,8 @@
 #include <dxgi1_3.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
+#include "core/texdec.hpp"
+#include "core/d3dcomp.hpp"
 #include <atomic>
 #include <map>
 #include <memory>
@@ -334,6 +336,115 @@ Napi::Value SelfTest(const Napi::CallbackInfo& info) {
   return r;
 }
 
+// ── композиция слоёв на видеокарте (core/d3dcomp.hpp). Пока кадры приходят из программы, дальше — прямо из распаковщика.
+struct CompState {
+  std::mutex m;
+  ComPtr<ID3D11Device> dev;
+  ComPtr<ID3D11DeviceContext> ctx;
+  std::unique_ptr<ms::Comp> c;
+  std::map<int, ms::CompLayer> layers;
+  std::string adapter;
+  bool warp = false;
+} CS;
+
+std::string narrow(const std::wstring& w) { std::string a; for (wchar_t c : w) a += c < 128 ? (char)c : '?'; return a; }
+
+Napi::Value CompOpen(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  bool warp = info.Length() > 0 && info[0].IsObject() && info[0].As<Napi::Object>().Get("warp").ToBoolean().Value();
+  std::lock_guard<std::mutex> l(CS.m);
+  CS.c.reset(); CS.layers.clear(); CS.dev.Reset(); CS.ctx.Reset();
+  if (!warp && G.dev) { CS.dev = G.dev; CS.ctx = G.ctx; CS.adapter = narrow(G.adapter); }
+  else if (!warp && makeDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, CS.dev, CS.ctx)) { protect(CS.ctx.Get()); CS.adapter = "видеокарта по умолчанию"; }
+  else if (makeDevice(nullptr, D3D_DRIVER_TYPE_WARP, CS.dev, CS.ctx)) { protect(CS.ctx.Get()); CS.adapter = "WARP (программный)"; warp = true; }
+  Napi::Object r = Napi::Object::New(env);
+  if (!CS.dev) { r.Set("ok", false); r.Set("err", "D3D11"); return r; }
+  CS.warp = warp;
+  CS.c = std::make_unique<ms::Comp>();
+  bool ok = CS.c->init(CS.dev.Get(), CS.ctx.Get());
+  r.Set("ok", ok); r.Set("err", CS.c->err); r.Set("adapter", CS.adapter); r.Set("warp", warp);
+  if (!ok) CS.c.reset();
+  return r;
+}
+
+bool bytesOf(const Napi::Object& o, const char* k, std::vector<uint8_t>& v) {
+  Napi::Value x = o.Get(k);
+  if (!x.IsTypedArray()) return false;
+  auto a = x.As<Napi::Uint8Array>();
+  v.assign(a.Data(), a.Data() + a.ByteLength());
+  return true;
+}
+
+// frame(id, кадр как у распаковщика {fmt,data,chroma?,alpha?,tw,th,cw?,ch?,premult}, vw, vh)
+Napi::Value CompFrame(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  std::lock_guard<std::mutex> l(CS.m);
+  if (!CS.c || info.Length() < 4 || !info[1].IsObject()) return Napi::Boolean::New(env, false);
+  Napi::Object o = info[1].As<Napi::Object>();
+  ms::Tex t;
+  t.fmt = o.Get("fmt").ToString().Utf8Value();
+  bytesOf(o, "data", t.data); bytesOf(o, "chroma", t.chroma); bytesOf(o, "alpha", t.alpha);
+  t.tw = o.Get("tw").ToNumber().Int32Value(); t.th = o.Get("th").ToNumber().Int32Value();
+  if (o.Has("cw")) { t.cw = o.Get("cw").ToNumber().Int32Value(); t.ch = o.Get("ch").ToNumber().Int32Value(); }
+  t.premult = o.Get("premult").ToBoolean().Value();
+  bool ok = CS.c->frame(CS.layers[info[0].ToNumber().Int32Value()], t, info[2].ToNumber().Int32Value(), info[3].ToNumber().Int32Value());
+  return Napi::Boolean::New(env, ok);
+}
+
+Napi::Value CompBegin(const Napi::CallbackInfo& info) {
+  std::lock_guard<std::mutex> l(CS.m);
+  bool ok = CS.c && info.Length() >= 2 && CS.c->begin(info[0].ToNumber().Int32Value(), info[1].ToNumber().Int32Value());
+  return Napi::Boolean::New(info.Env(), ok);
+}
+
+// layer(id, inv[a,b,c,d,e,f], q[x,y,w,h], прозрачность, режим 0..5)
+Napi::Value CompLayerDraw(const Napi::CallbackInfo& info) {
+  std::lock_guard<std::mutex> l(CS.m);
+  if (!CS.c || info.Length() < 5 || !info[1].IsArray() || !info[2].IsArray()) return info.Env().Undefined();
+  auto it = CS.layers.find(info[0].ToNumber().Int32Value());
+  if (it == CS.layers.end()) return info.Env().Undefined();
+  float inv[6], q[4];
+  auto A = info[1].As<Napi::Array>(), Q = info[2].As<Napi::Array>();
+  for (uint32_t i = 0; i < 6; i++) inv[i] = A.Get(i).ToNumber().FloatValue();
+  for (uint32_t i = 0; i < 4; i++) q[i] = Q.Get(i).ToNumber().FloatValue();
+  CS.c->layer(it->second, inv, q, info[3].ToNumber().FloatValue(), info[4].ToNumber().Int32Value());
+  return info.Env().Undefined();
+}
+
+Napi::Value pixels(Napi::Env env, ID3D11Texture2D* t) {
+  std::vector<uint8_t> px;
+  if (!t || !CS.c->readback(t, px)) return env.Null();
+  auto ab = Napi::ArrayBuffer::New(env, px.size());
+  memcpy(ab.Data(), px.data(), px.size());
+  return Napi::Uint8Array::New(env, px.size(), ab, 0);
+}
+
+// end(затемнение, нужны_точки) → точки RGBA8 сверху вниз (для проверок и снимков) или true
+Napi::Value CompEnd(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  std::lock_guard<std::mutex> l(CS.m);
+  if (!CS.c) return env.Null();
+  CS.c->end(info.Length() > 0 ? info[0].ToNumber().FloatValue() : 0.f);
+  if (info.Length() > 1 && info[1].ToBoolean().Value()) return pixels(env, CS.c->out());
+  CS.ctx->Flush();
+  return Napi::Boolean::New(env, true);
+}
+
+Napi::Value CompLayerPixels(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  std::lock_guard<std::mutex> l(CS.m);
+  if (!CS.c) return env.Null();
+  auto it = CS.layers.find(info[0].ToNumber().Int32Value());
+  return it == CS.layers.end() ? env.Null() : pixels(env, it->second.color.t.Get());
+}
+
+Napi::Value CompClose(const Napi::CallbackInfo& info) {
+  std::lock_guard<std::mutex> l(CS.m);
+  if (info.Length() > 0 && info[0].IsNumber()) CS.layers.erase(info[0].ToNumber().Int32Value());
+  else { CS.layers.clear(); CS.c.reset(); CS.ctx.Reset(); CS.dev.Reset(); }
+  return info.Env().Undefined();
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("open", Napi::Function::New(env, Open));
   exports.Set("present", Napi::Function::New(env, Present));
@@ -341,6 +452,15 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("stats", Napi::Function::New(env, Stats));
   exports.Set("info", Napi::Function::New(env, Info));
   exports.Set("selftest", Napi::Function::New(env, SelfTest));
+  Napi::Object comp = Napi::Object::New(env);
+  comp.Set("open", Napi::Function::New(env, CompOpen));
+  comp.Set("frame", Napi::Function::New(env, CompFrame));
+  comp.Set("begin", Napi::Function::New(env, CompBegin));
+  comp.Set("layer", Napi::Function::New(env, CompLayerDraw));
+  comp.Set("end", Napi::Function::New(env, CompEnd));
+  comp.Set("layerPixels", Napi::Function::New(env, CompLayerPixels));
+  comp.Set("close", Napi::Function::New(env, CompClose));
+  exports.Set("comp", comp);
   return exports;
 }
 

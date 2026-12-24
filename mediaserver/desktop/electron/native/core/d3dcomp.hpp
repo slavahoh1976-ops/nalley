@@ -1,0 +1,274 @@
+// Медиасервер — композиция слоёв на видеокарте через Direct3D 11 (Windows). Повторяет композитор программы на WebGL (GPX):
+//   1) кадр клипа (BC1/BC3/BC4/BC5 — как распаковал core/texdec.hpp) грузится на видеокарту сжатым;
+//   2) шейдер переводит его в цвет (DXT, HAP Q = YCoCg, HAP Q α, DXV HQ = YCG6/YG10) — в текстуру слоя RGBA8 размером с клип,
+//      цвет умножен на альфу, как у WebGL;
+//   3) слои по очереди ложатся на композицию: обратная матрица (пиксель композиции → координаты слоя), прямоугольник клипа,
+//      прозрачность, режим наложения по W3C (Альфа, Умножить, Экран, Перекрытие, Разница, Добавить);
+//   4) выход: затемнение и непрозрачный кадр.
+// Формулы и порядок округлений — те же, что в шейдерах WebGL, чтобы картинка совпадала.
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+#include "texdec.hpp"
+
+namespace ms {
+using Microsoft::WRL::ComPtr;
+
+namespace d3dc {
+inline const char* const kHlsl = R"(
+SamplerState ss : register(s0);
+Texture2D t0 : register(t0);
+Texture2D t1 : register(t1);
+float4 vs(uint id : SV_VertexID) : SV_Position {
+  float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? -3.0 : 1.0);
+  return float4(p, 0, 1);
+}
+// ── кадр клипа → цвет слоя (как FS_TEX в ffplayer.js)
+cbuffer Dec : register(b0) { float2 sc; float2 sc2; float2 rt; float mode; float pm; float noA; float3 _d; }
+float4 dec(float4 pos : SV_Position) : SV_Target {
+  float2 q = pos.xy / rt * sc;
+  float4 c = t0.SampleLevel(ss, q, 0);
+  if (mode > 2.5) {
+    float2 k = t1.SampleLevel(ss, q * sc2, 0).rg - 0.50196078;
+    float y = c.r, a = mode > 3.5 ? c.g : 1.0;
+    return float4(saturate(float3(y + k.x - k.y, y + k.y, y - k.x - k.y)) * a, a);
+  }
+  if (mode < 0.5) {
+    if (noA > 0.5) c.a = 1.0;  // DXT1 без альфы: в WebGL это RGB-текстура, «прозрачные» точки — чёрные непрозрачные
+    return pm > 0.5 ? c : float4(c.rgb * c.a, c.a);
+  }
+  float4 k = c - float4(0.50196078, 0.50196078, 0, 0);
+  float s = k.z * 31.875 + 1.0;
+  float co = k.x / s, cg = k.y / s, y = k.w;
+  float3 rgb = saturate(float3(y + co - cg, y + cg, y - co - cg));
+  float a = mode > 1.5 ? t1.SampleLevel(ss, q, 0).r : 1.0;
+  return float4(rgb * a, a);
+}
+// ── слой на композицию (как FS в GPX): режимы по W3C, co = (1-ab)·cs + (1-as)·cb + as·ab·B(Cb,Cs)
+cbuffer Lay : register(b0) { float4 M0; float4 M1; float4 Q; float A; int BM; float2 _l; }
+float3 bl(float3 cb, float3 cs) {
+  if (BM == 1) return cs * cb;
+  if (BM == 2) return cs + cb - cs * cb;
+  if (BM == 3) return lerp(2.0 * cs * cb, 1.0 - 2.0 * (1.0 - cs) * (1.0 - cb), step(0.5, cb));
+  if (BM == 4) return abs(cb - cs);
+  return cs;
+}
+float4 lay(float4 pos : SV_Position) : SV_Target {
+  float4 b = t0.Load(int3(int2(pos.xy), 0));
+  float2 p = pos.xy;
+  float2 qq = float2(M0.x * p.x + M0.y * p.y + M0.z, M1.x * p.x + M1.y * p.y + M1.z);
+  float2 uv = (qq - Q.xy) / Q.zw;
+  float4 s = float4(0, 0, 0, 0);
+  if (uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0) s = t1.SampleLevel(ss, uv, 0) * A;
+  if (BM == 5) return float4(min(b.rgb + s.rgb, 1.0), min(1.0, b.a + s.a));
+  float3 Cs = s.a > 0.0 ? s.rgb / s.a : float3(0, 0, 0), Cb = b.a > 0.0 ? b.rgb / b.a : float3(0, 0, 0);
+  return float4((1.0 - b.a) * s.rgb + (1.0 - s.a) * b.rgb + s.a * b.a * bl(Cb, Cs), s.a + b.a * (1.0 - s.a));
+}
+// ── выход: затемнение, непрозрачный кадр (как FO в GPX)
+cbuffer Out : register(b0) { float D; float3 _o; }
+float4 outp(float4 pos : SV_Position) : SV_Target {
+  float4 b = t0.Load(int3(int2(pos.xy), 0));
+  return float4(b.rgb * (1.0 - D), 1.0);
+}
+)";
+struct CbDec { float sc[2], sc2[2], rt[2], mode, pm, noA, pad[3]; };
+struct CbLay { float M0[4], M1[4], Q[4], A; int BM; float pad[2]; };
+struct CbOut { float D, pad[3]; };
+
+struct Rt {
+  ComPtr<ID3D11Texture2D> t;
+  ComPtr<ID3D11RenderTargetView> rtv;
+  ComPtr<ID3D11ShaderResourceView> srv;
+  int w = 0, h = 0;
+};
+struct Bc {
+  ComPtr<ID3D11Texture2D> t;
+  ComPtr<ID3D11ShaderResourceView> srv;
+  DXGI_FORMAT f = DXGI_FORMAT_UNKNOWN;
+  int w = 0, h = 0;
+};
+}  // namespace d3dc
+
+/** Слой: сжатые текстуры последнего кадра и его цвет (RGBA8 размером с клип). */
+struct CompLayer {
+  d3dc::Bc t0, t1;
+  d3dc::Rt color;
+  bool has = false;
+};
+
+class Comp {
+ public:
+  std::string err;
+  ID3D11Device* device() const { return dev_.Get(); }
+  ID3D11DeviceContext* context() const { return ctx_.Get(); }
+
+  bool init(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
+    dev_ = dev; ctx_ = ctx;
+    ComPtr<ID3DBlob> b, e;
+    auto ps = [&](const char* entry, ComPtr<ID3D11PixelShader>& out) {
+      b.Reset(); e.Reset();
+      if (FAILED(D3DCompile(d3dc::kHlsl, strlen(d3dc::kHlsl), "comp", nullptr, nullptr, entry, "ps_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &e))) { err = e ? (const char*)e->GetBufferPointer() : entry; return false; }
+      return SUCCEEDED(dev_->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &out)) || (err = entry, false);
+    };
+    if (FAILED(D3DCompile(d3dc::kHlsl, strlen(d3dc::kHlsl), "comp", nullptr, nullptr, "vs", "vs_4_0", 0, 0, &b, &e))) { err = e ? (const char*)e->GetBufferPointer() : "vs"; return false; }
+    if (FAILED(dev_->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs_))) { err = "vs"; return false; }
+    if (!ps("dec", psDec_) || !ps("lay", psLay_) || !ps("outp", psOut_)) return false;
+    D3D11_SAMPLER_DESC sd = {};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    if (FAILED(dev_->CreateSamplerState(&sd, &smp_))) { err = "sampler"; return false; }
+    auto cb = [&](UINT size, ComPtr<ID3D11Buffer>& out) {
+      D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = (size + 15) / 16 * 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+      return SUCCEEDED(dev_->CreateBuffer(&bd, nullptr, &out));
+    };
+    if (!cb(sizeof(d3dc::CbDec), cbDec_) || !cb(sizeof(d3dc::CbLay), cbLay_) || !cb(sizeof(d3dc::CbOut), cbOut_)) { err = "cbuffer"; return false; }
+    D3D11_RASTERIZER_DESC rd = {}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE;
+    dev_->CreateRasterizerState(&rd, &rs_);
+    D3D11_BLEND_DESC bd = {}; bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    dev_->CreateBlendState(&bd, &bs_);
+    return true;
+  }
+
+  /** Новый кадр слоя: грузим сжатые текстуры и сразу переводим в цвет слоя размером vw×vh. */
+  bool frame(CompLayer& L, const Tex& t, int vw, int vh) {
+    using namespace d3dc;
+    const bool hq = t.fmt == "ycg6" || t.fmt == "yg10";
+    DXGI_FORMAT f0 = t.fmt == "dxt1" ? DXGI_FORMAT_BC1_UNORM : t.fmt == "bc4" || t.fmt == "ycg6" ? DXGI_FORMAT_BC4_UNORM : t.fmt == "yg10" ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_BC3_UNORM;
+    if (!upload(L.t0, f0, t.tw, t.th, t.data)) return false;
+    if (hq && !upload(L.t1, DXGI_FORMAT_BC5_UNORM, t.cw, t.ch, t.chroma)) return false;
+    if (t.fmt == "ycocg+a" && !upload(L.t1, DXGI_FORMAT_BC4_UNORM, t.tw, t.th, t.alpha)) return false;
+    if (!target(L.color, vw, vh)) return false;
+    CbDec c = {};
+    c.sc[0] = float(vw) / t.tw; c.sc[1] = float(vh) / t.th;
+    if (hq) { c.sc2[0] = float(t.tw) / 2 / t.cw; c.sc2[1] = float(t.th) / 2 / t.ch; }
+    c.rt[0] = float(vw); c.rt[1] = float(vh);
+    c.mode = t.fmt == "ycocg" ? 1.f : t.fmt == "ycocg+a" ? 2.f : t.fmt == "ycg6" ? 3.f : t.fmt == "yg10" ? 4.f : 0.f;
+    c.pm = t.premult ? 1.f : 0.f;
+    c.noA = t.fmt == "dxt1" ? 1.f : 0.f;
+    ctx_->UpdateSubresource(cbDec_.Get(), 0, nullptr, &c, 0, 0);
+    ID3D11ShaderResourceView* srv[2] = {L.t0.srv.Get(), L.t1.srv.Get()};
+    draw(L.color, psDec_.Get(), cbDec_.Get(), srv, 2);
+    L.has = true;
+    return true;
+  }
+
+  /** Начало кадра композиции: чёрный непрозрачный фон (как GPX.begin). */
+  bool begin(int w, int h) {
+    if (!target(A_, w, h) || !target(B_, w, h) || !target(out_, w, h)) return false;
+    W_ = w; H_ = h;
+    const float k[4] = {0, 0, 0, 1};
+    ctx_->ClearRenderTargetView(A_.rtv.Get(), k);
+    return true;
+  }
+  /** inv — обратная матрица слоя (a b c d e f, как DOMMatrix), q — прямоугольник клипа в координатах слоя. */
+  void layer(const CompLayer& L, const float inv[6], const float q[4], float alpha, int bm) {
+    using namespace d3dc;
+    if (!L.has || alpha <= 0.001f) return;
+    CbLay c = {};
+    c.M0[0] = inv[0]; c.M0[1] = inv[2]; c.M0[2] = inv[4];
+    c.M1[0] = inv[1]; c.M1[1] = inv[3]; c.M1[2] = inv[5];
+    c.Q[0] = q[0]; c.Q[1] = q[1]; c.Q[2] = q[2] ? q[2] : 1.f; c.Q[3] = q[3] ? q[3] : 1.f;
+    c.A = alpha > 1 ? 1.f : alpha;
+    c.BM = bm;
+    ctx_->UpdateSubresource(cbLay_.Get(), 0, nullptr, &c, 0, 0);
+    ID3D11ShaderResourceView* srv[2] = {A_.srv.Get(), L.color.srv.Get()};
+    draw(B_, psLay_.Get(), cbLay_.Get(), srv, 2);
+    std::swap(A_, B_);
+  }
+  /** Конец кадра: затемнение; результат — текстура out() (её покажут выходы). */
+  void end(float dark) {
+    d3dc::CbOut c = {}; c.D = dark;
+    ctx_->UpdateSubresource(cbOut_.Get(), 0, nullptr, &c, 0, 0);
+    ID3D11ShaderResourceView* srv[1] = {A_.srv.Get()};
+    draw(out_, psOut_.Get(), cbOut_.Get(), srv, 1);
+  }
+  ID3D11Texture2D* out() const { return out_.t.Get(); }
+  int width() const { return W_; }
+  int height() const { return H_; }
+
+  /** Прочитать кадр (проверки, снимок экрана): RGBA8 построчно сверху вниз. */
+  bool readback(ID3D11Texture2D* src, std::vector<uint8_t>& px) {
+    D3D11_TEXTURE2D_DESC d; src->GetDesc(&d);
+    d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+    ComPtr<ID3D11Texture2D> st;
+    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &st))) return false;
+    ctx_->CopyResource(st.Get(), src);
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(ctx_->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
+    px.resize(size_t(d.Width) * d.Height * 4);
+    for (UINT y = 0; y < d.Height; y++) memcpy(px.data() + size_t(y) * d.Width * 4, (const uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(d.Width) * 4);
+    ctx_->Unmap(st.Get(), 0);
+    return true;
+  }
+
+ private:
+  ComPtr<ID3D11Device> dev_;
+  ComPtr<ID3D11DeviceContext> ctx_;
+  ComPtr<ID3D11VertexShader> vs_;
+  ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_;
+  ComPtr<ID3D11SamplerState> smp_;
+  ComPtr<ID3D11Buffer> cbDec_, cbLay_, cbOut_;
+  ComPtr<ID3D11RasterizerState> rs_;
+  ComPtr<ID3D11BlendState> bs_;
+  d3dc::Rt A_, B_, out_;
+  int W_ = 0, H_ = 0;
+
+  bool upload(d3dc::Bc& b, DXGI_FORMAT f, int w, int h, const std::vector<uint8_t>& data) {
+    const UINT blk = (f == DXGI_FORMAT_BC1_UNORM || f == DXGI_FORMAT_BC4_UNORM) ? 8 : 16, pitch = UINT(w / 4) * blk;
+    if (w <= 0 || h <= 0 || (w & 3) || (h & 3) || data.size() < size_t(pitch) * (h / 4)) { err = "размер текстуры"; return false; }
+    if (!b.t || b.f != f || b.w != w || b.h != h) {
+      b.t.Reset(); b.srv.Reset();
+      D3D11_TEXTURE2D_DESC d = {};
+      d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = f; d.SampleDesc.Count = 1;
+      d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      if (FAILED(dev_->CreateTexture2D(&d, nullptr, &b.t)) || FAILED(dev_->CreateShaderResourceView(b.t.Get(), nullptr, &b.srv))) { err = "текстура BC"; return false; }
+      b.f = f; b.w = w; b.h = h;
+    }
+    ctx_->UpdateSubresource(b.t.Get(), 0, nullptr, data.data(), pitch, 0);
+    return true;
+  }
+  bool target(d3dc::Rt& r, int w, int h) {
+    if (r.t && r.w == w && r.h == h) return true;
+    r = d3dc::Rt();
+    D3D11_TEXTURE2D_DESC d = {};
+    d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &r.t)) || FAILED(dev_->CreateRenderTargetView(r.t.Get(), nullptr, &r.rtv)) ||
+        FAILED(dev_->CreateShaderResourceView(r.t.Get(), nullptr, &r.srv))) { err = "цель отрисовки"; r = d3dc::Rt(); return false; }
+    r.w = w; r.h = h;
+    return true;
+  }
+  void draw(const d3dc::Rt& dst, ID3D11PixelShader* ps, ID3D11Buffer* cb, ID3D11ShaderResourceView* const* srv, UINT n) {
+    ID3D11ShaderResourceView* none[2] = {nullptr, nullptr};
+    ctx_->PSSetShaderResources(0, 2, none);  // текстура не может быть сразу источником и целью
+    ID3D11RenderTargetView* rtv = dst.rtv.Get();
+    ctx_->OMSetRenderTargets(1, &rtv, nullptr);
+    ctx_->OMSetBlendState(bs_.Get(), nullptr, 0xffffffff);
+    D3D11_VIEWPORT vp = {0, 0, float(dst.w), float(dst.h), 0, 1};
+    ctx_->RSSetViewports(1, &vp);
+    ctx_->RSSetState(rs_.Get());
+    ctx_->IASetInputLayout(nullptr);
+    ctx_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx_->VSSetShader(vs_.Get(), nullptr, 0);
+    ctx_->PSSetShader(ps, nullptr, 0);
+    ctx_->PSSetConstantBuffers(0, 1, &cb);
+    ID3D11SamplerState* s = smp_.Get();
+    ctx_->PSSetSamplers(0, 1, &s);
+    ctx_->PSSetShaderResources(0, n, srv);
+    ctx_->Draw(3, 0);
+    ctx_->PSSetShaderResources(0, 2, none);
+    ctx_->OMSetRenderTargets(0, nullptr, nullptr);
+  }
+};
+
+}  // namespace ms

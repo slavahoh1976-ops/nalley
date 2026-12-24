@@ -42,6 +42,15 @@ jobs:
           $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/dec.js" -PassThru -NoNewWindow
           if (-not $p.WaitForExit(120000)) { $p.Kill() }
           if (Test-Path $env:NDEC_REPORT) { Get-Content $env:NDEC_REPORT; Copy-Item $env:NDEC_REPORT ndec.json } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка композитора Direct3D (против эталона) и эталона против WebGL
+        shell: pwsh
+        run: |
+          $env:NCOMP_REPORT = "$env:RUNNER_TEMP\ncomp.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/comp.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(180000)) { $p.Kill() }
+          if (Test-Path $env:NCOMP_REPORT) { Get-Content $env:NCOMP_REPORT } else { "НЕТ ОТЧЁТА" }
+          $env:MSHTML = (Resolve-Path ../../index.html).Path
+          node_modules/electron/dist/electron.exe native/test/webglref.js | Select-String -NotMatch "^\[" | Out-String
       - uses: actions/upload-artifact@v4
         with:
           name: nout
