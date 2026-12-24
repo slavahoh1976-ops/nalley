@@ -16,6 +16,13 @@ const MAC = process.platform === "darwin";
 const { createFrameServer } = require("./vlp/ffserve");
 // ffmpeg — лёгкая сборка VLP (папка ffmpeg/ рядом с программой): перекодировка в HAP в медиа-менеджере
 const { createTranscoder, ffmpegPath } = require("./transcode");
+// свой движок вывода (C++/Direct3D 11): окна выхода на дисплеях с vsync; кадры — общей текстурой видеокарты
+let NOUT = null, NOUT_ERR = "";
+try { if (process.platform === "win32") NOUT = require(path.join(__dirname, "native", "build", "Release", "msout.node").replace("app.asar" + path.sep, "app.asar.unpacked" + path.sep)); }
+catch (e) { NOUT = null; NOUT_ERR = String(e && e.message || e); }
+let OUT_ENGINE = "web", OUT_FAIL = "";          // "native" — вывод через движок; OUT_FAIL — почему вернулись к окнам программы
+const NOUTS = new Map();                         // id дисплея → { key, got, nt, t0 }
+const useNative = () => OUT_ENGINE === "native" && !!NOUT && !OUT_FAIL;
 process.on("uncaughtException", (e) => console.error("ошибка:", e && e.message || e));
 let FFS = null;
 const ffReady = app.whenReady().then(() => createFrameServer(() => ffmpegPath(app) || "ffmpeg-нет-в-медиасервере")).then((s) => (FFS = s)).catch((e) => { console.error("сервер кадров:", e); FFS = null; });
@@ -82,10 +89,40 @@ function outOptions(frameName) {
     minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, enableLargerThanScreen: true,
     skipTaskbar: !toSelf, focusable: toSelf, alwaysOnTop: !toSelf, backgroundColor: "#000000",
     title: "Выход — " + APP_TITLE, autoHideMenuBar: true,
-    webPreferences: { backgroundThrottling: false, spellcheck: false }
-  } };
+    // движок C++: окно программы рисует кадр за кадром «за кадром», показывает его сам движок
+    webPreferences: useNative() ? { backgroundThrottling: false, spellcheck: false, offscreen: { useSharedTexture: true }, offscreenUseSharedTexture: true }
+      : { backgroundThrottling: false, spellcheck: false }
+  }, native: useNative() };
 }
-function placeOut(win, d, toSelf) {
+function nativeOut(win, d) {
+  const id = String(d.id), pr = screen.dipToScreenRect(null, d.bounds), hz = Math.max(24, Math.min(240, Math.round(d.displayFrequency || 60)));
+  outs.set(id, win);
+  try { NOUT.open(id, pr.x, pr.y, pr.width, pr.height); } catch (e) { return fallback(id, "движок не открыл окно: " + (e && e.message || e)); }
+  const st = { got: 0, nt: 0, t0: Date.now() };
+  NOUTS.set(id, st);
+  win.webContents.setFrameRate(hz);
+  win.webContents.on("paint", (e, dirty, img, tex) => {
+    const T = tex || (e && e.texture);
+    if (!T) { st.nt++; return; }
+    try {
+      const ti = T.textureInfo || {}, hb = ti.sharedTextureHandle || (ti.handle && (ti.handle.ntHandle || ti.handle.sharedTextureHandle));
+      if (hb && NOUT.present(id, hb)) st.got++;
+    } catch (er) { /* кадр пропущен */ } finally { try { T.release(); } catch (er) { /* */ } }
+  });
+  setTimeout(() => { if (NOUTS.get(id) === st && !st.got && !win.isDestroyed()) fallback(id, st.nt ? "видеокарта не отдаёт общую текстуру" : (NOUT.info().err || "кадры не приходят")); }, 3000);
+  win.on("closed", () => { if (outs.get(id) === win) outs.delete(id); if (NOUTS.get(id) === st) { NOUTS.delete(id); try { NOUT.close(id); } catch (e) { /* */ } } });
+  try { globalShortcut.unregister("CommandOrControl+Shift+D"); globalShortcut.register("CommandOrControl+Shift+D", () => closeOutputs()); } catch (e) { /* занято */ }
+}
+// движок не справился — выход открывается окном программы, как раньше; программа сообщает причину
+function fallback(id, why) {
+  OUT_FAIL = why || "ошибка";
+  try { NOUT && NOUT.close(id); } catch (e) { /* */ }
+  NOUTS.delete(id);
+  const w = outs.get(id); if (w && !w.isDestroyed()) w.close();
+  if (main && !main.isDestroyed()) main.webContents.send("ms-out-fallback", { id, why: OUT_FAIL });
+}
+function placeOut(win, d, toSelf, native) {
+  if (native) return nativeOut(win, d);
   const b = d.bounds, id = String(d.id);
   outs.set(id, win);
   win.setMenuBarVisibility(false);
@@ -98,7 +135,7 @@ function placeOut(win, d, toSelf) {
   win.on("closed", () => { if (outs.get(id) === win) outs.delete(id); });
   try { globalShortcut.unregister("CommandOrControl+Shift+D"); globalShortcut.register("CommandOrControl+Shift+D", () => closeOutputs()); } catch (e) { /* занято */ }
 }
-function closeOutputs() { for (const w of outs.values()) if (!w.isDestroyed()) w.close(); outs.clear(); }
+function closeOutputs() { for (const w of outs.values()) if (!w.isDestroyed()) w.close(); outs.clear(); for (const id of NOUTS.keys()) { try { NOUT.close(id); } catch (e) { /* */ } } NOUTS.clear(); }
 function hideLost() { for (const [id, w] of outs) if (!screen.getAllDisplays().some((d) => String(d.id) === id)) { if (!w.isDestroyed()) w.close(); outs.delete(id); } }
 
 function createMain() {
@@ -122,7 +159,7 @@ function createMain() {
     return { action: "deny" };
   });
   main.webContents.on("did-create-window", (win, det) => {
-    if (/^msout-/.test(det.frameName || "") && pendingDisp) { const o = pendingDisp; pendingDisp = null; placeOut(win, o.d, o.toSelf); }
+    if (/^msout-/.test(det.frameName || "") && pendingDisp) { const o = pendingDisp; pendingDisp = null; placeOut(win, o.d, o.toSelf, o.native); }
   });
   main.on("closed", () => { closeOutputs(); main = null; app.quit(); });
   main.loadFile(INDEX);
@@ -161,6 +198,7 @@ function selftest(dir) {
       rep.closed = outs.size === 0;
       rep.step = "idb"; rep.idb = await js("__ms.idbOk()");
       rep.step = "tc"; rep.tc = await require("./transcode").selfTest(app);
+      rep.step = "nout"; rep.nout = NOUT ? (() => { try { return { loaded: true, test: NOUT.selftest(), info: NOUT.info() }; } catch (e) { return { loaded: true, error: String(e) }; } })() : { loaded: false, err: NOUT_ERR };
       rep.updateKind = updateKind();
       rep.ok = rep.native === true && rep.layers >= 1 && rep.playing >= 1 && rep.outputOnDisplay && rep.outputLit > 0 && rep.closed && rep.idb === true;
     } catch (e) { rep.error = String(e && e.stack || e); }
@@ -183,6 +221,12 @@ ipcMain.handle("ms-artc", (e, on) => new Promise((res) => {
   sk.bind(6454, () => { artSock = sk; res({ ok: true }); });
 }));
 ipcMain.handle("ms-output-prep", () => true);
+ipcMain.handle("ms-out-engine", (e, m) => { OUT_ENGINE = m === "native" ? "native" : "web"; if (OUT_ENGINE === "web") OUT_FAIL = ""; return { engine: OUT_ENGINE, available: !!NOUT, err: NOUT_ERR, fail: OUT_FAIL }; });
+ipcMain.handle("ms-out-stats", () => {
+  const o = { available: !!NOUT, err: NOUT_ERR, engine: OUT_ENGINE, fail: OUT_FAIL, info: null, outs: {} };
+  if (NOUT) { try { o.info = NOUT.info(); for (const [id, st] of NOUTS) o.outs[id] = Object.assign({ got: st.got, noTex: st.nt }, NOUT.stats(id) || {}); } catch (e) { o.err = String(e); } }
+  return o;
+});
 ipcMain.on("ms-output-close-all", () => closeOutputs());
 
 // ---------- обновление ----------

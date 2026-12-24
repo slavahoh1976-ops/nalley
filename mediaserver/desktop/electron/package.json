@@ -12,8 +12,10 @@
     "dist": "electron-builder --win nsis portable --x64 --publish never"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^33.4.0",
+    "electron-builder": "^25.1.8",
+    "node-addon-api": "^8.3.0",
+    "node-gyp": "^11.0.0"
   },
   "build": {
     "appId": "io.github.slavahoh1976-ops.mediaserver",
@@ -34,7 +36,8 @@
       "vlp/**",
       "build/icon.png",
       "package.json",
-      "transcode.js"
+      "transcode.js",
+      "native/build/Release/msout.node"
     ],
     "win": {
       "icon": "build/icon.ico",
@@ -84,6 +87,9 @@
           "**/*"
         ]
       }
+    ],
+    "asarUnpack": [
+      "native/build/Release/*.node"
     ]
   }
 }

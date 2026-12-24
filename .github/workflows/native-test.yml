@@ -1,0 +1,39 @@
+name: Проверка движка вывода C++ (без выпуска)
+on:
+  push:
+    branches: [native-test]
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mediaserver/desktop/electron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Зависимости
+        run: npm install --no-audit --no-fund
+      - name: Сборка msout.node
+        shell: pwsh
+        run: |
+          $ev = node -p "require('electron/package.json').version"
+          "Electron $ev"
+          npx node-gyp rebuild --directory native --target=$ev --arch=x64 --dist-url=https://electronjs.org/headers
+          Get-Item native/build/Release/msout.node | Format-Table Name, Length
+      - name: Запуск проверки
+        shell: pwsh
+        run: |
+          $env:NOUT_REPORT = "$env:RUNNER_TEMP\nout.json"
+          $p = Start-Process npx -ArgumentList "electron", "native/test/main.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(90000)) { $p.Kill() }
+          if (Test-Path $env:NOUT_REPORT) { Get-Content $env:NOUT_REPORT; Copy-Item $env:NOUT_REPORT nout.json } else { "НЕТ ОТЧЁТА" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nout
+          path: |
+            mediaserver/desktop/electron/nout.json
+            mediaserver/desktop/electron/native/build/Release/msout.node
+          if-no-files-found: warn

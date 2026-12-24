@@ -69,6 +69,17 @@ jobs:
         working-directory: mediaserver/desktop/electron
         run: npm install --no-audit --no-fund
 
+      - name: Движок вывода C++ (Direct3D 11)
+        shell: pwsh
+        working-directory: mediaserver/desktop/electron
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ev = node -p "require('electron/package.json').version"
+          "Electron $ev"
+          npx node-gyp rebuild --directory native --target=$ev --arch=x64 --dist-url=https://electronjs.org/headers
+          if (-not (Test-Path native/build/Release/msout.node)) { throw "msout.node не собран" }
+          "::notice::движок C++: $([math]::Round((Get-Item native/build/Release/msout.node).Length/1KB,1)) КБ, Electron $ev"
+
       - name: Сборка (установщик + без установки)
         working-directory: mediaserver/desktop/electron
         env:
