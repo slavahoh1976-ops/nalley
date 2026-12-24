@@ -29,7 +29,7 @@ app.whenReady().then(async () => {
       const l = st.layers && st.layers[0];
       let idx = -1;
       if (sn) { const k = (45 * W + 80) * 4, p = [sn.px[k], sn.px[k + 1], sn.px[k + 2]]; let be = 1e9; for (let n = 0; n < COUNT; n++) { const c = col(n), e = Math.abs(c[0] - p[0]) + Math.abs(c[1] - p[1]) + Math.abs(c[2] - p[2]); if (e < be) { be = e; idx = n; } } rep[name + '_ошибка_цвета'] = be; rep[name + '_точка'] = p; }
-      rep[name] = { по_цвету: idx, движок_показал: sn && sn.shown && sn.shown[1], не_тот_кадр: l && l.wrong, из: l && l.ticks, опозданий: l && l.late, err: l && l.err, перезапусков: l && l.vrestarts, распаковано: l && l.vdecoded };
+      rep[name] = { по_цвету: idx, движок_показал: sn && sn.shown && (sn.shown[3] ?? sn.shown[1]), не_тот_кадр: l && l.wrong, из: l && l.ticks, опозданий: l && l.late, err: l && l.err, перезапусков: l && l.vrestarts, распаковано: l && l.vdecoded };
     };
     await check('ход');
     rep.set2 = N.engine.set({ layers: L({ pos: 3.0 }) });   // перемотка на 3 с (кадр 75)
