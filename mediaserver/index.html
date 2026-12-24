@@ -62,7 +62,7 @@ input[type=color]{width:100%;height:26px;border:1px solid var(--line);border-rad
 body.nt .tq{display:none}body.ncf .cf{display:none}body.nbar .top>.bar{display:none}body.bigcol [data-col]{min-height:54px;font-size:16px;font-weight:700}body.nspd .hfad:has(input[data-k=speed]){display:none}body.nst footer{display:none}
 .slot.q{animation:qb .2s infinite alternate}@keyframes qb{to{border-color:var(--ok)}}
 </style>
-<div class="title"><span class="dot"></span><span id="winTitle">Медиасервер — Без названия (1920×1080)</span><button id="ms-ver" type="button" class="ms-ver" title="Проверить обновления"><span id="ms-ver-no">v1.0.3</span></button></div>
+<div class="title"><span class="dot"></span><span id="winTitle">Медиасервер — Без названия (1920×1080)</span><button id="ms-ver" type="button" class="ms-ver" title="Проверить обновления"><span id="ms-ver-no">v1.0.4</span></button></div>
 <nav class="menu" id="menu"></nav>
 
 <style>
@@ -435,7 +435,7 @@ dialog h2{margin:0;padding:10px;text-align:center;font-size:15px;font-weight:500
   <div class="dact"><button type="button" id="csCancel">Отмена</button><button type="button" id="csApply" class="on">Применить</button></div>
 </dialog>
 <div id="helpP" class="helpp"><b>Справка</b><button type="button" data-help-x aria-label="Закрыть справку">×</button><p>Наведи мышь на элемент интерфейса — здесь появится, что он делает.</p></div>
-<footer><span>Медиасервер · v1.0.3</span><span id="stClock" class="stclock">--:--</span><span>Композиция <b id="stRes">1920×1080</b></span><span>В эфире <b id="stAct">0</b></span><span title="Чем собирается кадр (Настройки → Обработка кадра)">кадр: <b id="stEng">—</b> · <b id="stWork">0</b> мс</span><span>FPS <b id="stFps">0</b></span><span title="Самая долгая пауза между кадрами за секунду">рывок <b id="stJit">0</b> мс</span><span title="Сколько кадров таймкода не показалось на экране за секунду">TC пропуск <b id="stTcs">0</b></span><span>правый клик по параметру — по умолчанию, по остальному — меню · 1–9 колонки · пробел пауза · B затемнение · F выход</span><span class="clk" id="clock"></span></footer>
+<footer><span>Медиасервер · v1.0.4</span><span id="stClock" class="stclock">--:--</span><span>Композиция <b id="stRes">1920×1080</b></span><span>В эфире <b id="stAct">0</b></span><span title="Чем собирается кадр (Настройки → Обработка кадра)">кадр: <b id="stEng">—</b> · <b id="stWork">0</b> мс</span><span>FPS <b id="stFps">0</b></span><span title="Самая долгая пауза между кадрами за секунду">рывок <b id="stJit">0</b> мс</span><span title="Кадры видео (DXV/HAP), которые распаковка не успела показать, за секунду">видео пропуск <b id="stDrop">0</b></span><span title="Сколько кадров таймкода не показалось на экране за секунду">TC пропуск <b id="stTcs">0</b></span><span>правый клик по параметру — по умолчанию, по остальному — меню · 1–9 колонки · пробел пауза · B затемнение · F выход</span><span class="clk" id="clock"></span></footer>
 
 <svg id="svgf" width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lumA" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/></filter><filter id="lumAi" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/><feComponentTransfer><feFuncA type="table" tableValues="1 0"/></feComponentTransfer></filter></svg>
 <div class="menu" id="ctx" hidden><div class="dd" role="menu"></div></div>
@@ -1322,10 +1322,13 @@ function column(c){
 function snapWait(cl){const m=cl&&cl.snap&&cl.snap!=='comp'?cl.snap:S.snap;if(!m||m==='none')return 0;const b=60000/S.bpm*(m==='bar'?4:1),w=b-(performance.now()%b);return w<25||w>b-25?0:w}
 function colGo(c){const w=snapWait(null);if(!w){column(c);return}$(`[data-col="${c}"]`)?.classList.add('q');setTimeout(()=>column(c),w)}
 function openColP(c){S.selKind='col';S.selColP=c;renderGrid();renderClip()}
-function select(li,ci){S.selKind='clip';S.selC=[li,ci];S.selL=li;stop(S.pv);const c=selClip();S.pv=c?make(c):null;renderGrid();renderTab();renderClip()}
+function select(li,ci){S.selKind='clip';S.selC=[li,ci];S.selL=li;if(S.pv&&S.pv.clip!==selClip()){stop(S.pv);S.pv=null}renderGrid();renderTab();renderClip()}
+/* превью — только по клику на монитор превью (второй клик выключает): лишний плеер не грузит распаковку */
+function pvToggle(){const c=selClip();if(S.pv&&(!c||S.pv.clip===c)){stop(S.pv);S.pv=null;return}stop(S.pv);S.pv=c?make(c):null}
+function pvEnsure(){if(!S.pv){const c=selClip();if(c)S.pv=make(c)}return S.pv}
 
 /* ---------- рендер ---------- */
-const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let CVO=cv;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');
+const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let CVO=cv;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');pv.addEventListener('click',()=>{if(S.pvSrc==='prev')pvToggle()});pv.title='Клик — превью выбранного клипа, ещё клик — выключить';
 function rect(sw,sh,w,h,fit){if(fit==='stretch')return[0,0,w,h];const k=fit==='fit'?Math.min(w/sw,h/sh):Math.max(w/sw,h/sh);return[(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k]}
 const ID={tx:0,ty:0,sc:1,rot:0,blend:'source-over',fit:'fill',fx:[]};
 const T=(c,o)=>{const ax=o.ax||0,ay=o.ay||0;c.translate(o.tx+ax,o.ty+ay);c.rotate(o.rot*Math.PI/180);c.scale(o.sc,o.sc);c.translate(-ax,-ay)};
@@ -1387,13 +1390,14 @@ function frame(now){
   px.setTransform(1,0,0,1,0,0);px.globalAlpha=1;px.filter='none';px.globalCompositeOperation='source-over';px.fillStyle='#000';px.fillRect(0,0,pv.width,pv.height);
   if(S.pvSrc!=='prev'){const src=monSource(S.pvSrc)||CVO;px.imageSmoothingQuality='high';px.clearRect(0,0,pv.width,pv.height);px.drawImage(src,0,0,pv.width,pv.height);if(S.pv)tick(S.pv,dt,null)}
   else if(S.pv){tick(S.pv,dt,null);px.setTransform(pv.width/w,0,0,pv.width/w,0,0);draw(px,S.pv,1,null,w,h,0)}
+  else if(selClip()){px.setTransform(1,0,0,1,0,0);px.fillStyle='#8a93a3';px.font=`500 ${Math.round(pv.height*.06)}px Onest,sans-serif`;px.textAlign='center';px.textBaseline='middle';px.fillText('Клик — превью клипа',pv.width/2,pv.height/2)}
   EXM.forEach(m=>{if(!m.cv||!m.cv.isConnected||PEL[m.id].hidden)return;const src=m.src==='prev'?pv:monSource(m.src)||CVO,k=Math.min(1,960/src.width),tw=Math.round(src.width*k),th=Math.round(src.height*k);if(m.cv.width!==tw||m.cv.height!==th){m.cv.width=tw;m.cv.height=th}
     m.cx.imageSmoothingQuality='high';m.cx.clearRect(0,0,tw,th);m.cx.drawImage(src,0,0,tw,th);const cp=m.src==='prev'?'Превью':monName(m.src);if(m.cap.textContent!==cp)m.cap.textContent=cp});
   {const bp=(now-(S.bOff||0))/60000*S.bpm,bi=Math.floor(bp);$('#lamp').classList.toggle('hit',(bp%1)<.15);if(bi!==S.lastBeat){if(S.lastBeat!=null&&S.metro)metroClick(bi%4===0);S.lastBeat=bi}}
   const phE=$('#ph'),ts=liveSrc()||S.pv;
   if(phE&&ts){const f=posOf(ts);phE.style.left=(f*100)+'%';$('#tlab').style.left=(f*100)+'%';$('#tlab').textContent=secOf(ts).toFixed(2).padStart(5,'0')}
   {const wk=performance.now()-tW0;S.work=(S.work||wk)*.9+wk*.1;BENCH.n++;BENCH.w+=wk}
-  fc++;if(now-ft>1000){$('#stEng').textContent=S.gpuOn?'видеокарта':'процессор';$('#stWork').textContent=(S.work||0).toFixed(1);S.fpsv=Math.round(fc*1000/(now-ft));$('#stFps').textContent=S.fpsv;$('#stJit').textContent=Math.round(frame._mg||0);frame._mg=0;$('#stTcs').textContent=tcTick._sk||0;tcTick._sk=0;$('#stAct').textContent=act;fc=0;ft=now;
+  fc++;if(now-ft>1000){$('#stEng').textContent=S.gpuOn?'видеокарта':'процессор';$('#stWork').textContent=(S.work||0).toFixed(1);S.fpsv=Math.round(fc*1000/(now-ft));$('#stFps').textContent=S.fpsv;$('#stJit').textContent=Math.round(frame._mg||0);frame._mg=0;$('#stTcs').textContent=tcTick._sk||0;tcTick._sk=0;{let d=0;layers.forEach(L=>{if(L.cur&&L.cur.ff)d+=L.cur.el.drops||0});$('#stDrop').textContent=Math.max(0,d-(S._dr0||0));S._dr0=d}$('#stAct').textContent=act;fc=0;ft=now;
     const d=new Date();$('#clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 }
 function testCard(c,w,h){
@@ -1512,7 +1516,7 @@ function tcTick(now,dt){
 }
 function posOf(s){if(s.m.kind==='video')return s.el.duration?s.el.currentTime/s.el.duration:0;return Math.max(0,Math.min(1,s.t/s.clip.len))}
 function secOf(s){return s.m.kind==='video'?s.el.currentTime||0:s.t}
-function seek(f){const s=liveSrc()||S.pv;if(!s)return;f=Math.max(s.clip.in,Math.min(s.clip.out,f));s.held=0;if(s.m.kind==='video'){if(s.el.duration)s.el.currentTime=f*s.el.duration}else{s.t=f*s.clip.len;s.gt=s.t*1000}}
+function seek(f){const s=liveSrc()||pvEnsure();if(!s)return;f=Math.max(s.clip.in,Math.min(s.clip.out,f));s.held=0;if(s.m.kind==='video'){if(s.el.duration)s.el.currentTime=f*s.el.duration}else{s.t=f*s.clip.len;s.gt=s.t*1000}}
 function liveSrc(){const c=selClip();if(!c)return null;const L=layers[S.selC[0]];return L.cur&&L.cur.clip===c?L.cur:null}
 
 /* ---------- сетка ---------- */
@@ -2938,13 +2942,13 @@ void main(){vec4 b=texelFetch(Bt,ivec2(gl_FragCoord.xy),0);o=vec4(b.rgb*(1.-D),1
     const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f}}
   function begin(w,h){if(!init())return false;if(W!==w||H!==h){[A,B].forEach(x=>{if(x){gl.deleteTexture(x.t);gl.deleteFramebuffer(x.f)}});W=w;H=h;c.width=w;c.height=h;A=tgt();B=tgt()}
     gl.bindFramebuffer(gl.FRAMEBUFFER,A.f);gl.viewport(0,0,W,H);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);return true}
-  function tex(src){let t=TX.get(src);const img=src.tagName==='IMG';if(t&&img&&t.done)return t.t;
+  function tex(src,ver){let t=TX.get(src);const img=src.tagName==='IMG';if(t&&img&&t.done)return t.t;if(t&&ver!=null&&t.v===ver)return t.t;
     if(!t){t={t:gl.createTexture()};TX.set(src,t);gl.bindTexture(gl.TEXTURE_2D,t.t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)}
     gl.bindTexture(gl.TEXTURE_2D,t.t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);if(img)t.done=1;return t.t}
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);if(img)t.done=1;t.v=ver;return t.t}
   /* inv — обратная матрица (DOMMatrix): пиксель композиции → координаты слоя; q — прямоугольник клипа в координатах слоя */
-  function layer(src,inv,q,a,bm){if(!ok||a<=.001)return;let lt;try{lt=tex(src)}catch(e){return}
+  function layer(src,inv,q,a,bm,ver){if(!ok||a<=.001)return;let lt;try{lt=tex(src,ver)}catch(e){return}
     gl.bindFramebuffer(gl.FRAMEBUFFER,B.f);gl.viewport(0,0,W,H);gl.useProgram(P);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,A.t);gl.uniform1i(U.Bt,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,lt);gl.uniform1i(U.Lt,1);
     gl.uniform2f(U.R,W,H);gl.uniformMatrix3fv(U.M,false,[inv.a,inv.b,0,inv.c,inv.d,0,inv.e,inv.f,1]);gl.uniform4f(U.Q,q[0],q[1],q[2]||1,q[3]||1);gl.uniform1f(U.A,Math.min(1,a));gl.uniform1i(U.BM,BMS[bm]??0);
@@ -2967,7 +2971,7 @@ function gpuDraw(c,s,a,L,w,h,comp){const cl=s.clip,a0=a;a*=cl.op;if(a<=.001)retu
   if(f||pl.length){const b=bufc(s,'_g',w,h),g=b.getContext('2d');g.clearRect(0,0,w,h);draw(g,s,a0,Object.assign(Object.create(L),{blend:'source-over'}),w,h,comp);
     GPX.layer(b,new DOMMatrix(),[0,0,w,h],1,bm);return}
   const r=cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,L.fit);
-  GPX.layer(src,layerMat(L,cl,w,h,comp).inverse(),[r[0]-w/2,r[1]-h/2,r[2],r[3]],a,bm)}
+  GPX.layer(src,layerMat(L,cl,w,h,comp).inverse(),[r[0]-w/2,r[1]-h/2,r[2],r[3]],a,bm,s.ff?s.el.framesDrawn:null)}
 function gpuMode(){const m=BENCH.force||(P.gpu==='cpu'?'cpu':P.gpu==='gpu'?'gpu':(P.gpuAuto||'gpu'));return m==='gpu'&&GPX.ok&&!layers.some(L=>(L.mask&&L.mask!=='none')||grpOf(L))}
 
 let DRAWF=null;
@@ -3085,7 +3089,7 @@ function setLang(l){LANG=l;if(l==='en'){document.documentElement.lang='en';trNod
   else{document.documentElement.lang='ru';if(LOBS){LOBS.disconnect();LOBS=null}const w=n=>{if(n.nodeType===3){if(n._ru!=null){n.nodeValue=n._ru;n._ru=null}return}if(n.nodeType!==1)return;['title','aria-label','placeholder'].forEach(a=>{const v=n.getAttribute('data-ru-'+a);if(v!=null){n.setAttribute(a,v);n.removeAttribute('data-ru-'+a)}});n.childNodes.forEach(w)};w(document.body)}}
 
 /* ---------- версия, обновление и вывод на дисплеи (настольная программа) ---------- */
-const MS_VERSION = "1.0.3", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
+const MS_VERSION = "1.0.4", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
 const NATIVE = !!window.PS_NATIVE;
 let NDISP=[],updInfo=null,updAsked=false,updBusy=false;
 const OW=new Map(); /* дисплей → {win,cv,sc} */

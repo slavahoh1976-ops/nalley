@@ -296,9 +296,11 @@
       this._seekBusy = false;
     }
     // ── воспроизведение
+    // время кадра экрана: в пределах одного обновления все берут одно и то же время — ровный ритм кадров
+    _now() { const n = performance.now(); return this._vts && n - this._vts < 34 ? this._vts : n; }
     _clock() {
       const s = this.sess; if (!s || s.wall0 == null) return this._t;
-      const el = s.audio && s.audio0 != null ? Math.max(0, s.actx.currentTime - s.audio0) : Math.max(0, (performance.now() - s.wall0) / 1000);
+      const el = s.audio && s.audio0 != null ? Math.max(0, s.actx.currentTime - s.audio0) : Math.max(0, (this._now() - s.wall0) / 1000);
       const d = el * this._rate;
       return this._rev ? Math.max(0, s.t0 - d) : s.loop ? s.t0 + d : Math.min(this.duration || 1e9, s.t0 + d);
     }
@@ -319,7 +321,7 @@
       const { w, h } = this._size(), alpha = !!this.info.alpha;
       const push = async (f) => {
         s.q.push(f);
-        while (s.q.length >= 6 && this.gen === gen) await new Promise((r) => { s.wake = r; setTimeout(r, 200); });
+        while (s.q.length >= 10 && this.gen === gen) await new Promise((r) => { s.wake = r; setTimeout(r, 200); });
       };
       const fail = (e) => { if (this.gen === gen && !ctl.signal.aborted) this.dispatchEvent(Object.assign(new Event('error'), { message: String(e && e.message || e) })); };
       (async () => {
@@ -418,7 +420,8 @@
       }
       requestAnimationFrame(this._loop);
     }
-    _loop() {
+    _loop(ts) {
+      if (ts) this._vts = ts;
       const s = this.sess; if (!s || s.gen !== this.gen) return;
       if (this._hold) {
         // подготовка: показываем первый кадр (на скрытом холсте), часы не идут
@@ -427,7 +430,7 @@
       }
       if (s.wall0 == null && s.q.length) {
         // часы стартуют с первым кадром: никакого «бега» до готовности декодера
-        s.wall0 = performance.now();
+        s.wall0 = this._now();
         if (s.audio) {
           if (s.actx.state === 'suspended') s.actx.resume().catch(() => {});
           s.audio0 = s.actx.currentTime + 0.03; s.flushAudio();
@@ -439,7 +442,9 @@
       if (s.wall0 != null) {
         const t = this._clock(), half = 0.5 / this.fps, q = s.q;
         let f = null;
-        while (q.length && (this._rev ? q[0].pts >= t - half : q[0].pts <= t + half)) f = q.shift();
+        let nf = 0;
+        while (q.length && (this._rev ? q[0].pts >= t - half : q[0].pts <= t + half)) { f = q.shift(); nf++; }
+        if (nf > 1) this.drops = (this.drops || 0) + nf - 1;
         if (f) { this._draw(f); if (s.wake) s.wake(); }
         const atEnd = s.loop ? false : this._rev ? t <= 0.0005 : t >= this.duration - half;
         // время ролика вышло — заканчиваем сразу, даже если на слабом процессоре последние кадры ещё не готовы
