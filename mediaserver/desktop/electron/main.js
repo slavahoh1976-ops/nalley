@@ -241,10 +241,11 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
       const fps = Math.max(24, ...st.map((x) => x.hz || 60));
       ENG_RUN = true;
       const r = NOUT.engine.start(Object.assign({ fps, ffmpeg: ffmpegPath(app) || "" }, arg || {}));
+      if (NOUT.engine.feed) NOUT.engine.feed(ENG_ON);  // пока программа не включила движок — выход ведёт она
       if (!r || !r.ok) ENG_RUN = false;
       return r;
     }
-    if (cmd === "active") { ENG_ON = !!arg; return { ok: true }; }
+    if (cmd === "active") { ENG_ON = !!arg; if (NOUT.engine.feed) NOUT.engine.feed(ENG_ON); return { ok: true }; }
     if (cmd === "stats") return Object.assign(NOUT.engine.stats(), { active: ENG_ON });
     if (cmd === "stop") { ENG_ON = false; ENG_RUN = false; NOUT.engine.stop(); return { ok: true }; }
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }
@@ -260,13 +261,17 @@ ipcMain.handle("ms-wave", (e, file) => (WAVE_Q = WAVE_Q.then(() => new Promise((
   p.stdout.on("data", (b) => { if (got < 64e6) { parts.push(b); got += b.length; } });
   const t = setTimeout(() => { try { p.kill(); } catch (er) { /* */ } }, 60000);
   p.on("error", (e) => { clearTimeout(t); res({ peaks: null, err: "ffmpeg не запустился: " + (e && e.message || e) }); });
-  p.on("close", () => {
+  p.on("close", (code) => {
     clearTimeout(t);
     const b = Buffer.concat(parts), n = Math.floor(b.length / 4);  // кадры: левый и правый канал по 16 бит
     // дорожки, как их видит ffmpeg: «Audio: aac (LC), 48000 Hz, stereo, …», «Video: h264 (High), yuv420p(…), 1080x1920, …, 59.94 fps»
     const am = /Stream #\S+.*?Audio: ([^,\n]+), (\d+) Hz, ([^,\n]+)/.exec(err), vm = /Stream #\S+.*?Video: ([^,\n(]+)[^\n]*?, (\d{2,5}x\d{2,5})[^\n]*?, ([\d.]+) (?:fps|tbr)/.exec(err);
     const info = { audio: am ? { codec: am[1].trim(), hz: +am[2], ch: am[3].trim() } : null, video: vm ? { codec: vm[1].trim(), size: vm[2], fps: +vm[3] } : null };
-    if (n < 200) return res({ peaks: null, info, err: am ? "" : (/Output file .*does not contain any stream|matches no streams/.test(err) ? "" : err.split("\n").filter((x) => /error|invalid|no such|denied/i.test(x)).slice(-2).join(" ").slice(0, 200)) });
+    if (n < 200) {
+      const noAudio = !am && /Output file .*does not contain any stream|matches no streams|does not contain any stream/.test(err);
+      const tail = err.split("\n").map((x) => x.trim()).filter((x) => x && !/^(Stream|Metadata|Duration|Input|Output|Press|Stream mapping|\w+\s*:)/.test(x)).slice(-3).join(" ").slice(0, 240);
+      return res({ peaks: null, info, err: noAudio ? "" : (tail || "ffmpeg не отдал звук (код " + code + ")") });
+    }
     // волна (240 точек) и огибающая для индикатора: каждые 20 мс — пик левого и правого канала (0..255)
     const N = 240, out = new Array(N).fill(0), E = Math.ceil(n / 40), L = Buffer.alloc(E), R = Buffer.alloc(E);
     for (let i = 0; i < n; i++) {
@@ -278,6 +283,34 @@ ipcMain.handle("ms-wave", (e, file) => (WAVE_Q = WAVE_Q.then(() => new Promise((
     res({ peaks: out.map((v) => Math.min(1, +(v * 1.15).toFixed(3))), env: { hz: 50, l: L.toString("base64"), r: R.toString("base64") }, info });
   });
 })).catch(() => null)));
+// диагностика: состояние программы + проба ffmpeg по каждому видео (как в движке) — файлом в «Загрузки»
+ipcMain.handle("ms-diag", async (e, d, vids) => {
+  try {
+    const cp = require("child_process"), ff = ffmpegPath(app), run = (args, ms) => new Promise((res) => {
+      let out = "", t0 = Date.now(); const p = cp.spawn(ff, args, { windowsHide: true });
+      p.stderr.on("data", (b) => { if (out.length < 6000) out += b; }); p.stdout.on("data", () => {});
+      const t = setTimeout(() => { try { p.kill(); } catch (er) { /* */ } out += "\n[прервано по времени]"; }, ms);
+      p.on("error", (er) => { clearTimeout(t); res({ code: -1, ms: Date.now() - t0, log: "не запустился: " + er.message }); });
+      p.on("close", (code) => { clearTimeout(t); res({ code, ms: Date.now() - t0, log: out.slice(-2500) }); });
+    });
+    const fs = require("fs");
+    d.ffmpeg = { path: ff, есть: !!ff && fs.existsSync(ff) };
+    if (ff) d.ffmpeg.version = (await run(["-hide_banner", "-version"], 8000)).log.slice(0, 200);
+    try { d.gpu = app.getGPUInfo ? await app.getGPUInfo("basic") : null; } catch (er) { d.gpu = String(er); }
+    d.пробы = [];
+    for (const v of (vids || []).slice(0, 8)) {
+      const w = v.w & ~1, h = v.h & ~1, vf = "scale=" + w + ":" + h + ":out_color_matrix=bt709:out_range=tv,format=nv12";
+      const info = await run(["-hide_banner", "-i", v.path], 10000);
+      const hw = await run(["-hide_banner", "-loglevel", "error", "-nostdin", "-hwaccel", "auto", "-i", v.path, "-an", "-sn", "-dn", "-map", "0:V:0?", "-fps_mode", "cfr", "-r", "25", "-vf", vf, "-pix_fmt", "nv12", "-frames:v", "50", "-f", "rawvideo", "-y", "NUL"], 20000);
+      const sw = await run(["-hide_banner", "-loglevel", "error", "-nostdin", "-i", v.path, "-an", "-sn", "-dn", "-map", "0:V:0?", "-fps_mode", "cfr", "-r", "25", "-vf", vf, "-pix_fmt", "nv12", "-frames:v", "50", "-f", "rawvideo", "-y", "NUL"], 20000);
+      const au = await run(["-hide_banner", "-loglevel", "error", "-nostdin", "-i", v.path, "-vn", "-sn", "-ac", "2", "-ar", "2000", "-t", "5", "-f", "s16le", "-y", "NUL"], 20000);
+      d.пробы.push({ path: v.path, w, h, дорожки: info.log.split("\n").filter((x) => /Stream|Duration/.test(x)).map((x) => x.trim()).slice(0, 8), видео_hw: hw, видео_программно: sw, звук: au });
+    }
+    const file = path.join(app.getPath("downloads"), "Медиасервер-диагностика.json");
+    fs.writeFileSync(file, JSON.stringify(d, null, 2));
+    return { file };
+  } catch (er) { return { err: String(er && er.message || er) }; }
+});
 ipcMain.on("ms-eng-pix", (e, id, w, h, px) => { try { if (NOUT && NOUT.engine && NOUT.engine.pix) NOUT.engine.pix(id, w, h, px); } catch (er) { /* */ } });
 ipcMain.on("ms-eng-set", (e, m) => { try { if (NOUT && NOUT.engine) { const err = NOUT.engine.set(m); if (err && main && !main.isDestroyed()) main.webContents.send("ms-eng-err", err); } } catch (er) { /* */ } });
 ipcMain.handle("ms-out-engine", (e, m) => { OUT_ENGINE = m === "native" ? "native" : "web"; if (OUT_ENGINE === "web") OUT_FAIL = ""; return { engine: OUT_ENGINE, available: !!NOUT, err: NOUT_ERR, fail: OUT_FAIL }; });

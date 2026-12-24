@@ -1513,7 +1513,7 @@ window.__ms={scrTest:(scJson,px,W,H)=>{/* экран как рисует про�
   try{renderScreen(sc,out)}finally{srcCanvas=old;S.comp.w=oc.w;S.comp.h=oc.h}
   const d=scrDesc(sc);return{px:Array.from(out.getContext('2d').getImageData(0,0,sc.w,sc.h).data),desc:d}},genCanvas:(name,pp,T,w,h)=>{const G=GEN.find(x=>x.name===name);if(!G||!ENGGEN[name])return null;const p={...defP(G.par),...(pp||{})},a=document.createElement('canvas');a.width=w;a.height=h;
   G.draw(a.getContext('2d'),w,h,T*1000,p);const U=genU(name,p);return{px:Array.from(a.getContext('2d').getImageData(0,0,w,h).data),U:{P:Array.from(U.P),C0:Array.from(U.C0),C1:Array.from(U.C1)}}},
- mediaId:name=>{const m=media.find(x=>x.name===name);return m?m.id:null},genMid:name=>{const m=media.find(x=>x.kind==='gen'&&x.gen&&x.gen.name===name);return m?m.id:null},enggenSrc:()=>Object.fromEntries(Object.entries(ENGGEN).map(([k,v])=>[k,v.gl])),genTest:(name,pp,T)=>{const G=GEN.find(x=>x.name===name),X=ENGGEN[name];if(!G||!X)return null;const w=320,h=180,p={...defP(G.par),...(pp||{})};
+ mediaId:name=>{const m=media.find(x=>x.name===name);return m?m.id:null},mediaSet:(id,k,v)=>{const m=media.find(x=>x.id===id);if(m)m[k]=v;return !!m},genMid:name=>{const m=media.find(x=>x.kind==='gen'&&x.gen&&x.gen.name===name);return m?m.id:null},enggenSrc:()=>Object.fromEntries(Object.entries(ENGGEN).map(([k,v])=>[k,v.gl])),genTest:(name,pp,T)=>{const G=GEN.find(x=>x.name===name),X=ENGGEN[name];if(!G||!X)return null;const w=320,h=180,p={...defP(G.par),...(pp||{})};
   const a=document.createElement('canvas');a.width=w;a.height=h;const g=a.getContext('2d');G.draw(g,w,h,T*1000,p);const A=g.getImageData(0,0,w,h).data;
   const U=genU(name,p);window.__fxT=T;window.__glErr=null;const out=GLX.run([{t:'g:'+name,E:{gl:X.gl,par:[]},U,p}],a,w,h);window.__fxT=undefined;if(!out)return null;
   const gl=out.getContext('webgl2'),bb=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,bb);
@@ -1568,7 +1568,9 @@ Object.assign(EFX,{
 /* индикатор звука: пик за кадр (после громкости слоя и композиции) — зелёный столбик на полосе «A» слоя, спадает плавно */
 const AMB=new Float32Array(512);
 /* уровень по огибающей звука файла (снята заранее): в момент воспроизведения × громкость клипа, слоя и композиции; левый и правый канал */
-function audioMeters(){layers.forEach((L,li)=>{let pl=0,pr=0;for(const s of [L.cur,L.prev]){const e=s&&s.m&&s.m.env,v=s&&s.el;if(!e||!v||v.paused||s.m.kind!=='video')continue;
+function audioMeters(){layers.forEach((L,li)=>{let pl=0,pr=0;for(const s of [L.cur,L.prev]){const e=s&&s.m&&s.m.env,v=s&&s.el;
+    if(!e&&s&&s.ag&&s.ag.an){const pk=an=>{if(!an)return 0;an.getFloatTimeDomainData(AMB);let p=0;for(let i=0;i<AMB.length;i++){const x=Math.abs(AMB[i]);if(x>p)p=x}return p};pl=Math.max(pl,pk(s.ag.an));pr=Math.max(pr,pk(s.ag.an2||s.ag.an));continue}
+    if(!e||!v||v.paused||s.m.kind!=='video')continue;
     const g=S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(s.clip.vol??1),i=Math.floor(v.currentTime*e.hz);if(i<0||i>=e.l.length)continue;pl=Math.max(pl,e.l[i]/255*g);pr=Math.max(pr,e.r[i]/255*g)}
   L._al=Math.max(pl,(L._al||0)*.86);L._ar=Math.max(pr,(L._ar||0)*.86);
   const f=grid.querySelector(`[data-li="${li}"] .vfad[data-tg="amute"]`);if(!f)return;for(const [c,lv] of [['l',L._al],['r',L._ar]]){const el=f.querySelector('.am.'+c);if(!el)continue;
@@ -1579,14 +1581,16 @@ function audioSink(v){const id=(typeof P!=='undefined'&&P.aoutDev)||'';try{if(v)
 function audioRoute(s,L){
   const fx=[...(s.clip.fx||[]),...(L?L.fx:[]),...(L?S.fx:[])].filter(e=>e.on&&EFX[e.t].au);
   const pan=Math.max(-1,Math.min(1,(L&&L.pan||0)+(S.pan||0)));
-  if(!fx.length&&!s.ag&&Math.abs(pan)<.005)return false;const ac=actx();if(!ac)return false;
-  if(!s.ag){try{s.ag={src:ac.createMediaElementSource(s.el),g:ac.createGain(),pn:ac.createStereoPanner?ac.createStereoPanner():null,sig:null,n:[]};if(s.ag.pn){s.ag.g.connect(s.ag.pn);s.ag.pn.connect(ac.destination)}else s.ag.g.connect(ac.destination);s.ag.an=ac.createAnalyser();s.ag.an.fftSize=512;s.ag.g.connect(s.ag.an)}catch(e){s.ag=null;return false}}
+  /* индикатор: если огибающей звука нет (не прочитана), уровень снимаем с самого звука — левый и правый канал */
+  const meter=!s.ff&&s.m.kind==='video'&&s.m.hasAudio!==false&&!s.m.env&&AC&&AC.state==='running';
+  if(!fx.length&&!s.ag&&Math.abs(pan)<.005&&!meter)return false;const ac=actx();if(!ac)return false;
+  if(!s.ag){try{s.ag={src:ac.createMediaElementSource(s.el),g:ac.createGain(),pn:ac.createStereoPanner?ac.createStereoPanner():null,sig:null,n:[]};if(s.ag.pn){s.ag.g.connect(s.ag.pn);s.ag.pn.connect(ac.destination)}else s.ag.g.connect(ac.destination);s.ag.sp=ac.createChannelSplitter(2);s.ag.an=ac.createAnalyser();s.ag.an.fftSize=512;s.ag.an2=ac.createAnalyser();s.ag.an2.fftSize=512;(s.ag.pn||s.ag.g).connect(s.ag.sp);s.ag.sp.connect(s.ag.an,0);s.ag.sp.connect(s.ag.an2,1)}catch(e){s.ag=null;return false}}
   if(s.ag.pn)s.ag.pn.pan.value=pan;
   const sig=fx.map(e=>e.t).join(',');
   if(sig!==s.ag.sig){try{s.ag.src.disconnect()}catch(e){}s.ag.n.forEach(n=>{try{n.o.disconnect()}catch(e){}n.stop&&n.stop()});
     s.ag.n=fx.map(e=>EFX[e.t].au(ac));let prev=s.ag.src;s.ag.n.forEach(n=>{prev.connect(n.i);prev=n.o});prev.connect(s.ag.g);s.ag.sig=sig}
   s.ag.n.forEach((n,i)=>n.set(fx[i].p));return true}
-function audioStop(s){if(s&&s.ag){try{s.ag.src.disconnect();s.ag.g.disconnect();s.ag.an&&s.ag.an.disconnect();s.ag.pn&&s.ag.pn.disconnect()}catch(e){}s.ag.n.forEach(n=>n.stop&&n.stop());s.ag=null}}
+function audioStop(s){if(s&&s.ag){try{s.ag.src.disconnect();s.ag.g.disconnect();s.ag.an&&s.ag.an.disconnect();s.ag.an2&&s.ag.an2.disconnect();s.ag.sp&&s.ag.sp.disconnect();s.ag.pn&&s.ag.pn.disconnect()}catch(e){}s.ag.n.forEach(n=>n.stop&&n.stop());s.ag=null}}
 
 const newFx=spec=>{const[t,pi]=String(spec).split(':'),E=EFX[t],pr=pi!=null&&E.pre?E.pre[+pi]:null;return{t,on:true,n:pr?E.n+' · '+pr[0]:E.n,p:{...defP(E.par),...(pr?pr[1]:{})}}};
 const filt=fx=>(fx||[]).filter(e=>e.on&&EFX[e.t].css).map(e=>EFX[e.t].css(e.p)).join(' ');
@@ -1836,7 +1840,7 @@ function engFrame(gpu,over,w,h,dark){
   if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
   if(!ENG.on){e.textContent='старый путь';e.style.color='';sp.title='Экраны сейчас ведёт программа. Почему: '+(OW.size?(ENG.whyShown||'—'):'выход на экран не открыт')+(P.outEng!=='native'?'\nНужен «Вывод на экраны: Движок C++» в Настройках':'');return}
-  window.PS_NATIVE.eng('stats').then(r=>{ENG.st=r;if(!r||!r.layers)return;const late=r.layers.reduce((a,x)=>a+(x.late||0),0),bad=r.layers.filter(x=>x.err);bad.forEach(x=>{const p=ENG.idPath.get(x.id);if(p&&!ENG.bad.has(p)){ENG.bad.add(p);toast('Клип «'+p.split(/[\\/]/).pop()+'» идёт старым путём: '+String(x.err).slice(0,140))}});
+  window.PS_NATIVE.eng('stats').then(r=>{ENG.st=r;if(!r||!r.layers)return;const late=r.layers.reduce((a,x)=>a+(x.late||0),0),bad=r.layers.filter(x=>x.err);bad.forEach(x=>{const p=ENG.idPath.get(x.id);if(p&&!ENG.bad.has(p)){ENG.bad.add(p);(ENG.badWhy||(ENG.badWhy={}))[p]=String(x.err);toast('Клип «'+p.split(/[\\/]/).pop()+'» идёт старым путём: '+String(x.err).slice(0,140))}});
     e.textContent=r.layers.length+' сл. · '+(r.renderMs||0).toFixed(1)+' мс'+(late>(ENG.late0||0)?' · опоздания':'');e.style.color=late>(ENG.late0||0)?'var(--live)':'var(--ok)';ENG.late0=late;
     sp.title='Экраны ведёт движок C++ ('+(ENG.adapter||'видеокарта')+'), '+Math.round(r.fps||60)+' тактов/с, не успел тактов: '+(r.overrun||0)+'\n'+r.layers.map(x=>`слой ${x.id}: кадр ${x.shown+1} из ${x.count}, распаковка ${(x.decMs||0).toFixed(1)} мс, опозданий ${x.late}`+(x.err?' · '+x.err:'')).join('\n')}).catch(()=>{})}
 function noutTick(){const sp=$('#stNoutT');if(!sp)return;const on=NATIVE&&P.outEng==='native'&&OW.size>0;sp.hidden=!on;if(!on||!window.PS_NATIVE.outStats)return;
@@ -2640,6 +2644,16 @@ $('#gdC').addEventListener('click',()=>gd.close());
 $('#gdOk').addEventListener('click',()=>{const f=gd._ok;gd.close();if(f){f($('#gdB input')?.value);renderAll()}});
 gd.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#gdOk').click()}});
 const askName=(t,v,cb,ok)=>dlg(t,`<input type="text" value="${esc(v)}" aria-label="Имя">`,ok||'Переименовать',n=>{n=(n||'').trim();if(n)cb(n)});
+/* диагностика: что видит программа и движок, что сказал ffmpeg по каждому видео — файлом в «Загрузки» */
+function diagSave(){if(!NATIVE||!window.PS_NATIVE.diag)return;toast('Собираю диагностику…');
+  const vids=media.filter(m=>m.kind==='video'&&m.path).slice(0,12);
+  Promise.all([window.PS_NATIVE.eng('stats').catch(e=>String(e)),window.PS_NATIVE.outStats().catch(e=>String(e))]).then(([es,os])=>{
+    const d={версия:MS_VERSION,время:new Date().toString(),композиция:[S.comp.w,S.comp.h],кадр:S.gpuOn?'видеокарта':'процессор',
+      настройки:{playEng:P.playEng,outEng:P.outEng,gpu:P.gpu,gpuAuto:P.gpuAuto},NOUT:{failed:NOUT.failed,av:NOUT.av,err:NOUT.err},
+      движок:{on:ENG.on,started:ENG.started,почему:ENG.whyShown,err:ENG.err,adapter:ENG.adapter,bad:[...ENG.bad],badWhy:ENG.badWhy||{}},engStats:es,outStats:os,
+      выходы:[...OW.keys()],слои:layers.map(L=>({имя:L.name,клип:L.cur&&L.cur.m&&L.cur.m.name,ff:!!(L.cur&&L.cur.ff),readyState:L.cur&&L.cur.el&&L.cur.el.readyState,звукУзлы:!!(L.cur&&L.cur.ag)})),
+      AC:AC&&AC.state,медиа:vids.map(m=>({имя:m.name,path:m.path,ff:!!m.ff,nw:m.nw,nh:m.nh,fps:m.fps,dur:m.dur,hasAudio:m.hasAudio,wave:m.wave===null?'анализ':m.wave?m.wave.length:m.wave,waveErr:m.waveErr,env:!!m.env,trk:m.trk}))};
+    return window.PS_NATIVE.diag(d,vids.filter(m=>!m.ff).map(m=>({path:m.path,w:m.nw,h:m.nh})))}).then(r=>toast(r&&r.file?'Диагностика сохранена: '+r.file:'Диагностика не сохранилась'+(r&&r.err?': '+r.err:''))).catch(e=>toast('Диагностика: '+e))}
 const about=()=>dlg('О программе',`<p><b style="font-size:18px">Медиасервер</b><br>версия ${MS_VERSION} · для работы с LED-экранами VIDEO LAND</p><p style="color:var(--mute)">Управление по образцу Resolume Arena. Видеодвижок с HAP/DXV, выходы на видеокарту, Spout/NDI и маппинг будут в нативной версии.</p>`,'OK',null,false);
 const help=()=>dlg('Руководство',`<table style="width:100%;border-collapse:collapse">${[['Клик по картинке клипа','запустить'],['Клик по полоске с названием','настройки без запуска'],['Правый клик по клипу, слою, колонке, деке','контекстное меню'],['Alt+клик по клипу','удалить клип'],['Правый клик по параметру','значение по умолчанию'],['1–9','запустить колонку'],['← →','соседняя колонка'],['Пробел','пауза'],['B','затемнение'],['F','выход на весь экран'],['⌘/Ctrl+T · L · K','новая колонка · слой · дека'],['⌘/Ctrl+C · X · V','копировать · вырезать · вставить клип'],['⇧⌘/Ctrl+C','настройки композиции'],['⇧⌘/Ctrl+L','тестовая таблица на выходе'],['⇧⌘/Ctrl+D','отключить выход'],['⇧⌘/Ctrl+P','снимок выхода']].map(([a,b])=>`<tr><td style="padding:4px 8px 4px 0;color:var(--mute)">${a}</td><td>${b}</td></tr>`).join('')}</table>`,'OK',null,false);
 /* таймлайн таймкода: сам появляется, когда хоть одна колонка или клип запускаются по таймкоду; «Вид → Таймлайн таймкода» — показывать всегда */
@@ -2660,7 +2674,7 @@ function MENUS(){
   const L=layers[S.selL],ci=selCol(),c=selClip(),D=decks[S.deck],V=S.V,need=c?0:'сначала выбери клип';
   const sel=(k,o)=>({t:o.t,chk:!!o.on,a:o.a,k:o.k});
   return[
-  ['Медиасервер',[{t:'Настройки…',k:'⌘,',a:openPrefs},{t:'Редактор фикстур…',dis:NS},'-',{t:'О программе',a:about},{t:'Проверить обновления…',a:()=>checkUpdate(true)},{t:'Руководство',a:help},{t:'Импорт из Resolume…',a:()=>$('#avcFile').click()},'-',{t:'Скрыть',k:'⌘H',dis:NS},{t:'Выйти',k:'⌘Q',dis:NS}]],
+  ['Медиасервер',[{t:'Настройки…',k:'⌘,',a:openPrefs},{t:'Редактор фикстур…',dis:NS},'-',{t:'О программе',a:about},{t:'Сохранить диагностику',a:diagSave,dis:!NATIVE||!window.PS_NATIVE.diag},{t:'Проверить обновления…',a:()=>checkUpdate(true)},{t:'Руководство',a:help},{t:'Импорт из Resolume…',a:()=>$('#avcFile').click()},'-',{t:'Скрыть',k:'⌘H',dis:NS},{t:'Выйти',k:'⌘Q',dis:NS}]],
   ['Композиция',[{h:S.name},{t:'Отменить',k:'⌘Z',a:undo,dis:UH.i<=0&&'нечего отменять'},{t:'Повторить',k:'⇧⌘Z',a:redo,dis:UH.i>=UH.st.length-1&&'нечего повторять'},'-',{t:'Новая',k:'⌘N',a:()=>dlg('Новая композиция','<p>Все слои, колонки и деки будут очищены. Продолжить?</p>','Создать',newComp)},{t:'Открыть…',k:'⌘O',a:openDlg},{t:'Открыть недавние',dis:!COMPS.length&&'нет сохранённых',sub:COMPS.slice(0,10).map(c=>({t:esc(c.name),chk:c.name===CF.saved,a:()=>openComp(c.name)}))},{t:CF.saved?`Сохранить «${esc(CF.saved)}»`:'Сохранить',k:'⌘S',a:saveCompQuick},{t:'Сохранить как…',k:'⇧⌘S',a:saveCompAs},'-',{t:'Сохранить в файл…',a:exportComp},{t:'Открыть из файла…',a:()=>$('#compFile').click()},'-',{t:'Медиаменеджер…',a:openMediaMgr},'-',
     {t:'Beat Snap',sub:opts([['none','Нет'],['beat','1 удар'],['bar','1 такт (4 удара)']],()=>S.snap,v=>S.snap=v)},{t:'Цель клипа',sub:[{t:'Свой слой',chk:(S.deftgt||'own')==='own',a:()=>S.deftgt='own'},{t:'Выбранный слой',chk:S.deftgt==='sel',a:()=>S.deftgt='sel'}]},
     {t:'Стиль запуска клипов',sub:opts([['normal','Обычный'],['piano','Пианино'],['toggle','Переключатель']],()=>S.deftrig,v=>S.deftrig=v)},'-',{t:'Настройки…',k:'⇧⌘C',a:openCS}]],
@@ -3987,7 +4001,7 @@ function setLang(l){LANG=l;if(l==='en'){document.documentElement.lang='en';trNod
   else{document.documentElement.lang='ru';if(LOBS){LOBS.disconnect();LOBS=null}const w=n=>{if(n.nodeType===3){if(n._ru!=null){n.nodeValue=n._ru;n._ru=null}return}if(n.nodeType!==1)return;['title','aria-label','placeholder'].forEach(a=>{const v=n.getAttribute('data-ru-'+a);if(v!=null){n.setAttribute(a,v);n.removeAttribute('data-ru-'+a)}});n.childNodes.forEach(w)};w(document.body)}}
 
 /* ---------- версия, обновление и вывод на дисплеи (настольная программа) ---------- */
-const MS_VERSION = "1.0.11", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
+const MS_VERSION = "1.0.12", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
 const NATIVE = !!window.PS_NATIVE;
 let NDISP=[],updInfo=null,updAsked=false,updBusy=false;
 const OW=new Map(); /* дисплей → {win,cv,sc} */
