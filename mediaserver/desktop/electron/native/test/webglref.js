@@ -37,6 +37,7 @@ function scene(sc,L){const W=sc.W,H=sc.H;let A=rt(W,H),B=rt(W,H);gl.bindFramebuf
 window.run=(F,SC)=>{const L={},dec={};for(const k in F){const f=F[k];for(const n of ['data','chroma','alpha'])if(f.t[n])f.t[n]=new Uint8Array(f.t[n]);L[k]=decode(f.t,f.vw,f.vh);dec[k]=Array.from(read(L[k]))}
   return{ok:!!(S3&&RG),dec,sc:SC.map(s=>Array.from(scene(s,L)))}};
 </script>`;
+setTimeout(() => { console.log('{"err":"время вышло"}'); app.exit(2); }, 100000);
 app.whenReady().then(async () => {
   const F = S.frames(D, movIndex), SC = S.scenes(), rep = {};
   const tmp = path.join(app.getPath('temp'), 'webglref.html'); fs.writeFileSync(tmp, PAGE);
@@ -48,5 +49,5 @@ app.whenReady().then(async () => {
     for (const k in F) { const L = R.decodeLayer(F[k].t, F[k].vw, F[k].vh); ref[k] = L; rep.dec[k] = R.diff(Uint8Array.from(r.dec[k]), L.px, 3); }
     rep.sc = {}; SC.forEach((s, i) => { const img = R.composite(s.W, s.H, s.layers.map((l) => Object.assign({}, l, { img: ref[l.f] })), s.dark); rep.sc[s.name] = R.diff(Uint8Array.from(r.sc[i]), img, 3); });
   }
-  console.log(JSON.stringify(rep, null, 1)); app.quit();
+  const txt = JSON.stringify(rep, null, 1); if (process.env.NWEBGL_REPORT) fs.writeFileSync(process.env.NWEBGL_REPORT, txt); console.log(txt); app.quit();
 });

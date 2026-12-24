@@ -5,6 +5,7 @@ const path = require('path'), fs = require('fs');
 const R = require('./compref.js'), S = require('./compscen.js');
 const out = process.env.NCOMP_REPORT || path.join(__dirname, 'comp-report.json');
 const rep = {};
+setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: 'время вышло', ok: false }), null, 2)); app.exit(2); }, 150000);
 app.whenReady().then(() => {
   try {
     const N = require(path.join(__dirname, '..', 'build', 'Release', 'msout.node'));
