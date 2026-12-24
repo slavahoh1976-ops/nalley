@@ -58,7 +58,8 @@ class VDec {
     late = false;
     // кадр далеко от того, что распаковывается (перемотка, начало) — перезапуск с него
     const int ahead = dist(pos_, i);
-    if (start_ < 0 || ahead < -2 || ahead > int(fps * 2)) { restartAt_ = i; cv_.notify_all(); }
+    // распаковка идёт наперёд (до 6 кадров) — это не перемотка; перезапуск — если нужный кадр уже позади и его нет, или далеко впереди
+    if (start_ < 0 || (ahead < -8 && !ready_.count(i)) || ahead > int(fps * 2)) { if (restartAt_ < 0 || restartAt_ != i) restartAt_ = i; cv_.notify_all(); }
     auto it = ready_.find(i);
     std::shared_ptr<const VFrame> r;
     if (it != ready_.end()) r = it->second;

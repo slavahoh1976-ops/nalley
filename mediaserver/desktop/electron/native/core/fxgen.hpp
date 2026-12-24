@@ -16549,7 +16549,7 @@ void frag_main()
     float2 rq = float2((cos(a) * q.x) - (sin(a) * q.y), (sin(a) * q.x) + (cos(a) * q.y));
     float Rr = length(_43_R);
     float per = (Rr * 2.0f) / _43_P[0];
-    float off = mod(T_1 / 40.0f, per);
+    float off = mod(T_1 / 8.0f, per);
     float x0 = ((-Rr) - per) + off;
     float ph = mod(rq.x - x0, per);
     float wd = (per * _43_P[1]) / 100.0f;

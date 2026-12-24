@@ -623,7 +623,7 @@ const GEN=[
  }},
  {name:'Полосы',cat:'Узоры',par:[['n','Количество',2,40,1,9,'px'],['wd','Ширина',5,95,1,50,'u%'],['rot','Поворот',0,180,1,45,'deg'],['col','Цвет','','','','#ff2bd6','color'],['bg','Фон','','','','#1a0020','color'],['tr','Прозрачный фон (альфа)','','','',true,'chk']],draw(c,w,h,t,p){
    if(!p.tr){c.fillStyle=p.bg;c.fillRect(0,0,w,h)}c.fillStyle=p.col;
-   const R=Math.hypot(w,h),per=R*2/p.n,o=(t/40)%per;c.save();c.translate(w/2,h/2);c.rotate(p.rot*Math.PI/180);
+   const R=Math.hypot(w,h),per=R*2/p.n,o=(t/8)%per;c.save();c.translate(w/2,h/2);c.rotate(p.rot*Math.PI/180);
    for(let x=-R-per+o;x<R;x+=per)c.fillRect(x,-R,per*p.wd/100,R*2);c.restore();
  }},
  {name:'Шашки',cat:'Узоры',par:[['sz','Размер, px',8,512,8,96,'px'],['c1','Цвет 1','','','','#ffffff','color'],['c2','Цвет 2','','','','#000000','color']],draw(c,w,h,t,p){
@@ -1336,7 +1336,7 @@ const ENGGEN={
  'Бегущая линия':{gl:`float T=t*1000.,bw=P[0];vec2 Q=floor(e_cx(u));float x0=fract(T/2500.)*(R.x+bw)-bw,y0=fract(T/3500.)*(R.y+bw)-bw;
    float a1=cov(Q.x,x0,x0+bw),a2=cov(Q.y,y0,y0+bw);vec4 dc=P[1]>.5?vec4(0):vec4(0,0,0,1);dc=ovr(dc,vec4(C0.rgb,a1));dc=ovr(dc,vec4(C0.rgb,a2));o=dc;`,P:p=>[p.lw,p.tr?1:0],C0:p=>p.col},
  'Полосы':{gl:`float T=t*1000.;vec2 q=e_cx(u)-R*.5;float a=-radians(P[2]);vec2 rq=vec2(cos(a)*q.x-sin(a)*q.y,sin(a)*q.x+cos(a)*q.y);
-   float Rr=length(R),per=Rr*2./P[0],off=mod(T/40.,per),x0=-Rr-per+off,ph=mod(rq.x-x0,per),wd=per*P[1]/100.;
+   float Rr=length(R),per=Rr*2./P[0],off=mod(T/8.,per),x0=-Rr-per+off,ph=mod(rq.x-x0,per),wd=per*P[1]/100.;
    float c2=clamp(min(ph+.5,wd-ph+.5),0.,1.)+clamp(ph-per+.5,0.,1.);vec4 dc=P[3]>.5?vec4(0):vec4(C1.rgb,1.);o=ovr(dc,vec4(C0.rgb,clamp(c2,0.,1.)));`,P:p=>[p.n,p.wd,p.rot,p.tr?1:0],C0:p=>p.col,C1:p=>p.bg},
  'Шашки':{gl:`vec2 Q=floor(e_cx(u)/P[0]);o=vec4(mod(Q.x+Q.y,2.)>.5?C0.rgb:C1.rgb,1.);`,P:p=>[p.sz],C0:p=>p.c1,C1:p=>p.c2},
  'Плазма':{gl:`float k=t;vec2 q=e_cx(u);vec3 bg=e_hsl(fract(k*20./360.),.7,.12);vec3 acc=bg;
