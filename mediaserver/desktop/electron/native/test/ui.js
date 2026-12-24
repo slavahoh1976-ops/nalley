@@ -7,7 +7,7 @@ const out = process.env.NUI_REPORT || path.join(__dirname, 'ui-report.json');
 require(path.join(__dirname, '..', '..', 'main.js'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rep = {};
-setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: rep.err || 'время вышло', ok: false }), null, 2)); app.exit(2); }, 110000);
+setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: rep.err || 'время вышло', ok: false }), null, 2)); app.exit(2); }, 300000);
 app.whenReady().then(async () => {
   let w; for (let i = 0; i < 80 && !w; i++) { await sleep(250); w = BrowserWindow.getAllWindows().find((x) => /index\.html/.test(x.webContents.getURL())); }
   const errs = []; w.webContents.on('console-message', (e, lvl, msg) => { if (lvl >= 3) errs.push(msg.slice(0, 200)); });
@@ -76,10 +76,26 @@ app.whenReady().then(async () => {
         await js(`__ms.putClip(2,1,${mh});__ms.col(1);1`); await sleep(5000);
         const a1 = await js('__ms.auState()'); await sleep(1500); const a2 = await js('__ms.auState()');
         rep.hapAudio = { a1: a1[2], a2: a2[2] }; }
+      // DXV3 со звуком, как у пользователя (Resolume Alley: DXV3 + PCM): без альфы — кодер ffmpeg, с альфой — HAP Alpha → DXV3 своими силами
+      { const cpx = require('child_process'), tmp = require('os').tmpdir(), res = {};
+        rep.dxvEnc = /\bdxv\b/.test(cpx.spawnSync(ff, ['-hide_banner', '-encoders']).stdout.toString());
+        const mk = [];
+        if (rep.dxvEnc) { const f1 = path.join(tmp, 'ms-ui-dxv3.mov'); try { cpx.execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25:d=10', '-f', 'lavfi', '-i', 'sine=f=440:d=10', '-ac', '2', '-c:v', 'dxv', '-format', 'dxt1', '-c:a', 'pcm_s16le', '-shortest', f1]); mk.push(['dxv3', f1]); } catch (e) { res.encErr = String(e.stderr || e).slice(0, 200); } }
+        { const ha = path.join(tmp, 'ms-ui-hapa.mov'), f2 = path.join(tmp, 'ms-ui-dxv3a.mov');
+          cpx.execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=10,format=rgba', '-f', 'lavfi', '-i', 'sine=f=660:d=10', '-ac', '2', '-c:v', 'hap', '-format', 'hap_alpha', '-compressor', 'none', '-c:a', 'pcm_s16le', '-shortest', ha]);
+          require(path.join(__dirname, '..', '..', 'vlp', 'engine', 'dxvpost.js')).hapAlphaToDxv(ha, f2); mk.push(['dxv3_alpha', f2]); }
+        for (const [nm, f] of mk) {
+          res[nm + '_дорожки'] = cpx.spawnSync(ff, ['-hide_banner', '-i', f]).stderr.toString().split('\n').filter((x) => /Stream/.test(x)).map((x) => x.trim().slice(0, 90));
+          const mm = await js(`__ms.addPath(${JSON.stringify(f)})`); await sleep(6000);
+          await js(`__ms.putClip(2,1,${mm});__ms.col(1);1`); await sleep(5000);
+          const a1 = await js('__ms.auState()'); await sleep(2000); const a2 = await js('__ms.auState()');
+          res[nm] = { a1: a1[2], a2: a2[2], идёт: !!(a1[2] && a2[2] && !a2[2].paused && a2[2].t > a1[2].t + 1.5 && Math.abs(a2[2].t - a2[2].v) < 0.15) };
+        }
+        rep.dxvAudio = res; }
       const os5 = await js(`window.PS_NATIVE.outStats()`); rep.mp4.out = os5 && Object.values(os5.outs || {}).map((v) => ({ frames: v.frames, presents: v.presents }));
     }
     const L = (rep.stats && rep.stats.layers) || [];
-    rep.ok = !!(rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === true && rep.withFxLayers === 2 && rep.back && rep.back.active && rep.back.layers === 2 && rep.withGroup.active && Object.values(rep.sources).every((x) => x.active && x.layers >= 3) && rep.withShaderFx.active && rep.withShaderFx.layers === 2 && rep.withGroup.layers === 2 && rep.withMask.active && rep.withMask.layers === 2 &&
+    rep.ok = !!(rep.dxvAudio && Object.keys(rep.dxvAudio).filter((k) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).length >= 1 && Object.entries(rep.dxvAudio).filter(([k]) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).every(([, v]) => v.идёт) && rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === true && rep.withFxLayers === 2 && rep.back && rep.back.active && rep.back.layers === 2 && rep.withGroup.active && Object.values(rep.sources).every((x) => x.active && x.layers >= 3) && rep.withShaderFx.active && rep.withShaderFx.layers === 2 && rep.withGroup.layers === 2 && rep.withMask.active && rep.withMask.layers === 2 &&
       rep.out && Object.values(rep.out.outs).some((o) => o.frames > 0));
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   rep.consoleErr = errs.slice(0, 6);
