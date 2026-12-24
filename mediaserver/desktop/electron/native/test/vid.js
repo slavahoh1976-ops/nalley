@@ -53,6 +53,17 @@ app.whenReady().then(async () => {
       }
       const a = Date.now(); N.engine.set({ layers: [] }); worst = Math.max(worst, Date.now() - a);
       rep['много_видео'] = { худшая_смена_мс: worst, всего_мс: Date.now() - t0 }; }
+    // как у пользователя: 1920×1080, 59,94 к/с, ~40 Мбит/с H.264 со звуком — движок должен успевать (мало «не тот кадр» и перезапусков)
+    { const hd = mp4.replace(/\.mp4$/, '_hd.mp4');
+      cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=60000/1001:d=12', '-f', 'lavfi', '-i', 'sine=f=440:d=12', '-ac', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '40M', '-pix_fmt', 'yuvj420p', '-c:a', 'aac', '-shortest', hd]);
+      const HF = 60000 / 1001, HN = Math.round(12 * HF);
+      const LH = (extra) => [Object.assign({ id: 30, kind: 4, path: hd, sw: 1920, sh: 1080, vfps: HF, vcount: HN, rate: 1, loop: 0, inv: R.layerInv(W, H, 0, 0, 0, W / 1920, H / 1080), q: [-960, -540, 1920, 1080], a: 1, bm: 0 }, extra)];
+      N.engine.set({ layers: LH({ pos: 0 }) }); await sleep(1500); N.engine.stats(0.4);
+      await sleep(4000); const s1 = N.engine.stats(0.4), l1 = (s1.layers || [])[0] || {};
+      rep['hd60'] = { не_тот_кадр: l1.wrong, из: l1.ticks, опозданий: l1.late, перезапусков: l1.vrestarts, распаковано: l1.vdecoded, err: l1.err, показан: l1.shown };
+      N.engine.set({ layers: LH({ pos: 6 }) }); await sleep(3000); const s2 = N.engine.stats(0.4), l2 = (s2.layers || [])[0] || {};
+      rep['hd60_перемотка'] = { не_тот_кадр: l2.wrong, из: l2.ticks, опозданий: l2.late, перезапусков: l2.vrestarts, показан: l2.shown, ждём: Math.round(9 * HF) };
+    }
     // битый файл: движок должен отказаться (err), а не показывать чёрное
     const bad = mp4.replace(/\.mp4$/, '_bad.mp4'); fs.writeFileSync(bad, Buffer.alloc(50000, 7));
     N.engine.set({ layers: L({ id: 2, path: bad }) });
