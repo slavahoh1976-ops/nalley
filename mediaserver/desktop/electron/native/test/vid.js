@@ -1,0 +1,44 @@
+// Проверка видео не DXV/HAP в движке C++ (Windows): тестовое H.264 (каждый кадр — свой цвет) → ffmpeg в движке → композиция → снимок.
+// По цвету снимка — номер показанного кадра; сверяется с тем, что движок считает показанным, и с часами.
+const { app } = require('electron');
+const path = require('path'), fs = require('fs'), cp = require('child_process');
+const R = require('./compref.js');
+const out = process.env.NVID_REPORT || path.join(__dirname, 'vid-report.json');
+const rep = {};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: rep.err || 'время вышло', ok: false }), null, 2)); app.exit(2); }, 110000);
+const col = (n) => [(n * 37) % 200 + 30, (n * 71) % 200 + 30, (n * 113) % 200 + 30];  // цвет кадра n (без краёв диапазона)
+app.whenReady().then(async () => {
+  try {
+    const N = require(path.join(__dirname, '..', 'build', 'Release', 'msout.node'));
+    const ff = path.join(__dirname, '..', '..', 'ffmpeg', 'ffmpeg.exe');
+    const mp4 = path.join(require('os').tmpdir(), 'ms-vid.mp4'), COUNT = 100, FPS = 25;
+    // кадры по цветам: raw RGB на вход ffmpeg
+    const raw = Buffer.alloc(64 * 36 * 3 * COUNT); for (let n = 0; n < COUNT; n++) { const c = col(n); for (let i = 0; i < 64 * 36; i++) raw.set(c, (n * 64 * 36 + i) * 3); }
+    const enc = (args) => cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '64x36', '-r', String(FPS), '-i', '-', ...args, '-pix_fmt', 'yuv420p', '-g', '10', mp4], { input: raw });
+    try { enc(['-c:v', 'libx264', '-preset', 'veryfast', '-qp', '0']); rep.codec = 'h264'; } catch (e) { enc(['-c:v', 'mpeg4', '-q:v', '1']); rep.codec = 'mpeg4'; }
+    rep.mp4 = fs.statSync(mp4).size;
+    const W = 160, H = 90;
+    rep.start = N.engine.start({ w: W, h: H, fps: 30, warp: true, ffmpeg: ff });
+    N.open('v', 0, 0, W, H);
+    const L = (extra) => [Object.assign({ id: 1, kind: 4, path: mp4, sw: 64, sh: 36, vfps: FPS, vcount: COUNT, rate: 1, loop: 0, inv: R.layerInv(W, H, 0, 0, 0, W / 64, H / 36), q: [-32, -18, 64, 36], a: 1, bm: 0 }, extra)];
+    rep.set1 = N.engine.set({ w: W, h: H, dark: 0, layers: L({ pos: 0 }) });
+    const check = async (name) => {
+      await sleep(2500);
+      const st = N.engine.stats(0.4), sn = N.engine.snapshot();
+      const l = st.layers && st.layers[0];
+      let idx = -1;
+      if (sn) { const k = (45 * W + 80) * 4, p = [sn.px[k], sn.px[k + 1], sn.px[k + 2]]; let be = 1e9; for (let n = 0; n < COUNT; n++) { const c = col(n), e = Math.abs(c[0] - p[0]) + Math.abs(c[1] - p[1]) + Math.abs(c[2] - p[2]); if (e < be) { be = e; idx = n; } } rep[name + '_ошибка_цвета'] = be; rep[name + '_точка'] = p; }
+      rep[name] = { по_цвету: idx, движок_показал: sn && sn.shown && sn.shown[1], не_тот_кадр: l && l.wrong, из: l && l.ticks, опозданий: l && l.late, err: l && l.err, перезапусков: l && l.vrestarts, распаковано: l && l.vdecoded };
+    };
+    await check('ход');
+    rep.set2 = N.engine.set({ layers: L({ pos: 3.0 }) });   // перемотка на 3 с (кадр 75)
+    await check('перемотка');
+    rep.set3 = N.engine.set({ layers: L({ rate: 2 }) });    // вдвое быстрее, по кругу
+    await check('x2');
+    N.engine.stop(); N.close('v');
+    const ok1 = (x) => x && x.по_цвету >= 0 && Math.abs(x.по_цвету - x.движок_показал) <= 1;
+    rep.ok = ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3;
+  } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
+  fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
+});

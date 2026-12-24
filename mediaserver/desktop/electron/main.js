@@ -27,6 +27,13 @@ const useNative = () => OUT_ENGINE === "native" && !!NOUT && !OUT_FAIL;
 let ENG_ON = false, ENG_RUN = false;  // ENG_RUN — движок запущен (выход не откатываем к окнам, даже если кадров окна ещё нет)
 process.on("uncaughtException", (e) => console.error("ошибка:", e && e.message || e));
 let FFS = null;
+// движок C++ — на той же видеокарте, что и программа (ноутбук с двумя видеокартами: иначе её кадры не открыть)
+app.whenReady().then(() => app.getGPUInfo("basic")).then((g) => {
+  const d = (g && g.gpuDevice || []).find((x) => x.active) || (g && g.gpuDevice || [])[0];
+  if (d && NOUT && NOUT.prefer) NOUT.prefer(d.vendorId >>> 0, d.deviceId >>> 0);
+  GPU_ACTIVE = d ? { vendorId: d.vendorId, deviceId: d.deviceId } : null;
+}).catch(() => {});
+let GPU_ACTIVE = null;
 const ffReady = app.whenReady().then(() => createFrameServer(() => ffmpegPath(app) || "ffmpeg-нет-в-медиасервере")).then((s) => (FFS = s)).catch((e) => { console.error("сервер кадров:", e); FFS = null; });
 function dxvKind(file) {
   const fs = require("fs"); let fd;
@@ -189,6 +196,8 @@ function selftest(dir) {
       rep.step = "layers"; rep.layers = await js("__ms.layerCount()");
       rep.playing = await js("__ms.playing()");
       rep.displays = displaysInfo().map((d) => d.index + ": " + d.label + " " + d.w + "x" + d.h);
+      // проверка установки: вывод окнами программы (виртуальная машина без видеокарты); движок C++ проверяется отдельно (native-test)
+      await js("__ms.pref('outEng','web');__ms.pref('playEng','web');window.PS_NATIVE.outEngine&&window.PS_NATIVE.outEngine('web');true");
       const d0 = screen.getAllDisplays()[0];
       rep.step = "output"; await js(`__ms.refreshDisplays().then(() => __ms.outOpen(${JSON.stringify(String(d0.id))})); true`);
       await wait(4000);
@@ -228,10 +237,10 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
   try {
     if (cmd === "start") {
       const st = [...NOUTS.values()];
-      if (!st.length || (!st.some((x) => x.got > 0 || x.eng > 0) && !process.env.MS_ENG_NOWAIT)) return { ok: false, err: "ждём первый кадр выхода", wait: true };
+      if (!st.length) return { ok: false, err: "окно выхода ещё не открыто", wait: true };  // кадр программы движку не нужен — он рисует сам
       const fps = Math.max(24, ...st.map((x) => x.hz || 60));
       ENG_RUN = true;
-      const r = NOUT.engine.start(Object.assign({ fps }, arg || {}));
+      const r = NOUT.engine.start(Object.assign({ fps, ffmpeg: ffmpegPath(app) || "" }, arg || {}));
       if (!r || !r.ok) ENG_RUN = false;
       return r;
     }
@@ -241,6 +250,24 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }
   return { ok: false, err: "неизвестная команда" };
 });
+// звук клипа: огибающая громкости (240 точек 0..1) для волны на миниатюре; нет звука — null. По одному файлу за раз.
+let WAVE_Q = Promise.resolve();
+ipcMain.handle("ms-wave", (e, file) => (WAVE_Q = WAVE_Q.then(() => new Promise((res) => {
+  const ff = ffmpegPath(app); if (!ff || !file) return res(null);
+  const p = require("child_process").spawn(ff, ["-v", "error", "-nostdin", "-i", file, "-vn", "-sn", "-ac", "1", "-ar", "2000", "-f", "s16le", "pipe:1"], { windowsHide: true });
+  const parts = []; let got = 0;
+  p.stdout.on("data", (b) => { if (got < 64e6) { parts.push(b); got += b.length; } });
+  const t = setTimeout(() => { try { p.kill(); } catch (er) { /* */ } }, 60000);
+  p.on("error", () => { clearTimeout(t); res(null); });
+  p.on("close", () => {
+    clearTimeout(t);
+    const b = Buffer.concat(parts), n = Math.floor(b.length / 2);
+    if (n < 200) return res(null);
+    const N = 240, out = new Array(N).fill(0);
+    for (let i = 0; i < n; i++) { const k = Math.min(N - 1, Math.floor(i * N / n)), v = Math.abs(b.readInt16LE(i * 2)) / 32768; if (v > out[k]) out[k] = v; }
+    res(out.map((v) => Math.min(1, +(v * 1.15).toFixed(3))));
+  });
+})).catch(() => null)));
 ipcMain.on("ms-eng-pix", (e, id, w, h, px) => { try { if (NOUT && NOUT.engine && NOUT.engine.pix) NOUT.engine.pix(id, w, h, px); } catch (er) { /* */ } });
 ipcMain.on("ms-eng-set", (e, m) => { try { if (NOUT && NOUT.engine) { const err = NOUT.engine.set(m); if (err && main && !main.isDestroyed()) main.webContents.send("ms-eng-err", err); } } catch (er) { /* */ } });
 ipcMain.handle("ms-out-engine", (e, m) => { OUT_ENGINE = m === "native" ? "native" : "web"; if (OUT_ENGINE === "web") OUT_FAIL = ""; return { engine: OUT_ENGINE, available: !!NOUT, err: NOUT_ERR, fail: OUT_FAIL }; });

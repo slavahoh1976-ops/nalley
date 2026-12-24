@@ -8,6 +8,9 @@
 #pragma once
 #include "player.hpp"
 #include "fxitem.hpp"
+#ifdef _WIN32
+#include "vdec.hpp"
+#endif
 #include <cmath>
 #include <functional>
 #include <set>
@@ -30,7 +33,8 @@ struct LayerCfg {
   int kind = 0;          // 0 — клип DXV/HAP; 1 — картинка (path); 2 — генератор шейдером (gen); 3 — генератор картинкой (присылает программа)
   std::string gen;
   float gP[8] = {0}, gC0[4] = {0}, gC1[4] = {0};
-  int sw = 0, sh = 0;    // размер источника (картинка, генератор)
+  int sw = 0, sh = 0;    // размер источника (картинка, генератор, видео)
+  double vfps = 0; int vcount = 0; bool valpha = false;  // видео (вид 4): частота, число кадров, альфа
 };
 
 struct ELayer {
@@ -55,6 +59,10 @@ struct ELayer {
   std::atomic<double> decMs{0};
   struct Hist { double t; int want, shown; };
   std::deque<Hist> hist;  // последние такты (для проверок)
+#ifdef _WIN32
+  std::unique_ptr<VDec> vd;  // видео не DXV/HAP (вид 4)
+  std::shared_ptr<const VFrame> vlast;
+#endif
 
   ~ELayer() { shutdown(); }
   void shutdown() {
@@ -140,6 +148,17 @@ class EngineCore {
       if (!L || L->cfg.kind != c.kind || L->cfg.path != c.path || L->cfg.gen != c.gen) {
         auto n = std::make_shared<ELayer>();
         n->cfg = c;
+#ifdef _WIN32
+        if (c.kind == 4) {  // видео через ffmpeg: свои часы, распаковка — в VDec
+          n->fps = c.vfps > 1 ? c.vfps : 25; n->count = std::max(1, c.vcount); n->vw = c.sw; n->vh = c.sh;
+          n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
+          n->vd = std::make_unique<VDec>();
+          if (!n->vd->open(ffmpeg, c.path, c.sw, c.sh, n->fps, n->count, c.valpha, c.loop == 0)) { errs += "слой " + std::to_string(c.id) + ": " + n->vd->err + "\n"; layers_.erase(c.id); continue; }
+          L = std::move(n);
+          order_.push_back(c.id);
+          continue;
+        }
+#endif
         if (c.kind != 0) {  // не клип: распаковки нет, только часы (время генератора)
           n->fps = 60; n->count = 1; n->vw = c.sw; n->vh = c.sh;
           n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
@@ -179,7 +198,12 @@ class EngineCore {
     return errs;
   }
 
+#ifdef _WIN32
+  struct Draw { std::shared_ptr<ELayer> L; std::shared_ptr<const Tex> up; std::shared_ptr<const VFrame> vf; };
+#else
   struct Draw { std::shared_ptr<ELayer> L; std::shared_ptr<const Tex> up; };
+#endif
+  std::string ffmpeg;  // путь к ffmpeg (видео не DXV/HAP)
   /** Такт: для каждого слоя — кадр своего времени (up — если кадр сменился и его надо загрузить). Слои — снизу вверх. */
   void tick(double t, std::vector<Draw>& out) {
     out.clear();
@@ -194,6 +218,20 @@ class EngineCore {
       if (it == layers_.end()) continue;
       auto Lp = it->second;
       ELayer& L = *Lp;
+#ifdef _WIN32
+      if (L.cfg.kind == 4 && L.vd) {  // видео: кадр своего времени из распаковки наперёд
+        const int idx = L.indexAt(L.posAt(t));
+        bool late = false;
+        auto f = L.vd->get(idx, late);
+        if (late && idx != L.shown) L.late++;
+        Draw d{Lp, nullptr, nullptr};
+        if (f && f != L.vlast) { d.vf = f; L.vlast = f; L.changes++; }
+        if (!late) L.shown = idx;
+        L.hist.push_back({t, idx, L.shown}); if (L.hist.size() > 2000) L.hist.pop_front();
+        if (L.vlast) out.push_back(d);
+        continue;
+      }
+#endif
       if (L.cfg.kind != 0) { out.push_back({Lp, nullptr}); continue; }  // картинка, генератор — без распаковки
       const int idx = L.indexAt(L.posAt(t));
       std::vector<int> w = L.upcoming(t, per);  // кадры ближайших тактов

@@ -1,0 +1,175 @@
+// Медиасервер — видео не DXV/HAP (H.264, HEVC, ProRes, VP9…) для движка C++ (Windows).
+//  • распаковывает ffmpeg (он есть в установке): отдельный процесс, кадры по трубе — NV12 (BT.709, ТВ-диапазон),
+//    у клипов с альфой — RGBA; частота кадров постоянная (как её знает программа), номер кадра = время × частота;
+//  • свой поток читает кадры наперёд (немного), такт движка берёт кадр своего времени;
+//  • перемотка, запуск, уход далеко вперёд — ffmpeg перезапускается с нужного кадра (-ss перед -i: с ближайшего ключевого, точно);
+//  • по кругу — без шва: ffmpeg с -stream_loop -1, номер кадра идёт по кругу.
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace ms {
+
+struct VFrame { std::vector<uint8_t> px; int w = 0, h = 0; bool rgba = false; };
+
+class VDec {
+ public:
+  std::string err;
+  int w = 0, h = 0, count = 1; double fps = 25; bool rgba = false, loop = true;
+  std::atomic<uint64_t> restarts{0}, decoded{0};
+
+  ~VDec() { close(); }
+  bool open(const std::string& ffmpeg, const std::string& path, int w_, int h_, double fps_, int count_, bool alpha, bool loop_) {
+    close();
+    ff_ = ffmpeg; path_ = path; w = w_; h = h_; fps = fps_ > 1 ? fps_ : 25; count = std::max(1, count_); loop = loop_;
+    rgba = alpha || (w & 1) || (h & 1);  // NV12 — только чётные размеры
+    if (w <= 0 || h <= 0 || ff_.empty()) { err = "нет размера видео или ffmpeg"; return false; }
+    stop_ = false;
+    th_ = std::thread([this] { run(); });
+    return true;
+  }
+  void close() {
+    { std::lock_guard<std::mutex> l(m_); stop_ = true; }
+    cv_.notify_all();
+    { std::lock_guard<std::mutex> l(pm_); if (proc_) TerminateProcess(proc_, 0); }  // поток чтения проснётся: труба закрылась
+    if (th_.joinable()) th_.join();
+    killProc();
+    std::lock_guard<std::mutex> l(m_);
+    ready_.clear();
+  }
+  size_t frameBytes() const { return rgba ? size_t(w) * h * 4 : size_t(w) * h * 3 / 2; }
+
+  /** Такт: нужен кадр i (идём вперёд). Возвращает кадр i или ближайший готовый перед ним (тогда late = true). */
+  std::shared_ptr<const VFrame> get(int i, bool& late) {
+    std::unique_lock<std::mutex> l(m_);
+    want_ = i;
+    late = false;
+    // кадр далеко от того, что распаковывается (перемотка, начало) — перезапуск с него
+    const int ahead = dist(pos_, i);
+    // распаковка идёт наперёд (до 6 кадров) — это не перемотка; перезапуск — если нужный кадр уже позади и его нет, или далеко впереди
+    if (start_ < 0 || (ahead < -8 && !ready_.count(i)) || ahead > int(fps * 2)) { if (restartAt_ < 0 || restartAt_ != i) restartAt_ = i; cv_.notify_all(); }
+    auto it = ready_.find(i);
+    std::shared_ptr<const VFrame> r;
+    if (it != ready_.end()) r = it->second;
+    else {
+      late = true;
+      // последний готовый кадр не позже i (по кругу)
+      int best = -1, bd = 1 << 30;
+      for (auto& kv : ready_) { const int d = dist(kv.first, i); if (d >= 0 && d < bd) { bd = d; best = kv.first; } }
+      if (best >= 0) r = ready_[best];
+    }
+    // старые кадры — долой (кроме показанного)
+    for (auto x = ready_.begin(); x != ready_.end();) { const int d = dist(x->first, i); x = (d > 0 || d < -32) ? ready_.erase(x) : std::next(x); }
+    cv_.notify_all();
+    return r;
+  }
+
+ private:
+  std::string ff_, path_;
+  std::thread th_;
+  std::mutex m_;
+  std::condition_variable cv_;
+  bool stop_ = false;
+  int want_ = 0, start_ = -1, pos_ = 0, restartAt_ = -1;  // pos_ — номер следующего кадра из трубы
+  std::map<int, std::shared_ptr<const VFrame>> ready_;
+  HANDLE proc_ = nullptr, rd_ = nullptr;
+  std::mutex pm_;
+
+  int wrap(int i) const { return loop ? ((i % count) + count) % count : std::max(0, std::min(count - 1, i)); }
+  /** На сколько кадров a раньше b (по кругу — кратчайшее вперёд/назад). */
+  int dist(int a, int b) const {
+    int d = b - a;
+    if (loop && count > 1) { d %= count; if (d > count / 2) d -= count; if (d < -count / 2) d += count; }
+    return d;
+  }
+  void killProc() {
+    std::lock_guard<std::mutex> l(pm_);
+    if (proc_) { TerminateProcess(proc_, 0); WaitForSingleObject(proc_, 2000); CloseHandle(proc_); proc_ = nullptr; }
+    if (rd_) { CloseHandle(rd_); rd_ = nullptr; }
+  }
+  static std::wstring wide(const std::string& s) {
+    std::wstring w(MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], int(w.size()));
+    if (!w.empty() && w.back() == L'\0') w.pop_back();
+    return w;
+  }
+  bool spawn(int from) {
+    killProc();
+    char ss[64]; snprintf(ss, sizeof ss, "%.6f", from / fps);
+    char rr[32]; snprintf(rr, sizeof rr, "%.6f", fps);
+    std::wstring cmd = L"\"" + wide(ff_) + L"\" -hide_banner -loglevel error -nostdin ";
+    if (loop) cmd += L"-stream_loop -1 ";
+    cmd += L"-ss " + wide(ss) + L" -i \"" + wide(path_) + L"\" -an -sn -dn -map 0:v:0 -fps_mode cfr -r " + wide(rr) + L" ";
+    cmd += rgba ? L"-vf format=rgba -pix_fmt rgba " : L"-vf scale=out_color_matrix=bt709:out_range=tv,format=nv12 -pix_fmt nv12 ";
+    cmd += L"-f rawvideo pipe:1";
+    SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
+    HANDLE r = nullptr, w = nullptr;
+    if (!CreatePipe(&r, &w, &sa, 1 << 22)) { err = "труба"; return false; }
+    SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    STARTUPINFOW si = {sizeof si}; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = w; si.hStdError = nul; si.hStdInput = nullptr;
+    PROCESS_INFORMATION pi = {};
+    std::vector<wchar_t> buf(cmd.begin(), cmd.end()); buf.push_back(0);
+    const BOOL ok = CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(w); if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    if (!ok) { CloseHandle(r); err = "ffmpeg не запустился"; return false; }
+    CloseHandle(pi.hThread);
+    std::lock_guard<std::mutex> l(pm_);
+    proc_ = pi.hProcess; rd_ = r;
+    restarts++;
+    return true;
+  }
+  bool readAll(uint8_t* p, size_t n) {
+    HANDLE r; { std::lock_guard<std::mutex> l(pm_); r = rd_; }
+    while (n) { DWORD got = 0; if (!r || !ReadFile(r, p, DWORD(std::min<size_t>(n, 1 << 20)), &got, nullptr) || !got) return false; p += got; n -= got; }
+    return true;
+  }
+  void run() {
+    for (;;) {
+      int from;
+      {
+        std::unique_lock<std::mutex> l(m_);
+        cv_.wait(l, [&] { return stop_ || restartAt_ >= 0; });
+        if (stop_) return;
+        from = wrap(restartAt_); restartAt_ = -1;
+        start_ = from; pos_ = from;
+        ready_.clear();
+      }
+      if (!spawn(from)) { std::lock_guard<std::mutex> l(m_); start_ = -1; continue; }
+      for (;;) {
+        {  // не уходим вперёд дальше нужного (немного наперёд) и слушаем перезапуск
+          std::unique_lock<std::mutex> l(m_);
+          cv_.wait(l, [&] { return stop_ || restartAt_ >= 0 || dist(want_, pos_) < 6; });
+          if (stop_ || restartAt_ >= 0) break;
+        }
+        auto f = std::make_shared<VFrame>();
+        f->w = w; f->h = h; f->rgba = rgba; f->px.resize(frameBytes());
+        if (!readAll(f->px.data(), f->px.size())) {  // конец файла (без круга) или ffmpeg закрылся
+          std::unique_lock<std::mutex> l(m_);
+          if (!loop) cv_.wait(l, [&] { return stop_ || restartAt_ >= 0; });  // последний кадр остаётся
+          else restartAt_ = pos_;
+          break;
+        }
+        decoded++;
+        std::lock_guard<std::mutex> l(m_);
+        ready_[pos_] = f;
+        pos_ = wrap(pos_ + 1);
+      }
+      killProc();
+    }
+  }
+};
+
+}  // namespace ms

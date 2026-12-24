@@ -73,6 +73,16 @@ float4 lay(float4 pos : SV_Position) : SV_Target {
   float3 Cs = s.a > 0.0 ? s.rgb / s.a : float3(0, 0, 0), Cb = b.a > 0.0 ? b.rgb / b.a : float3(0, 0, 0);
   return float4((1.0 - b.a) * s.rgb + (1.0 - s.a) * b.rgb + s.a * b.a * bl(Cb, Cs), s.a + b.a * (1.0 - s.a));
 }
+// ── кадр видео не DXV/HAP (ffmpeg): NV12 BT.709 ТВ-диапазон или RGBA без умножения на альфу → цвет слоя
+cbuffer Vid : register(b0) { float2 VS0; float VRGBA; float _v; }
+float4 vid(float4 pos : SV_Position) : SV_Target {
+  if (VRGBA > 0.5) { float4 c = t0.Load(int3(int2(pos.xy), 0)); return float4(c.rgb * c.a, c.a); }
+  float y = (t0.Load(int3(int2(pos.xy), 0)).r * 255.0 - 16.0) / 219.0;
+  float2 uv = t1.SampleLevel(ss, pos.xy / VS0, 0).rg * 255.0 - 128.0;
+  uv /= 224.0;
+  float3 c = float3(y + 1.5748 * uv.y, y - 0.1873 * uv.x - 0.4681 * uv.y, y + 1.8556 * uv.x);
+  return float4(saturate(c), 1.0);
+}
 // ── маска слоя (как destination-in в программе): текущий кадр × значение маски.
 //    1 — по альфе; 2 — по яркости (luminanceToAlpha SVG, цвет без умножения на альфу); 3 — по яркости, инверсия
 cbuffer Msk : register(b0) { float MM; float3 _m; }
@@ -98,6 +108,7 @@ struct CbDec { float sc[2], sc2[2], rt[2], mode, pm, noA, pad[3]; };
 struct CbLay { float M0[4], M1[4], Q[4], A; int BM; float pad[2]; };
 struct CbOut { float D, pad[3]; };
 struct CbMsk { float MM, pad[3]; };
+struct CbVid { float VS0[2], VRGBA, pad; };
 
 struct Rt {
   ComPtr<ID3D11Texture2D> t;
@@ -136,7 +147,7 @@ class Comp {
     };
     if (FAILED(D3DCompile(d3dc::kHlsl, strlen(d3dc::kHlsl), "comp", nullptr, nullptr, "vs", "vs_4_0", 0, 0, &b, &e))) { err = e ? (const char*)e->GetBufferPointer() : "vs"; return false; }
     if (FAILED(dev_->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs_))) { err = "vs"; return false; }
-    if (!ps("dec", psDec_) || !ps("lay", psLay_) || !ps("outp", psOut_) || !ps("msk", psMsk_)) return false;
+    if (!ps("dec", psDec_) || !ps("lay", psLay_) || !ps("outp", psOut_) || !ps("msk", psMsk_) || !ps("vid", psVid_)) return false;
     D3D11_SAMPLER_DESC sd = {};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -146,7 +157,7 @@ class Comp {
       D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = (size + 15) / 16 * 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
       return SUCCEEDED(dev_->CreateBuffer(&bd, nullptr, &out));
     };
-    if (!cb(sizeof(d3dc::CbDec), cbDec_) || !cb(sizeof(d3dc::CbLay), cbLay_) || !cb(sizeof(d3dc::CbOut), cbOut_) || !cb(sizeof(d3dc::CbMsk), cbMsk_)) { err = "cbuffer"; return false; }
+    if (!cb(sizeof(d3dc::CbDec), cbDec_) || !cb(sizeof(d3dc::CbLay), cbLay_) || !cb(sizeof(d3dc::CbOut), cbOut_) || !cb(sizeof(d3dc::CbMsk), cbMsk_) || !cb(sizeof(d3dc::CbVid), cbVid_)) { err = "cbuffer"; return false; }
     D3D11_RASTERIZER_DESC rd = {}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE;
     dev_->CreateRasterizerState(&rd, &rs_);
     D3D11_BLEND_DESC bd = {}; bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
@@ -173,6 +184,23 @@ class Comp {
     ctx_->UpdateSubresource(cbDec_.Get(), 0, nullptr, &c, 0, 0);
     ID3D11ShaderResourceView* srv[2] = {L.t0.srv.Get(), L.t1.srv.Get()};
     draw(L.color, psDec_.Get(), cbDec_.Get(), srv, 2);
+    L.has = true;
+    return true;
+  }
+
+  /** Кадр видео (ffmpeg): NV12 (w×h яркость, потом w/2×h/2 цветность) или RGBA → цвет слоя w×h. */
+  bool frameVideo(CompLayer& L, const uint8_t* px, int w, int h, bool rgba) {
+    using namespace d3dc;
+    if (rgba) { if (!plain(L.t0, DXGI_FORMAT_R8G8B8A8_UNORM, w, h, px, UINT(w * 4))) return false; }
+    else {
+      if (!plain(L.t0, DXGI_FORMAT_R8_UNORM, w, h, px, UINT(w))) return false;
+      if (!plain(L.t1, DXGI_FORMAT_R8G8_UNORM, w / 2, h / 2, px + size_t(w) * h, UINT(w))) return false;
+    }
+    if (!target(L.color, w, h)) return false;
+    CbVid c = {}; c.VS0[0] = float(w); c.VS0[1] = float(h); c.VRGBA = rgba ? 1.f : 0.f;
+    ctx_->UpdateSubresource(cbVid_.Get(), 0, nullptr, &c, 0, 0);
+    ID3D11ShaderResourceView* srv[2] = {L.t0.srv.Get(), rgba ? L.t0.srv.Get() : L.t1.srv.Get()};
+    draw(L.color, psVid_.Get(), cbVid_.Get(), srv, 2);
     L.has = true;
     return true;
   }
@@ -258,6 +286,7 @@ class Comp {
     draw(out_, psOut_.Get(), cbOut_.Get(), srv, 1);
   }
   ID3D11Texture2D* out() const { return out_.t.Get(); }
+  ID3D11ShaderResourceView* outSrv() const { return out_.srv.Get(); }
   int width() const { return W_; }
   int height() const { return H_; }
 
@@ -280,9 +309,9 @@ class Comp {
   ComPtr<ID3D11Device> dev_;
   ComPtr<ID3D11DeviceContext> ctx_;
   ComPtr<ID3D11VertexShader> vs_;
-  ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_, psMsk_;
+  ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_, psMsk_, psVid_;
   ComPtr<ID3D11SamplerState> smp_;
-  ComPtr<ID3D11Buffer> cbDec_, cbLay_, cbOut_, cbMsk_;
+  ComPtr<ID3D11Buffer> cbDec_, cbLay_, cbOut_, cbMsk_, cbVid_;
   ComPtr<ID3D11RasterizerState> rs_;
   ComPtr<ID3D11BlendState> bs_;
   struct Surf { d3dc::Rt a, b; };
@@ -301,6 +330,19 @@ class Comp {
     return true;
   }
 
+  /** Несжатая текстура (кадр видео). */
+  bool plain(d3dc::Bc& b, DXGI_FORMAT f, int w, int h, const uint8_t* data, UINT pitch) {
+    if (w <= 0 || h <= 0) return false;
+    if (!b.t || b.f != f || b.w != w || b.h != h) {
+      b.t.Reset(); b.srv.Reset();
+      D3D11_TEXTURE2D_DESC d = {}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = f; d.SampleDesc.Count = 1;
+      d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      if (FAILED(dev_->CreateTexture2D(&d, nullptr, &b.t)) || FAILED(dev_->CreateShaderResourceView(b.t.Get(), nullptr, &b.srv))) { err = "текстура видео"; return false; }
+      b.f = f; b.w = w; b.h = h;
+    }
+    ctx_->UpdateSubresource(b.t.Get(), 0, nullptr, data, pitch, 0);
+    return true;
+  }
   bool upload(d3dc::Bc& b, DXGI_FORMAT f, int w, int h, const std::vector<uint8_t>& data) {
     const UINT blk = (f == DXGI_FORMAT_BC1_UNORM || f == DXGI_FORMAT_BC4_UNORM) ? 8 : 16, pitch = UINT(w / 4) * blk;
     if (w <= 0 || h <= 0 || (w & 3) || (h & 3) || data.size() < size_t(pitch) * (h / 4)) { err = "размер текстуры"; return false; }
