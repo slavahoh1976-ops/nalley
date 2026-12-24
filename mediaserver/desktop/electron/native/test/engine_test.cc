@@ -4,7 +4,7 @@
 #include <cstdio>
 using namespace ms;
 struct Res { uint64_t ticks = 0, wrong = 0, late = 0; double decMs = 0; };
-static void run(const char* name, std::vector<LayerCfg> L, double sec, double hz, int midChange = 0) {
+static void run(const char* name, std::vector<LayerCfg> L, double sec, double hz, int midChange = 0, double slow = 0) {
   EngineCore E; E.tickSec = 1.0 / hz;
   std::string e = E.set(L);
   if (!e.empty()) { printf("%s: ошибка %s\n", name, e.c_str()); return; }
@@ -16,6 +16,7 @@ static void run(const char* name, std::vector<LayerCfg> L, double sec, double hz
     if (midChange && !changed && t - t0 > sec / 2) { for (auto& c : L) { c.rate = -c.rate * 1.5; c.setPos = false; } if (midChange == 2) for (auto& c : L) { c.setPos = true; c.pos = 0.4; } E.set(L); changed = true; }
     E.tick(t, d);
     ticks++;
+    if (slow > 0) std::this_thread::sleep_for(std::chrono::duration<double>(slow));  // перегрузка: такт дольше планового
     next += E.tickSec;
     double sl = next - E.now();
     if (sl > 0) std::this_thread::sleep_for(std::chrono::duration<double>(sl)); else overrun++;
@@ -35,5 +36,6 @@ int main() {
   run("смена скорости посередине", {lay(1, H1, 1, 0), lay(2, HQ, 0.7, 0)}, 3, 60, 1);
   run("перемотка посередине", {lay(1, H1, 1, 0), lay(2, HQ, -1, 0)}, 3, 60, 2);
   run("HAP Q 1080p, 1 слой", {lay(1, BIG, 1, 0)}, 4, 60);
+  run("перегрузка: такт 120 мс при плане 1/64 с", {lay(1, HQ, 1, 0), lay(2, H1, -1, 0)}, 4, 64, 0, 0.12);
   run("HAP Q 1080p, 3 слоя (2 ядра)", {lay(1, BIG, 1, 0), lay(2, BIG, -1, 0), lay(3, BIG, 1.3, 0)}, 4, 60);
 }

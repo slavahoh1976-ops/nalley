@@ -151,6 +151,10 @@ class EngineCore {
   void tick(double t, std::vector<Draw>& out) {
     out.clear();
     std::lock_guard<std::mutex> l(m_);
+    // настоящий шаг тактов: под перегрузкой такты реже плановых — кадры наперёд выбираем по нему
+    if (lastTick_ > 0 && t > lastTick_) { const double dt = std::min(0.5, t - lastTick_); avgDt_ = avgDt_ > 0 ? avgDt_ * 0.8 + dt * 0.2 : dt; }
+    lastTick_ = t;
+    const double per = std::max(tickSec, avgDt_);
     for (int id : order_) {
       auto it = layers_.find(id);
       if (it == layers_.end()) continue;
@@ -158,7 +162,7 @@ class EngineCore {
       ELayer& L = *Lp;
       const int idx = L.indexAt(L.posAt(t));
       std::vector<int> w;  // кадры ближайших тактов
-      for (int k = 0; k < 8 && w.size() < 6; k++) { int j = L.indexAt(L.posAt(t + k * tickSec)); if (std::find(w.begin(), w.end(), j) == w.end()) w.push_back(j); }
+      for (int k = 0; k < 8 && w.size() < 6; k++) { int j = L.indexAt(L.posAt(t + k * per)); if (std::find(w.begin(), w.end(), j) == w.end()) w.push_back(j); }
       std::shared_ptr<const Tex> up;
       {
         std::lock_guard<std::mutex> lk(L.m);
@@ -177,6 +181,7 @@ class EngineCore {
       if (L.shown >= 0) out.push_back({Lp, up});
     }
   }
+  double tickInterval() const { return avgDt_; }
   template <class F> void each(F f) { std::lock_guard<std::mutex> l(m_); for (int id : order_) { auto it = layers_.find(id); if (it != layers_.end()) f(*it->second); } }
   size_t size() { std::lock_guard<std::mutex> l(m_); return layers_.size(); }
 
@@ -185,6 +190,7 @@ class EngineCore {
   std::mutex m_;
   std::map<int, std::shared_ptr<ELayer>> layers_;
   std::vector<int> order_;
+  double lastTick_ = 0, avgDt_ = 0;
 };
 
 }  // namespace ms
