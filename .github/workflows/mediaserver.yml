@@ -60,7 +60,16 @@ jobs:
           curl.exe -fL --retry 3 -o ff.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ffmpeg-win/ffmpeg-win.zip"
           7z x ff.zip -offtmp -y | Out-Null
           Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination ffmpeg/ffmpeg.exe
+          # библиотеки, без которых ffmpeg не запускается (на сборщике они есть в системе, у пользователя — нет)
+          $ffd = (Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
+          Get-ChildItem $ffd -Filter *.dll | Copy-Item -Destination ffmpeg/
+          "::notice::ffmpeg: библиотеки $((Get-ChildItem ffmpeg -Filter *.dll).Name -join ', ')"
           Remove-Item ff.zip, fftmp -Recurse -Force
+          # запуск как у пользователя: без инструментов сборщика в PATH
+          $env:PATH_SAVE = $env:PATH; $env:PATH = "C:\Windows\System32;C:\Windows"
+          & ffmpeg/ffmpeg.exe -hide_banner -version | Out-Null
+          $code = $LASTEXITCODE; $env:PATH = $env:PATH_SAVE
+          if ($code -ne 0) { throw "ffmpeg не запускается без PATH сборщика (код $code) — не хватает библиотек" }
           $e = ffmpeg/ffmpeg.exe -hide_banner -encoders
           if (-not ($e -match ' hap ')) { throw "в ffmpeg нет кодера HAP" }
           "::notice::ffmpeg: $([math]::Round((Get-Item ffmpeg/ffmpeg.exe).Length/1MB,1)) МБ, HAP есть"
