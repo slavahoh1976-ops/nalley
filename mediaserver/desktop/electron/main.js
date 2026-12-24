@@ -253,23 +253,29 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
 // звук клипа: огибающая громкости (240 точек 0..1) для волны на миниатюре; нет звука — null. По одному файлу за раз.
 let WAVE_Q = Promise.resolve();
 ipcMain.handle("ms-wave", (e, file) => (WAVE_Q = WAVE_Q.then(() => new Promise((res) => {
-  const ff = ffmpegPath(app); if (!ff || !file) return res(null);
-  const p = require("child_process").spawn(ff, ["-hide_banner", "-nostdin", "-i", file, "-vn", "-sn", "-ac", "1", "-ar", "2000", "-f", "s16le", "pipe:1"], { windowsHide: true });
+  const ff = ffmpegPath(app); if (!ff) return res({ peaks: null, err: "ffmpeg не найден в установке" }); if (!file) return res(null);
+  const p = require("child_process").spawn(ff, ["-hide_banner", "-nostdin", "-i", file, "-vn", "-sn", "-ac", "2", "-ar", "2000", "-f", "s16le", "pipe:1"], { windowsHide: true });
   const parts = []; let got = 0, err = "";
   p.stderr.on("data", (b) => { if (err.length < 20000) err += b; });
   p.stdout.on("data", (b) => { if (got < 64e6) { parts.push(b); got += b.length; } });
   const t = setTimeout(() => { try { p.kill(); } catch (er) { /* */ } }, 60000);
-  p.on("error", () => { clearTimeout(t); res(null); });
+  p.on("error", (e) => { clearTimeout(t); res({ peaks: null, err: "ffmpeg не запустился: " + (e && e.message || e) }); });
   p.on("close", () => {
     clearTimeout(t);
-    const b = Buffer.concat(parts), n = Math.floor(b.length / 2);
+    const b = Buffer.concat(parts), n = Math.floor(b.length / 4);  // кадры: левый и правый канал по 16 бит
     // дорожки, как их видит ffmpeg: «Audio: aac (LC), 48000 Hz, stereo, …», «Video: h264 (High), yuv420p(…), 1080x1920, …, 59.94 fps»
     const am = /Stream #\S+.*?Audio: ([^,\n]+), (\d+) Hz, ([^,\n]+)/.exec(err), vm = /Stream #\S+.*?Video: ([^,\n(]+)[^\n]*?, (\d{2,5}x\d{2,5})[^\n]*?, ([\d.]+) (?:fps|tbr)/.exec(err);
     const info = { audio: am ? { codec: am[1].trim(), hz: +am[2], ch: am[3].trim() } : null, video: vm ? { codec: vm[1].trim(), size: vm[2], fps: +vm[3] } : null };
-    if (n < 200) return res(am ? { peaks: null, info } : (vm ? { peaks: null, info } : null));
-    const N = 240, out = new Array(N).fill(0);
-    for (let i = 0; i < n; i++) { const k = Math.min(N - 1, Math.floor(i * N / n)), v = Math.abs(b.readInt16LE(i * 2)) / 32768; if (v > out[k]) out[k] = v; }
-    res({ peaks: out.map((v) => Math.min(1, +(v * 1.15).toFixed(3))), info });
+    if (n < 200) return res({ peaks: null, info, err: am ? "" : (/Output file .*does not contain any stream|matches no streams/.test(err) ? "" : err.split("\n").filter((x) => /error|invalid|no such|denied/i.test(x)).slice(-2).join(" ").slice(0, 200)) });
+    // волна (240 точек) и огибающая для индикатора: каждые 20 мс — пик левого и правого канала (0..255)
+    const N = 240, out = new Array(N).fill(0), E = Math.ceil(n / 40), L = Buffer.alloc(E), R = Buffer.alloc(E);
+    for (let i = 0; i < n; i++) {
+      const l = Math.abs(b.readInt16LE(i * 4)) / 32768, r = Math.abs(b.readInt16LE(i * 4 + 2)) / 32768, k = Math.min(N - 1, Math.floor(i * N / n)), e = Math.floor(i / 40);
+      const v = l > r ? l : r; if (v > out[k]) out[k] = v;
+      const lq = Math.min(255, Math.round(l * 255)), rq = Math.min(255, Math.round(r * 255)); if (lq > L[e]) L[e] = lq; if (rq > R[e]) R[e] = rq;
+    }
+    if (info.audio == null) info.audio = { codec: "", hz: 0, ch: "" };
+    res({ peaks: out.map((v) => Math.min(1, +(v * 1.15).toFixed(3))), env: { hz: 50, l: L.toString("base64"), r: R.toString("base64") }, info });
   });
 })).catch(() => null)));
 ipcMain.on("ms-eng-pix", (e, id, w, h, px) => { try { if (NOUT && NOUT.engine && NOUT.engine.pix) NOUT.engine.pix(id, w, h, px); } catch (er) { /* */ } });
