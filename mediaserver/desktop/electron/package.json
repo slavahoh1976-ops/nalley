@@ -37,7 +37,8 @@
       "build/icon.png",
       "package.json",
       "transcode.js",
-      "native/build/Release/msout.node"
+      "native/build/Release/msout.node",
+      "native/build/Release/msdec.node"
     ],
     "win": {
       "icon": "build/icon.ico",

@@ -374,7 +374,7 @@
       t = clamp(+t || 0, 0, this.duration || 0); this._t = t; this.ended = false;
       if (!this._paused) { this._restart(t); this.dispatchEvent(new Event('seeked')); } else this._frameAt(t);
     }
-    destroy() { this._stop(); this.info = null; this.clear(); if (this.B !== this._own) this._freeBackend(this.B); this._freeBackend(this._own); this._own = null; this.B = null; this.mode = null; }
+    destroy() { this._stop(); if (this.workers) { for (const w of this.workers) { try { w.postMessage({ type: 'close' }); } catch (e) { /* */ } } const W = this.workers; this.workers = null; setTimeout(() => { for (const w of W) try { w.terminate(); } catch (e) { /* */ } }, 300); } this.info = null; this.clear(); if (this.B !== this._own) this._freeBackend(this.B); this._freeBackend(this._own); this._own = null; this.B = null; this.mode = null; }
     _restart(t) { if (this._paused) { this._t = t; return; } this._stop(); this._t = t; this._start(t); }
     // кадр на паузе (перемотка, первый кадр): один кадр, последний запрос побеждает
     async _frameAt(t) {

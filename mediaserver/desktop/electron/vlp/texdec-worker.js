@@ -9,12 +9,18 @@ importScripts('texdec.js');
 let cfg = null; // { server, path, w, h, fourcc, cacheMB }
 let FS = null, IX = null, FD = null;
 let CACHE = null, CBYTES = 0, CMAX = 0; // кадр → сжатый пакет; только если весь клип помещается в бюджет
+// Распаковщик на C++ (native/msdec.node): чтение наперёд, общий для всех потоков кэш клипов, распаковка в 4–12 раз быстрее.
+// Нет модуля или клип не открылся — работает распаковка на JS ниже, как раньше.
+let ND = null, NH = null;
 try {
   if (typeof require === 'function') {
     const fs = require('fs'), path = require('path'), url = require('url');
     const here = path.dirname(url.fileURLToPath(self.location.href));
     const { movIndex } = require(path.join(here, 'engine', 'dxvpost.js'));
     FS = { fs, movIndex };
+    if (!(typeof process !== 'undefined' && process.env && process.env.MS_NODEC)) {
+      try { ND = require(path.join(here, '..', 'native', 'build', 'Release', 'msdec.node').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep)); } catch (e) { ND = null; }
+    }
   }
 } catch (e) { FS = null; }
 const now = () => performance.now();
@@ -36,7 +42,18 @@ function packet(i, st) {
 self.onmessage = async (e) => {
   const m = e.data;
   if (m.type === 'open') {
-    cfg = m; cfg.direct = openDirect(m.path);
+    cfg = m;
+    if (NH && ND) { try { ND.close(NH.h); } catch (e) { /* */ } }
+    NH = null;
+    if (ND && m.native !== false && TexDec.decoderFor(m.fourcc)) {
+      try { NH = ND.open(m.path, Math.max(0, (m.cacheMB || 0) * 1048576), m.workers || 1); } catch (e) { NH = null; }
+    }
+    if (NH) {
+      cfg.direct = true;
+      self.postMessage({ id: 0, info: { direct: true, native: true, bytes: NH.bytes, count: NH.count, cache: !!NH.cache } });
+      return;
+    }
+    cfg.direct = openDirect(m.path);
     CACHE = null; CBYTES = 0; CMAX = 0;
     let total = 0;
     if (cfg.direct) {
@@ -48,7 +65,16 @@ self.onmessage = async (e) => {
     self.postMessage({ id: 0, info: { direct: !!cfg.direct, bytes: total, count: IX ? IX.count : 0, cache: !!CACHE } });
     return;
   }
+  if (m.type === 'close') { if (NH && ND) { try { ND.close(NH.h); } catch (e) { /* */ } } NH = null; return; }
   if (m.type !== 'get' || !cfg) return;
+  if (NH) {
+    try {
+      const r = ND.get(NH.h, m.i0 | 0, m.n | 0, m.step | 0 || 1), transfer = [];
+      for (const t of r.frames) { transfer.push(t.data.buffer); if (t.alpha) transfer.push(t.alpha.buffer); if (t.chroma) transfer.push(t.chroma.buffer); }
+      self.postMessage({ id: m.id, frames: r.frames, direct: true, native: true, st: r.st, cached: r.cached }, transfer);
+    } catch (err) { self.postMessage({ id: m.id, error: String(err && err.message || err) }); }
+    return;
+  }
   const dec = TexDec.decoderFor(cfg.fourcc);
   const st = { rb: 0, rms: 0, dms: 0, hit: 0 };
   try {
