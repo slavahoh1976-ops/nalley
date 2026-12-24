@@ -23,6 +23,8 @@ catch (e) { NOUT = null; NOUT_ERR = String(e && e.message || e); }
 let OUT_ENGINE = "web", OUT_FAIL = "";          // "native" — вывод через движок; OUT_FAIL — почему вернулись к окнам программы
 const NOUTS = new Map();                         // id дисплея → { key, got, nt, t0 }
 const useNative = () => OUT_ENGINE === "native" && !!NOUT && !OUT_FAIL;
+// Движок воспроизведения C++ ведёт выходы сам (кадры окон программы на экраны не идут); программа присылает ему слои
+let ENG_ON = false;
 process.on("uncaughtException", (e) => console.error("ошибка:", e && e.message || e));
 let FFS = null;
 const ffReady = app.whenReady().then(() => createFrameServer(() => ffmpegPath(app) || "ffmpeg-нет-в-медиасервере")).then((s) => (FFS = s)).catch((e) => { console.error("сервер кадров:", e); FFS = null; });
@@ -101,15 +103,17 @@ function nativeOut(win, d) {
   const st = { got: 0, nt: 0, t0: Date.now() };
   NOUTS.set(id, st);
   win.webContents.setFrameRate(hz);
+  st.hz = hz;
   win.webContents.on("paint", (e, dirty, img, tex) => {
     const T = tex || (e && e.texture);
+    if (ENG_ON && NOUT.engine) { st.eng = (st.eng || 0) + 1; if (T) try { T.release(); } catch (er) { /* */ } return; }  // экран сейчас ведёт движок
     if (!T) { st.nt++; return; }
     try {
       const ti = T.textureInfo || {}, hb = ti.sharedTextureHandle || (ti.handle && (ti.handle.ntHandle || ti.handle.sharedTextureHandle));
       if (hb && NOUT.present(id, hb)) st.got++;
     } catch (er) { /* кадр пропущен */ } finally { try { T.release(); } catch (er) { /* */ } }
   });
-  setTimeout(() => { if (NOUTS.get(id) === st && !st.got && !win.isDestroyed()) fallback(id, st.nt ? "видеокарта не отдаёт общую текстуру" : (NOUT.info().err || "кадры не приходят")); }, 3000);
+  setTimeout(() => { if (NOUTS.get(id) === st && !st.got && !st.eng && !win.isDestroyed()) fallback(id, st.nt ? "видеокарта не отдаёт общую текстуру" : (NOUT.info().err || "кадры не приходят")); }, 3000);
   win.on("closed", () => { if (outs.get(id) === win) outs.delete(id); if (NOUTS.get(id) === st) { NOUTS.delete(id); try { NOUT.close(id); } catch (e) { /* */ } } });
   try { globalShortcut.unregister("CommandOrControl+Shift+D"); globalShortcut.register("CommandOrControl+Shift+D", () => closeOutputs()); } catch (e) { /* занято */ }
 }
@@ -135,7 +139,7 @@ function placeOut(win, d, toSelf, native) {
   win.on("closed", () => { if (outs.get(id) === win) outs.delete(id); });
   try { globalShortcut.unregister("CommandOrControl+Shift+D"); globalShortcut.register("CommandOrControl+Shift+D", () => closeOutputs()); } catch (e) { /* занято */ }
 }
-function closeOutputs() { for (const w of outs.values()) if (!w.isDestroyed()) w.close(); outs.clear(); for (const id of NOUTS.keys()) { try { NOUT.close(id); } catch (e) { /* */ } } NOUTS.clear(); }
+function closeOutputs() { ENG_ON = false; for (const w of outs.values()) if (!w.isDestroyed()) w.close(); outs.clear(); for (const id of NOUTS.keys()) { try { NOUT.close(id); } catch (e) { /* */ } } NOUTS.clear(); }
 function hideLost() { for (const [id, w] of outs) if (!screen.getAllDisplays().some((d) => String(d.id) === id)) { if (!w.isDestroyed()) w.close(); outs.delete(id); } }
 
 function createMain() {
@@ -221,6 +225,23 @@ ipcMain.handle("ms-artc", (e, on) => new Promise((res) => {
   sk.bind(6454, () => { artSock = sk; res({ ok: true }); });
 }));
 ipcMain.handle("ms-output-prep", () => true);
+// движок воспроизведения C++ (msout.node: engine.*): запуск — только когда выходы уже получили кадр (устройство видеокарты известно)
+ipcMain.handle("ms-eng", (e, cmd, arg) => {
+  if (!NOUT || !NOUT.engine) return { ok: false, err: NOUT_ERR || "модуль движка не загружен" };
+  try {
+    if (cmd === "start") {
+      const st = [...NOUTS.values()];
+      if (!st.length || (!st.some((x) => x.got > 0 || x.eng > 0) && !process.env.MS_ENG_NOWAIT)) return { ok: false, err: "ждём первый кадр выхода", wait: true };
+      const fps = Math.max(24, ...st.map((x) => x.hz || 60));
+      return NOUT.engine.start(Object.assign({ fps }, arg || {}));
+    }
+    if (cmd === "active") { ENG_ON = !!arg; return { ok: true }; }
+    if (cmd === "stats") return Object.assign(NOUT.engine.stats(), { active: ENG_ON });
+    if (cmd === "stop") { ENG_ON = false; NOUT.engine.stop(); return { ok: true }; }
+  } catch (er) { ENG_ON = false; return { ok: false, err: String(er && er.message || er) }; }
+  return { ok: false, err: "неизвестная команда" };
+});
+ipcMain.on("ms-eng-set", (e, m) => { try { if (NOUT && NOUT.engine) { const err = NOUT.engine.set(m); if (err && main && !main.isDestroyed()) main.webContents.send("ms-eng-err", err); } } catch (er) { /* */ } });
 ipcMain.handle("ms-out-engine", (e, m) => { OUT_ENGINE = m === "native" ? "native" : "web"; if (OUT_ENGINE === "web") OUT_FAIL = ""; return { engine: OUT_ENGINE, available: !!NOUT, err: NOUT_ERR, fail: OUT_FAIL }; });
 ipcMain.handle("ms-out-stats", () => {
   const o = { available: !!NOUT, err: NOUT_ERR, engine: OUT_ENGINE, fail: OUT_FAIL, info: null, outs: {} };

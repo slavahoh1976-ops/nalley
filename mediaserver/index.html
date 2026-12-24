@@ -200,6 +200,10 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .sh .x i.on{background:var(--fx);color:#fff}
 .fxs>.sh{background:#241d3a}
 .pr{display:grid;grid-template-columns:92px 58px minmax(0,1fr);gap:6px;align-items:center;margin:4px 0;color:var(--mute)}
+.pr>span:has(>.ag){display:flex;align-items:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pr .ag{font-style:normal;cursor:pointer;opacity:.45;margin-right:4px;font-size:11px;flex:0 0 12px;text-align:center}.pr .ag:hover{opacity:1;color:var(--ink)}.pr.anim .ag{opacity:1;color:var(--acc)}.pr.anim>b{color:var(--acc)}
+.anr{margin:-2px 0 8px 10px;padding:6px 8px 4px;border-left:2px solid var(--acc);background:rgba(47,125,255,.06);border-radius:0 6px 6px 0}.anr .ah{color:var(--acc);font-size:11px;margin-bottom:3px}
+.anr .ar{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px;align-items:center;margin:3px 0;color:var(--mute);font-size:11px}.anr .an{color:var(--mute);font-size:11px;margin:3px 0}
+.anr canvas.aenv{width:100%;height:60px;border-radius:4px;cursor:crosshair;display:block;margin:2px 0 4px}
 .pr b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
 .pr.w{grid-template-columns:92px minmax(0,1fr)}
 .pr.n{grid-template-columns:92px minmax(48px,120px) minmax(0,auto)}
@@ -435,7 +439,7 @@ dialog h2{margin:0;padding:10px;text-align:center;font-size:15px;font-weight:500
   <div class="dact"><button type="button" id="csCancel">Отмена</button><button type="button" id="csApply" class="on">Применить</button></div>
 </dialog>
 <div id="helpP" class="helpp"><b>Справка</b><button type="button" data-help-x aria-label="Закрыть справку">×</button><p>Наведи мышь на элемент интерфейса — здесь появится, что он делает.</p></div>
-<footer><span>Медиасервер · v1.0.5</span><span id="stClock" class="stclock">--:--</span><span>Композиция <b id="stRes">1920×1080</b></span><span>В эфире <b id="stAct">0</b></span><span title="Чем собирается кадр (Настройки → Обработка кадра)">кадр: <b id="stEng">—</b> · <b id="stWork">0</b> мс</span><span title="Сколько кадров видео реально показано за секунду (самый медленный играющий клип) и его родная частота">видео <b id="stVfps">—</b></span><span id="stDiskT" title="Сколько клипы DXV/HAP читают с диска в секунду (из памяти — не в счёт)">диск <b id="stDisk">—</b></span><span id="stSyncT" title="Частота экрана, которую видит движок, и сколько клипов DXV/HAP идут в синхроне с ней (кадр меняется строго через одинаковое число обновлений экрана)">экран <b id="stSync">—</b></span><span id="stOutT" title="Сколько раз в секунду программа выдала на выход кадр с новым содержимым">выдача <b id="stOut">0</b> к/с</span><b id="stFps" hidden>0</b><span title="Самая долгая пауза между кадрами за секунду">рывок <b id="stJit">0</b> мс</span><span title="Кадры видео (DXV/HAP), которые распаковка не успела показать, за секунду">видео пропуск <b id="stDrop">0</b></span><span title="Сколько кадров таймкода не показалось на экране за секунду">TC пропуск <b id="stTcs">0</b></span><span>правый клик по параметру — по умолчанию, по остальному — меню · 1–9 колонки · пробел пауза · B затемнение · F выход</span><span class="clk" id="clock"></span></footer>
+<footer><span id="stVer">Медиасервер</span><span id="stClock" class="stclock">--:--</span><span>Композиция <b id="stRes">1920×1080</b></span><span>В эфире <b id="stAct">0</b></span><span title="Чем собирается кадр (Настройки → Обработка кадра)">кадр: <b id="stEng">—</b> · <b id="stWork">0</b> мс</span><span title="Сколько кадров видео реально показано за секунду (самый медленный играющий клип) и его родная частота">видео <b id="stVfps">—</b></span><span id="stCppT" hidden>Движок C++ <b id="stCpp">—</b></span><span id="stNoutT" hidden title="Выход через свой движок C++: частота экрана, пропуски обновлений, кадров получено">выход C++ <b id="stNout">—</b></span><span id="stDiskT" title="Сколько клипы DXV/HAP читают с диска в секунду (из памяти — не в счёт)">диск <b id="stDisk">—</b></span><span id="stSyncT" title="Частота экрана, которую видит движок, и сколько клипов DXV/HAP идут в синхроне с ней (кадр меняется строго через одинаковое число обновлений экрана)">экран <b id="stSync">—</b></span><span id="stOutT" title="Сколько раз в секунду программа выдала на выход кадр с новым содержимым">выдача <b id="stOut">0</b> к/с</span><b id="stFps" hidden>0</b><span title="Самая долгая пауза между кадрами за секунду">рывок <b id="stJit">0</b> мс</span><span title="Кадры видео (DXV/HAP), которые распаковка не успела показать, за секунду">видео пропуск <b id="stDrop">0</b></span><span title="Сколько кадров таймкода не показалось на экране за секунду">TC пропуск <b id="stTcs">0</b></span><span>правый клик по параметру — по умолчанию, по остальному — меню · 1–9 колонки · пробел пауза · B затемнение · F выход</span><span class="clk" id="clock"></span></footer>
 
 <svg id="svgf" width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lumA" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/></filter><filter id="lumAi" color-interpolation-filters="sRGB"><feColorMatrix type="luminanceToAlpha"/><feComponentTransfer><feFuncA type="table" tableValues="1 0"/></feComponentTransfer></filter></svg>
 <div class="menu" id="ctx" hidden><div class="dd" role="menu"></div></div>
@@ -445,6 +449,46 @@ dialog h2{margin:0;padding:10px;text-align:center;font-size:15px;font-weight:500
 {
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+/* ---------- маска LED-экрана — как в «Срочном ТЗ»: каталог кабинетов с их цветами, сетка, номера, круг и диагонали, разрешение ---------- */
+const LEDCAB=[['ROE MC-7H - (80x80)',80,80,600,600,[15,38,18]],['ROE MC-12 - (48x48)',48,48,600,600,[92,63,0]],['ROE Carbon CB-3 - (136x136)',136,136,600,600,[37,51,0]],
+ ['ABSEN D2V - (168x168)',168,168,500,500,[55,6,11]],['ABSEN D3V/A3 Pro - (128x128)',128,128,500,500,[135,28,26]],['ABSEN A5 - (96x96)',96,96,500,500,[38,34,89]],
+ ['Diamond 20mm - (32x32)',32,32,640,640,[48,55,59]],['Dicolor UC-260 - (192x192)',192,192,500,500,[0,20,70]],['Dicolor 3.9 - (128x128)',128,128,500,500,[116,49,14]],
+ ['Dicolor 4.8 - (104x104)',104,104,500,500,[87,16,111]],['Dicolor UT-390 - (128х128) сетка',128,128,500,500,[142,0,16]],['Esdlumen PH8 - (64x64)',64,64,640,640,[83,65,33]],
+ ['Infiled ARmk-2 (5.95mm) - (84x84)',84,84,500,500,[10,78,59]],['Uniview Beon пол (6.25mm) - (80x80)',80,80,500,500,[19,78,26]],['StarColor 1.8 - (172x86)',172,86,320,160,[59,66,20]],
+ ['NIC 2.6 - (96x48)',96,48,250,125,[47,9,93]],['Unilumin 1.9 - (256x256)',256,256,500,500,[9,76,93]],['Yestech MT P3.9x7.8 - (128х128) сетка',128,128,500,500,[110,19,26]],
+ ['(120x120)',120,120,500,500,[136,0,87]],['(144x144)',144,144,500,500,[0,81,0]],['(160x160)',160,160,500,500,[67,67,96]],['(200x200)',200,200,500,500,[106,53,45]],
+ ['(240x240)',240,240,500,500,[98,56,77]],['(320x320)',320,320,500,500,[130,10,50]]];
+const LEDCAB_DEF=LEDCAB.findIndex(k=>/UC-260/.test(k[0]));
+const LED_FONT="'Gill Sans','Gill Sans MT','PT Sans',Onest,Calibri,sans-serif";
+const LEDM=new Map(); /* готовые маски по параметрам: маска рисуется один раз, дальше — готовая картинка */
+function ledMask(p,cw0,ch0){
+  const own=p.cb==='own',K=own?null:LEDCAB[+p.cb]||LEDCAB[LEDCAB_DEF],net=!own&&/сетка/.test(K[0]);
+  let cw=Math.max(8,Math.round(own?+p.ocw:K[1])),ch=Math.max(8,Math.round(own?+p.och:K[2]));const mmw=own?+p.omw:K[3],mmh=own?+p.omh:K[4];
+  /* сеточный кабинет (ряды пикселей через один): «реальный пиксель» — маска вдвое ниже, как в ТЗ */
+  const half=net&&p.rp!=='off';if(half)ch=Math.max(4,Math.round(ch/2));
+  const W=Math.max(16,Math.min(16384,Math.round(+p.W||cw0||3840))),H=Math.max(16,Math.min(16384,Math.round(+p.H||ch0||2160)));
+  const fill=p.cm==='own'?p.col:`rgb(${K?K[5].join(','):'0,32,70'})`;
+  const key=[W,H,cw,ch,fill,p.txt||'',p.tsz,p.gd,p.num,p.mt,mmw,mmh,half].join('|');if(LEDM.has(key)){const c0=LEDM.get(key);LEDM.delete(key);LEDM.set(key,c0);return c0}
+  const c=Object.assign(document.createElement('canvas'),{width:W,height:H}),g=c.getContext('2d');
+  const cols=Math.ceil(W/cw-1e-6),rows=Math.ceil(H/ch-1e-6);
+  g.fillStyle=fill;g.fillRect(0,0,W,H);
+  /* сетка: тёмно-серые стыки 2 px, белая рамка по краю 1 px */
+  g.fillStyle='rgb(64,64,64)';for(let i=1;i<cols;i++)g.fillRect(i*cw-1,0,2,H);for(let j=1;j<rows;j++)g.fillRect(0,H-j*ch-1,W,2);
+  g.fillStyle='#fff';g.fillRect(0,0,W,1);g.fillRect(0,H-1,W,1);g.fillRect(0,0,1,H);g.fillRect(W-1,0,1,H);
+  if(p.gd!=='off'){g.beginPath();g.moveTo(0,0);g.lineTo(W,H);g.moveTo(0,H);g.lineTo(W,0);const d=Math.min(W,H);g.moveTo(W/2+d/2,H/2);g.arc(W/2,H/2,d/2,0,Math.PI*2);g.strokeStyle='rgba(255,255,255,0.5)';g.lineWidth=2;g.stroke()}
+  /* номера: «столбец,ряд» от левого нижнего, серые, ≈26 % меньшей стороны кабинета, ужимаются в кабинет */
+  if(p.num!=='off'){const ns=Math.max(6,Math.round(Math.min(cw,ch)*50/192));g.fillStyle='rgb(128,128,128)';g.textAlign='center';g.textBaseline='middle';
+    for(let r=0;r<rows;r++)for(let q=0;q<cols;q++){const x0=q*cw,x1=Math.min(W,x0+cw),y1=H-r*ch,y0=Math.max(0,y1-ch),bw=x1-x0,bh=y1-y0,lb=(q+1)+','+(r+1);
+      g.font=`${ns}px ${LED_FONT}`;const tw=g.measureText(lb).width,f=Math.min(1,bw*.86/tw,bh*.86/ns);if(f<.35)continue;if(f<1)g.font=`${ns*f}px ${LED_FONT}`;g.fillText(lb,x0+bw/2,y0+bh/2)}}
+  /* надпись: разрешение крупно в центре, под ним доп. текст (0,55) и метры (вдвое меньше) — размер как «Авто» в ТЗ */
+  const l1=`${W}×${H}`,l2=(p.txt||'').trim(),mtx=p.mt==='on'?`${(cols*mmw/1000).toFixed(2).replace('.',',')} × ${(rows*mmh/1000).toFixed(2).replace('.',',')} м · ${cols}×${rows} каб.`:'';
+  const ms=(t,z)=>{g.font=`${z}px ${LED_FONT}`;return g.measureText(t).width};
+  let sz=+p.tsz>0?+p.tsz:30;if(!(+p.tsz>0))for(let z=10;z<=400;z+=10){const a=ms(l1,z),b=l2?ms(l2,z*.55):0;if(a<=W*.68&&b<=W*.78&&z*1.18+z*.064+(l2?z*.55*1.18:0)<=H*.24)sz=z;else break}
+  const L=[[l1,sz]];if(l2)L.push([l2,sz*.55]);if(mtx)L.push([mtx,Math.max(8,sz*.55*.5)]);
+  const gap=5,th=L.reduce((a,[,z])=>a+z*1.18,0)+gap*(L.length-1);let y=H/2-th/2;g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
+  for(const[t,z]of L){g.font=`${z}px ${LED_FONT}`;g.fillText(t,W/2,y+z*.59);y+=z*1.18+gap}
+  LEDM.set(key,c);while(LEDM.size>6)LEDM.delete(LEDM.keys().next().value);return c}
 
 /* ---------- генераторы: параметр = [ключ, подпись, мин, макс, шаг, по умолчанию, формат] ---------- */
 const GEN=[
@@ -463,6 +507,18 @@ const GEN=[
    c.fillText(`кабинеты ${s}×${s} · ${Math.ceil(w/s)}×${Math.ceil(h/s)}`,w/2,h/2+m*.06);
    c.fillStyle=p.bc;c.fillRect((t/2000%1)*w-4,h-14,8,10);
  }},
+ {name:'Маска LED-экрана',cat:'Тест',par:[
+   ['cb','Кабинет','','',LEDCAB.map((k,i)=>[String(i),k[0]]).concat([['own','Свой кабинет']]),String(LEDCAB_DEF),'sel'],
+   ['ocw','Свой кабинет: ширина, px',8,2048,1,192,'px'],['och','Свой кабинет: высота, px',8,2048,1,192,'px'],['omw','Свой кабинет: ширина, мм',10,2000,1,500,'px'],['omh','Свой кабинет: высота, мм',10,2000,1,500,'px'],
+   ['cm','Цвет','','',[['cab','Цвет кабинета (как в ТЗ)'],['own','Свой цвет']],'cab','sel'],['col','Свой цвет','','','','#002046','color'],
+   ['W','Разрешение: ширина, px (0 — как композиция)',0,16384,1,0,'px'],['H','Разрешение: высота, px (0 — как композиция)',0,16384,1,0,'px'],
+   ['txt','Доп. текст','','','','','txt'],['tsz','Размер надписи, px (0 — авто)',0,1000,10,0,'px'],
+   ['gd','Круг и диагонали','','',[['on','Да'],['off','Нет']],'on','sel'],['num','Номера кабинетов','','',[['on','Да'],['off','Нет']],'on','sel'],
+   ['mt','Размер в метрах','','',[['off','Нет'],['on','Да']],'off','sel'],['rp','Реальный пиксель (сетка)','','',[['on','Да'],['off','Нет']],'on','sel'],
+   ['pos','Положение','','',[['px','1:1 — пиксель в пиксель'],['fit','Вписать в композицию']],'px','sel'],['ox','Смещение X, px',-16384,16384,1,0,'px'],['oy','Смещение Y, px',-16384,16384,1,0,'px']],
+  draw(c,w,h,t,p){c.fillStyle='#000';c.fillRect(0,0,w,h);const m=ledMask(p,w,h);if(!m)return;
+   if(p.pos==='fit'){const k=Math.min(w/m.width,h/m.height);c.imageSmoothingQuality='high';c.drawImage(m,(w-m.width*k)/2,(h-m.height*k)/2,m.width*k,m.height*k)}
+   else c.drawImage(m,Math.round(+p.ox||0),Math.round(+p.oy||0))}},
  {name:'Цветные полосы',cat:'Тест',par:[],draw(c,w,h){
    ['#c0c0c0','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0'].forEach((k,i)=>{c.fillStyle=k;c.fillRect(Math.floor(i*w/7),0,Math.ceil(w/7)+1,h*.75)});
    for(let i=0;i<8;i++){const v=Math.round(i*255/7);c.fillStyle=`rgb(${v},${v},${v})`;c.fillRect(Math.floor(i*w/8),h*.75,Math.ceil(w/8)+1,h*.25)}
@@ -731,7 +787,7 @@ const GLFX={
 };
 /* ---------- эффекты в стиле Notch: работают от картинки, на которую наложены ---------- */
 const NB=[['m','Наложение','','',[['a','Сложение (свет)'],['o','Поверх'],['e','Только эффект']],'a','sel']];
-const NSRC=[['src','Источник','','',[['l','Яркость картинки'],['a','Альфа (прозрачность)']],'l','sel'],['th','Порог',0,95,1,30,'u%']];
+const NSRC=[['src','Источник','','',[['l','Яркость картинки'],['a','Альфа (прозрачность)'],['c','Контраст (края и детали)']],'l','sel'],['th','Порог',0,95,1,30,'u%']];
 const NX={cat:'notch'};const NBo=[['m','Наложение','','',[['a','Сложение (свет)'],['o','Поверх'],['e','Только эффект']],'o','sel']];
 Object.assign(GLFX,{
  n_particles:['Частицы','Particles',[['n','Плотность',4,80,1,30,'px'],['sz','Размер, px',1,20,.5,3.5,'n'],['sp','Скорость',0,300,1,60,'u%'],['ds','Разлёт',2,100,1,25,'u%'],['sw','Завихрение',0,100,1,40,'u%'],...NSRC,
@@ -919,7 +975,7 @@ Object.assign(GLFX,{
   float m0=MK(u,P[5],P[6]/100.);vec3 ic=tx(u).rgb;vec3 col=(ic*1.3+C0.rgb*.3)*line*m0*P[4]/100.;o=nmix(c,col,line*m0,P[7]);`,NX],
 });
 /* ---------- Notch PRO: переписанные эффекты + свечение/шлейф движка ---------- */
-const NSRC2=(th)=>[['src','Источник','','',[['l','Яркость картинки'],['a','Альфа (прозрачность)']],'l','sel'],['th','Порог',0,95,1,th??30,'u%']];
+const NSRC2=(th)=>[['src','Источник','','',[['l','Яркость картинки'],['a','Альфа (прозрачность)'],['c','Контраст (края и детали)']],'l','sel'],['th','Порог',0,95,1,th??30,'u%']];
 const NBm=(def)=>[['m','Наложение','','',[['a','Сложение (свет)'],['o','Поверх'],['e','Только эффект']],def,'sel']];
 Object.assign(GLFX,{
  n_particles:['Частицы','Particles',[['n','Плотность',4,80,1,24,'n'],['sz','Размер, px',1,20,.5,3,'n'],['sp','Скорость',0,300,1,70,'u%'],['sw','Завихрение',0,100,1,55,'u%'],...NSRC2(),
@@ -933,9 +989,13 @@ Object.assign(GLFX,{
     vec2 pp=cid+.15+.7*vec2(h,h2)+vec2(sin(t*(.7+h2)+h*6.28),cos(t*(.9+h)+h2*6.))*.16*P[3]/100.;
     vec2 pu=(pp+vec2(0,rise))/sc/AS;vec2 eu=pu-vec2(0,life/rate*spd*.05*dep);
     float em=MKD(eu,P[4],P[5]/100.,R.y/sc*.5);if(em<.01)continue;vec3 ic=tx(eu).rgb;
-    float dq=length(q-pp)/sc*R.y,s=P[1]*(.45+h2*.9)*dep;
+    /* размытие в движении: частица вытянута вдоль своего полёта */
+    vec2 vd=normalize(vec2(cos(t*(.7+h2)+h*6.28)*.16*P[3]/100.*(.7+h2),spd*.05*sc*dep*(1./rate)+.02));vec2 dv=q-pp;
+    float stch=1.+spd*1.6*dep;float dq=length(vec2(dot(dv,vec2(-vd.y,vd.x)),dot(dv,vd)/stch))/sc*R.y,s=P[1]*(.45+h2*.9)*dep;
     float env=sin(PI*life);env*=env;float tw=.6+.4*sin(t*(3.+h*6.)+h2*20.);
     float k=(exp(-dq*dq/(s*s*.55))*2.6+exp(-dq/(s*2.2))*.3)*em*env*tw*dep;
+    /* глубина резкости: часть ближних частиц не в фокусе — мягкий кружок-боке с ободком */
+    if(L==0&&h>.72){float bs=min(s*3.,R.y/sc*.42);float bk=smoothstep(bs,bs*.86,dq);bk=bk*(.55+.45*smoothstep(bs*.6,bs*.95,dq));k=bk*em*env*.38;}
     acc+=mix(C0.rgb,ic*1.2+C0.rgb*.35,.5)*k;al+=k;}}
   o=nmix(c,acc,min(1.,al),P[6]);`,{cat:'notch',gw:130,tl:72}],
 
@@ -957,9 +1017,17 @@ Object.assign(GLFX,{
   o=nmix(c,acc,min(1.,lum(acc)),P[6]);`,{cat:'notch',gw:150,tl:70}],
 
  n_fire:['Огонь','Fire',[['ht','Высота пламени',2,100,1,40,'u%'],['sp','Скорость',0,300,1,100,'u%'],['tu','Турбулентность',0,300,1,100,'u%'],['br','Яркость',0,300,1,120,'u%'],...NSRC2(),
-   ['c1','Ядро','','','','#ffd36a','color'],['c2','Край','','','','#ff3a0a','color'],...NBm('a')],
-  `vec4 F=texture(H,u);float hn=nz(u*vec2(R.x/R.y,1.)*vec2(18.,10.)+vec2(0,-t*5.));float T=F.r*(.8+.45*hn);
-  vec3 col=mix(vec3(0),C1.rgb*.55,smoothstep(.04,.22,T));col=mix(col,C1.rgb*1.4,smoothstep(.18,.45,T));col=mix(col,C0.rgb*2.,smoothstep(.42,.75,T));col=mix(col,vec3(2.8,2.6,2.2),smoothstep(.75,1.1,T));
+   ['c1','Ядро','','','','#ffd36a','color'],['c2','Край','','','','#ff3a0a','color'],...NBm('a'),['pal','Цвет пламени','','',[['bb','Физический (по температуре)'],['own','Свои цвета']],'bb','sel']],
+  `vec2 AS=vec2(R.x/R.y,1.);vec4 F=texture(H,u);float hn=nz(u*AS*vec2(18.,10.)+vec2(0,-t*5.));float T=F.r*(.8+.45*hn);
+  vec3 col;
+  if(P[7]<.5){/* излучение абсолютно чёрного тела: тёмно-красный → оранжевый → жёлтый → белое ядро; яркость растёт быстрее цвета */
+   float k=clamp(T*1.25,0.,1.5);col=vec3(1.,pow(k,1.3)*.8,pow(k,3.2)*.5)*pow(k,1.1)*4.2;col*=smoothstep(.03,.18,T);}
+  else{col=mix(vec3(0),C1.rgb*.55,smoothstep(.04,.22,T));col=mix(col,C1.rgb*1.4,smoothstep(.18,.45,T));col=mix(col,C0.rgb*2.,smoothstep(.42,.75,T));col=mix(col,vec3(2.8,2.6,2.2),smoothstep(.75,1.1,T));}
+  /* угольки: редкие горячие искры летят вверх из пламени и гаснут */
+  {vec2 g=u*AS*vec2(38.,20.)+vec2(0.,-t*(1.6+P[1]/100.*2.));vec2 id=floor(g),f=fract(g)-.5;float r0=h1(id),r1=h1(id+7.3);
+   vec2 eo=vec2(r0-.5,r1-.5)*.6+vec2(sin(t*3.+r0*20.)*.12,0.);float d=length((f-eo)*vec2(1.,.55));
+   float src=texture(H,u-vec2(0.,.06)).r;float on=step(.93,r0)*smoothstep(.15,.5,src)*(1.-smoothstep(.6,1.,T));
+   col+=vec3(1.,.45,.08)*exp(-d*d*90.)*on*3.*(.5+.5*sin(t*9.+r1*30.));}
   col*=P[3]/100.;float al=smoothstep(.04,.35,T);o=nmix(c,P[6]<.5?col:col/max(al,.01),al,P[6]);`,
   {cat:'notch',gw:65,tl:0,sim:`vec2 AS=vec2(R.x/R.y,1.);float spd=P[1]/100.,tur=P[2]/100.;
   vec2 vel=vec2(0,.0042*(.3+spd))+curl(u*AS*3.5+vec2(0,-t*.7*(.3+spd)))*.0011*tur*(.3+spd)+curl(u*AS*10.+vec2(t*.5,-t*1.5))*.0006*tur;
@@ -969,8 +1037,17 @@ Object.assign(GLFX,{
 
  n_smoke:['Дым','Smoke',[['ht','Высота',2,100,1,55,'u%'],['sp','Скорость',0,300,1,70,'u%'],['dn','Плотность',0,200,1,80,'u%'],['wp','Завихрение',0,200,1,90,'u%'],...NSRC2(),
    ['c1','Цвет','','','','#c9ced8','color'],...NBm('o')],
-  `float D=texture(H,u).r;vec2 SA=vec2(R.x/R.y,1.);D*=.35+1.2*fbm(u*SA*6.+vec2(0,-t*.5)+texture(H,u+px*6.).r*1.5);vec2 ld=normalize(vec2(-.6,1.))*px*7.;float sh=0.;for(int i=1;i<=5;i++)sh+=texture(H,u+ld*float(i)).r;
-  float lit=exp(-sh*.45);float al=1.-exp(-D*1.8);vec3 col=C0.rgb*(.28+.95*lit)*(.85+.3*nz(u*R/40.));
+  `float D0=texture(H,u).r;vec2 SA=vec2(R.x/R.y,1.);
+  /* клубы: мелкие завихрения, закрученные самим дымом (смещение шума по плотности) */
+  vec2 wq=u*SA*5.+vec2(0,-t*.45);vec2 wr=vec2(fbm(wq+vec2(t*.07,0.)),fbm(wq+vec2(5.2,1.3)-t*.05));
+  float det=fbm(wq*1.9+wr*2.2+D0*1.4);float D=D0*(.25+1.35*det)*(.85+.3*fbm(u*SA*22.+wr*3.-vec2(0,t*.9)));
+  /* свет сверху-слева: пропускание до источника (Бер — Ламберт) по 8 шагам — плотная середина темнее, тонкие края светятся */
+  vec2 ld=normalize(vec2(-.55,1.))*px*6.;float sh=0.;for(int i=1;i<=8;i++)sh+=texture(H,u+ld*float(i)).r*(1.-float(i)/10.);
+  float Tl=exp(-sh*.5);float powder=1.-exp(-D*2.4);float al=1.-exp(-D*1.7);
+  vec3 col=C0.rgb*.2+vec3(1.,.97,.93)*C0.rgb*Tl*(.55+.6*powder);
+  /* подсветка снизу цветом картинки, из которой идёт дым */
+  vec3 src=blur(u-vec2(0.,.035),5.).rgb;col+=src*.45*exp(-D*.7)*(.4+.6*Tl);
+  col*=.9+.2*nz(u*R/34.);
   o=nmix(c,P[6]<.5?col*al:col,al,P[6]);`,
   {cat:'notch',gw:0,tl:0,sim:`vec2 AS=vec2(R.x/R.y,1.);float spd=P[1]/100.,wp=P[3]/100.;
   vec2 vel=vec2(0,.0032*(.3+spd))+curl(u*AS*1.8+vec2(t*.05,-t*.25*(.3+spd)))*.003*wp*(.3+spd)+curl(u*AS*5.+vec2(-t*.2,-t*.5))*.0016*wp+curl(u*AS*12.+vec2(t*.4,-t*1.4))*.0011*wp;
@@ -986,8 +1063,16 @@ Object.assign(GLFX,{
    vec2 p2=u*AS*(3.5+fi*2.2)+vec2(h1(vec2(st,1.+fi)),h1(vec2(fi+2.,st)))*20.;
    float v=fbm(p2)+(fbm(p2*3.1+9.)-.5)*P[0]/100.*.45;float dp=abs(v-.5)/max(length(vec2(dFdx(v),dFdy(v))),1e-5);
    float w=P[2]*(1.-fi*.25);float gate=smoothstep(.35,.6,nz(p2*.45+st*1.7));
-   acc+=(vec3(1.5,1.5,1.7)*exp(-dp*dp/(w*w*.5))*2.2+C0.rgb*exp(-dp/(w*5.))*.9)*fl*gate;}
-  acc*=band;o=nmix(c,acc,min(1.,lum(acc)),P[6]);`,{cat:'notch',gw:170,tl:30}],
+   acc+=(vec3(1.5,1.5,1.7)*exp(-dp*dp/(w*w*.5))*2.2+C0.rgb*exp(-dp/(w*5.))*.9)*fl*gate;
+   /* ответвления: тоньше и короче, живут меньше основного разряда */
+   float vb=fbm(p2*2.3+13.+fi)+(fbm(p2*6.1+3.)-.5)*P[0]/100.*.4;float db=abs(vb-.5)/max(length(vec2(dFdx(vb),dFdy(vb))),1e-5);
+   float gb=smoothstep(.5,.72,nz(p2*.9+st*2.3+4.))*gate*step(.45,h1(vec2(floor(t*rate*30.),fi+9.)));
+   acc+=(vec3(1.3,1.35,1.6)*exp(-db*db/(w*w*.18))*1.4+C0.rgb*exp(-db/(w*3.))*.5)*fl*gb;}
+  acc*=band;
+  /* вспышка: в момент удара разряд освещает саму картинку и воздух вокруг */
+  float fsh=0.;for(int i=0;i<3;i++){float fi=float(i),st=floor(t*rate*(9.+fi*4.)+fi*7.);fsh+=step(.3,h1(vec2(st,fi+.5)))*(.5+.5*h1(vec2(st,fi+3.)));}
+  fsh=fsh/3.*smoothstep(rd*2.,0.,-sd);vec3 fl3=(c.rgb*.55+C0.rgb*.12)*fsh;
+  o=nmix(c,acc+fl3,min(1.,lum(acc)+lum(fl3)),P[6]);`,{cat:'notch',gw:170,tl:30}],
 
  n_plexus:['Плексус','Plexus',[['n','Точек',3,80,1,34,'n'],['ln','Связь',10,100,1,65,'u%'],['sp','Скорость',0,300,1,50,'u%'],['pt','Точка, px',.5,12,.1,3,'n'],['lw','Линия, px',.3,6,.1,1.1,'n'],...NSRC2(),
    ['c1','Цвет','','','','#7cf0ff','color'],...NBm('a')],
@@ -1005,12 +1090,14 @@ Object.assign(GLFX,{
 
  n_neon:['Неоновый контур','Neon Outline',[['w','Толщина, px',1,30,.5,4,'n'],['hu','Перелив',0,300,1,40,'u%'],['fl','Мерцание',0,100,1,15,'u%'],['fi','Картинка внутри',0,100,1,0,'u%'],...NSRC2(),
    ['c1','Цвет 1','','','','#ff2bd6','color'],['c2','Цвет 2','','','','#22e4ff','color'],...NBm('e')],
-  `float W2=P[0];float sd=SDF(u,P[4],P[5]/100.,W2*5.+10.);float ad=abs(sd);
+  `float W2=P[0],rp=W2*9.+22.;float sd=SDF(u,P[4],P[5]/100.,rp);float ad=abs(sd);
   float tube=exp(-ad*ad/(W2*W2*.3)),core=exp(-ad*ad/(W2*W2*.05)),halo=exp(-ad/(W2*2.))*.45;
   vec2 AS=vec2(R.x/R.y,1.);float g=.5+.5*sin(dot(u*AS,vec2(5.,3.))+t*P[1]/100.*2.5);vec3 nc=mix(C0.rgb,C1.rgb,smoothstep(.15,.85,g));
   float fk=1.-P[2]/100.*.85*step(.85,h1(vec2(floor(t*12.),3.)))*(.4+.6*h1(vec2(floor(t*40.),1.)));
-  float ins=step(0.,sd)*P[3]/100.;vec3 col=(nc*(tube*1.8+halo)+vec3(1.,.95,1.)*core*1.6)*fk+c.rgb*c.a*ins;
-  o=nmix(c,col,clamp(tube+halo+ins,0.,1.),P[6]);`,{cat:'notch',gw:170}],
+  /* стекло трубки неровное: яркость немного «гуляет» вдоль трубки; трубка отбрасывает широкий мягкий свет вокруг */
+  float gl2=.82+.3*nz(u*AS*38.)+.08*sin(t*120.);float spill=exp(-ad/(W2*2.6))*.3*smoothstep(rp,rp*.55,ad);
+  float ins=step(0.,sd)*P[3]/100.;vec3 col=(nc*(tube*1.8*gl2+halo+spill)+vec3(1.,.95,1.)*core*1.6*gl2)*fk+c.rgb*c.a*ins+c.rgb*nc*spill*1.4*(1.-step(0.,sd));
+  o=nmix(c,col,clamp(tube+halo+spill+ins,0.,1.),P[6]);`,{cat:'notch',gw:170}],
 
  n_aura:['Аура','Aura',[['rad','Радиус, px',4,240,1,55,'n'],['pu','Пульс',0,100,1,35,'u%'],['ns','Языки',0,100,1,65,'u%'],['br','Яркость',0,300,1,120,'u%'],...NSRC2(),
    ['c1','Внутри','','','','#fff1a8','color'],['c2','Снаружи','','','','#ff5a1f','color'],...NBm('a')],
@@ -1036,12 +1123,69 @@ Object.assign(GLFX,{
   vec3 base=P[6]<1.5?c.rgb*(1.-obj):vec3(0);float ba=P[6]<1.5?c.a*(1.-obj):0.;
   o=vec4(base+res,max(ba,al));`,{cat:'notch',gw:120}],
 });
+/* ---------- Notch: ещё эффекты с привязкой к картинке (яркость / альфа / контраст + «Контраст привязки») ---------- */
+const NG0={cat:'notch',gw:0},NG={cat:'notch'};
+Object.assign(GLFX,{
+ n_topo:['Изолинии','Contour Lines',[['n','Количество линий',2,60,1,18,'n'],['sp','Течение',0,300,1,40,'u%'],['w','Толщина',5,90,1,25,'u%'],['br','Яркость',0,300,1,140,'u%'],...NSRC,
+   ['c1','Цвет тёмных','','','','#2fd6ff','color'],['c2','Цвет светлых','','','','#ff2fd6','color'],...NB],
+  `float th=P[5]/100.;float m0=MK(u,P[4],th);float l=lum(blur(u,5.).rgb);float f=fract(l*P[0]-t*P[1]/100.*.3);float ln=smoothstep(P[2]/100.*.5,0.,min(f,1.-f));
+  vec3 col=mix(C0.rgb,C1.rgb,l)*ln*m0*P[3]/100.;o=nmix(c,col,ln*m0,P[6]);`,{cat:'notch',gw:70}],
+ n_halftone:['Полутон','Halftone',[['sz','Ячейка, px',4,80,1,14,'n'],['an','Поворот сетки',0,90,1,45,'n'],['pu','Пульс',0,200,1,40,'u%'],['br','Яркость',0,300,1,120,'u%'],...NSRC,
+   ['c1','Цвет точек','','','','#ffffff','color'],...NBo],
+  `float th=P[5]/100.;float an=P[1]*.01745;vec2 p=rot(an)*(u*R);vec2 cell=floor(p/P[0]),f=fract(p/P[0])-.5;vec2 cc=(rot(-an)*((cell+.5)*P[0]))/R;
+  float m0=MK(cc,P[4],th);float l=lum(tx(cc).rgb);float rr=.5*sqrt(l)*(1.+P[2]/100.*.25*sin(t*3.+cell.x*.3+cell.y*.2));
+  float dd=smoothstep(rr,rr-.08,length(f))*m0;o=nmix(c,C0.rgb*dd*P[3]/100.,dd,P[6]);`,NG0],
+ n_mosaic:['Живая мозаика','Living Mosaic',[['sz','Блок, px',4,120,1,24,'n'],['sp','Мерцание',0,300,1,80,'u%'],['dn','Заполнение',0,100,1,60,'u%'],['br','Яркость',0,300,1,130,'u%'],...NSRC,
+   ['c1','Цвет 1','','','','#00e5ff','color'],['c2','Цвет 2','','','','#ff3df2','color'],...NBo],
+  `float th=P[5]/100.;vec2 b=floor(u*R/P[0]);vec2 cc=(b+.5)*P[0]/R;float m0=MK(cc,P[4],th);float ph=floor(t*P[1]/100.*4.+h1(b)*10.);
+  float on=step(1.-P[2]/100.,h1(b+ph*.13));vec2 f=fract(u*R/P[0]);float ed=step(.06,f.x)*step(.06,f.y)*step(f.x,.94)*step(f.y,.94);
+  vec3 col=mix(C0.rgb,C1.rgb,h1(b+ph))*(.4+tx(cc).rgb*1.2)*P[3]/100.;o=nmix(c,col,m0*on*ed,P[6]);`,{cat:'notch',gw:40}],
+ n_ants:['Бегущий пунктир','Marching Ants',[['w','Толщина, px',1,12,.5,3,'n'],['dl','Длина штриха, px',4,120,1,24,'n'],['sp','Бег',0,300,1,100,'u%'],['gl','Яркость',0,300,1,120,'u%'],...NSRC,
+   ['c1','Цвет 1','','','','#ffffff','color'],['c2','Цвет 2','','','','#ff2f5e','color'],...NB],
+  `vec2 st=1./R;float th=P[5]/100.;float e=0.;for(int k=0;k<4;k++){float a=float(k)*.785;vec2 o2=vec2(cos(a),sin(a))*st*P[0];e=max(e,abs(MK(u+o2,P[4],th)-MK(u-o2,P[4],th)));}
+  float sw=atan(d.y,d.x)*max(r,.02)*R.y/P[1]-t*P[2]/100.*3.;float ds=step(.5,fract(sw));vec3 col=mix(C0.rgb,C1.rgb,ds)*e*P[3]/100.;o=nmix(c,col,e,P[6]);`,{cat:'notch',gw:80}],
+ n_echo:['Эхо контура','Contour Echo',[['fr','Колец',1,30,1,6,'n'],['sp','Скорость',0,300,1,80,'u%'],['rd','Дальность, px',8,300,1,120,'n'],['br','Яркость',0,300,1,130,'u%'],...NSRC2(),
+   ['c1','У контура','','','','#ffffff','color'],['c2','Вдали','','','','#3c6bff','color'],...NBm('a')],
+  `vec2 st=1./R;float th=P[5]/100.,rd=P[2];float g=0.,wt=0.;for(int k=1;k<=8;k++){float rk=rd*float(k)/8.,s4=0.;for(int a=0;a<10;a++){float an=float(a)*.6283+float(k)*.37;s4+=MK(u+vec2(cos(an),sin(an))*st*rk,P[4],th);}float w=1./float(k);g+=s4/10.*w;wt+=w;}
+  g=clamp(g/wt*1.6,0.,1.);float ins=MK(u,P[4],th);float ou=1.-g;float ring=pow(.5+.5*sin(ou*P[0]*6.283-t*P[1]/100.*6.),5.)*smoothstep(0.,.12,g)*(1.-ins);
+  vec3 col=mix(C0.rgb,C1.rgb,ou)*ring*P[3]/100.;o=nmix(c,col,ring,P[6]);`,{cat:'notch',gw:110}],
+ n_glitchobj:['Глитч объекта','Object Glitch',[['am','Сила',0,200,1,60,'u%'],['sp','Частота',0,300,1,100,'u%'],['sl','Полос',2,80,1,24,'n'],['cs','Разлом RGB',0,200,1,60,'u%'],...NSRC,...NBo],
+  `float th=P[5]/100.;float row=floor(u.y*P[2]);float tk=floor(t*P[1]/100.*12.);float on=step(.55,h1(vec2(row,tk)));float sh=(h1(vec2(row*1.7,tk))-.5)*.15*P[0]/100.*on;
+  vec2 q=u+vec2(sh,0.);float m1=MK(q,P[4],th);float cs=P[3]/100.*.008*on;vec3 col=vec3(tx(q+vec2(cs,0.)).r,tx(q).g,tx(q-vec2(cs,0.)).b);o=nmix(c,col,m1*on,P[6]);`,NG0],
+ n_electric:['Электрический контур','Electric Outline',[['w','Толщина, px',1,12,.5,2.5,'n'],['ns','Дрожь',0,200,1,80,'u%'],['sp','Скорость',0,300,1,120,'u%'],['gl','Яркость',0,300,1,150,'u%'],...NSRC,
+   ['c1','Цвет 1','','','','#9fdcff','color'],['c2','Цвет 2','','','','#ffffff','color'],...NB],
+  `vec2 st=1./R;float th=P[5]/100.;float tt=t*P[2]/100.*3.;vec2 j=(vec2(nz(u*18.+vec2(tt,0.)),nz(u*18.+vec2(0.,tt)+7.))-.5)*st*P[1]*.25;float e=0.;
+  for(int k=0;k<4;k++){float a=float(k)*.785;vec2 o2=vec2(cos(a),sin(a))*st*P[0];e=max(e,abs(MK(u+j+o2,P[4],th)-MK(u+j-o2,P[4],th)));}
+  float fl=.6+.4*step(.3,h1(vec2(floor(t*20.))));vec3 col=mix(C0.rgb,C1.rgb,nz(u*6.+t))*e*fl*P[3]/100.;o=nmix(c,col,e*fl,P[6]);`,{cat:'notch',gw:160}],
+ n_rainbow:['Радужная заливка','Rainbow Fill',[['sc','Масштаб',1,20,.5,3,'n'],['sp','Течение',0,300,1,60,'u%'],['sat','Насыщенность',0,100,1,85,'u%'],['kp','Сохранить детали',0,100,1,60,'u%'],...NSRC,...NBo],
+  `float th=P[5]/100.;float m0=MK(u,P[4],th);float h=fract((u.x+u.y*.6)*P[0]*.3-t*P[1]/100.*.2+fbm(u*3.)*.3);vec3 rb=rgb(vec3(h,P[2]/100.,1.));
+  vec3 col=rb*mix(1.,lum(c.rgb)*1.6,P[3]/100.);o=nmix(c,col,m0,P[6]);`,NG0],
+ n_chrome:['Хром','Chrome',[['dp','Рельеф',0,300,1,120,'u%'],['sh','Блеск',0,300,1,140,'u%'],['sp','Движение бликов',0,300,1,50,'u%'],['bl','Мягкость рельефа, px',1,12,.5,3,'n'],...NSRC,
+   ['c1','Отражение','','','','#cfd8e6','color'],...NBo],
+  `float th=P[5]/100.;float m0=MK(u,P[4],th);vec2 ex=vec2(P[3],0.)/R,ey=vec2(0.,P[3])/R;float hx=lum(tx(u+ex).rgb)-lum(tx(u-ex).rgb),hy=lum(tx(u+ey).rgb)-lum(tx(u-ey).rgb);
+  vec3 n=normalize(vec3(-hx*P[0]/25.,-hy*P[0]/25.,1.));float env=.5+.5*sin((n.x*3.+n.y*2.+u.y*2.)*3.-t*P[2]/100.*2.);
+  vec3 col=mix(vec3(.06),C0.rgb,env)+pow(max(0.,dot(n,normalize(vec3(.4,.5,.8)))),40.)*P[1]/100.;o=nmix(c,col,m0,P[6]);`,NG0],
+ n_glitter:['Блёстки','Glitter',[['dn','Густота',5,300,1,100,'u%'],['sz','Размер, px',1,20,.5,4,'n'],['sp','Мерцание',0,300,1,100,'u%'],['br','Яркость',0,300,1,180,'u%'],...NSRC,
+   ['c1','Цвет','','','','#fff3c4','color'],...NB],
+  `float th=P[5]/100.;float cs=P[1]*3.;vec2 g=u*R/cs;vec2 id=floor(g),f=fract(g)-.5;float rn=h1(id);float on=step(1.-P[0]/300.,rn);float m0=MK((id+.5)*cs/R,P[4],th);
+  float tw=pow(max(0.,sin(t*P[2]/100.*4.+rn*40.)),8.);float star=(max(0.,.08/(abs(f.x)+.02)-.5)*max(0.,1.-abs(f.y)*6.)+max(0.,.08/(abs(f.y)+.02)-.5)*max(0.,1.-abs(f.x)*6.))*.3+smoothstep(.25,0.,length(f))*1.5;
+  float a=clamp(star*tw*on*m0,0.,1.);o=nmix(c,C0.rgb*a*P[3]/100.,a,P[6]);`,{cat:'notch',gw:150}],
+ n_sweep:['Световой проход','Light Sweep',[['an','Угол',0,180,1,30,'n'],['w','Ширина',1,100,1,18,'u%'],['sp','Скорость',0,300,1,70,'u%'],['br','Яркость',0,300,1,150,'u%'],...NSRC,
+   ['c1','Цвет','','','','#ffffff','color'],...NB],
+  `float th=P[5]/100.;float m0=MK(u,P[4],th);vec2 dr=vec2(cos(P[0]*.01745),sin(P[0]*.01745));float pp=dot((u-.5)*vec2(R.x/R.y,1.),dr);float x=fract(t*P[2]/100.*.25)*3.-1.5;
+  float b=exp(-pow((pp-x)/(P[1]/100.*.5+.01),2.));o=nmix(c,C0.rgb*b*m0*P[3]/100.*(.5+lum(c.rgb)),b*m0,P[6]);`,{cat:'notch',gw:90}],
+ n_mirror:['Отражение на полу','Floor Reflection',[['fl','Линия пола (от верха)',10,100,1,75,'u%'],['ln','Длина отражения',5,100,1,40,'u%'],['bl','Размытие',0,100,1,30,'u%'],['op','Яркость',0,100,1,45,'u%'],...NSRC,...NBo],
+  `float th=P[5]/100.;float fl=1.-P[0]/100.;float dd=fl-u.y;if(dd>0.){vec2 q=vec2(u.x,fl+dd);float fd=clamp(1.-dd/(P[1]/100.+.001),0.,1.);
+  vec4 sv=P[2]>1.?blur(q,P[2]/100.*8.*(dd*4.+.2)):tx(q);float a=MK(q,P[4],th)*fd*P[3]/100.;o=nmix(c,sv.rgb,a,P[6]);}`,NG0],
+});
 /* свечение и шлейф движка: у каждого Notch-эффекта, если влезает в 10 настроек */
 (()=>{const GL={n_particles:130,n_sparks:150,n_fire:90,n_smoke:15,n_lightning:170,n_plexus:110,n_neon:170,n_aura:110,n_burn:120,n_galaxy:110,n_warp:120,n_stardust:130,n_synth:110,n_dna:120,n_ribbons:120,n_bokeh:60,n_caustics:70,n_metaballs:90,n_matrix:110,n_scanner:120,n_holo:80,n_explode:90,n_shatter:60,n_disint:60,n_dots:90,n_flow:90,n_fur:30,n_extrude:30,n_shadow:0,n_rain:20,n_ripple:25,n_hex:50,n_tiles:30,n_blocks:30,n_thermal:20};
   const TL={n_particles:72,n_sparks:70,n_smoke:35,n_lightning:30,n_stardust:45,n_warp:60,n_matrix:55,n_ribbons:45,n_explode:40,n_dna:30,n_plexus:0,n_galaxy:20,n_bokeh:30,n_disint:30,n_fire:0};
   for(const [k,v] of Object.entries(GLFX)){if(!k.startsWith('n_'))continue;const par=v[2],x=v[4]||(v[4]={cat:'notch'});
-    if(!par.some(q=>q[0]==='gw')&&par.length<10)par.push(['gw','Свечение (bloom)',0,300,1,x.gw??GL[k]??60,'u%','eng']);
+    if(!par.some(q=>q[0]==='gw'))par.push(['gw','Свечение (bloom)',0,300,1,x.gw??GL[k]??60,'u%','eng']);
     if(!par.some(q=>q[0]==='tl')&&par.length<10)par.push(['tl','Шлейф',0,95,1,x.tl??TL[k]??0,'u%','eng']);
+    /* привязка к картинке: «Контраст привязки» у каждого эффекта, который цепляется за картинку */
+    if(par.some(q=>q[0]==='src')&&!par.some(q=>q[0]==='kc'))par.push(['kc','Контраст привязки',0,400,1,100,'u%','eng']);
     if(v[4].cat!=='notch'||/^n_(burn|disint|shatter|explode|holo|extrude|shadow|ripple|hex|tiles|blocks|thermal|rain)$/.test(k))v[4]={...v[4],cat:'notch',diff:/^n_(burn|disint|shatter|explode|holo|extrude|shadow|ripple|hex|tiles|blocks|thermal|rain)$/.test(k)?1:0}}})();
 
 Object.entries(GLFX).forEach(([k,[n,en,par,gl,x]])=>{EFX[k]={n,en,par,gl,...(x||{})};if(x&&x.pre_){EFX[k].pre2=x.pre_;delete EFX[k].pre_}});
@@ -1053,9 +1197,11 @@ const GLX=(()=>{
 out vec2 uv;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
   const HEAD=`#version 300 es
 precision highp float;precision highp sampler2DArray;
-uniform sampler2D T;uniform sampler2D H;uniform sampler2DArray HA;uniform vec2 R;uniform float t,B,Bi,ri;uniform float P[8];uniform vec4 C0,C1;in vec2 uv;out vec4 o;
+uniform sampler2D T;uniform sampler2D H;uniform sampler2DArray HA;uniform vec2 R;uniform float t,B,Bi,ri,KC;uniform float P[8];uniform vec4 C0,C1;in vec2 uv;out vec4 o;
 const float PI=3.14159265;
 vec4 tx(vec2 p){return texture(T,p);}
+/* плавное растяжение уменьшенной текстуры (свечение): 3×3 с весами «шатра» — без квадратов и ромбов */
+vec3 tent(sampler2D S,vec2 p){vec2 e=1./vec2(textureSize(S,0));return (texture(S,p+vec2(-e.x,-e.y)).rgb+texture(S,p+vec2(e.x,-e.y)).rgb+texture(S,p+vec2(-e.x,e.y)).rgb+texture(S,p+vec2(e.x,e.y)).rgb+2.*(texture(S,p+vec2(0,-e.y)).rgb+texture(S,p+vec2(0,e.y)).rgb+texture(S,p+vec2(-e.x,0)).rgb+texture(S,p+vec2(e.x,0)).rgb)+4.*texture(S,p).rgb)/16.;}
 float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
 float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
@@ -1073,7 +1219,12 @@ float fig(vec3 p,float tt){float sw=sin(tt*3.);p.y-=abs(sw)*.08;p.x+=sin(tt*1.5)
  vec3 kl=vec3(-.26,.12,.12*sw),kr=vec3(.26,.12,-.12*sw),fl=vec3(-.34,-.38,0),fr=vec3(.34,-.38,0);
  d=smin(d,sdCap(p,hip+vec3(-.16,0,0),kl,.11),.06);d=smin(d,sdCap(p,kl,fl,.09),.05);d=smin(d,sdCap(p,hip+vec3(.16,0,0),kr,.11),.06);d=smin(d,sdCap(p,kr,fr,.09),.05);return d;}
 vec3 figN(vec3 p,float tt){vec2 e=vec2(.01,0);return normalize(vec3(fig(p+e.xyy,tt)-fig(p-e.xyy,tt),fig(p+e.yxy,tt)-fig(p-e.yxy,tt),fig(p+e.yyx,tt)-fig(p-e.yyx,tt)));}
-float MK(vec2 p,float m,float th){if(p.x<0.||p.y<0.||p.x>1.||p.y>1.)return 0.;vec4 s=texture(T,p);float v=m<.5?lum(s.rgb)*s.a:s.a;return smoothstep(th,th+.12,v);}
+/* привязка к картинке: яркость, альфа или контраст (перепады яркости — края и детали); KC — «Контраст привязки»:
+   >1 эффект держится только за контрастные места, <1 — растекается по картинке */
+float MK(vec2 p,float m,float th){if(p.x<0.||p.y<0.||p.x>1.||p.y>1.)return 0.;vec4 s=texture(T,p);float v;
+ if(m>1.5){vec2 e=1.5/R;float l0=lum(s.rgb),a=lum(texture(T,p+vec2(e.x,0)).rgb)+lum(texture(T,p-vec2(e.x,0)).rgb)+lum(texture(T,p+vec2(0,e.y)).rgb)+lum(texture(T,p-vec2(0,e.y)).rgb);v=clamp(abs(l0-a*.25)*6.,0.,1.)*s.a;}
+ else v=m<.5?lum(s.rgb)*s.a:s.a;
+ float k=max(KC,.02);v=clamp((v-.5)*k+.5,0.,1.);return smoothstep(th,th+.12/max(k,1.),v);}
 vec4 nmix(vec4 c,vec3 e,float a,float m){a=clamp(a,0.,1.);if(m<.5)return vec4(c.rgb+e,max(c.a,a));if(m<1.5)return vec4(mix(c.rgb,e,a),max(c.a,a));return vec4(e,a);}
 float MKD(vec2 p,float m,float th,float r){vec2 q=r/R;float v=MK(p,m,th);for(int i=0;i<8;i++){float a=float(i)*.7854;v=max(v,MK(p+vec2(cos(a),sin(a))*q,m,th));}return v;}
 vec2 curl(vec2 p){const float e=.07;float a=nz(p+vec2(0,e)),b=nz(p-vec2(0,e)),c2=nz(p+vec2(e,0)),d2=nz(p-vec2(e,0));return vec2(a-b,d2-c2)/(2.*e);}
@@ -1095,7 +1246,7 @@ void main(){vec2 u=uv,px=1./R;float asp=R.x/R.y;vec2 d=(u-.5)*vec2(asp,1.);float
   function prog(key,body){if(key in PR)return PR[key];const mk=(ty,src)=>{const sh=gl.createShader(ty);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){console.warn('GL',key,gl.getShaderInfoLog(sh));return null}return sh};
     const v=mk(gl.VERTEX_SHADER,VS),f=mk(gl.FRAGMENT_SHADER,HEAD+body+'\n}');if(!v||!f)return PR[key]=null;const p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)){console.warn('GL',key,gl.getProgramInfoLog(p));return PR[key]=null}
-    const U={};['T','H','HA','R','t','B','Bi','P','ri','C0','C1'].forEach(n=>U[n]=gl.getUniformLocation(p,n));return PR[key]={p,U}}
+    const U={};['T','H','HA','R','t','B','Bi','P','ri','KC','C0','C1'].forEach(n=>U[n]=gl.getUniformLocation(p,n));return PR[key]={p,U}}
   function setp(tg){gl.texParameteri(tg,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(tg,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(tg,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(tg,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)}
   function target(w,h){w=w||W;h=h||H;const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,FMT||gl.RGBA8,w,h);setp(gl.TEXTURE_2D);const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f,w,h}}
   function free(x){if(x){gl.deleteTexture(x.t);gl.deleteFramebuffer(x.f)}}
@@ -1105,19 +1256,19 @@ void main(){vec2 u=uv,px=1./R;float asp=R.x/R.y;vec2 d=(u-.5)*vec2(asp,1.);float
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,u.H||src);gl.uniform1i(pr.U.H,1);
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D_ARRAY,u.HA||dummy);gl.uniform1i(pr.U.HA,2);
     const now=performance.now(),bp=now/60000*S.bpm;
-    gl.uniform2f(pr.U.R,W,H);gl.uniform1f(pr.U.t,(now-T0)/1000);gl.uniform1f(pr.U.B,bp%1);gl.uniform1f(pr.U.Bi,Math.floor(bp));gl.uniform1f(pr.U.ri,u.ri||0);
+    gl.uniform2f(pr.U.R,W,H);gl.uniform1f(pr.U.t,(now-T0)/1000);gl.uniform1f(pr.U.B,bp%1);gl.uniform1f(pr.U.Bi,Math.floor(bp));gl.uniform1f(pr.U.ri,u.ri||0);if(pr.U.KC)gl.uniform1f(pr.U.KC,u.KC??1);
     if(pr.U.P)gl.uniform1fv(pr.U.P,u.P||new Float32Array(8));gl.uniform4fv(pr.U.C0,u.C0||Z4);gl.uniform4fv(pr.U.C1,u.C1||Z4);
     gl.bindVertexArray(vao);gl.drawArrays(gl.TRIANGLES,0,3)}
   const hex4=h=>new Float32Array([parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255,1]);
-  function uni(E,p){const P=new Float32Array(8),C=[];let i=0;for(const q of E.par){if(q[7]==='eng')continue;const v=p[q[0]];if(q[6]==='color')C.push(hex4(v));else if(i<8)P[i++]=q[6]==='sel'?Math.max(0,q[4].findIndex(o=>o[0]===v)):q[6]==='chk'?(v?1:0):+v}return{P,C0:C[0]||Z4,C1:C[1]||Z4}}
+  function uni(E,p){const P=new Float32Array(8),C=[];let i=0;for(const q of E.par){if(q[7]==='eng')continue;const v=p[q[0]];if(q[6]==='color')C.push(hex4(v));else if(i<8)P[i++]=q[6]==='sel'?Math.max(0,q[4].findIndex(o=>o[0]===v)):q[6]==='chk'?(v?1:0):+v}return{P,C0:C[0]||Z4,C1:C[1]||Z4,KC:p.kc!=null?Math.max(0,+p.kc)/100:1}}
   function state(e){let s=ST.get(e);if(!s||s.W!==W||s.H!==H){if(s){free(s.h);free(s.tr);free(s.a);free(s.b);if(s.arr)gl.deleteTexture(s.arr);if(s.fl)gl.deleteFramebuffer(s.fl)}s={W,H};ST.set(e,s)}return s}
   const POSTB={
     _tr:`vec4 h=texture(H,u)*P[0];o=max(c,h);`,
     _br:`vec2 k=vec2(P[1],P[2]);vec4 s=(tx(u+k*vec2(-1,-1))+tx(u+k*vec2(1,-1))+tx(u+k*vec2(-1,1))+tx(u+k))*.25,s0=(texture(H,u+k*vec2(-1,-1))+texture(H,u+k*vec2(1,-1))+texture(H,u+k*vec2(-1,1))+texture(H,u+k))*.25;vec3 cc=max(s.rgb*clamp(s.a,0.,1.)-s0.rgb*clamp(s0.a,0.,1.)*P[3],0.);float l=max(cc.r,max(cc.g,cc.b)),th=P[0],kn=th*.5+1e-4;float sf=clamp(l-th+kn,0.,2.*kn);sf=sf*sf/(4.*kn);o=vec4(cc*max(sf,l-th)/max(l,1e-4),1.);`,
     _dn:`vec2 k=vec2(P[0],P[1]);o=(tx(u+k*vec2(-1,-1))+tx(u+k*vec2(1,-1))+tx(u+k*vec2(-1,1))+tx(u+k))*.25;`,
     _bl:`vec2 k=vec2(P[0],P[1]);o=tx(u)*.227+(tx(u+k*1.385)+tx(u-k*1.385))*.316+(tx(u+k*3.231)+tx(u-k*3.231))*.0703;`,
-    _up:`o=vec4(c.rgb+texture(H,u).rgb*1.25,1.);`,
-    _cb:`vec3 b=texture(H,u).rgb*P[0];vec3 x=max(c.rgb,0.)+b;x=mix(x,.8+.2*(1.-exp(-(x-.8)/.2)),step(.8,x));o=vec4(x,clamp(max(c.a,max(b.r,max(b.g,b.b))*1.2),0.,1.));`};
+    _up:`o=vec4(c.rgb+tent(H,u)*1.25,1.);`,
+    _cb:`vec3 b=tent(H,u)*P[0];vec3 x=max(c.rgb,0.)+b;/* как у настоящей камеры: пересвеченный канал «перетекает» в остальные — яркое ядро неона/огня белеет, цвет остаётся по краям */float mx=max(x.r,max(x.g,x.b));x+=vec3(max(mx-1.,0.)*.6);/* плёночное плечо: свет мягко подходит к белому, а не срезается */vec3 kn=vec3(.72);x=mix(x,kn+(1.-kn)*(1.-exp(-(x-kn)/(1.-kn))),step(kn,x));float lb=max(b.r,max(b.g,b.b));x+=(h1(u*R+fract(t*7.3)*97.)-.5)*.022*min(lb,1.);o=vec4(x,clamp(max(c.a,lb*1.2),0.,1.));`};
   const pp=k=>prog(k,POSTB[k]);
   function bq(){if(BQ&&BQ.W===W&&BQ.H===H)return BQ;if(BQ)['a','b','c','d'].forEach(k=>free(BQ[k]));const w1=Math.max(2,Math.ceil(W/4)),h1=Math.max(2,Math.ceil(H/4)),w2=Math.max(2,Math.ceil(W/16)),h2=Math.max(2,Math.ceil(H/16));
     return BQ={W,H,a:target(w1,h1),b:target(w1,h1),c:target(w2,h2),d:target(w2,h2)}}
@@ -1206,7 +1357,7 @@ const byId=id=>media.find(m=>m.id===id);
 const fmtT=s=>{s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 function tcv(){const c=document.createElement('canvas');c.width=320;c.height=180;return c}
 function cover(img,sw,sh){const c=tcv(),x=c.getContext('2d'),k=Math.max(320/sw,180/sh);x.drawImage(img,(320-sw*k)/2,(180-sh*k)/2,sw*k,sh*k);return c.toDataURL('image/jpeg',.7)}
-function genThumb(g,pp){const c=tcv(),p={...defP(g.par),...pp};if(p.cab)p.cab=32;if(g.name==='Шашки')p.sz=Math.max(8,p.sz/4);if(p.lw&&g.name==='Бегущая линия')p.lw=8;if(p.sz&&/Текст|отсчёт/.test(g.name))p.sz=p.sz/5;if(p.sp&&g.name!=='Шашки')p.sp=p.sp/3;if(p.amp)p.amp/=4;
+function genThumb(g,pp){const c=tcv(),p={...defP(g.par),...pp};if(g.name==='Маска LED-экрана'){p.pos='fit';p.W=3840;p.H=2160}if(p.cab)p.cab=32;if(g.name==='Шашки')p.sz=Math.max(8,p.sz/4);if(p.lw&&g.name==='Бегущая линия')p.lw=8;if(p.sz&&/Текст|отсчёт/.test(g.name))p.sz=p.sz/5;if(p.sp&&g.name!=='Шашки')p.sp=p.sp/3;if(p.amp)p.amp/=4;
   const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,320,180);if(g.group)msgCard(x,320,180,g.name,g.group==='cap'?'захват':'маршрутизация');else g.draw(x,320,180,900,p);return c.toDataURL('image/jpeg',.75)}
 GEN.forEach(g=>{const id=nid++;media.push({id,name:g.name,kind:'gen',gen:g,thumb:genThumb(g,{}),info:'генератор'});
   (g.pre||[]).forEach(([n,pp])=>media.push({id:nid++,name:n,full:g.name+' › '+n,parent:id,kind:'gen',gen:g,pp,thumb:genThumb(g,pp),info:g.name}))});
@@ -1332,13 +1483,13 @@ function column(c){
 function snapWait(cl){const m=cl&&cl.snap&&cl.snap!=='comp'?cl.snap:S.snap;if(!m||m==='none')return 0;const b=60000/S.bpm*(m==='bar'?4:1),w=b-(performance.now()%b);return w<25||w>b-25?0:w}
 function colGo(c){const w=snapWait(null);if(!w){column(c);return}$(`[data-col="${c}"]`)?.classList.add('q');setTimeout(()=>column(c),w)}
 function openColP(c){S.selKind='col';S.selColP=c;renderGrid();renderClip()}
-function select(li,ci){S.selKind='clip';S.selC=[li,ci];S.selL=li;if(S.pv&&S.pv.clip!==selClip()){stop(S.pv);S.pv=null}renderGrid();renderTab();renderClip()}
+function select(li,ci){S.selKind='clip';S.selC=[li,ci];S.selL=li;if(S.pv&&S.pv.clip!==selClip()){stop(S.pv);S.pv=null}pvEnsure();renderGrid();renderTab();renderClip()}
 /* превью — только по клику на монитор превью (второй клик выключает): лишний плеер не грузит распаковку */
 function pvToggle(){const c=selClip();if(S.pv&&(!c||S.pv.clip===c)){stop(S.pv);S.pv=null;return}stop(S.pv);S.pv=c?make(c):null}
 function pvEnsure(){if(!S.pv){const c=selClip();if(c)S.pv=make(c)}return S.pv}
 
 /* ---------- рендер ---------- */
-const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let CVO=cv;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');pv.addEventListener('click',()=>{if(S.pvSrc==='prev')pvToggle()});pv.title='Клик — превью выбранного клипа, ещё клик — выключить';
+const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let CVO=cv;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');pv.title='Превью выбранного клипа';
 function rect(sw,sh,w,h,fit){if(fit==='stretch')return[0,0,w,h];const k=fit==='fit'?Math.min(w/sw,h/sh):Math.max(w/sw,h/sh);return[(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k]}
 const ID={tx:0,ty:0,sc:1,rot:0,blend:'source-over',fit:'fill',fx:[]};
 const T=(c,o)=>{const ax=o.ax||0,ay=o.ay||0;c.translate(o.tx+ax,o.ty+ay);c.rotate(o.rot*Math.PI/180);c.scale(o.sc,o.sc);c.translate(-ax,-ay)};
@@ -1371,12 +1522,45 @@ function abMul(L){
 let last=performance.now(),fc=0,ft=last;
 /* дисковый конвейер: раз в секунду — сколько каждый слой читает с диска, сколько ему нужно и кто не успевает (диск или распаковка) */
 const IOW={t:0};
+/* ── движок воспроизведения C++: сцена, которую рисует WebGL, — слоями в движок; он сам ведёт экраны (без JS на пути кадра).
+   Берёт сцену целиком, если все слои — клипы DXV/HAP без эффектов, а каждый экран — один срез на всю композицию. Иначе — старый путь. */
+const EBM={'source-over':0,multiply:1,screen:2,overlay:3,difference:4,lighter:5};
+const ENG={rec:null,why:'',on:false,started:false,pend:false,retry:0,ids:new WeakMap(),idPath:new Map(),nid:1,epoch:0,last:'',bad:new Set(),st:null};
+function engWant(){return NATIVE&&P.playEng==='cpp'&&P.outEng==='native'&&OW.size>0&&!!window.PS_NATIVE.eng}
+function engNo(why){if(ENG.rec&&!ENG.why)ENG.why=why}
+function simpleScreen(sc){if(!sc||!sc.on||Math.abs((sc.op??1)-1)>.001||sc.br||sc.ct||sc.r||sc.g||sc.b||(sc.masks||[]).some(m=>m.on))return false;
+  const L=sc.slices.filter(x=>x.on);if(L.length!==1)return false;const l=L[0],i=l.in,o=l.out,W=S.comp.w,H=S.comp.h,n=(a,b)=>Math.abs(a-b)<.5;
+  return l.src==='comp'&&!l.pts&&!l.key&&(l.flip||'none')==='none'&&!(l.soft&&l.soft.on)&&!l.br&&!l.ct&&!l.r&&!l.g&&!l.b&&!i.rot&&!o.rot&&n(i.cx,W/2)&&n(i.cy,H/2)&&n(i.w,W)&&n(i.h,H)&&n(o.cx,sc.w/2)&&n(o.cy,sc.h/2)&&n(o.w,sc.w)&&n(o.h,sc.h)}
+function engOff(){if(ENG.on){ENG.on=false;ENG.epoch++;ENG.last='';window.PS_NATIVE.eng('active',false);window.PS_NATIVE.engSet({layers:[]})}}
+function engFrame(gpu,over,w,h,dark){
+  if(!ENG.rec){if(ENG.on)engOff();return}
+  if(!gpu)engNo(P.gpu==='cpu'||(P.gpu!=='gpu'&&P.gpuAuto==='cpu')?'композиция на процессоре (Настройки → обработка или автоподбор)':!GPX.ok?'нет WebGL2':'маски или группы слоёв');
+  if(over)engNo('эффекты композиции или надписи поверх');
+  OW.forEach(o=>{const sc=(o.sc!=null&&S.out.screens.find(x=>x.id===o.sc))||outScreen();if(!simpleScreen(sc))engNo('экран «'+(sc&&sc.name||'?')+'»: срезы, маски или цвет')});
+  ENG.whyShown=ENG.why;if(ENG.why){engOff();ENG.rec=null;return}
+  if(!ENG.started){const t=performance.now();if(!ENG.pend&&t>ENG.retry){ENG.pend=true;window.PS_NATIVE.eng('start',{w,h,cacheMB:P.ramMB||512}).then(r=>{ENG.pend=false;if(r&&r.ok){ENG.started=true;ENG.adapter=r.adapter}else{ENG.err=r&&r.err;ENG.retry=performance.now()+(r&&r.wait?500:5000)}})}
+    ENG.why=ENG.err&&!ENG.pend?'не запустился: '+ENG.err:'запускается';ENG.rec=null;return}
+  const layers=ENG.rec.map(r=>{const s=r.s,v=s.el;let id=ENG.ids.get(s);if(!id){id=ENG.nid++;ENG.ids.set(s,id)}ENG.idPath.set(id,s.m.path);
+    const o={id,path:s.m.path,play:!v.paused,rate:Math.max(.01,v.playbackRate||1)*(v.reverse?-1:1),loop:v.loop?0:1,inv:r.inv,q:r.q,a:r.a,bm:r.bm};
+    const k=v.gen+'|'+v.paused+'|'+ENG.epoch;if(s._ek!==k){s._ek=k;o.pos=v.currentTime}return o});
+  const msg={w,h,dark,layers},sig=JSON.stringify(msg);if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
+  if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
+function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
+  if(!ENG.on){e.textContent='старый путь';e.style.color='';sp.title='Экраны сейчас ведёт программа. Почему: '+(OW.size?(ENG.whyShown||'—'):'выход на экран не открыт')+(P.outEng!=='native'?'\nНужен «Вывод на экраны: Движок C++» в Настройках':'');return}
+  window.PS_NATIVE.eng('stats').then(r=>{ENG.st=r;if(!r||!r.layers)return;const late=r.layers.reduce((a,x)=>a+(x.late||0),0),bad=r.layers.filter(x=>x.err);bad.forEach(x=>{const p=ENG.idPath.get(x.id);if(p)ENG.bad.add(p)});
+    e.textContent=r.layers.length+' сл. · '+(r.renderMs||0).toFixed(1)+' мс'+(late>(ENG.late0||0)?' · опоздания':'');e.style.color=late>(ENG.late0||0)?'var(--live)':'var(--ok)';ENG.late0=late;
+    sp.title='Экраны ведёт движок C++ ('+(ENG.adapter||'видеокарта')+'), '+Math.round(r.fps||60)+' тактов/с, не успел тактов: '+(r.overrun||0)+'\n'+r.layers.map(x=>`слой ${x.id}: кадр ${x.shown+1} из ${x.count}, распаковка ${(x.decMs||0).toFixed(1)} мс, опозданий ${x.late}`+(x.err?' · '+x.err:'')).join('\n')}).catch(()=>{})}
+function noutTick(){const sp=$('#stNoutT');if(!sp)return;const on=NATIVE&&P.outEng==='native'&&OW.size>0;sp.hidden=!on;if(!on||!window.PS_NATIVE.outStats)return;
+  window.PS_NATIVE.outStats().then(r=>{NOUT.st=r;const L=Object.values(r.outs||{});const e=$('#stNout');if(!e)return;
+    if(r.fail){e.textContent='выключен';e.style.color='var(--live)';sp.title='Движок C++ выключился: '+r.fail+'. Выход идёт окнами программы.';return}
+    if(!L.length){e.textContent='—';return}const mis=L.reduce((a,x)=>a+(x.missed||0),0);e.textContent=L.map(x=>Math.round(x.hz||0)+' Гц').join(', ')+' · пропуски '+mis;e.style.color=mis>(NOUT.m0||0)?'var(--ok)':'';NOUT.m0=mis;
+    sp.title='Выход через свой движок C++ ('+((r.info&&r.info.adapter)||'видеокарта')+'):\n'+Object.entries(r.outs).map(([k,x])=>`дисплей ${k}: ${x.w}×${x.h}, ${Math.round(x.hz)} Гц, показов ${x.presents}, кадров ${x.got}, повторов ${x.repeats}, пропусков ${x.missed}, макс. интервал ${(x.gapMaxMs||0).toFixed(1)} мс`).join('\n')}).catch(()=>{})}
 function ioTick(sec){let tot=0,need=0;const rows=[];let worst=null;
   layers.forEach((L,li)=>{const s=L.cur;if(!s||!s.ff||!s.el.io)return;const p=s.el,io=p.io,pv=s._io0||{rb:0,rms:0,dms:0,hit:0,n:0},st=p.starve||0,st0=s._st0||0;
     s._io0=Object.assign({},io);s._st0=st;const rb=(io.rb-pv.rb)/sec,K=(p.workers&&p.workers.length)||1,rd=(io.rms-pv.rms)/sec/K/1000,dc=(io.dms-pv.dms)/sec/K/1000,hit=io.hit-pv.hit,n=io.n-pv.n;
     const inf=p.ioInfo,nd=inf&&inf.count&&!p.paused?inf.bytes/inf.count*(p.fps||25)*(p.playbackRate||1):0,mem=n>0&&hit>=n*.95;
     tot+=rb;need+=mem?0:nd;
-    rows.push(`слой ${li+1}: ${mem?'из памяти':(rb/1e6).toFixed(0)+' МБ/с'}${nd&&!mem?' (нужно '+(nd/1e6).toFixed(0)+')':''} · чтение ${Math.round(rd*100)}% · распаковка ${Math.round(dc*100)}%${inf&&inf.cache?' · клип в памяти':''}`);
+    rows.push(`слой ${li+1}: ${mem?'из памяти':(rb/1e6).toFixed(0)+' МБ/с'}${nd&&!mem?' (нужно '+(nd/1e6).toFixed(0)+')':''} · чтение ${Math.round(rd*100)}% · распаковка ${Math.round(dc*100)}%${inf&&inf.native?' (C++)':''}${inf&&inf.cache?' · клип в памяти':''}`);
     if(st>st0){const why=rd>dc?'диск':'распаковка';if(!worst||st-st0>worst.n)worst={li,n:st-st0,why,rb,nd}}});
   const e=$('#stDisk');if(!e)return;e.textContent=rows.length?(tot/1e6).toFixed(0)+' МБ/с':'—';e.style.color=worst?'var(--bad,#e5484d)':'';
   $('#stDiskT').title=(rows.length?rows.join('\n'):'Клипы DXV/HAP не играют')+(need?`\nвсего нужно ≈ ${(need/1e6).toFixed(0)} МБ/с`:'');
@@ -1385,10 +1569,11 @@ function frame(now){
   requestAnimationFrame(frame);{const g=now-(frame._r||now);frame._r=now;if(g>(frame._mg||0))frame._mg=g}
   /* единый такт движка: сначала все плееры берут одно время и готовят кадры, потом в этом же такте — композиция */
   if(window.FFPlayer&&FFPlayer.ext)FFPlayer.tick(now);
+  try{animTick(now,Math.min(100,now-(frame._at||now)))}catch(e){}frame._at=now;
   if(S.fps!=='auto'&&now-last<1000/S.fps-2)return;
   const dt=Math.min(100,now-last);last=now;FN++;const tW0=performance.now();
   const {w,h}=S.comp;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-  const GPU=gpuMode()&&GPX.begin(w,h);S.gpuOn=!!GPU;DRAWF=GPU?gpuDraw:null;
+  const GPU=gpuMode()&&GPX.begin(w,h);S.gpuOn=!!GPU;DRAWF=GPU?gpuDraw:null;ENG.rec=engWant()?[]:null;ENG.why='';
   if(!GPU){x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.fillStyle='#000';x.fillRect(0,0,w,h)}
   fftTick();const act=composeLayers(now,dt,w,h);DRAWF=null;
   /* новый ли кадр по содержимому: новый кадр видео, генератор, переход, эффекты, правка настроек */
@@ -1401,6 +1586,7 @@ function frame(now){
   {const st=16/Math.max(16,S.bodur);S.boV+=Math.max(-st,Math.min(st,(S.bo?1:0)-S.boV))}
   if(GPU){if(cpl0.length||needOv){GPX.end(0);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.drawImage(GPX.canvas,0,0);CVO=cv;CV2=true}
     else CVO=GPX.end(1-S.master*(1-S.boV))}else CVO=cv;
+  engFrame(GPU,cpl0.length||needOv,w,h,1-S.master*(1-S.boV));
   layers.forEach((L,li)=>{const el=S.V.ltr&&$(`[data-li="${li}"] .lpos i`);if(el){const f=lposFrac(L);el.style.width=f<0?'0':(f*100).toFixed(2)+'%'}});
   if(S.V.pmon){const lm=$('#lmon');if(lm&&lm.offsetParent){const src=layerCanvas(S.selL);if(src){const g=lm.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,lm.width,lm.height);g.drawImage(src,0,0,lm.width,lm.height)}}}
   const cpl=CV2?cpl0:[];if(cpl.length){const b=bufc(S,'_c',w,h);b.getContext('2d').drawImage(cv,0,0);const out=runPosts(cpl,b,S,w,h);
@@ -1419,14 +1605,14 @@ function frame(now){
   px.setTransform(1,0,0,1,0,0);px.globalAlpha=1;px.filter='none';px.globalCompositeOperation='source-over';px.fillStyle='#000';px.fillRect(0,0,pv.width,pv.height);
   if(S.pvSrc!=='prev'){const src=monSource(S.pvSrc)||CVO;px.imageSmoothingQuality='high';px.clearRect(0,0,pv.width,pv.height);px.drawImage(src,0,0,pv.width,pv.height);if(S.pv)tick(S.pv,dt,null)}
   else if(S.pv){tick(S.pv,dt,null);px.setTransform(pv.width/w,0,0,pv.width/w,0,0);draw(px,S.pv,1,null,w,h,0)}
-  else if(selClip()){px.setTransform(1,0,0,1,0,0);px.fillStyle='#8a93a3';px.font=`500 ${Math.round(pv.height*.06)}px Onest,sans-serif`;px.textAlign='center';px.textBaseline='middle';px.fillText('Клик — превью клипа',pv.width/2,pv.height/2)}
+  else if(selClip())pvEnsure();
   EXM.forEach(m=>{if(!m.cv||!m.cv.isConnected||PEL[m.id].hidden)return;const src=m.src==='prev'?pv:monSource(m.src)||CVO,k=Math.min(1,960/src.width),tw=Math.round(src.width*k),th=Math.round(src.height*k);if(m.cv.width!==tw||m.cv.height!==th){m.cv.width=tw;m.cv.height=th}
     m.cx.imageSmoothingQuality='high';m.cx.clearRect(0,0,tw,th);m.cx.drawImage(src,0,0,tw,th);const cp=m.src==='prev'?'Превью':monName(m.src);if(m.cap.textContent!==cp)m.cap.textContent=cp});
   {const bp=(now-(S.bOff||0))/60000*S.bpm,bi=Math.floor(bp);$('#lamp').classList.toggle('hit',(bp%1)<.15);if(bi!==S.lastBeat){if(S.lastBeat!=null&&S.metro)metroClick(bi%4===0);S.lastBeat=bi}}
   const phE=$('#ph'),ts=liveSrc()||S.pv;
   if(phE&&ts){const f=posOf(ts);phE.style.left=(f*100)+'%';$('#tlab').style.left=(f*100)+'%';$('#tlab').textContent=secOf(ts).toFixed(2).padStart(5,'0')}
   {const wk=performance.now()-tW0;S.work=(S.work||wk)*.9+wk*.1;BENCH.n++;BENCH.w+=wk}
-  fc++;if(now-ft>1000){$('#stEng').textContent=S.gpuOn?'видеокарта':'процессор';{const o=Math.round((S._outN||0)*1000/(now-ft));$('#stOut').textContent=o;$('#stOutT').title='Сколько раз в секунду программа выдала на выход кадр с новым содержимым (экран обновляется '+Math.round(fc*1000/(now-ft))+' раз в секунду)';S._outN=0}$('#stWork').textContent=(S.work||0).toFixed(1);S.fpsv=Math.round(fc*1000/(now-ft));$('#stFps').textContent=S.fpsv;$('#stJit').textContent=Math.round(frame._mg||0);frame._mg=0;$('#stTcs').textContent=tcTick._sk||0;tcTick._sk=0;{let best=null;const sec=(now-ft)/1000;layers.forEach(L=>{const s=L.cur;if(!s||s.m.kind!=='video'||!s.el)return;const c=s.ff?s.el.framesDrawn:(s.el.getVideoPlaybackQuality?s.el.getVideoPlaybackQuality().totalVideoFrames:0),pv=s._vf0;s._vf0=c;if(pv==null||c<pv)return;const f=(c-pv)/sec,nat=(s.m.ff&&s.m.ff.fps)||s.m.fps||0,r=nat?f/nat:1;if(!best||r<best.r)best={f,nat,r}});ioTick(sec);{const y=window.FFPlayer&&FFPlayer.syncState&&FFPlayer.syncState();$('#stSync').textContent=y&&y.hz?(Math.round(y.hz*100)/100+'').replace('.',',')+' Гц'+(y.synced?' · синхр. '+y.synced:''):'—'}$('#stVfps').textContent=best?best.f.toFixed(1).replace('.',',')+(best.nat?' из '+Math.round(best.nat):'')+' к/с':'—'}{let d=0;layers.forEach(L=>{if(L.cur&&L.cur.ff)d+=L.cur.el.drops||0});$('#stDrop').textContent=Math.max(0,d-(S._dr0||0));S._dr0=d}$('#stAct').textContent=act;fc=0;ft=now;
+  fc++;if(now-ft>1000){$('#stEng').textContent=S.gpuOn?'видеокарта':'процессор';{const o=Math.round((S._outN||0)*1000/(now-ft));$('#stOut').textContent=o;$('#stOutT').title='Сколько раз в секунду программа выдала на выход кадр с новым содержимым (экран обновляется '+Math.round(fc*1000/(now-ft))+' раз в секунду)';S._outN=0}$('#stWork').textContent=(S.work||0).toFixed(1);S.fpsv=Math.round(fc*1000/(now-ft));$('#stFps').textContent=S.fpsv;$('#stJit').textContent=Math.round(frame._mg||0);frame._mg=0;$('#stTcs').textContent=tcTick._sk||0;tcTick._sk=0;{let best=null;const sec=(now-ft)/1000;layers.forEach(L=>{const s=L.cur;if(!s||s.m.kind!=='video'||!s.el)return;const c=s.ff?s.el.framesDrawn:(s.el.getVideoPlaybackQuality?s.el.getVideoPlaybackQuality().totalVideoFrames:0),pv=s._vf0;s._vf0=c;if(pv==null||c<pv)return;const f=(c-pv)/sec,nat=(s.m.ff&&s.m.ff.fps)||s.m.fps||0,r=nat?f/nat:1;if(!best||r<best.r)best={f,nat,r}});ioTick(sec);noutTick();engTick();{const y=window.FFPlayer&&FFPlayer.syncState&&FFPlayer.syncState();$('#stSync').textContent=y&&y.hz?(Math.round(y.hz*100)/100+'').replace('.',',')+' Гц'+(y.synced?' · синхр. '+y.synced:''):'—'}$('#stVfps').textContent=best?best.f.toFixed(1).replace('.',',')+(best.nat?' из '+Math.round(best.nat):'')+' к/с':'—'}{let d=0;layers.forEach(L=>{if(L.cur&&L.cur.ff)d+=L.cur.el.drops||0});$('#stDrop').textContent=Math.max(0,d-(S._dr0||0));S._dr0=d}$('#stAct').textContent=act;fc=0;ft=now;
     const d=new Date();$('#clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 }
 function testCard(c,w,h){
@@ -1682,7 +1868,81 @@ function obj(o){
   if(o==='comp')return S;if(o==='layer')return layers[S.selL];if(o==='clip')return selClip();if(o==='col')return S.cols[S.selColP];if(o==='cp')return selClip()?.p;
   const m=o.match(/^([cls])fx(\d+)$/);if(m){const own=m[1]==='c'?selClip():m[1]==='l'?layers[S.selL]:S;return own?.fx[+m[2]]?.p}
   if(o[0]==='L')return layers[+o.slice(1)];if(o[0]==='G')return grpById(+o.slice(1));return null}
-const R=(o,k,l,min,max,step,f,m=1)=>{const v=obj(o)[k];return `<label class="pr"><span>${l}</span><b>${fmt(f,v)}</b><input type="range" data-o="${o}" data-k="${k}" data-f="${f}" data-m="${m}" min="${min}" max="${max}" step="${step}" value="${v*m}"></label>`};
+/* ползунок параметра; ⚙ — режим параметра как в Resolume (таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая, пресеты) */
+const R=(o,k,l,min,max,step,f,m=1)=>{const O=obj(o),v=O[k],a=O.$a&&O.$a[k];
+  return `<label class="pr${a?' anim':''}"><span><i class="ag" data-an="${o}|${k}|${min}|${max}|${m}|${f}|${esc(String(l).replace(/[|<>]/g,''))}" title="Режим параметра: таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая, пресеты">${a?AMI[a.m]:'⚙'}</i>${l}</span><b>${fmt(f,v)}</b><input type="range" data-o="${o}" data-k="${k}" data-f="${f}" data-m="${m}" min="${min}" max="${max}" step="${step}" value="${v*m}"></label>${a?animUI(o,k,a,min,max,step,m):''}`};
+/* ---------- режимы параметров (как в Resolume): значение ведёт свой таймлайн, BPM, позиция клипа, звук, кроссфейдер или огибающая ---------- */
+const AMN={tl:'Таймлайн',bpm:'BPM-синхро',pos:'Позиция клипа',fft:'FFT звука',cf:'Фаза кроссфейдера',env:'Огибающая'},AMI={tl:'◷',bpm:'♩',pos:'▸',fft:'≋',cf:'⇄',env:'∿'};
+const ANIM={list:[],t:0};
+function animSet(o,k,mode,min,max,m){const O=obj(o);if(!O)return;const v=O[k];
+  if(!mode){if(O.$a&&O.$a[k]){O[k]=O.$a[k].base;delete O.$a[k];if(!Object.keys(O.$a).length)delete O.$a}}
+  else{O.$a=O.$a||{};const old=O.$a[k];const lo=+min/(+m||1),hi=+max/(+m||1);
+    O.$a[k]=Object.assign({lo,hi,dur:4,beats:4,dir:'fw',play:'loop',band:'all',env:[[0,0],[.5,1],[1,0]],ph:0},old||{},{m:mode,base:old?old.base:v,min:lo,max:hi})}
+  ANIM.t=0;renderAllSoon();histRec&&histRec()}
+function renderAllSoon(){clearTimeout(renderAllSoon._t);renderAllSoon._t=setTimeout(()=>{renderClip();renderTab&&renderTab()},0)}
+const APK='ms-apre';function apList(){try{return JSON.parse(localStorage.getItem(APK)||'[]')}catch(e){return[]}}
+function animMenu(e,el,extra){const [o,k,min,max,m,f,lbl]=el.dataset.an.split('|'),O=obj(o);if(!O)return;const a=O.$a&&O.$a[k],cur=a?a.m:'';
+  const pre=apList(),mine=pre.filter(x=>x.k===k);
+  openCtx(e,[{h:lbl||k},...(extra||[]),{t:'Обычный (Basic)',chk:!cur,a:()=>animSet(o,k,'',min,max,m)},'-',
+    ...Object.entries(AMN).map(([id,t])=>({t:AMI[id]+'  '+t,chk:cur===id,a:()=>animSet(o,k,id,min,max,m)})),'-',
+    {t:'Пресеты',sub:[{t:'Сохранить как пресет',a:()=>{const L=apList();const n=L.filter(x=>x.k===k).length+1;L.push({k,name:(lbl||k)+' '+n,v:O[k],a:a?JSON.parse(JSON.stringify(a)):null});try{localStorage.setItem(APK,JSON.stringify(L))}catch(er){}toast('Пресет сохранён: '+(lbl||k)+' '+n)}},
+      ...(mine.length?['-',...mine.map(x=>({t:esc(x.name)+(x.a?'  '+AMI[x.a.m]:''),a:()=>{if(x.a){O.$a=O.$a||{};O.$a[k]=Object.assign(JSON.parse(JSON.stringify(x.a)),{base:a?a.base:O[k],ph:0})}else{if(a){delete O.$a[k]}O[k]=x.v}ANIM.t=0;renderAllSoon()}})),
+        {t:'Удалить пресет',sub:mine.map(x=>({t:esc(x.name),a:()=>{try{localStorage.setItem(APK,JSON.stringify(apList().filter(y=>!(y.k===x.k&&y.name===x.name))))}catch(er){}}}))}]:[])]}])}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-an]');if(!g)return;e.preventDefault();e.stopPropagation();const r=g.getBoundingClientRect();animMenu({preventDefault(){},stopPropagation(){},clientX:r.left,clientY:r.bottom+2},g)},true);
+/* панель настроек режима под параметром */
+function animUI(o,k,a,min,max,step,m){const id=`data-ao="${o}" data-ak="${k}"`,rg=(f,l)=>`<div class="ar"><span>${l}</span><input type="range" ${id} data-af="${f}" min="${min}" max="${max}" step="${step}" value="${a[f]*m}"></div>`,
+    sl=(f,l,opts)=>`<div class="ar"><span>${l}</span><select ${id} data-af="${f}">${opts.map(([v,t])=>`<option value="${v}"${String(a[f])===String(v)?' selected':''}>${t}</option>`).join('')}</select></div>`;
+  const DIR=[['fw','▶ Вперёд'],['bw','◀ Назад'],['pp','⇄ Туда-обратно'],['rnd','⁇ Случайно']],PLAY=[['loop','По кругу'],['once','Один раз']];
+  let b='';
+  if(a.m==='tl')b=`<div class="ar"><span>Длительность, с</span><input type="number" ${id} data-af="dur" min="0.05" max="3600" step="0.1" value="${a.dur}"></div>`+sl('dir','Направление',DIR)+sl('play','Режим',PLAY);
+  else if(a.m==='bpm')b=sl('beats','Длина',[[.25,'1/4 доли'],[.5,'1/2 доли'],[1,'1 доля'],[2,'2 доли'],[4,'1 такт'],[8,'2 такта'],[16,'4 такта'],[32,'8 тактов'],[64,'16 тактов']])+sl('dir','Направление',DIR)+`<p class="an">Темп — общий BPM (${S.bpm}).</p>`;
+  else if(a.m==='fft')b=sl('band','Полоса',[['all','Всё'],['low','Низ (бас)'],['mid','Середина'],['high','Верх']])+(AUD.an?'':`<p class="an">Нужен микрофон / звуковой вход — включится сам при первом кадре.</p>`);
+  else if(a.m==='pos')b=`<p class="an">Значение идёт за плейхедом клипа: начало — «От», конец — «До».</p>`;
+  else if(a.m==='cf')b=`<p class="an">Кроссфейдер слева — «От», справа — «До».</p>`;
+  else if(a.m==='env')b=`<canvas class="aenv" ${id} width="600" height="120" title="Клик — точка, тяни — двигай, правый клик — убрать. По горизонтали время клипа, по вертикали значение"></canvas>`+sl('src','Время',[['pos','Позиция клипа'],['tl','Свой таймлайн']])+(a.src==='tl'?`<div class="ar"><span>Длительность, с</span><input type="number" ${id} data-af="dur" min="0.05" max="3600" step="0.1" value="${a.dur}"></div>`:'');
+  return `<div class="anr" ${id}><div class="ah">${AMI[a.m]} ${AMN[a.m]}</div>${b}${rg('lo','От')}${rg('hi','До')}</div>`}
+document.addEventListener('input',e=>{const t=e.target,f=t.dataset.af;if(!f)return;const O=obj(t.dataset.ao),a=O&&O.$a&&O.$a[t.dataset.ak];if(!a)return;
+  if(f==='lo'||f==='hi'){const m=+(t.closest('.anr').previousElementSibling?.querySelector('input[type=range]')?.dataset.m)||1;a[f]=+t.value/m}
+  else if(f==='dur')a.dur=Math.max(.05,+t.value||1);else if(f==='beats')a.beats=+t.value;else a[f]=t.value;
+  if(f==='src')renderAllSoon()},true);
+/* огибающая: точки [x 0..1, y 0..1] */
+function envAt(E,x){if(!E||!E.length)return x;if(x<=E[0][0])return E[0][1];for(let i=1;i<E.length;i++)if(x<=E[i][0]){const[a0,b0]=E[i-1],[a1,b1]=E[i];return b0+(b1-b0)*((x-a0)/Math.max(1e-6,a1-a0))}return E[E.length-1][1]}
+function envDraw(c,a,x){const g=c.getContext('2d'),W=c.width,H=c.height,E=a.env;g.clearRect(0,0,W,H);g.fillStyle='#0f1216';g.fillRect(0,0,W,H);
+  g.strokeStyle='#232832';g.lineWidth=1;for(let i=1;i<8;i++){g.beginPath();g.moveTo(i*W/8,0);g.lineTo(i*W/8,H);g.stroke()}
+  g.beginPath();E.forEach(([px,py],i)=>{const X=px*W,Y=(1-py)*H;i?g.lineTo(X,Y):g.moveTo(X,Y)});g.strokeStyle='#2f7dff';g.lineWidth=2.5;g.stroke();
+  g.fillStyle='#e8ecf1';E.forEach(([px,py])=>{g.beginPath();g.arc(px*W,(1-py)*H,6,0,7);g.fill()});
+  if(x!=null){g.fillStyle='#ff3b5c';g.fillRect(x*W-1,0,2,H)}}
+document.addEventListener('pointerdown',e=>{const c=e.target.closest('canvas.aenv');if(!c)return;const O=obj(c.dataset.ao),a=O&&O.$a&&O.$a[c.dataset.ak];if(!a)return;e.preventDefault();
+  const r=c.getBoundingClientRect(),P=ev=>[Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width)),Math.max(0,Math.min(1,1-(ev.clientY-r.top)/r.height))],p=P(e);
+  let k=a.env.findIndex(q=>Math.hypot((q[0]-p[0])*r.width,(q[1]-p[1])*r.height)<10);
+  if(e.button===2){if(k>=0&&a.env.length>2)a.env.splice(k,1);envDraw(c,a);return}
+  if(k<0){a.env.push(p);a.env.sort((x,y)=>x[0]-y[0]);k=a.env.indexOf(p)}const pt=a.env[k];
+  const mv=ev=>{const q=P(ev);const lo=k>0?a.env[k-1][0]:0,hi=k<a.env.length-1?a.env[k+1][0]:1;pt[0]=k===0?0:k===a.env.length-1?1:Math.max(lo,Math.min(hi,q[0]));pt[1]=q[1];envDraw(c,a)};
+  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);histRec&&histRec()};addEventListener('pointermove',mv);addEventListener('pointerup',up);mv(e)});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('canvas.aenv')){e.preventDefault();e.stopPropagation()}},true);
+/* кто анимирован: композиция, слои, клипы (и их параметры генераторов), эффекты — с клипом/сессией для «позиции клипа» */
+function animWalk(){const out=[],add=(O,s)=>{if(O&&O.$a&&Object.keys(O.$a).length)out.push([O,s])};
+  const sesOf=cl=>{for(const L of layers)if(L.cur&&L.cur.clip===cl)return L.cur;return null};
+  const anyS=()=>{for(const L of layers)if(L.cur)return L.cur;return null};
+  add(S,anyS());(S.fx||[]).forEach(f=>add(f.p,anyS()));
+  layers.forEach(L=>{add(L,L.cur);(L.fx||[]).forEach(f=>add(f.p,L.cur))});
+  (typeof decks!=='undefined'?decks:[]).forEach(d=>(d.grid||[]).forEach(row=>(row||[]).forEach(cl=>{if(!cl)return;const s=sesOf(cl);add(cl,s);add(cl.p,s);(cl.fx||[]).forEach(f=>add(f.p,s))})));
+  if(S.pv){add(S.pv.clip,S.pv);add(S.pv.clip&&S.pv.clip.p,S.pv)}
+  return out}
+function animTick(now,dt){if(now-ANIM.t>400){ANIM.list=animWalk();ANIM.t=now}if(!ANIM.list.length)return;
+  const beat=(now-(S.bOff||0))/60000*S.bpm;
+  for(const[O,s]of ANIM.list)for(const k in O.$a){const a=O.$a[k];let p=0;
+    const shape=(ph,dir)=>{if(dir==='bw')return 1-(ph%1);if(dir==='pp'){const q=ph%2;return q<1?q:2-q}if(dir==='rnd'){const i=Math.floor(ph),f=ph-i;const h=n=>{const x=Math.sin(n*127.1+31.7)*43758.5453;return x-Math.floor(x)};const sm=f*f*(3-2*f);return h(i)+(h(i+1)-h(i))*sm}return ph%1};
+    if(a.m==='tl'){a.ph=(a.ph||0)+dt/1000/Math.max(.05,a.dur);if(a.play==='once'&&a.ph>=(a.dir==='pp'?2:1))a.ph=a.dir==='pp'?2:1-1e-6;p=a.play==='once'&&a.ph>=1&&a.dir!=='pp'?(a.dir==='bw'?0:1):shape(a.ph,a.dir)}
+    else if(a.m==='bpm')p=shape(Math.max(0,beat)/(+a.beats||4),a.dir);
+    else if(a.m==='pos')p=s?posOf(s):0;
+    else if(a.m==='cf')p=S.cf??.5;
+    else if(a.m==='fft'){if(!AUD.an&&!ANIM.fftAsk){ANIM.fftAsk=1;fftStart()}p=AUD.b[a.band||'all']||0}
+    else if(a.m==='env'){let x;if(a.src==='tl'){a.ph=(a.ph||0)+dt/1000/Math.max(.05,a.dur);x=a.ph%1}else x=s?posOf(s):0;a.x=x;p=envAt(a.env,x)}
+    O[k]=a.lo+(a.hi-a.lo)*Math.max(0,Math.min(1,p))}
+  /* видимые ползунки анимированных параметров — показать текущее значение (раз в 3 кадра) */
+  if((ANIM.f=(ANIM.f||0)+1)%3===0)$$('.pr.anim input[type=range][data-k]').forEach(el=>{const O=obj(el.dataset.o);if(!O)return;const v=O[el.dataset.k];if(el!==document.activeElement)el.value=v*(+el.dataset.m||1);const b=el.closest('.pr').querySelector('b');if(b)b.textContent=fmt(el.dataset.f,v)});
+  $$('canvas.aenv').forEach(c=>{const O=obj(c.dataset.ao),a=O&&O.$a&&O.$a[c.dataset.ak];if(a)envDraw(c,a,a.x)})}
 const SEL=(o,k,l,opts)=>`<label class="pr w"><span>${l}</span><select data-o="${o}" data-k="${k}">${opts.map(([v,t])=>`<option value="${v}"${obj(o)[k]===v?' selected':''}>${t}</option>`).join('')}</select></label>`;
 const CHK=(o,k,l)=>`<label class="pr w"><span>${l}</span><span><input type="checkbox" data-o="${o}" data-k="${k}"${obj(o)[k]?' checked':''}></span></label>`;
 const TXT=(o,k,l)=>`<label class="pr w"><span>${l}</span><input type="text" data-o="${o}" data-k="${k}" value="${esc(obj(o)[k])}"></label>`;
@@ -2156,7 +2416,8 @@ function dupMonitor(id){const src=id==='mon'?S.monSrc:id==='prev'?S.pvSrc:(EXM.f
   if(FL[id]){const g=FL[id];FL[m.id]={x:g.x+30,y:g.y+30,w:g.w,h:g.h};renderDock();return}
   const st=findStack(id);if(st){st.tabs.push(m.id);movePanel(m.id,st,'r')}else dockSync();saveExtra()}
 function panelMenu(e,id){e.stopPropagation();const fl=!!FL[id],isMon=id==='mon'||id==='prev'||EXM.some(m=>m.id===id);
-  openCtx(e,[{h:LBL[id]||PT[id]},fl?{t:'Закрепить',a:()=>redock(id)}:{t:'Открепить',a:()=>undock(id)},...(isMon?[{t:'Дублировать',a:()=>dupMonitor(id)}]:[]),'-',{t:'Закрыть',a:()=>closePanel(id)}])}
+  const snap=()=>{const cv0=(PEL[id]||document).querySelector('canvas');if(!cv0)return toast('Кадра нет');const a=document.createElement('a');a.href=cv0.toDataURL('image/png');a.download='kadr-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.png';a.click();toast('Снимок кадра сохранён')};
+  openCtx(e,[{h:LBL[id]||PT[id]},...(isMon?[{t:'Снимок кадра (PNG)',a:snap},{t:'Выход на экран',k:'F',a:goOutMain},'-']:[]),fl?{t:'Закрепить',a:()=>redock(id)}:{t:'Открепить',a:()=>undock(id)},...(isMon?[{t:'Дублировать',a:()=>dupMonitor(id)}]:[]),'-',{t:'Закрыть',a:()=>closePanel(id)}])}
 /* ⚙ на вкладке и в заголовке плавающей панели — меню действий под шестерёнкой */
 document.addEventListener('click',e=>{const g=e.target.closest('[data-pmenu]');if(!g)return;e.preventDefault();e.stopPropagation();const r=g.getBoundingClientRect();panelMenu({preventDefault(){},stopPropagation(){},clientX:r.left,clientY:r.bottom+2},g.dataset.pmenu)},true);
 document.addEventListener('pointerdown',e=>{const h=e.target.closest('.dk-fh');if(!h||e.button!==0||e.target.closest('i'))return;e.preventDefault();
@@ -2389,7 +2650,33 @@ const AO_STEP=()=>{const sc=curSc(),W=AO.tab==='in'?S.comp.w:sc.w;return Math.ma
 const snapV=v=>AO.snap?Math.round(v/AO_STEP())*AO_STEP():v;
 function inRot(o,p){const c=Math.cos(-o.rot*Math.PI/180),s=Math.sin(-o.rot*Math.PI/180),dx=p[0]-o.cx,dy=p[1]-o.cy,lx=dx*c-dy*s,ly=dx*s+dy*c;return Math.abs(lx)<=o.w/2&&Math.abs(ly)<=o.h/2}
 function inPoly(P,p){let r=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if(((yi>p[1])!==(yj>p[1]))&&p[0]<(xj-xi)*(p[1]-yi)/(yj-yi)+xi)r=!r}return r}
-aoc.addEventListener('pointerdown',e=>{
+/* правый клик на холсте выходов: что под курсором — срез, маска или пустое место — своё меню */
+function aoHitAt(e){const v=aoView(),rr=v.r,p=[(e.clientX-rr.left-v.ox)/v.z,(e.clientY-rr.top-v.oy)/v.z],sc=curSc();
+  if(AO.tab==='out')for(const m of [...sc.masks].reverse())if(inRot(m,p))return{t:'mk',id:m.id};
+  for(const s2 of [...sc.slices].reverse()){const hit=AO.tab==='in'?inRot(s2.in,p):(s2.pts?inPoly(s2.pts,p):inRot(s2.out,p));if(hit)return{t:'sl',id:s2.id}}return null}
+function aoCtx(e){e.preventDefault();const sc=curSc(),h=aoHitAt(e);if(h){AO.sel={t:h.t,sc:sc.id,id:h.id};aoRender()}
+  const ch=f=>()=>{f();aoPush();aoRender()},
+    order=(arr,id)=>{const i=arr.findIndex(x=>x.id===id),mv=(j)=>()=>{const[x]=arr.splice(i,1);arr.splice(Math.max(0,Math.min(arr.length,j)),0,x);aoPush();aoRender()};
+      return{t:'Порядок',sub:[{t:'На передний план',a:mv(arr.length),dis:i===arr.length-1&&'уже сверху'},{t:'Выше',a:mv(i+1),dis:i===arr.length-1&&'уже сверху'},{t:'Ниже',a:mv(i-1),dis:i===0&&'уже снизу'},{t:'На задний план',a:mv(0),dis:i===0&&'уже снизу'}]}};
+  if(h&&h.t==='sl'){const s2=curSl(),inT=AO.tab==='in',r=inT?s2.in:s2.out;
+    return openCtx(e,[{h:esc(s2.name)},{t:'Дублировать',a:aoDup},{t:'Удалить',a:aoDel},'-',
+      inT?{t:'Вход на всю композицию',a:ch(()=>Object.assign(s2.in,{cx:S.comp.w/2,cy:S.comp.h/2,w:S.comp.w,h:S.comp.h,rot:0}))}
+         :{t:'Выход на весь экран',a:ch(()=>{Object.assign(s2.out,{cx:sc.w/2,cy:sc.h/2,w:sc.w,h:sc.h,rot:0});s2.pts=null})},
+      {t:inT?'Вход = размер и место выхода':'Выход = размер и место входа',a:ch(()=>{const a=inT?s2.out:s2.in,b=inT?s2.in:s2.out;Object.assign(b,{cx:a.cx,cy:a.cy,w:a.w,h:a.h,rot:a.rot||0});if(!inT)s2.pts=null})},
+      {t:'Сбросить поворот',a:ch(()=>{r.rot=0}),dis:!r.rot&&'не повёрнут'},
+      ...(inT?[]:[s2.pts?{t:'Сделать прямоугольником',a:ch(()=>{s2.pts=null;AO.mode='rect'})}:{t:'Править углы (точки)',a:ch(()=>{s2.pts=corners(s2.out);AO.mode='pts'})}]),
+      '-',order(sc.slices,s2.id)])}
+  if(h&&h.t==='mk'){const m=curMk();
+    return openCtx(e,[{h:esc(m.name)},{t:'Дублировать',a:aoDup},{t:'Удалить',a:aoDel},'-',
+      {t:m.on?'Выключить маску':'Включить маску',a:ch(()=>{m.on=!m.on})},
+      {t:'Режим',sub:[{t:'Вырезать (скрыть внутри)',chk:m.mode!=='keep',a:ch(()=>{m.mode='cut'})},{t:'Оставить (скрыть снаружи)',chk:m.mode==='keep',a:ch(()=>{m.mode='keep'})}]},
+      {t:'На весь экран',a:ch(()=>Object.assign(m,{cx:sc.w/2,cy:sc.h/2,w:sc.w,h:sc.h,rot:0}))},{t:'Сбросить поворот',a:ch(()=>{m.rot=0}),dis:!m.rot&&'не повёрнута'},
+      '-',order(sc.masks,m.id)])}
+  return openCtx(e,[{h:esc(sc.name||'Экран')},{t:'Добавить срез',a:()=>aoAdd('sl')},{t:'Добавить полигон',a:()=>aoAdd('poly')},
+    {t:'Добавить маску',sub:Object.entries({rect:'Прямоугольник',ellipse:'Эллипс',tri:'Треугольник',hex:'Шестиугольник'}).map(([k,t])=>({t:(SHI[k]||'')+' '+t,a:()=>aoAdd('mk',k)}))},'-',
+    {t:'Вписать вид',a:()=>{AO.zoom='fit';AO.pan={x:0,y:0};aoRender()}},{t:'Отменить',k:'⌘Z',a:()=>aoUndo(),dis:!AO.undo.length&&'нечего'},{t:'Повторить',a:()=>aoUndo(true),dis:!AO.redo.length&&'нечего'}])}
+aoc.addEventListener('contextmenu',aoCtx);
+aoc.addEventListener('pointerdown',e=>{if(e.button===2)return;
   const v=aoView(),rr=v.r,toS=ev=>[(ev.clientX-rr.left-v.ox)/v.z,(ev.clientY-rr.top-v.oy)/v.z],p0=toS(e),sc=curSc(),tol=9/v.z;e.preventDefault();aoc.setPointerCapture(e.pointerId);
   if(AO.hand||e.button===1){const x0=e.clientX,y0=e.clientY,px=AO.pan.x,py=AO.pan.y;const mv=ev=>{AO.pan.x=px+ev.clientX-x0;AO.pan.y=py+ev.clientY-y0};const up=()=>{aoc.removeEventListener('pointermove',mv);aoc.removeEventListener('pointerup',up)};aoc.addEventListener('pointermove',mv);aoc.addEventListener('pointerup',up);return}
   let act=null;const sl=curSl(),mk=curMk();
@@ -2568,6 +2855,8 @@ document.addEventListener('contextmenu',e=>{
   const dk=t.closest('[data-deck]');if(dk){if(dk.dataset.deck!=='new'&&+dk.dataset.deck!==S.deck)setDeck(+dk.dataset.deck);return openCtx(e,M('Дека'))}
   const fx=t.closest('.fxs');if(fx){const sp=fx.querySelector('[data-fx$=":on"]').dataset.fx.split(':'),k=sp[0]+':'+sp[1];
     return openCtx(e,[{h:fx.querySelector('.tg').textContent},{t:'Включить / выключить',a:()=>fxAct(k+':on')},{t:'Выше в цепочке',a:()=>fxAct(k+':up'),dis:sp[1]==='0'&&'уже первый'},'-',{t:'Удалить эффект',a:()=>fxAct(k+':del')}])}
+  /* правый клик по названию параметра — меню режимов (как ⚙), по ползунку — сброс */
+  {const pr0=t.closest('.pr');const ag=pr0&&pr0.querySelector('[data-an]');if(ag&&t.closest('.pr>span')){e.preventDefault();const inp0=pr0.querySelector('input[data-k]');animMenu(e,ag,inp0?[{t:'Сбросить по умолчанию',a:()=>resetParam(inp0)},'-']:[]);return}}
   const pr=t.closest('.pr,.tq');const inp=pr?.querySelector('input[data-k]');
   /* правый клик по параметру — сразу значение по умолчанию */
   if(inp&&!/text|search/.test(inp.type)){e.preventDefault();resetParam(inp);return}
@@ -2581,7 +2870,10 @@ document.addEventListener('contextmenu',e=>{
   {const c=t.closest('[data-comp]');if(c){const n=c.dataset.comp;return openCtx(e,[{h:n},{t:'Открыть',a:()=>openComp(n)},{t:'Переименовать…',a:()=>renameComp(n)},{t:'Удалить',a:()=>delComp(n)}])}}
   if(t.closest('[data-panel=comps]'))return openCtx(e,[{t:'Сохранить текущую',a:saveCompQuick},{t:'Сохранить как…',a:saveCompAs},{t:'Открыть из файла…',a:()=>$('#compFile').click()}]);
   if(t.closest('[data-panel=files]'))return openCtx(e,[{t:'Добавить файлы…',a:()=>$('#file').click()}]);
-  e.preventDefault();
+  /* везде, где нет своего меню: меню панели под курсором (у мониторов — ещё снимок кадра и выход), вне панелей — общее */
+  {const pc=t.closest('.pc[data-panel]');if(pc)return panelMenu(e,pc.dataset.panel)}
+  return openCtx(e,[{h:'Медиасервер'},{t:'Выход на экран',k:'F',a:goOutMain},{t:'Затемнение',k:'B',a:bo},'-',
+    {t:'Сохранить композицию',k:'⌘S',a:saveCompQuick},{t:'Настройки…',k:'⌘,',a:openPrefs},{t:'Настройка выходов…',a:openAO}]);
 });
 menu.addEventListener('mouseover',e=>{const s=e.target.closest('summary');if(!s)return;const d=s.parentElement;if(menu.querySelector('details[open]')&&!d.open)d.open=true});
 addEventListener('keydown',e=>{
@@ -2602,7 +2894,7 @@ addEventListener('keydown',e=>{
 });
 
 /* ---------- композиции: сохранение, открытие, медиаменеджер, импорт ---------- */
-const COMP_KEYS=['deftmode','defblend','notes','pan','groups','deftgt','fftGain','comp','name','desc','cf','cfb','cfc','snap','deftrig','bpm','master','op','speed','vol','bodur','tx','ty','sc','rot','ax','ay','fx','cols','tcSrc','tcfps','out','monSrc','pvSrc','fps'];
+const COMP_KEYS=['$a','deftmode','defblend','notes','pan','groups','deftgt','fftGain','comp','name','desc','cf','cfb','cfc','snap','deftrig','bpm','master','op','speed','vol','bodur','tx','ty','sc','rot','ax','ay','fx','cols','tcSrc','tcfps','out','monSrc','pvSrc','fps'];
 const LAYER_SKIP=['cur','prev','t0','active'];
 const CF={saved:'',dirty:false};
 /* IndexedDB: композиции и сами файлы видео/картинок */
@@ -3025,10 +3317,13 @@ function gpuDraw(c,s,a,L,w,h,comp){const cl=s.clip,a0=a;a*=cl.op;if(a<=.001)retu
   else{src=s.el;sw=src.naturalWidth;sh=src.naturalHeight;if(!sw)return}
   L=L||ID;const bm=cl.blend&&cl.blend!=='layer'?cl.blend:L.blend;
   const pl=[...posts(cl.fx),...posts(L.fx)],f=[chF(cl.ch),filt(cl.fx),filt(L.fx),comp?filt(S.fx):''].join(' ').trim();
-  if(f||pl.length){const b=bufc(s,'_g',w,h),g=b.getContext('2d');g.clearRect(0,0,w,h);draw(g,s,a0,Object.assign(Object.create(L),{blend:'source-over'}),w,h,comp);
+  if(ENG.rec&&!(s.ff&&s.el.gpu&&s.m.path&&!ENG.bad.has(s.m.path)))engNo((s.m.kind==='gen'?'генератор':s.ff?'клип ещё не готов':'не DXV/HAP')+': '+s.m.name);
+  if(f||pl.length){engNo('эффекты или каналы: '+s.m.name);const b=bufc(s,'_g',w,h),g=b.getContext('2d');g.clearRect(0,0,w,h);draw(g,s,a0,Object.assign(Object.create(L),{blend:'source-over'}),w,h,comp);
     GPX.layer(b,new DOMMatrix(),[0,0,w,h],1,bm);return}
   const r=cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,L.fit);
-  GPX.layer(src,layerMat(L,cl,w,h,comp).inverse(),[r[0]-w/2,r[1]-h/2,r[2],r[3]],a,bm,s.ff?(s.el.drawSeq||s.el.framesDrawn):null)}
+  const im=layerMat(L,cl,w,h,comp).inverse(),q=[r[0]-w/2,r[1]-h/2,r[2],r[3]];
+  if(ENG.rec&&s.ff)ENG.rec.push({s,inv:[im.a,im.b,im.c,im.d,im.e,im.f],q,a:Math.min(1,a),bm:EBM[bm]??0});
+  GPX.layer(src,im,q,a,bm,s.ff?(s.el.drawSeq||s.el.framesDrawn):null)}
 function gpuMode(){const m=BENCH.force||(P.gpu==='cpu'?'cpu':P.gpu==='gpu'?'gpu':(P.gpuAuto||'gpu'));return m==='gpu'&&GPX.ok&&!layers.some(L=>(L.mask&&L.mask!=='none')||grpOf(L))}
 
 let DRAWF=null;
@@ -3115,6 +3410,8 @@ function openPrefs(){const o=(v,t,cur)=>`<option value="${v}"${String(cur)===Str
     <label class="pr w"><span>Обработка кадра</span><select id="pfGpu">${o('auto','Авто — самое быстрое'+(P.gpuAuto?' (сейчас: '+(P.gpuAuto==='gpu'?'видеокарта':'процессор')+')':''),P.gpu||'auto')}${o('gpu','Видеокарта'+(GPX.ok?'':' — недоступна'),P.gpu||'auto')}${o('cpu','Процессор',P.gpu||'auto')}</select></label>
     <div class="pr w"><span>Оптимальная производительность</span><span><button type="button" id="pfBench">Найти оптимальную</button></span></div>
     <p id="pfBenchRes" style="color:var(--mute);margin:2px 0 8px">${P.gpuRes?'Последний замер — '+engTxt(P.gpuRes):'Замер по 2,5 с прогоняет обе схемы на текущей композиции и выбирает быстрее.'}</p>
+    <label class="pr w"><span>Вывод на экраны</span><select id="pfOutEng">${o('web','Окна программы',P.outEng||'web')}${o('native','Движок C++ (новый, Direct3D)',P.outEng||'web')}</select></label>
+    <label class="pr w" title="Клипы DXV/HAP без эффектов играет на экранах движок C++ — от диска до экрана без JS. Сцены, которые ему пока не по силам, идут старым путём сами"><span>Воспроизведение на экранах</span><select id="pfPlayEng">${o('web','Плееры программы',P.playEng||'web')}${o('cpp','Движок C++ (DXV/HAP, новый)',P.playEng||'web')}</select></label>
     <label class="pr w"><span>Автоперекодировка при импорте (не DXV/HAP)</span><select id="pfAtc">${o('off','Выключена — спросить',P.autoTc||'off')}${Object.entries(TCF).map(([k,t])=>o(k,t,P.autoTc||'off')).join('')}</select></label>
     <label class="pr w"><span>Ширина при перекодировке</span><select id="pfTcw">${o(0,'Как у исходника',String(P.tcMaxW||0))}${o(3840,'Не больше 3840',String(P.tcMaxW||0))}${o(1920,'Не больше 1920',String(P.tcMaxW||0))}</select></label>
     <label class="pr w"><span>Кэш коротких клипов в памяти, МБ на слой</span><select id="pfRam">${[0,256,512,1024,2048,4096].map(v=>o(v,v?v+' МБ':'Выключен',String(P.ramMB??512))).join('')}</select></label>
@@ -3122,8 +3419,8 @@ function openPrefs(){const o=(v,t,cur)=>`<option value="${v}"${String(cur)===Str
     <label class="pr w"><span>Синхронизация с частотой экрана</span><select id="pfDsync">${o('auto','Авто — когда частоты кратны',P.dsync||'auto')}${o('off','Выключена',P.dsync||'auto')}</select></label>
     <label class="pr w"><span>Частота кадров</span><select id="pfFps">${o('auto','Как у экрана',S.fps)}${[25,30,50,60].map(f=>o(f,f+' к/с',S.fps)).join('')}</select></label>
     <label class="pr w"><span>Спрашивать перед «Новая композиция»</span><span><input type="checkbox" id="pfConf"${P.confirmNew?' checked':''}></span></label>
-    <p style="color:var(--mute);margin:8px 0 0">Автосохранение пишет в последнюю сохранённую композицию (⌘S). Смещение старта: клип начинается чуть дальше по времени — компенсирует задержку при запуске по MIDI/OSC. Перекодировка: файл не DXV/HAP (H.264, ProRes…) сохраняется в HAP в папку «HAP» рядом с исходником и дальше играет через движок. Кэш: клип, который целиком помещается в бюджет, со второго круга играет из памяти — диск свободен для других слоёв. Буфер кадров: больше — ровнее при провалах диска, но больше памяти (4K-кадр ≈ 9 МБ). Синхронизация с экраном: если частота экрана кратна частоте ролика (60/60, 50/25, 60/30), кадры DXV/HAP меняются строго через одинаковое число обновлений — без дрожания.</p></div>`,'Готово',()=>{
-    P.gpu=$('#pfGpu').value;P.dsync=$('#pfDsync').value;P.autoTc=$('#pfAtc').value;P.tcMaxW=+$('#pfTcw').value;P.ramMB=+$('#pfRam').value;P.qDepth=+$('#pfQd').value;if(window.FFPlayer){FFPlayer.dsync=P.dsync!=='off';FFPlayer.cacheMB=P.ramMB;FFPlayer.qDepth=P.qDepth}P.colSync=$('#pfSync').value;if(P.colSync==='off')S.sync=null;P.lang=$('#pfLang').value;P.zoom=+$('#pfZoom').value;P.auto=+$('#pfAuto').value;P.tdur=Math.max(0,+$('#pfTdur').value||0);P.confirmNew=$('#pfConf').checked;
+    <p style="color:var(--mute);margin:8px 0 0">Автосохранение пишет в последнюю сохранённую композицию (⌘S). Смещение старта: клип начинается чуть дальше по времени — компенсирует задержку при запуске по MIDI/OSC. Вывод «Движок C++»: выход показывает свой движок на Direct3D — окно точно на дисплее, vsync на каждом обновлении экрана, кадр передаётся видеокартой без копий; если что-то не так — выход сам вернётся к окнам программы. Перекодировка: файл не DXV/HAP (H.264, ProRes…) сохраняется в HAP в папку «HAP» рядом с исходником и дальше играет через движок. Кэш: клип, который целиком помещается в бюджет, со второго круга играет из памяти — диск свободен для других слоёв. Буфер кадров: больше — ровнее при провалах диска, но больше памяти (4K-кадр ≈ 9 МБ). Синхронизация с экраном: если частота экрана кратна частоте ролика (60/60, 50/25, 60/30), кадры DXV/HAP меняются строго через одинаковое число обновлений — без дрожания.</p></div>`,'Готово',()=>{
+    P.gpu=$('#pfGpu').value;{const pe=$('#pfPlayEng')&&$('#pfPlayEng').value;if(pe&&pe!==(P.playEng||'web')){P.playEng=pe;if(pe!=='cpp'&&NATIVE&&window.PS_NATIVE.eng){engOff();ENG.started=false;window.PS_NATIVE.eng('stop')}}}{const oe=$('#pfOutEng').value;if(oe!==(P.outEng||'web')){P.outEng=oe;setTimeout(()=>outEngineApply(true),0)}}P.dsync=$('#pfDsync').value;P.autoTc=$('#pfAtc').value;P.tcMaxW=+$('#pfTcw').value;P.ramMB=+$('#pfRam').value;P.qDepth=+$('#pfQd').value;if(window.FFPlayer){FFPlayer.dsync=P.dsync!=='off';FFPlayer.cacheMB=P.ramMB;FFPlayer.qDepth=P.qDepth}P.colSync=$('#pfSync').value;if(P.colSync==='off')S.sync=null;P.lang=$('#pfLang').value;P.zoom=+$('#pfZoom').value;P.auto=+$('#pfAuto').value;P.tdur=Math.max(0,+$('#pfTdur').value||0);P.confirmNew=$('#pfConf').checked;
     S.deftrig=$('#pfTrig').value;S.deftgt=$('#pfTgt').value;S.deftmode=$('#pfTm').value;S.defblend=$('#pfBl').value;P.cso=Math.max(0,Math.min(500,+$('#pfCso').value||0));const f=$('#pfFps').value;S.fps=f==='auto'?'auto':+f;prefsSave();save();applyPrefs();renderAll()});gd.classList.add('wide')}
 
 /* ---------- English: перевод интерфейса ---------- */
@@ -3206,6 +3503,14 @@ function thNext(){if(THB||!THQ.length)return;THB=true;const m=THQ.shift();let p;
   const want=Math.min(1.5,(m.dur||3)/3);let n=0;try{p.play()}catch(e){}
   const t=setInterval(()=>{n++;if((p.framesDrawn&&p.currentTime>=want)||n>80){clearInterval(t);if(p.framesDrawn)m.thumb=cover(p.canvas,m.nw,m.nh);ffKill(p);THB=false;renderAll();setTimeout(thNext,50)}},100)}
 if(NATIVE)ffInit();
+/* вывод на экраны: окна программы или свой движок C++ (Direct3D 11, vsync, без копий через процессор) */
+const NOUT={st:null,t:0};
+function outEngineApply(reopen){if(!NATIVE||!window.PS_NATIVE.outEngine)return Promise.resolve();return window.PS_NATIVE.outEngine(P.outEng||'web').then(r=>{NOUT.av=r&&r.available;NOUT.err=r&&r.err;
+  if(P.outEng==='native'&&r&&!r.available)toast('Движок C++ недоступен'+(r.err?': '+r.err.slice(0,120):'')+' — выход идёт окнами программы');
+  if(reopen&&OW.size){const ids=[...OW.keys()];outCloseAll();setTimeout(()=>syncOutputs(),400)}}).catch(()=>{})}
+if(NATIVE&&window.PS_NATIVE.onOutFallback)window.PS_NATIVE.onOutFallback(v=>{toast('Движок C++: '+(v.why||'ошибка')+' — выход открыт окном программы');setTimeout(()=>syncOutputs(),400)});
+if(NATIVE)outEngineApply(false);
+if(NATIVE&&window.PS_NATIVE.onEngErr)window.PS_NATIVE.onEngErr(e=>{const m=/слой (\d+): ([^\n]*)/.exec(e);const p=m&&ENG.idPath.get(+m[1]);if(p){ENG.bad.add(p);toast('Движок C++ не открыл клип ('+m[2]+') — эта сцена идёт старым путём')}});
 /* дисплеи */
 async function refreshDisplays(){if(!NATIVE)return;try{NDISP=await window.PS_NATIVE.displays()}catch(e){NDISP=[]}}
 function outOpen(id,scId,fromSync){if(!NATIVE)return goOut();if(!fromSync){outAssign(String(id),scId);return}const d=NDISP.find(x=>x.id===String(id));if(!d)return toast('Дисплей не найден — его отключили?');
@@ -3225,7 +3530,7 @@ function saveOut(){try{localStorage.setItem('ms-out',JSON.stringify(S.out))}catc
 /* меню «Выход»: дисплей привязывается к экрану */
 function outAssign(id,scId){const sc=S.out.screens.find(s=>s.id===scId)||outScreen();S.out.screens.forEach(x=>{if(x!==sc&&x.dev==='disp:'+id)x.dev='virtual'});sc.dev='disp:'+id;saveOut();syncOutputs();renderSlices()}
 function outUnassign(id){S.out.screens.forEach(x=>{if(x.dev==='disp:'+id)x.dev='virtual'});saveOut();syncOutputs();renderSlices()}
-function outFrame(){OW.forEach((o,id)=>{if(!o.win||o.win.closed){OW.delete(id);return}const sc=(o.sc!=null&&S.out.screens.find(s=>s.id===o.sc))||outScreen();renderScreen(sc,o.cv)})}
+function outFrame(){if(ENG.on)return;OW.forEach((o,id)=>{if(!o.win||o.win.closed){OW.delete(id);return}const sc=(o.sc!=null&&S.out.screens.find(s=>s.id===o.sc))||outScreen();renderScreen(sc,o.cv)})}
 function outMenuItems(){
   if(!NATIVE)return[{h:'Полный экран'},{t:`Дисплей 1 (${Math.round(screen.width*devicePixelRatio)}×${Math.round(screen.height*devicePixelRatio)})`,k:'⇧⌘1',a:goOut},{t:'Вывод на другие дисплеи',dis:'в программе для Windows / Mac'}];
   const scs=S.out.screens;
@@ -3297,10 +3602,11 @@ function start(d){
   G()[2][8]=newClip(mid('5 минут'));
   G()[1][1]=newClip(mid('Полосы'));G()[1][2]=newClip(mid('Цветные полосы'));layers[1].blend='screen';layers[1].op=.6;
   S.fftGain=S.fftGain??1;applyPrefs();verUi();document.body.classList.toggle('nfft',!S.V.fft);document.body.classList.toggle('nbar',!S.V.bar);document.body.classList.toggle('bigcol',!!S.V.bigcol);
+  {const e=$('#stVer');if(e)e.textContent='Медиасервер · v'+MS_VERSION}
   renderAll();column(0);select(0,3);requestAnimationFrame(frame);histReset();
   sessionLoad().then(ok=>{if(ok)return;refreshComps().then(list=>{let last='';try{last=localStorage.getItem('ms-last')||''}catch(e){}if(last&&list.some(c=>c.name===last))openComp(last)})});refreshComps();
 }
-Object.assign(window.__ms,{ffGen:()=>layers.map(L=>L.cur&&L.cur.ff?[L.cur.el.gen,+L.cur.el.playbackRate.toFixed(2),!!L.cur.el.reverse,+L.cur.el.currentTime.toFixed(3)]:null),tc:(mid,f)=>{mmTranscode(byId(mid),f);return true},mInfo:mid=>{const m=byId(mid);return m&&{info:m.info,ff:!!m.ff,path:m.path,tc:m.tc&&m.tc.pct,label:m.ff&&m.ff.label}},ioRaw:()=>layers.map(L=>L.cur&&L.cur.ff?{io:L.cur.el.io,info:L.cur.el.ioInfo,starve:L.cur.el.starve||0}:null),outCanvas:()=>CVO,ffMode:()=>layers.map(L=>L.cur&&L.cur.ff?L.cur.el.mode:null),setGpu:m=>{P.gpu=m;return gpuMode()},col:c=>{column(c);renderGrid();return true},ffSync:()=>layers.map(L=>L.cur&&L.cur.ff?[+L.cur.el.currentTime.toFixed(4),!!L.cur.el.direct,L.cur.el.framesDrawn]:null),clipSet:(li,ci,k,v)=>{const c=G()[li][ci];if(c){c[k]=v;return true}return false},ffBlend:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?[s.el.framesDrawn,+(s.el.blendA||0).toFixed(3),s.el.drawSeq||0,s.el.blend,s.el.playbackRate]:null},mthumb:id=>{const m=byId(id);return m&&m.thumb||''},ffCanvas:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?s.el.canvas:null},lv:()=>layers.map(L=>L.cur&&L.cur.el&&L.cur.el.currentTime!=null?[L.cur.el.currentTime,L.cur.el.seeking,L.cur.el.paused]:null),media:()=>media.map(m=>[m.id,m.name,m.kind]),ffProbe,ffInit,addPath:p=>{const m={id:nid++,name:p.split(/[\\/]/).pop().replace(/\.[^.]+$/,''),kind:'video',url:'',thumb:'',info:''};media.push(m);attachPath(m,p);return m.id},putClip:(li,ci,mid)=>{G()[li][ci]=newClip(mid);renderGrid();return true},trig:(li,ci)=>{trigger(li,ci);renderGrid();return true},ffState:()=>layers.map(L=>L.cur&&L.cur.ff?{t:L.cur.el.currentTime,fd:L.cur.el.framesDrawn,gpu:!!L.cur.el.gpu}:null),compLit:()=>{const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t},closeAO,syncOutputs,version:MS_VERSION,native:NATIVE,layerCount:()=>layers.length,playing:()=>layers.filter(L=>L.cur).length,refreshDisplays,outOpen,outClose,outs:()=>OW,idbOk:()=>idb().then(()=>true,()=>false),outLit:()=>{const o=OW.values().next().value;if(!o)return -1;const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(o.cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t}});
+Object.assign(window.__ms,{engState:()=>({on:ENG.on,why:ENG.whyShown,started:ENG.started}),pref:(k,v)=>{if(v!==undefined)P[k]=v;return P[k]},envPts:()=>{const c=selClip();return c&&c.$a&&c.$a.op?c.$a.op.env.map(q=>q.map(v=>+v.toFixed(2))):null},openAO:()=>{openAO();return true},fxURL:(k,pp,src,n)=>{const e=newFx(k);Object.assign(e.p,pp);let out;for(let i=0;i<(n||1);i++)out=GLX.run([e],src,src.width,src.height);return out&&out.toDataURL('image/png')},genURL:(name,pp,w,h)=>{const g=GEN.find(x=>x.name===name),c=Object.assign(document.createElement('canvas'),{width:w,height:h});const pr={};g.par.forEach(q=>pr[q[0]]=q[5]);g.draw(c.getContext('2d'),w,h,0,Object.assign(pr,pp));return c.toDataURL('image/png')},genPar:name=>GEN.find(x=>x.name===name).par.map(q=>q[0]+'='+q[5]),ffGen:()=>layers.map(L=>L.cur&&L.cur.ff?[L.cur.el.gen,+L.cur.el.playbackRate.toFixed(2),!!L.cur.el.reverse,+L.cur.el.currentTime.toFixed(3)]:null),tc:(mid,f)=>{mmTranscode(byId(mid),f);return true},mInfo:mid=>{const m=byId(mid);return m&&{info:m.info,ff:!!m.ff,path:m.path,tc:m.tc&&m.tc.pct,label:m.ff&&m.ff.label}},ioRaw:()=>layers.map(L=>L.cur&&L.cur.ff?{io:L.cur.el.io,info:L.cur.el.ioInfo,starve:L.cur.el.starve||0}:null),outCanvas:()=>CVO,ffMode:()=>layers.map(L=>L.cur&&L.cur.ff?L.cur.el.mode:null),setGpu:m=>{P.gpu=m;return gpuMode()},col:c=>{column(c);renderGrid();return true},ffSync:()=>layers.map(L=>L.cur&&L.cur.ff?[+L.cur.el.currentTime.toFixed(4),!!L.cur.el.direct,L.cur.el.framesDrawn]:null),clipSet:(li,ci,k,v)=>{const c=G()[li][ci];if(c){c[k]=v;return true}return false},ffBlend:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?[s.el.framesDrawn,+(s.el.blendA||0).toFixed(3),s.el.drawSeq||0,s.el.blend,s.el.playbackRate]:null},mthumb:id=>{const m=byId(id);return m&&m.thumb||''},ffCanvas:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?s.el.canvas:null},lv:()=>layers.map(L=>L.cur&&L.cur.el&&L.cur.el.currentTime!=null?[L.cur.el.currentTime,L.cur.el.seeking,L.cur.el.paused]:null),media:()=>media.map(m=>[m.id,m.name,m.kind]),ffProbe,ffInit,addPath:p=>{const m={id:nid++,name:p.split(/[\\/]/).pop().replace(/\.[^.]+$/,''),kind:'video',url:'',thumb:'',info:''};media.push(m);attachPath(m,p);return m.id},putClip:(li,ci,mid)=>{G()[li][ci]=newClip(mid);renderGrid();return true},trig:(li,ci)=>{trigger(li,ci);renderGrid();return true},ffState:()=>layers.map(L=>L.cur&&L.cur.ff?{t:L.cur.el.currentTime,fd:L.cur.el.framesDrawn,gpu:!!L.cur.el.gpu}:null),compLit:()=>{const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t},closeAO,syncOutputs,version:MS_VERSION,native:NATIVE,layerCount:()=>layers.length,playing:()=>layers.filter(L=>L.cur).length,refreshDisplays,outOpen,outClose,outs:()=>OW,idbOk:()=>idb().then(()=>true,()=>false),outLit:()=>{const o=OW.values().next().value;if(!o)return -1;const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(o.cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t}});
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>

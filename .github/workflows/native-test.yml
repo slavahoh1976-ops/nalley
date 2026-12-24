@@ -14,6 +14,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Программа и ffmpeg (для проверки связки)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force web, ffmpeg | Out-Null
+          Copy-Item ../../index.html web/index.html
+          curl.exe -fL --retry 3 -o ff.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ffmpeg-win/ffmpeg-win.zip"
+          7z x ff.zip -offtmp -y | Out-Null
+          Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1 | Copy-Item -Destination ffmpeg/ffmpeg.exe
+          Remove-Item ff.zip, fftmp -Recurse -Force
       - name: Зависимости
         run: npm install --no-audit --no-fund
       - name: Окружение компилятора C++ (Visual Studio)
@@ -56,6 +66,13 @@ jobs:
           $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/engine.js" -PassThru -NoNewWindow
           if (-not $p.WaitForExit(150000)) { $p.Kill(); "время вышло" }
           if (Test-Path $env:NENG_REPORT) { Get-Content $env:NENG_REPORT } else { "НЕТ ОТЧЁТА" }
+      - name: Проверка связки — программа + движок C++ ведёт выход
+        shell: pwsh
+        run: |
+          $env:NUI_REPORT = "$env:RUNNER_TEMP\nui.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/ui.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $env:NUI_REPORT) { Get-Content $env:NUI_REPORT } else { "НЕТ ОТЧЁТА" }
       - uses: actions/upload-artifact@v4
         with:
           name: nout
