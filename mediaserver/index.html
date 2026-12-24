@@ -1652,8 +1652,9 @@ function make(clip){
   return s;
 }
 /* звук клипа DXV/HAP: плеер DXV звук не играет — ffmpeg один раз вынимает дорожку в WAV, она идёт рядом, по часам картинки */
-function ffAudio(s,vol,v,dir,r){const m=s.m;if(!NATIVE||!window.PS_NATIVE.audioWav||!m.path||!(m.trk&&m.trk.audio&&m.trk.audio.codec))return;
-  if(m.awav===undefined){m.awav=null;window.PS_NATIVE.audioWav(m.path).then(x=>{m.awav=x&&x.file||0;if(x&&x.err)m.waveErr=x.err}).catch(()=>{m.awav=0})}
+function ffAudio(s,vol,v,dir,r){const m=s.m;if(!NATIVE||!window.PS_NATIVE.audioWav||!m.path||m.hasAudio===false||(m.trk&&!m.trk.audio))return;
+  /* звук запрашиваем сразу при запуске клипа, не дожидаясь анализа волны */
+  if(m.awav===undefined){m.awav=null;window.PS_NATIVE.audioWav(m.path).then(x=>{m.awav=x&&x.file||0;if(x&&x.none)m.hasAudio=false;if(x&&x.err)m.waveErr=x.err}).catch(()=>{m.awav=0})}
   if(!m.awav)return;
   if(!s.au){const a=new Audio();a.preload='auto';a.src=window.PS_NATIVE.fileUrl(m.awav);s.au=a;
     /* индикатор: уровень снимаем с огибающей файла (m.env), а если её нет — с этого звука */}
