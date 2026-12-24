@@ -73,6 +73,13 @@
             for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
             gl.uniform1i(gl.getUniformLocation(p2, 't' + i), 4 + i); return t;
           });
+          // вторая пара — для смешивания кадров: в одной паре текущий кадр, в другой следующий
+          this.ctexB = [0, 1].map(() => {
+            const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+            for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+            return t;
+          });
+          this.held = [null, null];
           this.prTex = p2; this.uSc = gl.getUniformLocation(p2, 'sc'); this.uMode = gl.getUniformLocation(p2, 'mode'); this.uPm = gl.getUniformLocation(p2, 'pm'); this.uSc2 = gl.getUniformLocation(p2, 'sc2');
           gl.useProgram(pr);
         }
@@ -85,39 +92,52 @@
       const w = Math.round(vw * k), h = Math.round(vh * k);
       gl.viewport(Math.round((W - w) / 2), Math.round((H - h) / 2), w, h);
     }
-    _drawTex(f, gl) {
+    // кадр в одну из двух пар текстур: каждый кадр грузится на видеокарту один раз, сколько бы раз его ни рисовали
+    _drawTex(f, gl, avoid) {
       const S = this.s3tc, R = this.rgtc;
       const fmt = f.fmt === 'dxt1' ? S.COMPRESSED_RGB_S3TC_DXT1_EXT : S.COMPRESSED_RGBA_S3TC_DXT5_EXT;
       gl.useProgram(this.prTex);
-      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.ctex[0]);
+      const H = this.held || (this.held = [null, null]);
+      let k = H[0] === f ? 0 : H[1] === f ? 1 : -1, fresh = false;
+      if (k < 0) { k = !this.ctexB ? 0 : H[0] === avoid ? 1 : H[1] === avoid ? 0 : (this._lastSet === 0 ? 1 : 0); H[k] = f; fresh = true; }
+      this._lastSet = k;
+      const T = k === 0 || !this.ctexB ? this.ctex : this.ctexB;
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, T[0]);
       const hq = f.fmt === 'ycg6' || f.fmt === 'yg10';
-      if (!f.up && hq) {
+      if (fresh && hq) {
         gl.compressedTexImage2D(gl.TEXTURE_2D, 0, f.fmt === 'yg10' ? R.COMPRESSED_RED_GREEN_RGTC2_EXT : R.COMPRESSED_RED_RGTC1_EXT, f.tw, f.th, 0, f.data);
-        gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.ctex[1]);
+        gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, T[1]);
         gl.compressedTexImage2D(gl.TEXTURE_2D, 0, R.COMPRESSED_RED_GREEN_RGTC2_EXT, f.cw, f.ch, 0, f.chroma);
-        f.up = true;
-      } else if (!f.up) {
+      } else if (fresh) {
         gl.compressedTexImage2D(gl.TEXTURE_2D, 0, f.fmt === 'bc4' ? R.COMPRESSED_RED_RGTC1_EXT : fmt, f.tw, f.th, 0, f.data);
-        if (f.alpha && R) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.ctex[1]); gl.compressedTexImage2D(gl.TEXTURE_2D, 0, R.COMPRESSED_RED_RGTC1_EXT, f.tw, f.th, 0, f.alpha); }
-        f.up = true; // кадр уже на видеокарте — при перерисовке не загружаем снова
+        if (f.alpha && R) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, T[1]); gl.compressedTexImage2D(gl.TEXTURE_2D, 0, R.COMPRESSED_RED_RGTC1_EXT, f.tw, f.th, 0, f.alpha); }
       }
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, T[1]);
       gl.uniform2f(this.uSc, this.videoWidth / f.tw, this.videoHeight / f.th);
-      if (hq) { gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.ctex[1]); gl.uniform2f(this.uSc2, f.tw / 2 / f.cw, f.th / 2 / f.ch); }
+      if (hq) gl.uniform2f(this.uSc2, f.tw / 2 / f.cw, f.th / 2 / f.ch);
       gl.uniform1f(this.uMode, f.fmt === 'ycocg' ? 1 : f.fmt === 'ycocg+a' ? 2 : f.fmt === 'ycg6' ? 3 : f.fmt === 'yg10' ? 4 : 0);
       gl.uniform1f(this.uPm, f.premult ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.useProgram(this.prYuv);
-      if (this.last !== f && this.last && this.last.kind === 'tex') this.last.up = false;
-      this.last = f; this.framesDrawn++;
     }
-    _draw(f) {
+    // f2 и a — смешивание: поверх f рисуется следующий кадр с прозрачностью a (0..1)
+    _draw(f, f2, a) {
       const gl = this.gl; if (!gl || !f) return;
+      const isNew = f !== this.last; this.drawSeq = (this.drawSeq || 0) + 1;
       const dpr = window.devicePixelRatio || 1;
       const W = Math.max(2, Math.round(this.c.clientWidth * dpr)), H = Math.max(2, Math.round(this.c.clientHeight * dpr));
       if (this.c.width !== W || this.c.height !== H) { this.c.width = W; this.c.height = H; }
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       this._viewport(gl, W, H);
-      if (f.kind === 'tex') return this._drawTex(f, gl);
+      if (f.kind === 'tex') {
+        this._drawTex(f, gl, f2);
+        if (f2 && f2.kind === 'tex' && a > 0.004) {
+          gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, Math.min(1, a)); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+          this._drawTex(f2, gl, f); gl.disable(gl.BLEND);
+        }
+        if (isNew) this.framesDrawn++;
+        this.last = f; this.blendA = f2 ? a : 0; return;
+      }
       const { w, h, buf, alpha } = f, q = (w * h) >> 2;
       const up = (i, x, y, off, len) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, x, y, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, buf.subarray(off, off + len)); };
       up(0, w, h, 0, w * h); up(1, w >> 1, h >> 1, w * h, q); up(2, w >> 1, h >> 1, w * h + q, q);
@@ -127,7 +147,8 @@
       gl.uniform1f(this.uYo, yc ? 0 : 0.0627451);
       gl.uniformMatrix3fv(this.uM, false, yc ? MYCOCG : (this.videoHeight || h) >= 700 ? M709 : M601);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      this.last = f; this.framesDrawn++;
+      if (isNew) this.framesDrawn++;
+      this.last = f;
     }
     _redraw() { if (this.last) this._draw(this.last); }
     clear() { this.last = null; const gl = this.gl; if (gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
@@ -443,9 +464,21 @@
         const t = this._clock(), half = 0.5 / this.fps, q = s.q;
         let f = null;
         let nf = 0;
-        while (q.length && (this._rev ? q[0].pts >= t - half : q[0].pts <= t + half)) { f = q.shift(); nf++; }
+        if (this._blendOn()) {
+          // смешивание кадров: текущий кадр — последний с pts ≤ t, поверх следующий с долей пути между ними
+          while (q.length && q[0].pts <= t) { f = q.shift(); nf++; }
+          if (f) { s.cur = f; if (s.wake) s.wake(); }
+          const cur = s.cur, nx = q[0];
+          if (cur) {
+            let a = 0;
+            if (nx && nx.kind === 'tex' && cur.kind === 'tex') { const span = nx.pts - cur.pts; if (span > 0 && span < 4.5 / this.fps) a = Math.max(0, Math.min(1, (t - cur.pts) / span)); }
+            this._draw(cur, a > 0.004 ? nx : null, a);
+          }
+        } else {
+          while (q.length && (this._rev ? q[0].pts >= t - half : q[0].pts <= t + half)) { f = q.shift(); nf++; }
+          if (f) { s.cur = f; this._draw(f); if (s.wake) s.wake(); }
+        }
         if (nf > 1) this.drops = (this.drops || 0) + nf - 1;
-        if (f) { this._draw(f); if (s.wake) s.wake(); }
         const atEnd = s.loop ? false : this._rev ? t <= 0.0005 : t >= this.duration - half;
         // время ролика вышло — заканчиваем сразу, даже если на слабом процессоре последние кадры ещё не готовы
         // (они бы всё равно не успели показаться), чтобы следующий ролик стартовал без ожидания
@@ -453,6 +486,8 @@
       }
       requestAnimationFrame(this._loop);
     }
+    // смешивание: 'on' — всегда, 'auto' — при замедлении, 'off' — никогда (только вперёд)
+    _blendOn() { const m = this.blend || 'auto'; return !this._rev && (m === 'on' || (m === 'auto' && this._rate < 0.97)); }
     _stalled(s) { s.idle = (s.idle || 0) + 1; return s.idle > 30; }
     _end() {
       this._t = this._rev ? 0 : this.duration; this._stop(); this._paused = true; this.ended = true;
