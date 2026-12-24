@@ -14,6 +14,8 @@
 #include <wrl/client.h>
 #include "core/texdec.hpp"
 #include "core/d3dcomp.hpp"
+#include "core/engine_core.hpp"
+#include <mmsystem.h>
 #include <atomic>
 #include <map>
 #include <memory>
@@ -49,6 +51,8 @@ struct Gpu {
   std::wstring adapter;
   std::string err;
 } G;
+// Контекст видеокарты один на всех (потоки выходов, кадры программы, движок): последовательность команд — под этой блокировкой.
+std::recursive_mutex CTX;
 
 bool makeDevice(IDXGIAdapter* ad, D3D_DRIVER_TYPE type, ComPtr<ID3D11Device>& dev, ComPtr<ID3D11DeviceContext>& ctx) {
   const D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
@@ -179,6 +183,7 @@ void outLoop(std::shared_ptr<Out> o) {
     {
       ComPtr<ID3D11Texture2D> bb; ComPtr<ID3D11RenderTargetView> rtv;
       if (FAILED(sc->GetBuffer(0, IID_PPV_ARGS(&bb))) || FAILED(G.dev->CreateRenderTargetView(bb.Get(), nullptr, &rtv))) { Sleep(5); continue; }
+      std::lock_guard<std::recursive_mutex> cx(CTX);
       std::lock_guard<std::mutex> lk(o->m);
       ID3D11RenderTargetView* r = rtv.Get();
       G.ctx->OMSetRenderTargets(1, &r, nullptr);
@@ -218,12 +223,14 @@ Napi::Value Open(const Napi::CallbackInfo& info) {
   std::string k = info[0].As<Napi::String>();
   auto o = std::make_shared<Out>();
   o->key = k; o->x = info[1].As<Napi::Number>(); o->y = info[2].As<Napi::Number>(); o->w = std::max(16, (int)info[3].As<Napi::Number>()); o->h = std::max(16, (int)info[4].As<Napi::Number>());
+  std::shared_ptr<Out> old;
   {
     std::lock_guard<std::mutex> lk(OM);
     auto it = OUTS.find(k);
-    if (it != OUTS.end()) { it->second->run = false; if (it->second->th.joinable()) it->second->th.join(); OUTS.erase(it); }
-    OUTS[k] = o;
+    if (it != OUTS.end()) { old = it->second; OUTS.erase(it); }
   }
+  if (old) { old->run = false; if (old->th.joinable()) old->th.join(); }  // ждём вне блокировки списка (движок берёт её под CTX)
+  { std::lock_guard<std::mutex> lk(OM); OUTS[k] = o; }
   o->th = std::thread(outLoop, o);
   return Napi::Boolean::New(env, true);
 }
@@ -243,6 +250,7 @@ Napi::Value Present(const Napi::CallbackInfo& info) {
   ComPtr<IDXGIKeyedMutex> km; bool locked = false;
   if (SUCCEEDED(src.As(&km))) locked = km->AcquireSync(0, 8) == S_OK;
   {
+    std::lock_guard<std::recursive_mutex> cx(CTX);  // порядок везде один: CTX, потом выход
     std::lock_guard<std::mutex> lk(o->m);
     D3D11_TEXTURE2D_DESC cd = {};
     if (o->tex) o->tex->GetDesc(&cd);
@@ -352,6 +360,7 @@ std::string narrow(const std::wstring& w) { std::string a; for (wchar_t c : w) a
 Napi::Value CompOpen(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
   bool warp = info.Length() > 0 && info[0].IsObject() && info[0].As<Napi::Object>().Get("warp").ToBoolean().Value();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
   CS.c.reset(); CS.layers.clear(); CS.dev.Reset(); CS.ctx.Reset();
   if (!warp && G.dev) { CS.dev = G.dev; CS.ctx = G.ctx; CS.adapter = narrow(G.adapter); }
@@ -378,6 +387,7 @@ bool bytesOf(const Napi::Object& o, const char* k, std::vector<uint8_t>& v) {
 // frame(id, кадр как у распаковщика {fmt,data,chroma?,alpha?,tw,th,cw?,ch?,premult}, vw, vh)
 Napi::Value CompFrame(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
   if (!CS.c || info.Length() < 4 || !info[1].IsObject()) return Napi::Boolean::New(env, false);
   Napi::Object o = info[1].As<Napi::Object>();
@@ -392,6 +402,7 @@ Napi::Value CompFrame(const Napi::CallbackInfo& info) {
 }
 
 Napi::Value CompBegin(const Napi::CallbackInfo& info) {
+  std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
   bool ok = CS.c && info.Length() >= 2 && CS.c->begin(info[0].ToNumber().Int32Value(), info[1].ToNumber().Int32Value());
   return Napi::Boolean::New(info.Env(), ok);
@@ -399,6 +410,7 @@ Napi::Value CompBegin(const Napi::CallbackInfo& info) {
 
 // layer(id, inv[a,b,c,d,e,f], q[x,y,w,h], прозрачность, режим 0..5)
 Napi::Value CompLayerDraw(const Napi::CallbackInfo& info) {
+  std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
   if (!CS.c || info.Length() < 5 || !info[1].IsArray() || !info[2].IsArray()) return info.Env().Undefined();
   auto it = CS.layers.find(info[0].ToNumber().Int32Value());
@@ -422,6 +434,7 @@ Napi::Value pixels(Napi::Env env, ID3D11Texture2D* t) {
 // end(затемнение, нужны_точки) → точки RGBA8 сверху вниз (для проверок и снимков) или true
 Napi::Value CompEnd(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
   if (!CS.c) return env.Null();
   CS.c->end(info.Length() > 0 ? info[0].ToNumber().FloatValue() : 0.f);
@@ -432,6 +445,7 @@ Napi::Value CompEnd(const Napi::CallbackInfo& info) {
 
 Napi::Value CompLayerPixels(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
   std::lock_guard<std::mutex> l(CS.m);
   if (!CS.c) return env.Null();
   auto it = CS.layers.find(info[0].ToNumber().Int32Value());
@@ -442,6 +456,225 @@ Napi::Value CompClose(const Napi::CallbackInfo& info) {
   std::lock_guard<std::mutex> l(CS.m);
   if (info.Length() > 0 && info[0].IsNumber()) CS.layers.erase(info[0].ToNumber().Int32Value());
   else { CS.layers.clear(); CS.c.reset(); CS.ctx.Reset(); CS.dev.Reset(); }
+  return info.Env().Undefined();
+}
+
+// ── движок: часы, слои, распаковка (core/engine_core.hpp) → композиция на видеокарте → сразу на выходы. Без JS на пути кадра.
+struct EngineState {
+  std::mutex m;  // запуск/остановка
+  std::unique_ptr<ms::EngineCore> core;
+  ms::Comp comp;
+  std::map<int, ms::CompLayer> cl;
+  std::thread th;
+  std::atomic<bool> run{false};
+  std::atomic<int> W{1920}, H{1080};
+  std::atomic<float> dark{0};
+  std::atomic<uint64_t> ticks{0}, overrun{0}, fed{0};
+  std::atomic<double> renderMs{0}, tickMs{0};
+  std::string adapter;
+  // снимок кадра (окно программы, проверки)
+  std::mutex sm;
+  std::condition_variable scv;
+  bool wantSnap = false, haveSnap = false;
+  std::vector<uint8_t> snap;
+  std::vector<std::pair<int, int>> snapShown;
+} ES;
+
+// устройство: если выходы ещё не открыли его кадром программы — создаём сами (по умолчанию видеокарта; warp — программный, для проверок)
+bool ensureDevice(bool warp, std::string& err) {
+  std::lock_guard<std::mutex> gl(G.m);
+  if (G.dev) return true;
+  ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx;
+  bool ok = (!warp && makeDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, dev, ctx)) || makeDevice(nullptr, D3D_DRIVER_TYPE_WARP, dev, ctx);
+  if (!ok) { err = "Direct3D 11 не запустился"; return false; }
+  if (!buildPipeline(dev.Get(), G.vs, G.ps, G.smp, err)) return false;
+  protect(ctx.Get());
+  ComPtr<IDXGIDevice> dd; ComPtr<IDXGIAdapter> ad;
+  if (SUCCEEDED(dev.As(&dd)) && SUCCEEDED(dd->GetAdapter(&ad))) { DXGI_ADAPTER_DESC ds; ad->GetDesc(&ds); G.adapter = ds.Description; }
+  dev.As(&G.dev1); G.dev = dev; G.ctx = ctx;
+  return true;
+}
+
+void feedOutputs(ID3D11Texture2D* src) {
+  std::vector<std::shared_ptr<Out>> outs;
+  { std::lock_guard<std::mutex> lk(OM); for (auto& kv : OUTS) outs.push_back(kv.second); }
+  D3D11_TEXTURE2D_DESC d; src->GetDesc(&d);
+  for (auto& o : outs) {
+    std::lock_guard<std::mutex> lk(o->m);
+    D3D11_TEXTURE2D_DESC cd = {};
+    if (o->tex) o->tex->GetDesc(&cd);
+    if (!o->tex || cd.Width != d.Width || cd.Height != d.Height || cd.Format != d.Format) {
+      D3D11_TEXTURE2D_DESC nd = {}; nd.Width = d.Width; nd.Height = d.Height; nd.MipLevels = 1; nd.ArraySize = 1; nd.Format = d.Format;
+      nd.SampleDesc.Count = 1; nd.Usage = D3D11_USAGE_DEFAULT; nd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      o->tex.Reset(); o->srv.Reset();
+      if (FAILED(G.dev->CreateTexture2D(&nd, nullptr, &o->tex)) || FAILED(G.dev->CreateShaderResourceView(o->tex.Get(), nullptr, &o->srv))) { o->tex.Reset(); o->srv.Reset(); continue; }
+    }
+    G.ctx->CopyResource(o->tex.Get(), src);
+    o->fresh = true;
+    o->frames++;
+  }
+  ES.fed++;
+}
+
+void engineLoop() {
+  timeBeginPeriod(1);
+  std::vector<ms::EngineCore::Draw> draws;
+  using clk = std::chrono::steady_clock;
+  auto next = clk::now();
+  while (ES.run) {
+    auto t0 = clk::now();
+    const double t = ES.core->now();
+    ES.core->tick(t, draws);
+    {
+      std::lock_guard<std::recursive_mutex> cx(CTX);
+      for (auto& d : draws) if (d.up) ES.comp.frame(ES.cl[d.L->cfg.id], *d.up, d.L->vw, d.L->vh);
+      if (ES.comp.begin(ES.W, ES.H)) {
+        for (auto& d : draws) ES.comp.layer(ES.cl[d.L->cfg.id], d.L->cfg.inv, d.L->cfg.q, d.L->cfg.alpha, d.L->cfg.bm);
+        ES.comp.end(ES.dark);
+        feedOutputs(ES.comp.out());
+        std::unique_lock<std::mutex> sl(ES.sm);
+        if (ES.wantSnap) {
+          ES.comp.readback(ES.comp.out(), ES.snap);
+          ES.snapShown.clear();
+          for (auto& d : draws) ES.snapShown.push_back({d.L->cfg.id, d.L->shown});
+          ES.wantSnap = false; ES.haveSnap = true;
+          ES.scv.notify_all();
+        }
+      }
+      G.ctx->Flush();
+    }
+    // текстуры удалённых слоёв — долой
+    if (ES.cl.size() > draws.size()) {
+      std::set<int> live; for (auto& d : draws) live.insert(d.L->cfg.id);
+      ES.core->each([&](ms::ELayer& L) { live.insert(L.cfg.id); });
+      std::lock_guard<std::recursive_mutex> cx(CTX);
+      for (auto it = ES.cl.begin(); it != ES.cl.end();) it = live.count(it->first) ? std::next(it) : ES.cl.erase(it);
+    }
+    const double ms = std::chrono::duration<double, std::milli>(clk::now() - t0).count();
+    ES.renderMs = ES.renderMs * 0.95 + ms * 0.05;
+    ES.ticks++;
+    next += std::chrono::duration_cast<clk::duration>(std::chrono::duration<double>(ES.core->tickSec));
+    auto nw = clk::now();
+    if (next < nw) { ES.overrun++; next = nw; }  // не успели такт — не догоняем пачкой, идём дальше от «сейчас»
+    else std::this_thread::sleep_until(next);
+  }
+  timeEndPeriod(1);
+}
+
+void engineStop() {
+  ES.run = false;
+  if (ES.th.joinable()) ES.th.join();
+  std::lock_guard<std::recursive_mutex> cx(CTX);
+  ES.cl.clear();
+  ES.core.reset();
+}
+
+// start({w, h, fps, warp, cacheMB}) → {ok, err, adapter}
+Napi::Value EngStart(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  Napi::Object o = info.Length() > 0 && info[0].IsObject() ? info[0].As<Napi::Object>() : Napi::Object::New(env);
+  auto num = [&](const char* k, double d) { Napi::Value v = o.Get(k); return v.IsNumber() ? v.As<Napi::Number>().DoubleValue() : d; };
+  std::lock_guard<std::mutex> l(ES.m);
+  engineStop();
+  Napi::Object r = Napi::Object::New(env);
+  std::string err;
+  if (!ensureDevice(o.Get("warp").ToBoolean().Value(), err)) { r.Set("ok", false); r.Set("err", err); return r; }
+  {
+    std::lock_guard<std::recursive_mutex> cx(CTX);
+    if (!ES.comp.device() && !ES.comp.init(G.dev.Get(), G.ctx.Get())) { r.Set("ok", false); r.Set("err", ES.comp.err); return r; }
+  }
+  ES.core = std::make_unique<ms::EngineCore>();
+  ES.core->tickSec = 1.0 / std::max(10.0, std::min(240.0, num("fps", 60)));
+  ES.core->cacheBytes = size_t(std::max(0.0, num("cacheMB", 512))) << 20;
+  ES.W = std::max(16, int(num("w", 1920))); ES.H = std::max(16, int(num("h", 1080)));
+  ES.ticks = 0; ES.overrun = 0; ES.fed = 0;
+  ES.run = true;
+  ES.th = std::thread(engineLoop);
+  std::string a; for (wchar_t c : G.adapter) a += c < 128 ? (char)c : '?';
+  r.Set("ok", true); r.Set("adapter", a);
+  return r;
+}
+
+// set({w, h, dark, layers: [{id, path, play, pos?, rate, loop, inv[6], q[4], a, bm}]}) — слои снизу вверх; pos задан — перемотка/запуск
+Napi::Value EngSet(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (!ES.core || info.Length() < 1 || !info[0].IsObject()) return env.Null();
+  Napi::Object o = info[0].As<Napi::Object>();
+  if (o.Get("w").IsNumber()) ES.W = std::max(16, o.Get("w").ToNumber().Int32Value());
+  if (o.Get("h").IsNumber()) ES.H = std::max(16, o.Get("h").ToNumber().Int32Value());
+  if (o.Get("dark").IsNumber()) ES.dark = o.Get("dark").ToNumber().FloatValue();
+  std::vector<ms::LayerCfg> list;
+  if (o.Get("layers").IsArray()) {
+    auto A = o.Get("layers").As<Napi::Array>();
+    for (uint32_t i = 0; i < A.Length(); i++) {
+      if (!A.Get(i).IsObject()) continue;
+      Napi::Object x = A.Get(i).As<Napi::Object>();
+      ms::LayerCfg c;
+      c.id = x.Get("id").ToNumber().Int32Value();
+      c.path = x.Get("path").ToString().Utf8Value();
+      c.play = !x.Has("play") || x.Get("play").ToBoolean().Value();
+      if (x.Get("pos").IsNumber()) { c.setPos = true; c.pos = x.Get("pos").ToNumber().DoubleValue(); }
+      if (x.Get("rate").IsNumber()) c.rate = x.Get("rate").ToNumber().DoubleValue();
+      if (x.Get("loop").IsNumber()) c.loop = x.Get("loop").ToNumber().Int32Value();
+      if (x.Get("inv").IsArray()) { auto v = x.Get("inv").As<Napi::Array>(); for (uint32_t k = 0; k < 6 && k < v.Length(); k++) c.inv[k] = v.Get(k).ToNumber().FloatValue(); }
+      if (x.Get("q").IsArray()) { auto v = x.Get("q").As<Napi::Array>(); for (uint32_t k = 0; k < 4 && k < v.Length(); k++) c.q[k] = v.Get(k).ToNumber().FloatValue(); }
+      if (x.Get("a").IsNumber()) c.alpha = x.Get("a").ToNumber().FloatValue();
+      if (x.Get("bm").IsNumber()) c.bm = x.Get("bm").ToNumber().Int32Value();
+      list.push_back(c);
+    }
+  }
+  return Napi::String::New(env, ES.core->set(list));
+}
+
+Napi::Value EngStats(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  Napi::Object r = Napi::Object::New(env);
+  r.Set("run", ES.run.load());
+  r.Set("ticks", double(ES.ticks)); r.Set("overrun", double(ES.overrun)); r.Set("fed", double(ES.fed));
+  r.Set("renderMs", ES.renderMs.load());
+  if (!ES.core) return r;
+  r.Set("now", ES.core->now());
+  r.Set("fps", 1.0 / ES.core->tickSec);
+  double warm = info.Length() > 0 && info[0].IsNumber() ? info[0].ToNumber().DoubleValue() : 0.4;
+  Napi::Array L = Napi::Array::New(env);
+  uint32_t n = 0;
+  const double t = ES.core->now();
+  ES.core->each([&](ms::ELayer& x) {
+    Napi::Object o = Napi::Object::New(env);
+    o.Set("id", x.cfg.id); o.Set("pos", x.posAt(t)); o.Set("idx", x.indexAt(x.posAt(t))); o.Set("count", x.count); o.Set("fps", x.fps);
+    o.Set("late", double(x.late)); o.Set("changes", double(x.changes)); o.Set("decMs", x.decMs.load());
+    uint64_t tot = 0, bad = 0;
+    { std::lock_guard<std::mutex> l(x.m); o.Set("shown", x.shown); o.Set("err", x.err);
+      double first = x.hist.empty() ? 0 : x.hist.front().t;
+      for (auto& h : x.hist) if (h.t - first > warm) { tot++; if (h.want != h.shown) bad++; } }
+    o.Set("ticks", double(tot)); o.Set("wrong", double(bad));
+    L.Set(n++, o);
+  });
+  r.Set("layers", L);
+  return r;
+}
+
+// snapshot() → {px: RGBA8 сверху вниз, w, h, shown: {id: кадр}} — следующий кадр движка
+Napi::Value EngSnapshot(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (!ES.run) return env.Null();
+  std::unique_lock<std::mutex> sl(ES.sm);
+  ES.haveSnap = false; ES.wantSnap = true;
+  if (!ES.scv.wait_for(sl, std::chrono::milliseconds(1500), [] { return ES.haveSnap; })) return env.Null();
+  Napi::Object r = Napi::Object::New(env);
+  auto ab = Napi::ArrayBuffer::New(env, ES.snap.size());
+  memcpy(ab.Data(), ES.snap.data(), ES.snap.size());
+  r.Set("px", Napi::Uint8Array::New(env, ES.snap.size(), ab, 0));
+  r.Set("w", ES.W.load()); r.Set("h", ES.H.load());
+  Napi::Object sh = Napi::Object::New(env);
+  for (auto& p : ES.snapShown) sh.Set(std::to_string(p.first), p.second);
+  r.Set("shown", sh);
+  return r;
+}
+
+Napi::Value EngStop(const Napi::CallbackInfo& info) {
+  std::lock_guard<std::mutex> l(ES.m);
+  engineStop();
   return info.Env().Undefined();
 }
 
@@ -461,6 +694,13 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   comp.Set("layerPixels", Napi::Function::New(env, CompLayerPixels));
   comp.Set("close", Napi::Function::New(env, CompClose));
   exports.Set("comp", comp);
+  Napi::Object eng = Napi::Object::New(env);
+  eng.Set("start", Napi::Function::New(env, EngStart));
+  eng.Set("set", Napi::Function::New(env, EngSet));
+  eng.Set("stats", Napi::Function::New(env, EngStats));
+  eng.Set("snapshot", Napi::Function::New(env, EngSnapshot));
+  eng.Set("stop", Napi::Function::New(env, EngStop));
+  exports.Set("engine", eng);
   return exports;
 }
 

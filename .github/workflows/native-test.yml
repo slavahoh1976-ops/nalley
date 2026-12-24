@@ -49,11 +49,13 @@ jobs:
           $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/comp.js" -PassThru -NoNewWindow
           if (-not $p.WaitForExit(180000)) { $p.Kill() }
           if (Test-Path $env:NCOMP_REPORT) { Get-Content $env:NCOMP_REPORT } else { "НЕТ ОТЧЁТА" }
-          $env:MSHTML = (Resolve-Path ../../index.html).Path
-          $env:NWEBGL_REPORT = "$env:RUNNER_TEMP\nwebgl.json"
-          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/webglref.js" -PassThru -NoNewWindow
-          if (-not $p.WaitForExit(120000)) { $p.Kill(); "WebGL: время вышло" }
-          if (Test-Path $env:NWEBGL_REPORT) { Get-Content $env:NWEBGL_REPORT } else { "WebGL: НЕТ ОТЧЁТА" }
+      - name: Проверка движка C++ целиком (диск → распаковка → композиция → окно выхода)
+        shell: pwsh
+        run: |
+          $env:NENG_REPORT = "$env:RUNNER_TEMP\neng.json"
+          $p = Start-Process "node_modules/electron/dist/electron.exe" -ArgumentList "native/test/engine.js" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $env:NENG_REPORT) { Get-Content $env:NENG_REPORT } else { "НЕТ ОТЧЁТА" }
       - uses: actions/upload-artifact@v4
         with:
           name: nout

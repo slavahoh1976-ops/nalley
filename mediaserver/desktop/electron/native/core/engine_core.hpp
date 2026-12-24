@@ -1,0 +1,190 @@
+// Медиасервер — ядро движка воспроизведения (без видеокарты): часы, слои, выбор кадра, распаковка наперёд.
+//  • Одни часы на все слои: позиция слоя = позиция в момент запуска + (сейчас − момент запуска) × скорость.
+//    Слои, запущенные одной командой, получают один и тот же момент запуска — идут кадр в кадр.
+//  • Смена скорости не сбивает клип: позиция пересчитывается от текущей (как в программе).
+//  • У каждого слоя свой поток распаковки: он заранее готовит кадры, которые понадобятся в ближайшие такты
+//    (с учётом скорости и направления), читая их через чтение наперёд и общий кэш клипов (player.hpp).
+//  • Такт движка берёт для каждого слоя кадр своего времени. Не готов — остаётся прошлый кадр, это считается опозданием.
+#pragma once
+#include "player.hpp"
+#include <cmath>
+#include <functional>
+#include <set>
+
+namespace ms {
+
+struct LayerCfg {
+  int id = 0;
+  std::string path;
+  bool play = true;
+  bool setPos = false;   // true — поставить позицию pos (запуск, перемотка); false — продолжать по часам
+  double pos = 0;        // секунды
+  double rate = 1;       // скорость, < 0 — назад
+  int loop = 0;          // 0 — по кругу, 1 — один раз (стоп на краю), 2 — туда-обратно
+  float inv[6] = {1, 0, 0, 1, 0, 0};  // обратная матрица слоя (как DOMMatrix)
+  float q[4] = {0, 0, 1, 1};          // прямоугольник клипа в координатах слоя
+  float alpha = 1;
+  int bm = 0;            // режим наложения 0..5
+};
+
+struct ELayer {
+  LayerCfg cfg;
+  Dec dec;
+  double fps = 25;
+  int count = 0, vw = 0, vh = 0;
+  // часы
+  double pos0 = 0, t0 = 0, rate = 1;
+  bool play = true;
+  // распаковка
+  std::thread th;
+  std::mutex m;
+  std::condition_variable cv;
+  bool stop = false;
+  std::vector<int> want;
+  std::map<int, std::shared_ptr<const Tex>> ready;
+  std::string err;
+  // показ
+  int shown = -1;
+  std::atomic<uint64_t> late{0}, changes{0}, decN{0};
+  std::atomic<double> decMs{0};
+  struct Hist { double t; int want, shown; };
+  std::deque<Hist> hist;  // последние такты (для проверок)
+
+  ~ELayer() { shutdown(); }
+  void shutdown() {
+    { std::lock_guard<std::mutex> l(m); stop = true; }
+    cv.notify_all();
+    if (th.joinable()) th.join();
+    dec.close();
+  }
+  double posAt(double now) const { return play ? pos0 + (now - t0) * rate : pos0; }
+  int indexAt(double p) const {
+    if (count <= 0) return 0;
+    long long i = (long long)std::floor(p * fps + 1e-6);
+    if (cfg.loop == 1) return int(std::max(0LL, std::min((long long)count - 1, i)));
+    if (cfg.loop == 2 && count > 1) {
+      long long per = 2LL * (count - 1), j = ((i % per) + per) % per;
+      return int(j < count ? j : per - j);
+    }
+    return int(((i % count) + count) % count);
+  }
+  void decodeLoop() {
+    int last = -1, dir = 1;
+    for (;;) {
+      int i = -1;
+      {
+        std::unique_lock<std::mutex> l(m);
+        cv.wait(l, [&] {
+          if (stop) return true;
+          for (int w : want) if (!ready.count(w)) return true;
+          return false;
+        });
+        if (stop) return;
+        for (int w : want) if (!ready.count(w)) { i = w; break; }
+      }
+      if (i < 0) continue;
+      Dec::PkStat st;
+      double t0m = nowMs();
+      Pk p = dec.packet(uint32_t(i), st);
+      auto t = std::make_shared<Tex>();
+      std::string e;
+      bool ok = p && decode(dec.ix.fourcc, p->data(), p->size(), dec.ix.w, dec.ix.h, *t, &e);
+      double ms = nowMs() - t0m;
+      decN++;
+      decMs = decMs * 0.95 + ms * 0.05;
+      if (last >= 0 && i != last) dir = i > last ? 1 : -1;
+      last = i;
+      dec.plan(i, 4, dir);  // чтение наперёд: следующие кадры в сторону воспроизведения
+      std::lock_guard<std::mutex> l(m);
+      if (!ok) { err = e.empty() ? "кадр не прочитан" : e; ready[i] = nullptr; continue; }  // битый кадр не просим снова
+      ready[i] = t;
+    }
+  }
+};
+
+class EngineCore {
+ public:
+  double tickSec = 1.0 / 60;
+  size_t cacheBytes = size_t(512) << 20;
+
+  EngineCore() : start_(std::chrono::steady_clock::now()) {}
+  ~EngineCore() { std::lock_guard<std::mutex> l(m_); layers_.clear(); }
+  double now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count(); }
+
+  /** Полный список слоёв снизу вверх. Новые открываются, пропавшие закрываются. Всё, что пришло одной командой, — в один момент. */
+  std::string set(const std::vector<LayerCfg>& list) {
+    std::lock_guard<std::mutex> l(m_);
+    const double t = now();
+    std::string errs;
+    std::set<int> keep;
+    order_.clear();
+    for (const auto& c : list) {
+      keep.insert(c.id);
+      auto& L = layers_[c.id];
+      if (!L || L->cfg.path != c.path) {
+        auto n = std::make_shared<ELayer>();
+        n->cfg = c;
+        std::string e;
+        if (!n->dec.open(c.path, cacheBytes, 1, e)) { errs += "слой " + std::to_string(c.id) + ": " + e + "\n"; layers_.erase(c.id); continue; }
+        n->fps = n->dec.ix.fps > 0 ? n->dec.ix.fps : 25;
+        n->count = int(n->dec.ix.count());
+        n->vw = n->dec.ix.w; n->vh = n->dec.ix.h;
+        n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
+        ELayer* raw = n.get();
+        n->th = std::thread([raw] { raw->decodeLoop(); });
+        L = std::move(n);
+      } else {
+        ELayer& x = *L;
+        if (c.setPos) { x.pos0 = c.pos; x.t0 = t; }
+        else if (c.rate != x.rate || c.play != x.play) { x.pos0 = x.posAt(t); x.t0 = t; }  // скорость/пауза — от текущей позиции
+        x.rate = c.rate; x.play = c.play;
+        x.cfg = c;
+      }
+      order_.push_back(c.id);
+    }
+    for (auto it = layers_.begin(); it != layers_.end();) it = keep.count(it->first) ? std::next(it) : layers_.erase(it);
+    return errs;
+  }
+
+  struct Draw { std::shared_ptr<ELayer> L; std::shared_ptr<const Tex> up; };
+  /** Такт: для каждого слоя — кадр своего времени (up — если кадр сменился и его надо загрузить). Слои — снизу вверх. */
+  void tick(double t, std::vector<Draw>& out) {
+    out.clear();
+    std::lock_guard<std::mutex> l(m_);
+    for (int id : order_) {
+      auto it = layers_.find(id);
+      if (it == layers_.end()) continue;
+      auto Lp = it->second;
+      ELayer& L = *Lp;
+      const int idx = L.indexAt(L.posAt(t));
+      std::vector<int> w;  // кадры ближайших тактов
+      for (int k = 0; k < 8 && w.size() < 6; k++) { int j = L.indexAt(L.posAt(t + k * tickSec)); if (std::find(w.begin(), w.end(), j) == w.end()) w.push_back(j); }
+      std::shared_ptr<const Tex> up;
+      {
+        std::lock_guard<std::mutex> lk(L.m);
+        auto r = L.ready.find(idx);
+        if (r != L.ready.end() && r->second) { if (idx != L.shown) { up = r->second; L.shown = idx; L.changes++; } }
+        else if (idx != L.shown) L.late++;
+        for (auto x = L.ready.begin(); x != L.ready.end();) {  // готовые, но уже не нужные кадры — долой
+          bool need = x->first == L.shown || std::find(w.begin(), w.end(), x->first) != w.end();
+          x = need ? std::next(x) : L.ready.erase(x);
+        }
+        L.want = w;
+        L.hist.push_back({t, idx, L.shown});
+        if (L.hist.size() > 2000) L.hist.pop_front();
+      }
+      L.cv.notify_one();
+      if (L.shown >= 0) out.push_back({Lp, up});
+    }
+  }
+  template <class F> void each(F f) { std::lock_guard<std::mutex> l(m_); for (int id : order_) { auto it = layers_.find(id); if (it != layers_.end()) f(*it->second); } }
+  size_t size() { std::lock_guard<std::mutex> l(m_); return layers_.size(); }
+
+ private:
+  std::chrono::steady_clock::time_point start_;
+  std::mutex m_;
+  std::map<int, std::shared_ptr<ELayer>> layers_;
+  std::vector<int> order_;
+};
+
+}  // namespace ms

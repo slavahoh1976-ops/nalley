@@ -23,12 +23,14 @@
               "dxgi.lib",
               "d3dcompiler.lib",
               "user32.lib",
-              "gdi32.lib"
+              "gdi32.lib",
+              "winmm.lib"
             ],
             "msvs_settings": {
               "VCCLCompilerTool": {
                 "AdditionalOptions": [
-                  "/utf-8"
+                  "/utf-8",
+                  "/std:c++17"
                 ],
                 "ExceptionHandling": 1
               }
