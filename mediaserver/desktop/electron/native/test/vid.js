@@ -39,7 +39,7 @@ app.whenReady().then(async () => {
     // как у пользователя: видео со звуком (AAC стерео) и обложкой первой дорожкой — движок должен показать тот же кадр
     { const av = mp4.replace(/\.mp4$/, '_av.mp4'), png = mp4.replace(/\.mp4$/, '_cov.png');
       cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=32x32', '-frames:v', '1', png]);
-      cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-i', png, '-i', mp4, '-f', 'lavfi', '-i', 'sine=f=440:d=4:sample_rate=48000', '-filter_complex', '[2]aformat=channel_layouts=stereo[a]', '-map', '0:v', '-map', '1:v', '-map', '[a]', '-c:v:0', 'png', '-disposition:v:0', 'attached_pic', '-c:v:1', 'copy', '-c:a', 'aac', '-shortest', av]);
+      cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-i', png, '-i', mp4, '-f', 'lavfi', '-i', 'sine=f=440:d=4:sample_rate=48000', '-filter_complex', '[2]aformat=channel_layouts=stereo[a]', '-map', '0:v', '-map', '1:v', '-map', '[a]', '-c:v:0', 'png', '-disposition:v:0', 'attached_pic', '-c:v:1', 'copy', '-c:a', 'aac', '-t', '4', av]);
       rep.av_дорожки = cp.spawnSync(ff, ['-hide_banner', '-i', av]).stderr.toString().split('\n').filter((x) => /Stream/.test(x)).map((x) => x.trim());
       N.engine.set({ layers: L({ id: 3, path: av, pos: 1.0 }) });
       await check('со_звуком'); }
