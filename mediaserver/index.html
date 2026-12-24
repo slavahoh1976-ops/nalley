@@ -126,6 +126,9 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .slot .th{border:0;border-radius:0;padding:0;min-height:0;background:#15181d center/cover no-repeat;cursor:pointer}
 .slot.f .th{background-color:var(--pan3)}
 .slot .th:hover{filter:brightness(1.2)}
+.slot .th{position:relative}.slot .appie{position:absolute;left:50%;top:50%;width:38%;max-width:44px;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 2px #000)}
+.slot .appie svg{width:100%;height:100%;display:block}.slot .appie .bg{fill:rgba(255,255,255,.92);stroke:#20262e;stroke-width:1.2}.slot .appie .fg{fill:none;stroke:#3ad2b0;stroke-width:13;transform:rotate(-90deg);transform-origin:16px 16px}
+.slot .wave{position:absolute;left:4%;right:4%;top:50%;width:92%;height:26%;transform:translateY(-50%);pointer-events:none}.slot .wave path{fill:#ff3f8e;fill-opacity:.85;stroke:#ff7ab0;stroke-width:.6;vector-effect:non-scaling-stroke}
 .slot .nm{border:0;border-top:1px solid var(--line);border-radius:0;min-height:0;padding:0 6px;font-size:11px;text-align:start;background:#1e232b;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .slot.f .nm{color:var(--ink)}.slot .nm:hover{background:#2a303a}
 .slot.on{border:2px solid var(--live)}.slot.on .nm{background:var(--live);color:#fff}
@@ -1585,7 +1588,7 @@ GEN.forEach(g=>{const id=nid++;media.push({id,name:g.name,kind:'gen',gen:g,thumb
 /* ---------- состояние ---------- */
 let COLS=9;
 const S={pan:0,comp:{w:1920,h:1080},name:'Без названия',cf:.5,cfb:'both',cfc:'lin',desc:'',snap:'none',deftrig:'normal',selKind:'clip',selColP:0,out:null,monSrc:'comp',pvSrc:'prev',chk:{},tcSrc:'int',tcfps:25,tcRun:false,tcBase:0,tcOff:0,tcLast:null,sync:null,autoNext:null,outOff:false,showTest:false,showFps:false,showInfo:false,ident:0,fpsv:0,clip0:null,cols:[],
-  V:{help:0,bigcol:0,spd:1,bar:0,tcl:0,undo:1,ltr:1,pmon:0,bl:1,fft:0,grp:1,slices:0,smpte:0,notes:0,audio:1,trans:1,cf:1,dash:1,ap:1,cue:1,stats:1,mon:1,prev:1,layer:1,clip:1,comp:1,files:1,comps:1,fx:1,gen:1},fps:'auto',ax:0,ay:0,master:1,op:1,speed:1,vol:0,bpm:120,paused:false,bo:false,boV:0,bodur:500,tx:0,ty:0,sc:1,rot:0,fx:[],
+  V:{help:0,bigcol:0,spd:1,bar:0,tcl:0,undo:1,ltr:1,pmon:0,bl:1,fft:0,grp:1,slices:0,smpte:0,notes:0,audio:1,trans:1,cf:1,dash:1,ap:1,cue:1,stats:1,mon:1,prev:1,layer:1,clip:1,comp:1,files:1,comps:1,fx:1,gen:1},fps:'auto',ax:0,ay:0,master:1,op:1,speed:1,vol:1,aud2:1,bpm:120,paused:false,bo:false,boV:0,bodur:500,tx:0,ty:0,sc:1,rot:0,fx:[],
   col:-1,deck:0,selL:0,selC:null,tab:'comp',btab:'gen',bsel:null,q:''};
 const layers=[],decks=[{name:'Дека 1',grid:[]}],open={};
 const G=()=>decks[S.deck].grid;
@@ -1672,6 +1675,19 @@ function ended(s,L,li){
   s.lp++;
   if(L&&L.cur===s){const ap=cl.ap==='layer'?L.ap:cl.ap;if(ap&&ap!=='none'&&s.lp>=cl.aploops)autopilot(li,ap)}
 }
+/* автопилот: какой клип запустится следующим и сколько осталось (доля пройденного и секунды) — для круга на миниатюре, как у Resolume */
+function apNext(li){const L=layers[li],s=L&&L.cur;if(!s||L.deck!==S.deck)return null;const cl=s.clip,ap=cl.ap==='layer'?L.ap:cl.ap;if(!ap||ap==='none'||ap==='random'||cl.loop==='once'||cl.loop==='hold')return null;
+  const row=decks[L.deck].grid[li],idx=row.map((c,i)=>c?i:-1).filter(i=>i>=0);if(idx.length<2)return null;const p=idx.indexOf(L.active);if(p<0)return null;
+  const n=ap==='prev'?idx[(p-1+idx.length)%idx.length]:idx[(p+1)%idx.length];
+  const a=cl.in||0,b=cl.out??1,span=Math.max(1e-6,b-a),dir=(cl.dir||1)*(s.bdir||1);let fr=(posOf(s)-a)/span;if(dir<0)fr=1-fr;fr=Math.max(0,Math.min(1,fr));
+  const loops=Math.max(1,cl.aploops||1),f=Math.min(1,((s.lp||0)+fr)/loops);
+  const len=s.m.kind==='video'?(s.el.duration||0)*span:(cl.len||0)*span,rate=Math.abs(S.speed*rateOf(cl,s.m))||1;return{n,f,rem:len*(loops-(s.lp||0)-fr)/rate}}
+function apPies(){layers.forEach((L,li)=>{const r=apNext(li),key=r?r.n:-1,old=grid.querySelector(`[data-li="${li}"] .appie`);
+  if(old&&(!r||+old.dataset.ci!==r.n))old.remove();if(!r)return;let el=old&&old.isConnected&&+old.dataset.ci===r.n?old:null;
+  if(!el){const th=grid.querySelector(`[data-li="${li}"] .slot[data-ci="${r.n}"] .th`);if(!th)return;el=document.createElement('span');el.className='appie';el.dataset.ci=r.n;
+    el.innerHTML='<svg viewBox="0 0 32 32"><circle class="bg" cx="16" cy="16" r="13"/><circle class="fg" cx="16" cy="16" r="6.5" stroke-dasharray="0 40.84"/></svg>';th.appendChild(el)}
+  el.querySelector('.fg').setAttribute('stroke-dasharray',(r.f*40.84).toFixed(2)+' 40.84');el.title='Автопилот: запустится через '+Math.max(0,r.rem).toFixed(1)+' с'})}
+setInterval(()=>{try{apPies()}catch(e){}},100);
 function autopilot(li,ap){
   const L=layers[li],row=decks[L.deck].grid[li],idx=row.map((c,i)=>c?i:-1).filter(i=>i>=0);if(idx.length<2)return;
   const p=idx.indexOf(L.active);let n;
@@ -1714,7 +1730,8 @@ function snapWait(cl){const m=cl&&cl.snap&&cl.snap!=='comp'?cl.snap:S.snap;if(!m
 function colGo(c){const w=snapWait(null);if(!w){column(c);return}$(`[data-col="${c}"]`)?.classList.add('q');setTimeout(()=>column(c),w)}
 function openColP(c){S.selKind='col';S.selColP=c;renderGrid();renderClip()}
 function openGColP(gid,c){S.selKind='gcol';S.selGC={gid,c};S.selG=gid;renderGrid();renderClip()}
-function select(li,ci){S.selKind='clip';S.selC=[li,ci];S.selL=li;if(S.pv&&S.pv.clip!==selClip()){stop(S.pv);S.pv=null}pvEnsure();renderGrid();renderTab();renderClip()}
+/* launch — клип запустили кликом по картинке: выбрать и открыть настройки, но монитор превью не включать (он — по полоске с именем) */
+function select(li,ci,launch){S.selKind='clip';S.selC=[li,ci];S.selL=li;S.pvHold=!!launch;if(S.pv&&S.pv.clip!==selClip()){stop(S.pv);S.pv=null}if(!launch)pvEnsure();renderGrid();renderTab();renderClip()}
 /* превью — только по клику на монитор превью (второй клик выключает): лишний плеер не грузит распаковку */
 function pvToggle(){const c=selClip();if(S.pv&&(!c||S.pv.clip===c)){stop(S.pv);S.pv=null;return}stop(S.pv);S.pv=c?make(c):null}
 function pvEnsure(){if(!S.pv){const c=selClip();if(c)S.pv=make(c)}return S.pv}
@@ -1853,7 +1870,7 @@ function frame(now){
   px.setTransform(1,0,0,1,0,0);px.globalAlpha=1;px.filter='none';px.globalCompositeOperation='source-over';px.fillStyle='#000';px.fillRect(0,0,pv.width,pv.height);
   if(S.pvSrc!=='prev'){const src=monSource(S.pvSrc)||CVO,cpv=monName(S.pvSrc),ce=$('#capPv');if(ce&&ce.textContent!==cpv)ce.textContent=cpv;px.imageSmoothingQuality='high';px.clearRect(0,0,pv.width,pv.height);px.drawImage(src,0,0,pv.width,pv.height);if(S.pv)tick(S.pv,dt,null)}
   else if(S.pv){tick(S.pv,dt,null);px.setTransform(pv.width/w,0,0,pv.width/w,0,0);draw(px,S.pv,1,null,w,h,0)}
-  else if(selClip())pvEnsure();
+  else if(selClip()&&!S.pvHold)pvEnsure();
   EXM.forEach(m=>{if(!m.cv||!m.cv.isConnected||PEL[m.id].hidden)return;const src=m.src==='prev'?pv:monSource(m.src)||CVO,k=Math.min(1,960/src.width),tw=Math.round(src.width*k),th=Math.round(src.height*k);if(m.cv.width!==tw||m.cv.height!==th){m.cv.width=tw;m.cv.height=th}
     m.cx.imageSmoothingQuality='high';m.cx.clearRect(0,0,tw,th);m.cx.drawImage(src,0,0,tw,th);const cp=m.src==='prev'?'Превью':monName(m.src);if(m.cap.textContent!==cp)m.cap.textContent=cp});
   {const bp=(now-(S.bOff||0))/60000*S.bpm,bi=Math.floor(bp);$('#lamp').classList.toggle('hit',(bp%1)<.15);if(bi!==S.lastBeat){if(S.lastBeat!=null&&S.metro)metroClick(bi%4===0);S.lastBeat=bi}}
@@ -1998,6 +2015,8 @@ function cmpRow(L,li,lg,liveOn){
       return `<div class="slot cmp${cl?' f':''}${on?' on':''}${sl?' sel':''}${S.msel.has(li+':'+ci)?' msel':''}" data-ci="${ci}"${cl?' draggable="true"':''}><button type="button" class="nm" data-p="play" title="${cl?esc(cl.name)+' — запустить':'Пустая ячейка — погасить слой'}" aria-label="Запустить: ${esc(L.name)}, колонка ${ci+1}" style="${cl&&cl.color&&!on?`background:${cl.color};color:#fff`:''}">${cl?esc(cl.name):''}</button></div>`}).join('')}
   </div>`}
 function renderGrid(){
+  /* в последнюю колонку положили клип — справа сама появляется новая пустая (как в Resolume) */
+  if(COLS<256&&decks.some(d=>d.grid.some(r=>r&&r[COLS-1])))insCol(COLS);
   grid.style.setProperty('--cols',COLS);
   let h=`<div class="r"><div class="ch ch2"><b>Композиция</b><button type="button" data-g="clrall" title="Очистить все слои">✕</button><button type="button" data-g="bo" class="${S.bo?'on':''}" title="Затемнение">B</button>
       <div class="hfad" title="Мастер композиции"><input type="range" class="vfi" data-o="comp" data-k="master" data-f="pct" data-m="100" min="0" max="100" value="${Math.round(S.master*100)}" tabindex="-1" aria-label="Мастер композиции"><span class="fl m">M</span></div>
@@ -2022,7 +2041,7 @@ function renderGrid(){
       <div class="lv"><div class="live${L.cur?' on':''}" style="${L.cur&&L.cur.m.thumb?`background-image:url(${L.cur.m.thumb})`:''}" title="Сейчас в эфире на слое"></div>
         <div class="tq${L.trans==='cut'?' cut':''}"><button type="button" data-a="trans" class="${L.trans==='fade'?'on':''}" title="Тип перехода между клипами">${L.trans==='fade'?'Плавно':'Резко'}</button><label class="tqn"><input type="number" data-o="L${li}" data-k="tdur" data-m="0.001" min="0" max="10" step="0.05" value="${+(L.tdur/1000).toFixed(2)}" aria-label="Время перехода, секунд: ${esc(L.name)}">с</label></div>${S.V.ltr?`<div class="ltp">${[['lprev','⏮','Предыдущий клип слоя'],['ldir-1','◀','Назад'],['ldir0','❚❚','Пауза'],['ldir1','▶','Вперёд'],['lnext','⏭','Следующий клип слоя']].map(([a,t,l])=>`<button type="button" data-lt="${a}" class="${L.cur&&('ldir'+L.cur.clip.dir)===a?'on':''}" title="${l}" aria-label="${l}: ${esc(L.name)}">${t}</button>`).join('')}</div><div class="lpos" data-lpos="${li}" title="Позиция клипа — клик, чтобы перемотать${L.bl>0?' · Beat Looper '+L.bl:''}"><i></i></div>`:''}</div>
       ${G()[li].map((cl,ci)=>{const m=cl&&byId(cl.mid),on=liveOn&&L.active===ci,sl=S.selC&&S.selC[0]===li&&S.selC[1]===ci;
-        return `<div class="slot${cl?' f':''}${on?' on':''}${sl?' sel':''}${cl&&cl.fx.length?' fxd':''}${S.msel.has(li+':'+ci)?' msel':''}" data-ci="${ci}"${cl?' draggable="true"':''}>${cl&&cl.pers?'<span class="spers" title="Постоянный клип">📌</span>':''}${cl&&cl.tgt==='sel'?'<span class="stgt" title="Играет на выбранном слое">⇢</span>':''}<button type="button" class="th" data-p="play" style="${m&&(cl.thumb||m.thumb)?`background-image:url(${cl.thumb||m.thumb})`:''}" aria-label="Запустить: ${esc(L.name)}, колонка ${ci+1}"></button><button type="button" class="nm" data-p="sel" aria-label="Настройки клипа: ${esc(L.name)}, колонка ${ci+1}" style="${cl&&cl.color&&!on?`background:${cl.color};color:#fff`:''}">${cl?esc(cl.name):''}</button>${cl&&cl.tc?`<span class="stc">⏱ ${esc(cl.tcv)}</span>`:''}</div>`}).join('')}
+        return `<div class="slot${cl?' f':''}${on?' on':''}${sl?' sel':''}${cl&&cl.fx.length?' fxd':''}${S.msel.has(li+':'+ci)?' msel':''}" data-ci="${ci}"${cl?' draggable="true"':''}>${cl&&cl.pers?'<span class="spers" title="Постоянный клип">📌</span>':''}${cl&&cl.tgt==='sel'?'<span class="stgt" title="Играет на выбранном слое">⇢</span>':''}<button type="button" class="th" data-p="play" style="${m&&(cl.thumb||m.thumb)?`background-image:url(${cl.thumb||m.thumb})`:''}" aria-label="Запустить: ${esc(L.name)}, колонка ${ci+1}">${m&&m.wave?waveSvg(m.wave):''}</button><button type="button" class="nm" data-p="sel" aria-label="Настройки клипа: ${esc(L.name)}, колонка ${ci+1}" style="${cl&&cl.color&&!on?`background:${cl.color};color:#fff`:''}">${cl?esc(cl.name):''}</button>${cl&&cl.tc?`<span class="stc">⏱ ${esc(cl.tcv)}</span>`:''}</div>`}).join('')}
     </div>`;
   }
 
@@ -2083,13 +2102,13 @@ grid.addEventListener('click',e=>{
   const ci=+s.dataset.ci,cl=G()[li][ci];
   if(e.altKey){delClip(li,ci);return}
   if(!cl&&e.target.closest('[data-p=sel]')){select(li,ci);return}
-  if(!cl){if(S.bsel&&!L.lock){G()[li][ci]=newClip(S.bsel);trigger(li,ci);select(li,ci)}else{clearLayer(li);S.col=-1;renderGrid()}return}
+  if(!cl){if(S.bsel&&!L.lock){G()[li][ci]=newClip(S.bsel);trigger(li,ci);select(li,ci,1)}else{clearLayer(li);S.col=-1;renderGrid()}return}
   /* полоска с именем — только выбрать и открыть настройки, картинка — запустить */
   if(e.target.closest('[data-p=sel]')||e.ctrlKey||e.metaKey){select(li,ci);return}
   if(cl.trig==='piano')return;
   if(cl.trig==='toggle'&&L.cur&&L.cur.clip===cl){clearLayer(li);renderGrid();return}
-  if(cl.tgt==='sel'&&S.selL!==li&&layers[S.selL]&&!layers[S.selL].lock){const tl=S.selL;playOnLayer(tl,cl,S.deck);select(li,ci);S.selL=tl;renderGrid();renderTab();renderClip();return}
-  const w=snapWait(cl);select(li,ci);
+  if(cl.tgt==='sel'&&S.selL!==li&&layers[S.selL]&&!layers[S.selL].lock){const tl=S.selL;playOnLayer(tl,cl,S.deck);select(li,ci,1);S.selL=tl;renderGrid();renderTab();renderClip();return}
+  const w=snapWait(cl);select(li,ci,1);
   if(w){$(`[data-li="${li}"] [data-ci="${ci}"]`)?.classList.add('q');setTimeout(()=>{trigger(li,ci);renderGrid();renderClip()},w);return}
   trigger(li,ci);renderGrid();renderClip();
 });
@@ -2245,7 +2264,7 @@ function renderTab(){
   {
     h=`<div class="ttl" style="display:flex;align-items:center;gap:6px"><span style="flex:1">${esc(S.name)} (${S.comp.w}×${S.comp.h})</span><button type="button" data-cs title="Настройки композиции" aria-label="Настройки композиции">⚙</button></div>${dash('c')}
     ${SEC('ccomp','Композиция',`${R('comp','master','Мастер',0,100,1,'pct',100)}${R('comp','speed','Скорость',0,400,1,'x',100)}`)}
-    ${SEC('caud','Аудио',R('comp','vol','Громкость',0,100,1,'db',100)+R('comp','pan','Панорама',-100,100,1,'pan',100)+'<p style="color:var(--mute);margin:4px 0">По умолчанию звук выключен. Подними громкость, чтобы услышать видео.</p>')}
+    ${SEC('caud','Аудио',R('comp','vol','Громкость',0,100,1,'db',100)+R('comp','pan','Панорама',-100,100,1,'pan',100))}
     ${SEC('cvid','Видео',R('comp','op','Прозрачность',0,100,1,'pct',100)+R('comp','bodur','Затемнение',0,3000,50,'ms'))}
     ${SEC('ccf','Кроссфейдер',R('comp','cf','Положение',0,100,1,'pct',100)+SEL('comp','cfb','Поведение',[['both','В центре оба 100%'],['xf','Классический']])+SEL('comp','cfc','Кривая',[['lin','Линейная'],['pow','Равная мощность']]))}
     ${trf('comp','ctrf')}${fxList('s',S.fx)}${dz('comp',' на всю композицию')}`;
@@ -3113,7 +3132,7 @@ function layoutMenu(){const u=userLayouts();return[{h:'Пресеты'},...Objec
   ...(Object.keys(u).length?['-',{h:'Свои'},...Object.keys(u).map(n=>({t:esc(n),a:()=>setLayout(u[n])}))]:[]),'-',{t:'Управление…',a:manageLayouts},{t:'Сохранить…',a:saveLayout},'-',{t:'Показать все панели',a:()=>{Object.keys(S.V).forEach(k=>S.V[k]=1);applyView()}},{t:'Сбросить раскладку',a:resetDock}]}
 
 /* ---------- значения по умолчанию: двойной клик по параметру ---------- */
-const DEF_COMP={cf:.5,master:1,op:1,speed:1,vol:0,bpm:120,bodur:500,tx:0,ty:0,sc:1,rot:0,ax:0,ay:0};
+const DEF_COMP={cf:.5,master:1,op:1,speed:1,vol:1,bpm:120,bodur:500,tx:0,ty:0,sc:1,rot:0,ax:0,ay:0};
 const DEF_CLIP={speed:1,beats:16,len:10,op:1,vol:1,tx:0,ty:0,sc:1,rot:0,ax:0,ay:0,aploops:1,w:0,h:0};
 function defOf(o,k){
   if(o.startsWith('ao'))return aoDef(o,k);
@@ -3212,7 +3231,7 @@ addEventListener('keydown',e=>{
 });
 
 /* ---------- композиции: сохранение, открытие, медиаменеджер, импорт ---------- */
-const COMP_KEYS=['$a','deftmode','defblend','notes','pan','groups','deftgt','fftGain','comp','name','desc','cf','cfb','cfc','snap','deftrig','bpm','master','op','speed','vol','bodur','tx','ty','sc','rot','ax','ay','fx','cols','tcSrc','tcfps','out','monSrc','pvSrc','fps'];
+const COMP_KEYS=['aud2','$a','deftmode','defblend','notes','pan','groups','deftgt','fftGain','comp','name','desc','cf','cfb','cfc','snap','deftrig','bpm','master','op','speed','vol','bodur','tx','ty','sc','rot','ax','ay','fx','cols','tcSrc','tcfps','out','monSrc','pvSrc','fps'];
 const LAYER_SKIP=['cur','prev','t0','active'];
 const CF={saved:'',dirty:false};
 /* IndexedDB: композиции и сами файлы видео/картинок */
@@ -3225,6 +3244,10 @@ const compList=()=>idbDo('comps','readonly',st=>st.getAll()).then(a=>(a||[]).sor
 let COMPS=[];const SESSION='\u0000сессия';function refreshComps(){return compList().then(a=>{a=a.filter(c=>c.name!==SESSION);COMPS=a;if(typeof renderBr==='function')renderBr();return a})}
 
 /* медиа из файла: миниатюра, длительность, размер */
+/* звук клипа: огибающая громкости (снимает ffmpeg) — розовой волной на миниатюре, как у Resolume */
+function waveSvg(w){if(!w||!w.length)return '';const n=w.length;let d='M0 10';for(let i=0;i<n;i++)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10-w[i]*9).toFixed(1);for(let i=n-1;i>=0;i--)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10+w[i]*9).toFixed(1);
+  return `<svg class="wave" viewBox="0 0 240 20" preserveAspectRatio="none" aria-hidden="true"><path d="${d}Z"/></svg>`}
+function waveLoad(m){if(m.wave!==undefined||!m.path||!NATIVE||!window.PS_NATIVE.wave)return;m.wave=null;window.PS_NATIVE.wave(m.path).then(w=>{if(w&&w.length){m.wave=w;m.hasAudio=true;renderGrid()}else m.wave=0}).catch(()=>{m.wave=0})}
 function probeMedia(m){
   if(m.kind==='image'){const im=new Image();im.onload=()=>{m.thumb=cover(im,im.naturalWidth,im.naturalHeight);m.nw=im.naturalWidth;m.nh=im.naturalHeight;m.res=m.nw+'×'+m.nh;m.info=`картинка · ${m.res}`;renderAll()};im.onerror=()=>{m.bad=1;m.info='не открывается';renderBr()};im.src=m.url;return}
   const v=document.createElement('video');v.muted=true;v.preload='auto';
@@ -3243,7 +3266,7 @@ function attachFile(m,f){if(m.url&&m.url.startsWith('blob:'))try{URL.revokeObjec
   if(path){m._fresh=true;attachPath(m,path);return}
   m.url=URL.createObjectURL(f);probeMedia(m)}
 /* программа для Windows: файл берётся прямо с диска по пути; DXV / HAP играет плеер VLP */
-function attachPath(m,path){m.path=path;m.fname=m.fname||path.split(/[\\/]/).pop();m.url=window.PS_NATIVE.fileUrl(path);m.missing=false;m.bad=0;m.info='загрузка…';
+function attachPath(m,path){m.path=path;if(!/\.(png|jpe?g|webp|gif|bmp)$/i.test(path)&&m.wave===undefined)setTimeout(()=>waveLoad(m),0);m.fname=m.fname||path.split(/[\\/]/).pop();m.url=window.PS_NATIVE.fileUrl(path);m.missing=false;m.bad=0;m.info='загрузка…';
   const fresh=m._fresh;m._fresh=false;m.ff=null;
   /* не DXV/HAP — играет браузер; свежий импорт можно сразу отдать медиа-менеджеру на перекодировку */
   const other=()=>{probeMedia(m);if(fresh)mmAuto(m)};
@@ -3309,7 +3332,7 @@ function loadDoc(doc,blobs){
   doc.layers.forEach((o,i)=>{const L=newLayer(i);Object.assign(L,o,{cur:null,prev:null,t0:0,active:-1});layers.push(L)});
   doc.decks.forEach(d=>decks.push({name:d.name||'Дека',color:d.color||'',grid:layers.map((_,li)=>Array.from({length:COLS},(_,ci)=>{const c=d.grid?.[li]?.[ci];if(!c)return null;const mid=mids[c.mid];if(mid==null)return null;return{...newClip(mid),...c,mid}}))}));
   if(!decks.length)decks.push({name:'Дека 1',color:'',grid:layers.map(()=>Array(COLS).fill(null))});
-  const s=doc.S||{};COMP_KEYS.forEach(k=>{if(s[k]!=null)S[k]=s[k]});
+  const s=doc.S||{};COMP_KEYS.forEach(k=>{if(s[k]!=null)S[k]=s[k]});if(!s.aud2&&!s.vol)S.vol=1;S.aud2=1;  /* раньше звук был выключен по умолчанию */
   S.cols=Array.from({length:COLS},(_,i)=>({...newColMeta(),...(s.cols&&s.cols[i]||{})}));
   if(!S.out||!S.out.screens||!S.out.screens.length)S.out={screens:[newScreen(1)]};
   Object.assign(S,{deck:Math.min(doc.deck|0,decks.length-1),col:-1,selL:0,selC:null,tcLast:null});
@@ -4084,7 +4107,7 @@ function start(d){
   renderAll();column(0);select(0,3);requestAnimationFrame(frame);histReset();
   sessionLoad().then(ok=>{if(ok)return;refreshComps().then(list=>{let last='';try{last=localStorage.getItem('ms-last')||''}catch(e){}if(last&&list.some(c=>c.name===last))openComp(last)})});refreshComps();
 }
-Object.assign(window.__ms,{grpNew:li=>{S.selL=li;grpNew();renderAll();return S.groups.length},layerSet:(li,k,v)=>{layers[li][k]=v;renderAll();return true},netApply:()=>netApply(),netLog:()=>NET.log.slice(0,5),stateOf:()=>({names:layers.map(L=>L.name),grp:layers.map(L=>L.grp||0),groups:S.groups.map(g=>g.id+':'+g.name),master:S.master,op:layers.map(L=>L.op),active:layers.map(L=>L.cur&&L.deck===S.deck?L.active:-1),col:S.col}),openPrefs:t=>{if(t){P.pfTab=t}openPrefs();return true},engState:()=>({on:ENG.on,why:ENG.whyShown,started:ENG.started}),pref:(k,v)=>{if(v!==undefined)P[k]=v;return P[k]},envPts:()=>{const c=selClip();return c&&c.$a&&c.$a.op?c.$a.op.env.map(q=>q.map(v=>+v.toFixed(2))):null},openAO:()=>{openAO();return true},fxURL:(k,pp,src,n)=>{const e=newFx(k);Object.assign(e.p,pp);let out;for(let i=0;i<(n||1);i++)out=GLX.run([e],src,src.width,src.height);return out&&out.toDataURL('image/png')},genURL:(name,pp,w,h)=>{const g=GEN.find(x=>x.name===name),c=Object.assign(document.createElement('canvas'),{width:w,height:h});const pr={};g.par.forEach(q=>pr[q[0]]=q[5]);g.draw(c.getContext('2d'),w,h,0,Object.assign(pr,pp));return c.toDataURL('image/png')},genPar:name=>GEN.find(x=>x.name===name).par.map(q=>q[0]+'='+q[5]),ffGen:()=>layers.map(L=>L.cur&&L.cur.ff?[L.cur.el.gen,+L.cur.el.playbackRate.toFixed(2),!!L.cur.el.reverse,+L.cur.el.currentTime.toFixed(3)]:null),tc:(mid,f)=>{mmTranscode(byId(mid),f);return true},mInfo:mid=>{const m=byId(mid);return m&&{info:m.info,ff:!!m.ff,path:m.path,tc:m.tc&&m.tc.pct,label:m.ff&&m.ff.label}},ioRaw:()=>layers.map(L=>L.cur&&L.cur.ff?{io:L.cur.el.io,info:L.cur.el.ioInfo,starve:L.cur.el.starve||0}:null),outCanvas:()=>CVO,ffMode:()=>layers.map(L=>L.cur&&L.cur.ff?L.cur.el.mode:null),setGpu:m=>{P.gpu=m;return gpuMode()},col:c=>{column(c);renderGrid();return true},ffSync:()=>layers.map(L=>L.cur&&L.cur.ff?[+L.cur.el.currentTime.toFixed(4),!!L.cur.el.direct,L.cur.el.framesDrawn]:null),clipSet:(li,ci,k,v)=>{const c=G()[li][ci];if(c){c[k]=v;return true}return false},ffBlend:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?[s.el.framesDrawn,+(s.el.blendA||0).toFixed(3),s.el.drawSeq||0,s.el.blend,s.el.playbackRate]:null},mthumb:id=>{const m=byId(id);return m&&m.thumb||''},ffCanvas:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?s.el.canvas:null},lv:()=>layers.map(L=>L.cur&&L.cur.el&&L.cur.el.currentTime!=null?[L.cur.el.currentTime,L.cur.el.seeking,L.cur.el.paused]:null),media:()=>media.map(m=>[m.id,m.name,m.kind]),ffProbe,ffInit,addPath:p=>{const m={id:nid++,name:p.split(/[\\/]/).pop().replace(/\.[^.]+$/,''),kind:/\.(png|jpe?g|webp|gif|bmp)$/i.test(p)?'image':'video',url:'',thumb:'',info:''};media.push(m);attachPath(m,p);return m.id},putClip:(li,ci,mid)=>{G()[li][ci]=newClip(mid);renderGrid();return true},trig:(li,ci)=>{trigger(li,ci);renderGrid();return true},ffState:()=>layers.map(L=>L.cur&&L.cur.ff?{t:L.cur.el.currentTime,fd:L.cur.el.framesDrawn,gpu:!!L.cur.el.gpu}:null),compLit:()=>{const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t},closeAO,syncOutputs,version:MS_VERSION,native:NATIVE,layerCount:()=>layers.length,playing:()=>layers.filter(L=>L.cur).length,refreshDisplays,outOpen,outClose,outs:()=>OW,idbOk:()=>idb().then(()=>true,()=>false),outLit:()=>{const o=OW.values().next().value;if(!o)return -1;const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(o.cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t}});
+Object.assign(window.__ms,{grpNew:li=>{S.selL=li;grpNew();renderAll();return S.groups.length},layerSet:(li,k,v)=>{layers[li][k]=v;renderAll();return true},netApply:()=>netApply(),netLog:()=>NET.log.slice(0,5),stateOf:()=>({pv:S.pv?S.pv.clip.name:null,names:layers.map(L=>L.name),grp:layers.map(L=>L.grp||0),groups:S.groups.map(g=>g.id+':'+g.name),master:S.master,op:layers.map(L=>L.op),active:layers.map(L=>L.cur&&L.deck===S.deck?L.active:-1),col:S.col}),openPrefs:t=>{if(t){P.pfTab=t}openPrefs();return true},engState:()=>({on:ENG.on,why:ENG.whyShown,started:ENG.started}),pref:(k,v)=>{if(v!==undefined)P[k]=v;return P[k]},envPts:()=>{const c=selClip();return c&&c.$a&&c.$a.op?c.$a.op.env.map(q=>q.map(v=>+v.toFixed(2))):null},openAO:()=>{openAO();return true},fxURL:(k,pp,src,n)=>{const e=newFx(k);Object.assign(e.p,pp);let out;for(let i=0;i<(n||1);i++)out=GLX.run([e],src,src.width,src.height);return out&&out.toDataURL('image/png')},genURL:(name,pp,w,h)=>{const g=GEN.find(x=>x.name===name),c=Object.assign(document.createElement('canvas'),{width:w,height:h});const pr={};g.par.forEach(q=>pr[q[0]]=q[5]);g.draw(c.getContext('2d'),w,h,0,Object.assign(pr,pp));return c.toDataURL('image/png')},genPar:name=>GEN.find(x=>x.name===name).par.map(q=>q[0]+'='+q[5]),ffGen:()=>layers.map(L=>L.cur&&L.cur.ff?[L.cur.el.gen,+L.cur.el.playbackRate.toFixed(2),!!L.cur.el.reverse,+L.cur.el.currentTime.toFixed(3)]:null),tc:(mid,f)=>{mmTranscode(byId(mid),f);return true},mInfo:mid=>{const m=byId(mid);return m&&{info:m.info,ff:!!m.ff,path:m.path,tc:m.tc&&m.tc.pct,label:m.ff&&m.ff.label}},ioRaw:()=>layers.map(L=>L.cur&&L.cur.ff?{io:L.cur.el.io,info:L.cur.el.ioInfo,starve:L.cur.el.starve||0}:null),outCanvas:()=>CVO,ffMode:()=>layers.map(L=>L.cur&&L.cur.ff?L.cur.el.mode:null),setGpu:m=>{P.gpu=m;return gpuMode()},col:c=>{column(c);renderGrid();return true},ffSync:()=>layers.map(L=>L.cur&&L.cur.ff?[+L.cur.el.currentTime.toFixed(4),!!L.cur.el.direct,L.cur.el.framesDrawn]:null),clipSet:(li,ci,k,v)=>{const c=G()[li][ci];if(c){c[k]=v;return true}return false},ffBlend:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?[s.el.framesDrawn,+(s.el.blendA||0).toFixed(3),s.el.drawSeq||0,s.el.blend,s.el.playbackRate]:null},mthumb:id=>{const m=byId(id);return m&&m.thumb||''},ffCanvas:li=>{const s=layers[li]&&layers[li].cur;return s&&s.ff?s.el.canvas:null},lv:()=>layers.map(L=>L.cur&&L.cur.el&&L.cur.el.currentTime!=null?[L.cur.el.currentTime,L.cur.el.seeking,L.cur.el.paused]:null),media:()=>media.map(m=>[m.id,m.name,m.kind]),ffProbe,ffInit,addPath:p=>{const m={id:nid++,name:p.split(/[\\/]/).pop().replace(/\.[^.]+$/,''),kind:/\.(png|jpe?g|webp|gif|bmp)$/i.test(p)?'image':'video',url:'',thumb:'',info:''};media.push(m);attachPath(m,p);return m.id},putClip:(li,ci,mid)=>{G()[li][ci]=newClip(mid);renderGrid();return true},trig:(li,ci)=>{trigger(li,ci);renderGrid();return true},ffState:()=>layers.map(L=>L.cur&&L.cur.ff?{t:L.cur.el.currentTime,fd:L.cur.el.framesDrawn,gpu:!!L.cur.el.gpu}:null),compLit:()=>{const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t},closeAO,syncOutputs,version:MS_VERSION,native:NATIVE,layerCount:()=>layers.length,playing:()=>layers.filter(L=>L.cur).length,refreshDisplays,outOpen,outClose,outs:()=>OW,idbOk:()=>idb().then(()=>true,()=>false),outLit:()=>{const o=OW.values().next().value;if(!o)return -1;const c=document.createElement('canvas');c.width=32;c.height=18;const g=c.getContext('2d');g.drawImage(o.cv,0,0,32,18);const d=g.getImageData(0,0,32,18).data;let t=0;for(let i=0;i<d.length;i+=4)t+=d[i]+d[i+1]+d[i+2];return t}});
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>

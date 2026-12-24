@@ -250,6 +250,24 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }
   return { ok: false, err: "неизвестная команда" };
 });
+// звук клипа: огибающая громкости (240 точек 0..1) для волны на миниатюре; нет звука — null. По одному файлу за раз.
+let WAVE_Q = Promise.resolve();
+ipcMain.handle("ms-wave", (e, file) => (WAVE_Q = WAVE_Q.then(() => new Promise((res) => {
+  const ff = ffmpegPath(app); if (!ff || !file) return res(null);
+  const p = require("child_process").spawn(ff, ["-v", "error", "-nostdin", "-i", file, "-vn", "-sn", "-ac", "1", "-ar", "2000", "-f", "s16le", "pipe:1"], { windowsHide: true });
+  const parts = []; let got = 0;
+  p.stdout.on("data", (b) => { if (got < 64e6) { parts.push(b); got += b.length; } });
+  const t = setTimeout(() => { try { p.kill(); } catch (er) { /* */ } }, 60000);
+  p.on("error", () => { clearTimeout(t); res(null); });
+  p.on("close", () => {
+    clearTimeout(t);
+    const b = Buffer.concat(parts), n = Math.floor(b.length / 2);
+    if (n < 200) return res(null);
+    const N = 240, out = new Array(N).fill(0);
+    for (let i = 0; i < n; i++) { const k = Math.min(N - 1, Math.floor(i * N / n)), v = Math.abs(b.readInt16LE(i * 2)) / 32768; if (v > out[k]) out[k] = v; }
+    res(out.map((v) => Math.min(1, +(v * 1.15).toFixed(3))));
+  });
+})).catch(() => null)));
 ipcMain.on("ms-eng-pix", (e, id, w, h, px) => { try { if (NOUT && NOUT.engine && NOUT.engine.pix) NOUT.engine.pix(id, w, h, px); } catch (er) { /* */ } });
 ipcMain.on("ms-eng-set", (e, m) => { try { if (NOUT && NOUT.engine) { const err = NOUT.engine.set(m); if (err && main && !main.isDestroyed()) main.webContents.send("ms-eng-err", err); } } catch (er) { /* */ } });
 ipcMain.handle("ms-out-engine", (e, m) => { OUT_ENGINE = m === "native" ? "native" : "web"; if (OUT_ENGINE === "web") OUT_FAIL = ""; return { engine: OUT_ENGINE, available: !!NOUT, err: NOUT_ERR, fail: OUT_FAIL }; });
