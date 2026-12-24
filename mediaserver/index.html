@@ -96,6 +96,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .fl.a,.fl.a.on{background:#9a4d72;color:#fff}.fl.v,.fl.v.on{background:#3e8f6b;color:#fff}.fl.s{background:#3e8f6b;color:#fff}.fl.m{background:#3a414c}
 .lf{grid-row:1;display:block;background:#15181d;border-radius:4px;padding:0}
 .vfad{position:relative;width:100%;height:100%;cursor:ns-resize;touch-action:none;--v:1}
+.vfad .am{position:absolute;left:2px;bottom:0;width:4px;height:0;background:linear-gradient(to top,#2fd67a 0%,#2fd67a 70%,#ffd23a 88%,#ff3b5c 100%);background-size:100% var(--amh,60px);background-position:bottom;border-radius:1px;pointer-events:none;transition:height .05s linear}.vfad .am.hot{box-shadow:0 0 4px #ff3b5c}
 .vfad input,.hfad input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
 .vfad i{position:absolute;left:50%;width:2px;margin-left:-1px;opacity:.6;bottom:0;height:calc((100% - 20px)*var(--v) + 10px);background:#2a3a35;border-radius:1px}
 .vfad .fl{position:absolute;left:0;right:0;bottom:calc((100% - 20px)*var(--v));height:20px;cursor:grab}
@@ -126,6 +127,11 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .slot .th{border:0;border-radius:0;padding:0;min-height:0;background:#15181d center/cover no-repeat;cursor:pointer}
 .slot.f .th{background-color:var(--pan3)}
 .slot .th:hover{filter:brightness(1.2)}
+.ctrks{display:grid;gap:3px;margin:4px 0 6px}.ctrk{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;align-items:center;padding:4px 6px;border-radius:4px;font-size:11px;line-height:1.35}
+.ctrk b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ctrk span{display:block;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctrk.au{background:#5a2a45;border-left:3px solid #ff3f8e}.ctrk.vi{background:#1f4a3c;border-left:3px solid #3ad29f}
+.ctrk .tw{display:block;width:52px;height:30px;border-radius:3px;background:#0005 center/cover no-repeat;position:relative}.ctrk .tw.ti{display:grid;place-items:center;font-size:16px;color:#ff7ab0}
+.ctrk .tw .wave{position:absolute;inset:4px;width:auto;height:auto;left:3px;right:3px;top:5px;bottom:5px;transform:none}.ctrk .tw .wave path{fill:#ff3f8e;stroke:#ff7ab0;stroke-width:.6;vector-effect:non-scaling-stroke}
 .slot .th{position:relative}.slot .appie{position:absolute;left:50%;top:50%;width:38%;max-width:44px;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 2px #000)}
 .slot .appie svg{width:100%;height:100%;display:block}.slot .appie .bg{fill:rgba(255,255,255,.92);stroke:#20262e;stroke-width:1.2}.slot .appie .fg{fill:none;stroke:#3ad2b0;stroke-width:13;transform:rotate(-90deg);transform-origin:16px 16px}
 .slot .wave{position:absolute;left:4%;right:4%;top:50%;width:92%;height:26%;transform:translateY(-50%);pointer-events:none}.slot .wave path{fill:#ff3f8e;fill-opacity:.85;stroke:#ff7ab0;stroke-width:.6;vector-effect:non-scaling-stroke}
@@ -1507,7 +1513,7 @@ window.__ms={scrTest:(scJson,px,W,H)=>{/* экран как рисует про�
   try{renderScreen(sc,out)}finally{srcCanvas=old;S.comp.w=oc.w;S.comp.h=oc.h}
   const d=scrDesc(sc);return{px:Array.from(out.getContext('2d').getImageData(0,0,sc.w,sc.h).data),desc:d}},genCanvas:(name,pp,T,w,h)=>{const G=GEN.find(x=>x.name===name);if(!G||!ENGGEN[name])return null;const p={...defP(G.par),...(pp||{})},a=document.createElement('canvas');a.width=w;a.height=h;
   G.draw(a.getContext('2d'),w,h,T*1000,p);const U=genU(name,p);return{px:Array.from(a.getContext('2d').getImageData(0,0,w,h).data),U:{P:Array.from(U.P),C0:Array.from(U.C0),C1:Array.from(U.C1)}}},
- genMid:name=>{const m=media.find(x=>x.kind==='gen'&&x.gen&&x.gen.name===name);return m?m.id:null},enggenSrc:()=>Object.fromEntries(Object.entries(ENGGEN).map(([k,v])=>[k,v.gl])),genTest:(name,pp,T)=>{const G=GEN.find(x=>x.name===name),X=ENGGEN[name];if(!G||!X)return null;const w=320,h=180,p={...defP(G.par),...(pp||{})};
+ mediaId:name=>{const m=media.find(x=>x.name===name);return m?m.id:null},genMid:name=>{const m=media.find(x=>x.kind==='gen'&&x.gen&&x.gen.name===name);return m?m.id:null},enggenSrc:()=>Object.fromEntries(Object.entries(ENGGEN).map(([k,v])=>[k,v.gl])),genTest:(name,pp,T)=>{const G=GEN.find(x=>x.name===name),X=ENGGEN[name];if(!G||!X)return null;const w=320,h=180,p={...defP(G.par),...(pp||{})};
   const a=document.createElement('canvas');a.width=w;a.height=h;const g=a.getContext('2d');G.draw(g,w,h,T*1000,p);const A=g.getImageData(0,0,w,h).data;
   const U=genU(name,p);window.__fxT=T;window.__glErr=null;const out=GLX.run([{t:'g:'+name,E:{gl:X.gl,par:[]},U,p}],a,w,h);window.__fxT=undefined;if(!out)return null;
   const gl=out.getContext('webgl2'),bb=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,bb);
@@ -1542,7 +1548,7 @@ window.__ms={scrTest:(scJson,px,W,H)=>{/* экран как рисует про�
 /* ===================== ЗВУКОВЫЕ ЭФФЕКТЫ (Web Audio) ===================== */
 let AC=null;
 function actx(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)();audioSink()}catch(e){AC=false}}if(AC&&AC.state==='suspended')AC.resume().catch(()=>{});return AC||null}
-document.addEventListener('pointerdown',()=>{if(AC&&AC.state==='suspended')AC.resume().catch(()=>{})},true);
+document.addEventListener('pointerdown',()=>{if(!AC)actx();else if(AC.state==='suspended')AC.resume().catch(()=>{})},true);  /* звук и индикаторы уровня — с первого клика */
 const curveCache={};
 Object.assign(EFX,{
  crush:{n:'Биткрашер',en:'Bitcrusher',a:1,par:[['bits','Бит',1,16,1,6,'px'],['mix','Смесь',0,100,1,100,'u%']],au(ac){const w=ac.createWaveShaper(),dry=ac.createGain(),wet=ac.createGain(),i=ac.createGain(),o=ac.createGain();i.connect(dry);i.connect(w);w.connect(wet);dry.connect(o);wet.connect(o);let last=-1;
@@ -1559,19 +1565,25 @@ Object.assign(EFX,{
  lp:{n:'Фильтр НЧ',en:'Low-Pass',a:1,par:[['f','Частота, Гц',20,20000,1,1200,'px'],['q','Резонанс',.1,20,.1,1,'n']],au(ac){const f=ac.createBiquadFilter();f.type='lowpass';return{i:f,o:f,set:p=>{f.frequency.value=p.f;f.Q.value=p.q}}}},
 });
 /* устройство вывода звука (Настройки → Аудио): общий звуковой контекст и все видео */
+/* индикатор звука: пик за кадр (после громкости слоя и композиции) — зелёный столбик на полосе «A» слоя, спадает плавно */
+const AMB=new Float32Array(512);
+function audioMeters(){layers.forEach((L,li)=>{let pk=0;for(const s of [L.cur,L.prev]){const an=s&&s.ag&&s.ag.an;if(!an)continue;an.getFloatTimeDomainData(AMB);for(let i=0;i<AMB.length;i++){const v=Math.abs(AMB[i]);if(v>pk)pk=v}}
+  L._alev=Math.max(pk,(L._alev||0)*.86);const el=grid.querySelector(`[data-li="${li}"] .vfad[data-tg="amute"] .am`);if(el){const db=L._alev>1e-4?20*Math.log10(L._alev):-80,h=Math.max(0,Math.min(1,(db+60)/60));el.style.height=(h*100).toFixed(1)+'%';el.classList.toggle('hot',db>-3)}})}
+setInterval(()=>{try{audioMeters()}catch(e){}},50);
 function audioSink(v){const id=(typeof P!=='undefined'&&P.aoutDev)||'';try{if(v){if(v.setSinkId&&v.sinkId!==id)v.setSinkId(id).catch(()=>{});return}if(AC&&AC.setSinkId&&AC.sinkId!==id)AC.setSinkId(id).catch(()=>{});
   layers.forEach(L=>[L.cur,L.prev].forEach(s=>{if(s&&s.el&&s.el.setSinkId)audioSink(s.el)}))}catch(e){}}
 function audioRoute(s,L){
   const fx=[...(s.clip.fx||[]),...(L?L.fx:[]),...(L?S.fx:[])].filter(e=>e.on&&EFX[e.t].au);
   const pan=Math.max(-1,Math.min(1,(L&&L.pan||0)+(S.pan||0)));
-  if(!fx.length&&!s.ag&&Math.abs(pan)<.005)return false;const ac=actx();if(!ac)return false;
-  if(!s.ag){try{s.ag={src:ac.createMediaElementSource(s.el),g:ac.createGain(),pn:ac.createStereoPanner?ac.createStereoPanner():null,sig:null,n:[]};if(s.ag.pn){s.ag.g.connect(s.ag.pn);s.ag.pn.connect(ac.destination)}else s.ag.g.connect(ac.destination)}catch(e){s.ag=null;return false}}
+  const meter=!s.ff&&s.m.kind==='video'&&s.m.hasAudio!==false&&AC&&AC.state==='running';
+  if(!fx.length&&!s.ag&&Math.abs(pan)<.005&&!meter)return false;const ac=actx();if(!ac)return false;
+  if(!s.ag){try{s.ag={src:ac.createMediaElementSource(s.el),g:ac.createGain(),pn:ac.createStereoPanner?ac.createStereoPanner():null,sig:null,n:[]};if(s.ag.pn){s.ag.g.connect(s.ag.pn);s.ag.pn.connect(ac.destination)}else s.ag.g.connect(ac.destination);s.ag.an=ac.createAnalyser();s.ag.an.fftSize=512;s.ag.g.connect(s.ag.an)}catch(e){s.ag=null;return false}}
   if(s.ag.pn)s.ag.pn.pan.value=pan;
   const sig=fx.map(e=>e.t).join(',');
   if(sig!==s.ag.sig){try{s.ag.src.disconnect()}catch(e){}s.ag.n.forEach(n=>{try{n.o.disconnect()}catch(e){}n.stop&&n.stop()});
     s.ag.n=fx.map(e=>EFX[e.t].au(ac));let prev=s.ag.src;s.ag.n.forEach(n=>{prev.connect(n.i);prev=n.o});prev.connect(s.ag.g);s.ag.sig=sig}
   s.ag.n.forEach((n,i)=>n.set(fx[i].p));return true}
-function audioStop(s){if(s&&s.ag){try{s.ag.src.disconnect();s.ag.g.disconnect();s.ag.pn&&s.ag.pn.disconnect()}catch(e){}s.ag.n.forEach(n=>n.stop&&n.stop());s.ag=null}}
+function audioStop(s){if(s&&s.ag){try{s.ag.src.disconnect();s.ag.g.disconnect();s.ag.an&&s.ag.an.disconnect();s.ag.pn&&s.ag.pn.disconnect()}catch(e){}s.ag.n.forEach(n=>n.stop&&n.stop());s.ag=null}}
 
 const newFx=spec=>{const[t,pi]=String(spec).split(':'),E=EFX[t],pr=pi!=null&&E.pre?E.pre[+pi]:null;return{t,on:true,n:pr?E.n+' · '+pr[0]:E.n,p:{...defP(E.par),...(pr?pr[1]:{})}}};
 const filt=fx=>(fx||[]).filter(e=>e.on&&EFX[e.t].css).map(e=>EFX[e.t].css(e.p)).join(' ');
@@ -2043,7 +2055,7 @@ function renderGrid(){
         <button type="button" class="lx" data-a="clr" title="Очистить слой" aria-label="Очистить слой">✕</button>
         <div class="lbs"><div class="lb2"><button type="button" data-a="byp" class="${L.byp?'on':''}" title="Bypass — скрыть слой">B</button><button type="button" data-a="solo" class="${L.solo?'on':''}" title="Solo">S</button></div>
           <select data-o="L${li}" data-k="blend" aria-label="Наложение: ${esc(L.name)}">${BLENDS.map(([v,t])=>`<option value="${v}"${L.blend===v?' selected':''}>${t}</option>`).join('')}</select></div>
-        ${[['mst','M','m','Мастер слоя',L.mst??1,''],['vol','A','a','Громкость слоя (клик — выкл/вкл звук)',L.vol,L.amute?' off':''],['op','V','v','Видео: прозрачность (клик — выкл/вкл видео)',L.op,L.vmute?' off':'']].map(([k,t,c,tt,val,off])=>`<div class="lf"><div class="vfad" data-tg="${k==='vol'?'amute':k==='op'?'vmute':''}" title="${tt}"><input type="range" class="vfi" data-o="L${li}" data-k="${k}" data-f="pct" data-m="100" min="0" max="100" value="${Math.round(val*100)}" tabindex="-1" aria-label="${tt}: ${esc(L.name)}"><i></i><span class="fl ${c}${off}">${t}</span></div></div>`).join('')}
+        ${[['mst','M','m','Мастер слоя',L.mst??1,''],['vol','A','a','Громкость слоя (клик — выкл/вкл звук)',L.vol,L.amute?' off':''],['op','V','v','Видео: прозрачность (клик — выкл/вкл видео)',L.op,L.vmute?' off':'']].map(([k,t,c,tt,val,off])=>`<div class="lf"><div class="vfad" data-tg="${k==='vol'?'amute':k==='op'?'vmute':''}" title="${tt}"><input type="range" class="vfi" data-o="L${li}" data-k="${k}" data-f="pct" data-m="100" min="0" max="100" value="${Math.round(val*100)}" tabindex="-1" aria-label="${tt}: ${esc(L.name)}"><i></i>${k==='vol'?'<b class="am" aria-hidden="true"></b>':''}<span class="fl ${c}${off}">${t}</span></div></div>`).join('')}
         <div class="ln2" data-a="sel" draggable="true" data-ldrag="${li}">${L.lock?'🔒 ':''}${esc(L.name)}${L.fx.length?' <span style="color:#b9a2ff">ƒ</span>':''}${L.ab?` <span class="labk" title="Кроссфейдер: сторона ${L.ab}">${L.ab}</span>`:''}<button type="button" class="lcmp" data-a="cmp" title="Свернуть слой в строку" aria-label="Свернуть слой: ${esc(L.name)}">−</button></div>
         ${S.V.bar?`<div class="lab"><button type="button" data-a="A" class="${L.ab==='A'?'on':''}" title="Кроссфейдер A">A</button><button type="button" data-a="B" class="${L.ab==='B'?'on':''}" title="Кроссфейдер B">B</button></div>`:''}
       </div>
@@ -2326,6 +2338,7 @@ function renderClip(){
   const plainSec=isLive(m)?`<p style="color:var(--mute);margin:6px 2px 10px">Живой источник: показывает то, что приходит сейчас. Таймлайн, метки и автопилот ему не нужны.</p>`
     :SEC('ctrans','Длительность',NUM('clip','len','Показывать, с',1)+SEL('clip','loop','По окончании',[['loop','Держать дальше'],['once','Убрать со слоя']])+`<p style="color:var(--mute);margin:4px 0">Картинка неподвижна, таймлайн ей не нужен. Длительность работает для автопилота и режима «Убрать со слоя».</p>`);
   $('#pClip').innerHTML=`<div class="chead" style="background-image:url(${m.thumb||''})"><input type="text" data-o="clip" data-k="name" value="${esc(c.name)}" aria-label="Имя клипа"><span class="st${live?' on':''}">${live?'в эфире':'не в эфире'}</span></div>
+    ${clipTracks(c,m)}
     ${dash('cl')}
     ${SEC('cinfo','Файл',clipInfo(c,m))}
     ${!plain?SEC('ctrans','Транспорт',`
@@ -3258,10 +3271,18 @@ let COMPS=[];const SESSION='\u0000сессия';function refreshComps(){return c
 
 /* медиа из файла: миниатюра, длительность, размер */
 /* звук клипа: огибающая громкости (снимает ffmpeg) — розовой волной на миниатюре, как у Resolume */
+/* дорожки клипа, как у Resolume: звук (розовая) и видео (зелёная) — кодек, частота, каналы, размер, к/с, длительность */
+function clipTracks(c,m){if(!m||m.kind!=='video')return '';const t=m.trk||{},chn=x=>({stereo:'стерео',mono:'моно'})[x]||x,fn=esc(m.fname||m.name),du=m.dur?fmtT(m.dur):'';
+  const au=t.audio||(m.hasAudio?{}:null),vi=t.video||(m.ff?{codec:m.ff.label,size:m.nw+'x'+m.nh,fps:m.ff.fps}:m.nw?{codec:'',size:m.nw+'x'+m.nh,fps:m.fps}:null);
+  return `<div class="ctrks">${au?`<div class="ctrk au" title="Звуковая дорожка">${m.wave?`<span class="tw">${waveSvg(m.wave)}</span>`:'<span class="tw ti">♪</span>'}<div><b>${fn}</b><span>Звук${au.codec?': '+esc(au.codec):''}${au.hz?', '+(au.hz/1000).toFixed(1).replace('.0','')+' кГц':''}${au.ch?', '+esc(chn(au.ch)):''}</span><span>${du}</span></div></div>`:''}
+    ${vi?`<div class="ctrk vi" title="Видеодорожка"><span class="tw" style="${m.thumb?`background-image:url(${m.thumb})`:''}"></span><div><b>${fn}</b><span>Видео${vi.codec?': '+esc(vi.codec):''}${vi.size?', '+esc(String(vi.size).replace('x','×')):''}${vi.fps?', '+String(vi.fps).replace('.',',')+' к/с':''}</span><span>${du}</span></div></div>`:''}</div>`}
 function waveSvg(w){if(!w||!w.length)return '';const n=w.length;let d='M0 10';for(let i=0;i<n;i++)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10-w[i]*9).toFixed(1);for(let i=n-1;i>=0;i--)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10+w[i]*9).toFixed(1);
   return `<svg class="wave" viewBox="0 0 240 20" preserveAspectRatio="none" aria-hidden="true"><path d="${d}Z"/></svg>`}
-function waveLoad(m){if(m.wave!==undefined||!m.path||!NATIVE||!window.PS_NATIVE.wave)return;m.wave=null;window.PS_NATIVE.wave(m.path).then(w=>{if(w&&w.length){m.wave=w;m.hasAudio=true;renderGrid()}else m.wave=0}).catch(()=>{m.wave=0})}
-function probeMedia(m){
+function waveBlob(m){if(m.wave!==undefined||!m.file||m.file.size>200e6)return;m.wave=null;const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,8000);
+  m.file.arrayBuffer().then(b=>ac.decodeAudioData(b)).then(ab=>{const N=240,ch=ab.getChannelData(0),n=ch.length,out=new Array(N).fill(0);for(let i=0;i<n;i+=4){const k=Math.min(N-1,Math.floor(i*N/n)),v=Math.abs(ch[i]);if(v>out[k])out[k]=v}
+    m.wave=out.map(v=>Math.min(1,v*1.15));m.hasAudio=true;m.trk={audio:{codec:'',hz:0,ch:ab.numberOfChannels===1?'моно':ab.numberOfChannels===2?'стерео':ab.numberOfChannels+' кан.'},video:m.trk&&m.trk.video||null};renderGrid();if(selClip()&&selClip().mid===m.id)renderClip()}).catch(()=>{m.wave=0;m.hasAudio=false})}
+function waveLoad(m){if(!NATIVE&&m.file)return waveBlob(m);if(m.wave!==undefined||!m.path||!NATIVE||!window.PS_NATIVE.wave)return;m.wave=null;window.PS_NATIVE.wave(m.path).then(r=>{const w=r&&(Array.isArray(r)?r:r.peaks);if(r&&r.info)m.trk=r.info;if(m.trk&&!m.trk.audio)m.hasAudio=false;if(w&&w.length){m.wave=w;m.hasAudio=true}else m.wave=0;renderGrid();if(selClip()&&selClip().mid===m.id)renderClip()}).catch(()=>{m.wave=0})}
+function probeMedia(m){if(m.kind==='video'&&!NATIVE)waveLoad(m);
   if(m.kind==='image'){const im=new Image();im.onload=()=>{m.thumb=cover(im,im.naturalWidth,im.naturalHeight);m.nw=im.naturalWidth;m.nh=im.naturalHeight;m.res=m.nw+'×'+m.nh;m.info=`картинка · ${m.res}`;renderAll()};im.onerror=()=>{m.bad=1;m.info='не открывается';renderBr()};im.src=m.url;return}
   const v=document.createElement('video');v.muted=true;v.preload='auto';
   v.onloadeddata=()=>{v.currentTime=Math.min(1,(v.duration||2)/3)};
@@ -3961,7 +3982,7 @@ function setLang(l){LANG=l;if(l==='en'){document.documentElement.lang='en';trNod
   else{document.documentElement.lang='ru';if(LOBS){LOBS.disconnect();LOBS=null}const w=n=>{if(n.nodeType===3){if(n._ru!=null){n.nodeValue=n._ru;n._ru=null}return}if(n.nodeType!==1)return;['title','aria-label','placeholder'].forEach(a=>{const v=n.getAttribute('data-ru-'+a);if(v!=null){n.setAttribute(a,v);n.removeAttribute('data-ru-'+a)}});n.childNodes.forEach(w)};w(document.body)}}
 
 /* ---------- версия, обновление и вывод на дисплеи (настольная программа) ---------- */
-const MS_VERSION = "1.0.9", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
+const MS_VERSION = "1.0.10", MS_REPO = "slavahoh1976-ops/nalley", MS_TAG = "mediaserver-v";
 const NATIVE = !!window.PS_NATIVE;
 let NDISP=[],updInfo=null,updAsked=false,updBusy=false;
 const OW=new Map(); /* дисплей → {win,cv,sc} */
