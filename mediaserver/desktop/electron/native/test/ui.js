@@ -66,6 +66,9 @@ app.whenReady().then(async () => {
       rep.mp4 = { mid: mv, engOn: es.on, why: es.why, active: st5 && st5.active, layers: st5 && (st5.layers || []).map((l) => ({ id: l.id, err: l.err, shown: l.shown, vdecoded: l.vdecoded, vrestarts: l.vrestarts })),
         media: await js(`(()=>{const s=__ms.stateOf?__ms.stateOf():null;return JSON.stringify(s&&s.names||null).slice(0,300)})()`),
         footer: await js(`[document.querySelector('#stCpp').textContent,document.querySelector('#stCppT').title]`) };
+      rep.decoders = require('child_process').spawnSync(ff, ['-hide_banner', '-decoders']).stdout.toString().split('\n').filter((x) => /\b(aac|mp3|mp3float|opus|vorbis|ac3|eac3|pcm_s16le|flac|h264|hevc|vp9|av1|libdav1d|prores|mpeg4|mjpeg|png)\b/.test(x)).map((x) => x.trim().slice(0, 40));
+      rep.wave = await js(`window.PS_NATIVE.wave(${JSON.stringify(mp4)}).then(r=>({n:r&&r.peaks&&r.peaks.length,err:r&&r.err,info:r&&r.info,env:!!(r&&r.env)}))`);
+      rep.aacDec = require('child_process').spawnSync(ff, ['-hide_banner', '-i', mp4, '-vn', '-f', 'null', '-']).stderr.toString().slice(-400);
       const os5 = await js(`window.PS_NATIVE.outStats()`); rep.mp4.out = os5 && Object.values(os5.outs || {}).map((v) => ({ frames: v.frames, presents: v.presents }));
     }
     const L = (rep.stats && rep.stats.layers) || [];

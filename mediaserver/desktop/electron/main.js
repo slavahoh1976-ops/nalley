@@ -241,10 +241,11 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
       const fps = Math.max(24, ...st.map((x) => x.hz || 60));
       ENG_RUN = true;
       const r = NOUT.engine.start(Object.assign({ fps, ffmpeg: ffmpegPath(app) || "" }, arg || {}));
+      if (NOUT.engine.feed) NOUT.engine.feed(ENG_ON);  // пока программа не включила движок — выход ведёт она
       if (!r || !r.ok) ENG_RUN = false;
       return r;
     }
-    if (cmd === "active") { ENG_ON = !!arg; return { ok: true }; }
+    if (cmd === "active") { ENG_ON = !!arg; if (NOUT.engine.feed) NOUT.engine.feed(ENG_ON); return { ok: true }; }
     if (cmd === "stats") return Object.assign(NOUT.engine.stats(), { active: ENG_ON });
     if (cmd === "stop") { ENG_ON = false; ENG_RUN = false; NOUT.engine.stop(); return { ok: true }; }
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }

@@ -592,6 +592,7 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  std::atomic<bool> feed{true};  // экраны ведёт движок; false — кадры даёт программа (старый путь), движок выход не трогает
   ms::ScreenRun scr;
   bool scrOk = false;
   std::vector<ms::ScrDesc> screens;   // под om
@@ -740,7 +741,7 @@ void engineLoop() {
             for (auto& k : scs[i].keys) byKey[k] = tx;
           }
         }
-        feedOutputs(ES.comp.out(), byKey);
+        if (ES.feed) feedOutputs(ES.comp.out(), byKey);
         std::unique_lock<std::mutex> sl(ES.sm);
         if (ES.wantSnap) {
           ES.comp.readback(ES.comp.out(), ES.snap);
@@ -1010,6 +1011,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   eng.Set("stats", Napi::Function::New(env, EngStats));
   eng.Set("snapshot", Napi::Function::New(env, EngSnapshot));
   eng.Set("stop", Napi::Function::New(env, EngStop));
+  eng.Set("feed", Napi::Function::New(env, [](const Napi::CallbackInfo& info) { if (info.Length() > 0) ES.feed = info[0].ToBoolean().Value(); return Napi::Boolean::New(info.Env(), ES.feed); }));
   exports.Set("engine", eng);
   exports.Set("prefer", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {
     PREF_VEN = info.Length() > 0 ? info[0].ToNumber().Uint32Value() : 0; PREF_DEV = info.Length() > 1 ? info[1].ToNumber().Uint32Value() : 0;
