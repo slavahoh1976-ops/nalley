@@ -223,32 +223,6 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .r>.lv .ltp button{min-height:16px}
 .r>.lv .lpos{margin-top:0;height:4px}
 </style>
-<div class="top">
-  <div class="scroll"><div class="grid" id="grid"></div></div>
-  <div class="vsplit" data-v="gh" title="Потяни — высота сетки клипов"></div>
-  <div class="bar">
-    <div class="cf"><b>A</b><input type="range" data-o="comp" data-k="cf" data-f="pct" data-m="100" min="0" max="100" value="50" aria-label="Кроссфейдер"><b>B</b></div>
-    
-  </div>
-  <div class="tcl" id="tcl"><div class="tclh"><b>TC</b><button type="button" data-tl="fit" title="Вписать все метки">⤢</button><button type="button" data-tl="now" title="К текущему таймкоду">◉</button></div><div class="tclb" id="tclb" title="Правый клик — поставить колонку или клип в это время"><canvas id="tclr"></canvas><div id="tclm"></div><i id="tclp"></i></div><div class="tclsb" id="tclsb" title="Прокрутка таймлайна"><i></i></div></div>
-</div>
-<div class="tool">
-  <span class="bpmg" hidden><span class="lamp" id="lamp"></span>
-  <span>BPM</span><input type="number" id="bpm" data-o="comp" data-k="bpm" min="20" max="300" step="0.1" value="120" aria-label="BPM">
-  <button type="button" data-t="dec">−</button><button type="button" data-t="inc">+</button>
-  <button type="button" data-t="nudgeL" title="Подтолкнуть долю назад" aria-label="Подтолкнуть назад">⊣</button><button type="button" data-t="nudgeR" title="Подтолкнуть долю вперёд" aria-label="Подтолкнуть вперёд">⊢</button><button type="button" data-t="half">/2</button><button type="button" data-t="dbl">×2</button>
-  <button type="button" data-t="tap">TAP</button><button type="button" data-t="resync" title="Начать счёт долей заново">RESYNC</button></span><button type="button" data-t="metro" title="Метроном — щелчок на каждую долю" aria-label="Метроном"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 2h6l4 19H5L9 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M7.3 15h9.4" stroke="currentColor" stroke-width="2"/><path d="M12 15 17.5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="16.4" cy="7" r="1.8" fill="currentColor"/></svg><span class="mtl">Метроном</span></button>
-  <button type="button" id="playBtn" data-t="play" title="Играть" aria-label="Играть">▶</button><button type="button" id="pauseBtn" data-t="pause" title="Пауза (пробел)" aria-label="Пауза">❚❚</button><button type="button" data-t="stopall" title="Стоп — погасить всё" aria-label="Стоп">■</button>
-  <span class="fftb" title="Усиление FFT — звук с микрофона"><b>FFT</b><input type="range" data-o="comp" data-k="fftGain" data-f="x" data-m="100" min="0" max="400" value="100" aria-label="Усиление FFT"><canvas id="fftm" width="42" height="22"></canvas></span>
-  <span class="undo"><button type="button" id="undoB" data-t="undo" title="Отменить (⌘Z)" aria-label="Отменить">↶</button><button type="button" id="redoB" data-t="redo" title="Повторить (⇧⌘Z)" aria-label="Повторить">↷</button></span>
-  <span class="tc"><select id="tcSrc" aria-label="Источник таймкода"><option value="int">Внутр. TC</option><option value="clock">Часы ПК</option><option value="mtc">MTC (MIDI)</option><option value="ltc">LTC (аудиовход)</option><option value="art">Art-Net TC</option></select><select id="tcDev" hidden aria-label="Устройство таймкода"></select><i id="tcSig" class="tcsig" title="Нет сигнала"></i>
-    <select id="tcFps" aria-label="Кадров в секунду таймкода"><option>24</option><option selected>25</option><option>30</option></select>
-    <b id="tcD">00:00:00:00</b><button type="button" data-t="tcplay" id="tcPlay" title="Пуск таймкода">▶</button><button type="button" data-t="tcstop" title="Стоп таймкода">❚❚</button><button type="button" data-t="tcrst" title="Сброс в ноль">⟲</button></span>
-  <span class="sp"></span>
-  <button type="button" id="boBtn" data-t="bo">Затемнение (B)</button>
-  <button type="button" id="outBtn" data-t="out">Выход на экран (F)</button>
-</div>
-
 <style>
 .bottom{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr);gap:6px;padding:6px}
 @media(max-width:1250px){.bottom{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
@@ -340,9 +314,33 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 footer{position:sticky;bottom:0;z-index:30;background:var(--bg);border-top:1px solid rgba(255,255,255,.06);display:flex;gap:18px;padding:4px 10px 6px;color:var(--mute);font-size:12px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
 footer b{color:var(--ink);font-weight:500}footer>span{flex:none}
 </style>
-<div class="vsplit" data-v="dh" title="Потяни — высота нижних блоков"></div>
 <div id="dock"></div>
 <div id="panels" hidden>
+  <section class="pc deckp" data-panel="deck"><div class="top">
+  <div class="scroll"><div class="grid" id="grid"></div></div>
+  <div class="vsplit" data-v="gh" title="Потяни — высота сетки клипов"></div>
+  <div class="bar">
+    <div class="cf"><b>A</b><input type="range" data-o="comp" data-k="cf" data-f="pct" data-m="100" min="0" max="100" value="50" aria-label="Кроссфейдер"><b>B</b></div>
+    
+  </div>
+  <div class="tcl" id="tcl"><div class="tclh"><b>TC</b><button type="button" data-tl="fit" title="Вписать все метки">⤢</button><button type="button" data-tl="now" title="К текущему таймкоду">◉</button></div><div class="tclb" id="tclb" title="Правый клик — поставить колонку или клип в это время"><canvas id="tclr"></canvas><div id="tclm"></div><i id="tclp"></i></div><div class="tclsb" id="tclsb" title="Прокрутка таймлайна"><i></i></div></div>
+</div>
+<div class="tool">
+  <span class="bpmg" hidden><span class="lamp" id="lamp"></span>
+  <span>BPM</span><input type="number" id="bpm" data-o="comp" data-k="bpm" min="20" max="300" step="0.1" value="120" aria-label="BPM">
+  <button type="button" data-t="dec">−</button><button type="button" data-t="inc">+</button>
+  <button type="button" data-t="nudgeL" title="Подтолкнуть долю назад" aria-label="Подтолкнуть назад">⊣</button><button type="button" data-t="nudgeR" title="Подтолкнуть долю вперёд" aria-label="Подтолкнуть вперёд">⊢</button><button type="button" data-t="half">/2</button><button type="button" data-t="dbl">×2</button>
+  <button type="button" data-t="tap">TAP</button><button type="button" data-t="resync" title="Начать счёт долей заново">RESYNC</button></span><button type="button" data-t="metro" title="Метроном — щелчок на каждую долю" aria-label="Метроном"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 2h6l4 19H5L9 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M7.3 15h9.4" stroke="currentColor" stroke-width="2"/><path d="M12 15 17.5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="16.4" cy="7" r="1.8" fill="currentColor"/></svg><span class="mtl">Метроном</span></button>
+  <button type="button" id="playBtn" data-t="play" title="Играть" aria-label="Играть">▶</button><button type="button" id="pauseBtn" data-t="pause" title="Пауза (пробел)" aria-label="Пауза">❚❚</button><button type="button" data-t="stopall" title="Стоп — погасить всё" aria-label="Стоп">■</button>
+  <span class="fftb" title="Усиление FFT — звук с микрофона"><b>FFT</b><input type="range" data-o="comp" data-k="fftGain" data-f="x" data-m="100" min="0" max="400" value="100" aria-label="Усиление FFT"><canvas id="fftm" width="42" height="22"></canvas></span>
+  <span class="undo"><button type="button" id="undoB" data-t="undo" title="Отменить (⌘Z)" aria-label="Отменить">↶</button><button type="button" id="redoB" data-t="redo" title="Повторить (⇧⌘Z)" aria-label="Повторить">↷</button></span>
+  <span class="tc"><select id="tcSrc" aria-label="Источник таймкода"><option value="int">Внутр. TC</option><option value="clock">Часы ПК</option><option value="mtc">MTC (MIDI)</option><option value="ltc">LTC (аудиовход)</option><option value="art">Art-Net TC</option></select><select id="tcDev" hidden aria-label="Устройство таймкода"></select><i id="tcSig" class="tcsig" title="Нет сигнала"></i>
+    <select id="tcFps" aria-label="Кадров в секунду таймкода"><option>24</option><option selected>25</option><option>30</option></select>
+    <b id="tcD">00:00:00:00</b><button type="button" data-t="tcplay" id="tcPlay" title="Пуск таймкода">▶</button><button type="button" data-t="tcstop" title="Стоп таймкода">❚❚</button><button type="button" data-t="tcrst" title="Сброс в ноль">⟲</button></span>
+  <span class="sp"></span>
+  <button type="button" id="boBtn" data-t="bo">Затемнение (B)</button>
+  <button type="button" id="outBtn" data-t="out">Выход на экран (F)</button>
+</div></section>
   <section class="pc" data-panel="mon"><div class="mon-bd"><canvas id="mc" class="mon" width="1920" height="1080"></canvas><div class="cap"><span id="capComp">Композиция · 1920×1080</span><span style="flex:none;display:flex;gap:6px;align-items:center"><span style="color:var(--live)">● эфир</span><button type="button" class="mg" data-mon="mon" title="Что показывать" aria-label="Что показывать в мониторе">⚙</button></span></div></div></section>
   <section class="pc" data-panel="prev"><div class="mon-bd"><canvas id="pv" class="mon" width="640" height="360"></canvas><div class="cap"><span id="capPv">Выбранный клип</span><span style="flex:none;display:flex;gap:6px;align-items:center">превью<button type="button" class="mg" data-mon="prev" title="Что показывать" aria-label="Что показывать в мониторе превью">⚙</button></span></div></div></section>
   <section class="pc" data-panel="comp"><div class="bd" id="pComp"></div></section>
@@ -553,6 +551,9 @@ html,body{height:100%}
 body{display:flex;flex-direction:column;height:100vh;overflow:hidden}
 body>*{flex:none}
 .top{flex:1 1 0;min-height:120px;display:flex;flex-direction:column;overflow:hidden}
+#dock{flex:1 1 0!important;height:auto!important;min-height:0}
+.dk-hd{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.dk-hd::-webkit-scrollbar{display:none}.dk-hd .dk-tab{flex:0 0 auto!important;padding:0 10px;white-space:nowrap}
+.deckp{display:flex;flex-direction:column;overflow:hidden}.deckp>.top{flex:1 1 0;border-bottom:0}.deckp>.tool{flex:none}
 .top>*{flex:none}
 .top>.scroll{flex:1 1 auto;min-height:0;max-height:none}
 #dock{flex:0 1 var(--dh,640px);height:auto;min-height:200px}
@@ -2821,10 +2822,10 @@ menu.addEventListener('toggle',e=>{const d=e.target;if(!d.open)return;menu.query
 document.addEventListener('click',e=>{if(!e.target.closest('#menu'))menu.querySelectorAll('details[open]').forEach(d=>d.open=false)});
 menu.addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const f=ACTS[+b.dataset.mi];b.closest('details').open=false;if(f){f();renderAll()}});
 /* ---------- блоки: растягивание, перенос, вкладки ---------- */
-const PT={mon:'Монитор композиции',prev:'Монитор превью',comp:'Композиция',layer:'Слой',clip:'Клип',files:'Файлы',comps:'Композиции',fx:'Эффекты',gen:'Источники',slices:'Слайсы',smpte:'SMPTE',notes:'Заметки'};
+const PT={deck:'Сетка клипов',mon:'Монитор композиции',prev:'Монитор превью',comp:'Композиция',layer:'Слой',clip:'Клип',files:'Файлы',comps:'Композиции',fx:'Эффекты',gen:'Источники',slices:'Слайсы',smpte:'SMPTE',notes:'Заметки'};
 const PGRP={comp:'p',layer:'p',files:'b',comps:'b',fx:'b',gen:'b',slices:'b',smpte:'b',notes:'p'};
 const PEL={};$$('#panels>.pc').forEach(p=>PEL[p.dataset.panel]=p);
-const DOCK0=()=>({t:'row',sz:[1.15,1,1,.9],ch:[{t:'col',sz:[1,1],ch:[{t:'st',tabs:['mon'],a:'mon'},{t:'st',tabs:['prev'],a:'prev'}]},{t:'st',tabs:['comp','layer'],a:'comp'},{t:'st',tabs:['clip'],a:'clip'},{t:'st',tabs:['files','comps','fx','gen'],a:'gen'}]});
+const DOCK0=()=>({t:'row',sz:[2,1],ch:[{t:'col',sz:[1.7,1],ch:[{t:'st',tabs:['deck'],a:'deck'},{t:'row',sz:[1,1],ch:[{t:'st',tabs:['mon'],a:'mon'},{t:'st',tabs:['prev'],a:'prev'}]}]},{t:'col',sz:[1.15,1],ch:[{t:'st',tabs:['clip'],a:'clip'},{t:'st',tabs:['comp','layer','files','fx','gen','comps','slices','smpte','notes'],a:'layer'}]}]});
 /* дополнительные мониторы (Дублировать) и откреплённые окна */
 let EXM=[],FL={};try{EXM=JSON.parse(localStorage.getItem('ms-exm')||'[]')||[]}catch(e){}try{FL=JSON.parse(localStorage.getItem('ms-float')||'{}')||{}}catch(e){}
 function saveExtra(){try{localStorage.setItem('ms-exm',JSON.stringify(EXM));localStorage.setItem('ms-float',JSON.stringify(FL))}catch(e){}}
@@ -2834,7 +2835,7 @@ function makeExtra(m){PT[m.id]='Монитор '+m.n;const sec=document.createEl
 EXM.forEach(makeExtra);Object.keys(FL).forEach(id=>{if(!PT[id])delete FL[id]});
 let DK=null;try{DK=JSON.parse(localStorage.getItem('ms-dock')||'null')}catch(e){}
 function okDock(n){try{const ids=[];(function w(x){if(x.t==='st')ids.push(...x.tabs);else{if(!x.ch.length||x.ch.length!==x.sz.length)throw 0;x.ch.forEach(w)}})(n);return ids.every(i=>PT[i])&&new Set(ids).size===ids.length}catch(e){return false}}
-if(!DK||!okDock(DK))DK=DOCK0();
+if(!DK||!okDock(DK)||!JSON.stringify(DK).includes('"deck"'))DK=DOCK0();
 (function strip(n){if(n.t==='st')n.tabs=n.tabs.filter(t=>!FL[t]);else n.ch.forEach(strip)})(DK);DK=normalize(DK)||{t:'st',tabs:[],a:null};
 const dockEl=$('#dock'),ghost=$('#dkGhost'),hint=$('#dkHint');
 function saveDock(){try{localStorage.setItem('ms-dock',JSON.stringify(DK));localStorage.setItem('ms-dock-h',JSON.stringify({dh:S.dh,gh:S.gh}))}catch(e){}}
@@ -3258,7 +3259,7 @@ const LAYOUTS={
   top:['Панели сверху',()=>({dk:{t:'col',sz:[1.2,1],ch:[{t:'row',sz:[1,1,1],ch:[PRP(),stk(['clip']),BRW()]},{t:'row',sz:[1,1],ch:[stk(['mon']),stk(['prev'])]}]},dh:860,gh:0})],
 };
 function userLayouts(){try{return JSON.parse(localStorage.getItem('ms-layouts')||'{}')}catch(e){return{}}}
-function setLayout(L){DK=clone(L.dk);S.dh=L.dh;S.gh=L.gh;Object.keys(PT).forEach(k=>S.V[k]=1);applyHeights();applyView()}
+function setLayout(L){DK=clone(L.dk);if(!JSON.stringify(DK).includes('"deck"'))DK={t:'col',sz:[1.6,1],ch:[{t:'st',tabs:['deck'],a:'deck'},DK]};  /* старые раскладки — без сетки: сетку сверху */S.dh=L.dh;S.gh=L.gh;Object.keys(PT).forEach(k=>S.V[k]=1);applyHeights();applyView()}
 function saveLayout(){askName('Имя раскладки','Моя раскладка',n=>{const u=userLayouts();u[n]={dk:clone(DK),dh:S.dh||0,gh:S.gh||0};try{localStorage.setItem('ms-layouts',JSON.stringify(u))}catch(e){}})}
 function manageLayouts(){const u=userLayouts(),names=Object.keys(u);
   dlg('Свои раскладки',names.length?`<div class="cl-list">${names.map(n=>`<div style="align-items:center"><span style="flex:1;color:var(--ink)">${esc(n)}</span><button type="button" data-lyl="${esc(n)}">Загрузить</button><button type="button" data-lyd="${esc(n)}">Удалить</button></div>`).join('')}</div>`:'<p>Своих раскладок пока нет. Сохрани текущую: «Вид → Раскладка → Сохранить…».</p>','Готово',null,false)}
