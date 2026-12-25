@@ -1199,7 +1199,7 @@ void shotStepFn() {
       { const int b = fxByKey("bloom"); if (b >= 0) addFx(A.layers[0].fx, b, -1); }
       A.trigger(0, 0); A.trigger(1, 0); A.trigger(2, 1); A.selL = 1; A.selC = 0;
       shotStep = 2; shotFrame = 0; return; }
-    case 2: if (shotFrame == 2) { ImGui::SetWindowFocus("Клип"); ImGui::SetWindowFocus("Файлы"); } static double t2 = 0; if (shotFrame == 3) t2 = ImGui::GetTime(); if (shotFrame > 3 && !shotPending.size() && ImGui::GetTime() - t2 > 3 && shotFrame < 100000) { shot(L"1-setka-i-klip.png"); shotFrame = 100000; } if (shotFrame > 100002) { shotStep = 3; shotFrame = 0; } return;
+    case 2: { if (shotFrame == 2) { ImGui::SetWindowFocus("Клип"); ImGui::SetWindowFocus("Файлы"); } static double t2 = 0; if (shotFrame == 3) t2 = ImGui::GetTime(); if (shotFrame > 3 && !shotPending.size() && ImGui::GetTime() - t2 > 3 && shotFrame < 100000) { shot(L"1-setka-i-klip.png"); shotFrame = 100000; } if (shotFrame > 100002) { shotStep = 3; shotFrame = 0; } return; }
     case 3: if (shotFrame == 2) { ImGui::SetWindowFocus("Слой"); ImGui::SetWindowFocus("Эффекты"); A.selL = 0; A.selC = -1; } if (shotFrame == 4) shot(L"2-effekty-i-sloy.png"); if (shotFrame > 5) { shotStep = 4; shotFrame = 0; } return;
     case 4: if (shotFrame == 2) { ImGui::SetWindowFocus("Композиция"); ImGui::SetWindowFocus("Источники"); } if (shotFrame == 4) shot(L"3-istochniki-i-kompoziciya.png"); if (shotFrame > 5) { shotStep = 5; shotFrame = 0; } return;
     case 5: if (shotFrame == 2) {
