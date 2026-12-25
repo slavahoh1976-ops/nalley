@@ -65,6 +65,27 @@ app.whenReady().then(async () => {
       const xAt = async (ms) => { await sleep(Math.max(0, ms - (Date.now() - t0))); const o = { w: 200, h: 120, every: 1, since: 0 }; N.engine.preview(o); await sleep(60); N.engine.preview(o); await sleep(50); const r = N.engine.preview(o); if (!r || !r.px) return null;
         let sx = 0, n = 0; for (let x = 0; x < r.w; x++) { const i = (60 * r.w + x) * 4; if (r.px[i] > 128) { sx += x; n++; } } return n ? [+(sx / n).toFixed(1), n, Date.now() - t0] : [-1, 0, Date.now() - t0]; };
       rep.anim = { в_0_5с: await xAt(500), в_1_5с: await xAt(1500), в_2_5с: await xAt(2500) }; N.engine.preview(0); }
+    // анимация параметра эффекта по таблице (инверсия 0→100 за 2 с), таймкод и огибающая — всё по часам движка
+    { const sq = (r, g, b) => { const a = new Uint8Array(64); for (let i = 0; i < 64; i += 4) { a[i] = r; a[i + 1] = g; a[i + 2] = b; a[i + 3] = 255; } return a; };
+      const full = { id: 51, kind: 3, sw: 4, sh: 4, q: [-2, -2, 4, 4], inv: R.layerInv(W, H, 0, 0, 0, W / 4, H / 4), a: 1, bm: 0 };
+      const tab = []; for (let i = 0; i <= 16; i++) tab.push(100 * i / 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+      const jsT = 9000000, t0 = Date.now();
+      N.engine.set({ w: W, h: H, dark: 0, jsT, layers: [Object.assign({}, full, { fx: [{ k: '=inv', id: 'ta', P: [0, 0, 0, 0, 0, 0, 0, 0], C0: [0, 0, 0, 0], C1: [0, 0, 0, 0], KC: 1, st: '', on: false, n: 1, an: [-1, 0, 1, 0, 1, 0, 1, jsT, 2, 4, 0, 0], tab }] })] });
+      N.engine.pix(51, 4, 4, sq(255, 0, 0));
+      const px = async (ms, x, y) => { await sleep(Math.max(0, ms - (Date.now() - t0))); const o = { w: 200, h: 120, every: 1, since: 0 }; N.engine.preview(o); await sleep(60); N.engine.preview(o); await sleep(50); const r = N.engine.preview(o); if (!r || !r.px) return null; const i = ((y || 60) * r.w + (x || 100)) * 4; return [r.px[i], r.px[i + 1], r.px[i + 2]]; };
+      rep.fxAnim = { в_1с: await px(1000), в_2_5с: await px(2500) };
+      // таймкод: квадрат по X от −100 до +100 за 2 с начиная с ТС 100 с; программа говорит «сейчас ТС 99,5 и идёт»
+      const sqR = new Uint8Array(64); for (let i = 0; i < 64; i += 4) { sqR[i] = 255; sqR[i + 3] = 255; }
+      const xOf = async (ms, base) => { await sleep(Math.max(0, ms - (Date.now() - base))); const o = { w: 200, h: 120, every: 1, since: 0 }; N.engine.preview(o); await sleep(60); N.engine.preview(o); await sleep(50); const r = N.engine.preview(o); if (!r || !r.px) return -1; let sx = 0, n = 0; for (let x = 0; x < r.w; x++) { if (r.px[(60 * r.w + x) * 4] > 128) { sx += x; n++; } } return n ? +(sx / n).toFixed(1) : -1; };
+      const sqL = (an) => ({ id: 52, kind: 3, sw: 4, sh: 4, q: [-2, -2, 4, 4], a: 1, bm: 0, tf: [null, [0, 0, 0, 0, 0, 1, 1, 1, 0, 0], [0, 0, 0, 0, 0, 10, 1, 1, 0, 0]], an: [an] });
+      const j2 = 12000000, b2 = Date.now();
+      N.engine.set({ w: W, h: H, dark: 0, jsT: j2, tc: [99.5, j2, 1], layers: [sqL([2, 0, 5, -100, 100, 0, 1, 100, 2, 4, 0, 0])] }); N.engine.pix(52, 4, 4, sqR);
+      rep.tcAnim = { в_1_5с: await xOf(1500, b2) };  // ТС = 101 → середина пути → x ≈ 100
+      const j3 = 15000000, b3 = Date.now();
+      N.engine.set({ w: W, h: H, dark: 0, jsT: j3, layers: [sqL([2, 0, 6, -100, 100, 0, 0, j3, 2, 4, [0, 0, 0.5, 1, 1, 0], 1])] }); N.engine.pix(52, 4, 4, sqR);
+      rep.envAnim = { в_1с: await xOf(1000, b3) };  // огибающая на вершине → x = 150
+      const f1 = rep.fxAnim.в_1с, f2 = rep.fxAnim.в_2_5с;
+      rep.anim2Ok = !!(f1 && f2 && Math.abs(f1[0] - 128) < 30 && Math.abs(f1[1] - 128) < 30 && f2[0] < 15 && f2[1] > 240 && f2[2] > 240 && Math.abs(rep.tcAnim.в_1_5с - 100) < 8 && Math.abs(rep.envAnim.в_1с - 150) < 8); }
     // звук движка: WAV-рампа (значение = позиция в клипе) — микшер играет по часам слоя; проверка без звуковой карты (audioMix)
     { const sr = 48000, dur = 1.2, nS = Math.round(sr * dur), buf = Buffer.alloc(44 + nS * 2);
       buf.write('RIFF', 0); buf.writeUInt32LE(36 + nS * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
@@ -94,7 +115,7 @@ app.whenReady().then(async () => {
     rep.fadeOk = !!(f1 && f2 && f1[0] > 50 && f1[0] < 210 && f1[2] > 50 && f1[2] < 210 && f2[0] < 20 && f2[2] > 235);
     const ax = (k, want, tol) => { const v = rep.anim && rep.anim[k]; if (!v || v[0] < 0) return false; const tt = v[2] / 1000; const exp = 100 + Math.max(-100, Math.min(100, -100 + 100 * tt)) / 2; return Math.abs(v[0] - exp) < tol; };
     rep.animOk = !!(ax('в_0_5с', 0, 6) && ax('в_1_5с', 0, 6) && rep.anim.в_2_5с && Math.abs(rep.anim.в_2_5с[0] - 150) < 3);
-    rep.ok = !!(rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
+    rep.ok = !!(rep.anim2Ok && rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });

@@ -2025,7 +2025,7 @@ function engOff(){engAudStop();if(ENG.on){ENG.on=false;ENG.epoch++;ENG.last='';w
 function engFrame(gpu,over,w,h,dark){
   if(!ENG.rec){if(ENG.on)engOff();return}
   /* эффекты на всю композицию — движок C++ после всех слоёв; надписи поверх (тест, FPS, инфо, опознавание, «выход отключён») — верхним слоем после затемнения */
-  const cpl=posts(S.fx);let cfx=null;if(cpl.length){const bad=cpl.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)engNo('эффект композиции «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет');else cfx=GLX.eng(cpl)}
+  const cpl=posts(S.fx);let cfx=null;if(cpl.length){const bad=cpl.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)engNo('эффект композиции «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет');else{cfx=GLX.eng(cpl);engFxAnim(cpl,cfx,null,false)}}
   const ovOn=S.outOff||S.showTest||S.showFps||S.showInfo||S.ident>performance.now();
   /* экраны: слайсы, маски и цвет строит движок; источник слайса пока только композиция */
   const caps=[],capOf=k=>{if(k==='comp')return -1;let n=caps.indexOf(k);if(n<0){n=caps.length;caps.push(k)}return n};
@@ -2061,7 +2061,8 @@ function engFrame(gpu,over,w,h,dark){
   /* снимки слоёв/групп для слайсов: те же слои ещё раз — на отдельный кадр движка (в композицию не идёт) */
   {const n0=layers.length;caps.forEach((k,n)=>{const r=k[0]==='L'?ENG.lrng[+k.slice(1)]:ENG.grng.get(+k.slice(1));layers.push({op:'cb'});
     if(r)for(let i=r[0];i<r[1]&&i<n0;i++){const o=layers[i];layers.push(o.op?{...o}:{op:'d',id:o.id})}layers.push({op:'ce',cap:n})})}
-  const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=(performance.now()-(S.bOff||0))/60000*S.bpm;msg.jsT=performance.now();if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
+  if(ENG.needTc){ENG.needTc=0;const tn=performance.now(),tc=tcNow(),run=tcRunning()?1:0,R=ENG.tcRef;if(!R||R.run!==run||Math.abs(R.tc+(tn-R.jsT)/1000*R.run-tc)>.04)ENG.tcRef={jsT:tn,tc,run}}
+  const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(ENG.tcRef)msg.tc=[ENG.tcRef.tc,ENG.tcRef.jsT,ENG.tcRef.run];if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=(performance.now()-(S.bOff||0))/60000*S.bpm;msg.jsT=performance.now();if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
   engAudStart();if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
   if(!ENG.on&&!OW.size&&P.outEng==='native'&&!NOUT.failed){e.textContent='ждёт выход';e.style.color='';sp.title='Движок C++ готов и включится, как только откроется выход на экран (F). Пока выхода нет, мониторы рисует программа.';return}
@@ -2504,7 +2505,7 @@ function animTick(now,dt){if(now-ANIM.t>400){ANIM.list=animWalk();ANIM.t=now}if(
     else if(a.m==='pos')p=s?posOf(s):0;
     else if(a.m==='cf')p=S.cf??.5;
     else if(a.m==='fft'){if(!AUD.an&&!ANIM.fftAsk){ANIM.fftAsk=1;fftStart()}p=AUD.b[a.band||'all']||0}
-    else if(a.m==='env'){let x;if(a.src==='tl'){a.ph=(a.ph||0)+dt/1000/Math.max(.05,a.dur);x=a.ph%1}else x=s?posOf(s):0;a.x=x;p=envAt(a.env,x)}
+    else if(a.m==='env'){let x;if(a.src==='tl'){const du=Math.max(.05,a.dur);if(a._T0==null||a._dur!==a.dur||a._ph!==a.ph){a._T0=now-(a.ph||0)*du*1000;a._dur=a.dur}a.ph=(now-a._T0)/1000/du;a._ph=a.ph;x=a.ph%1}else x=s?posOf(s):0;a.x=x;p=envAt(a.env,x)}
     O[k]=a.lo+(a.hi-a.lo)*Math.max(0,Math.min(1,p))}
   /* видимые ползунки анимированных параметров — показать текущее значение (раз в 3 кадра) */
   if((ANIM.f=(ANIM.f||0)+1)%3===0)$$('.pr.anim input[type=range][data-k]').forEach(el=>{const O=obj(el.dataset.o);if(!O)return;const v=O[el.dataset.k];if(el!==document.activeElement)el.value=v*(+el.dataset.m||1);const b=el.closest('.pr').querySelector('b');if(b)b.textContent=fmt(el.dataset.f,v)});
@@ -4014,10 +4015,16 @@ function layerMat(L,cl,w,h,comp){const m=new DOMMatrix(),fc={translate:(a,b)=>m.
   fc.translate(w/2,h/2);if(comp)T(fc,S);T(fc,L);T(fc,cl);return m}
 /* слой на видеокарту; CSS-фильтры клипа/слоя/композиции — через 2D-буфер этого слоя */
 /* сцена для движка C++: слой-источник (как его кладёт gpuDraw) */
-const ENGAM={tl:1,bpm:2,pos:3},ENGDIR={fw:0,bw:1,pp:2,rnd:3},ENGTK=['tx','ty','ax','ay','rot','sc','scw','sch','rx','ry'];
+const ENGAM={tl:1,bpm:2,pos:3,tc:5,env:6},ENGDIR={fw:0,bw:1,pp:2,rnd:3},ENGTK=['tx','ty','ax','ay','rot','sc','scw','sch','rx','ry'];
 /* анимация, которую движок ведёт сам по своим часам: таймлайн, BPM, позиция клипа (только видео самого клипа) */
-function engAn(O,k,s,isClip,vid){const a=O&&O.$a&&O.$a[k];if(!a||!ENGAM[a.m])return null;if(a.m==='pos'&&!(vid&&isClip))return null;return a}
-const engAnRow=(set,key,a)=>[set,key,ENGAM[a.m],+a.lo||0,+a.hi||0,ENGDIR[a.dir]||0,a.play==='once'?1:0,a._T0||0,Math.max(.05,+a.dur||1),+a.beats||4];
+function engAn(O,k,s,isClip,vid){const a=O&&O.$a&&O.$a[k];if(!a||!ENGAM[a.m])return null;if((a.m==='pos'||(a.m==='env'&&a.src!=='tl'))&&!(vid&&isClip))return null;return a}
+const engAnRow=(set,key,a)=>{if(a.m==='tc')ENG.needTc=1;const t0=a.m==='tc'?(()=>{const v=parseTC(a.t0s||'00:00:00:00');return isNaN(v)?0:v})():a._T0||0;
+  return [set,key,ENGAM[a.m],+a.lo||0,+a.hi||0,ENGDIR[a.dir]||0,a.play==='once'?1:0,t0,Math.max(.05,+a.dur||1),+a.beats||4,a.m==='env'?(a.env||[]).flat():0,a.src==='tl'?1:0]};
+/* анимация параметра эффекта движком: таблица значений шейдера в 17 точках от «От» до «До» (считается при изменении настроек) */
+function engFxAnim(chain,fx,s,isClipVid){chain.forEach((e,j)=>{const A=e.p&&e.p.$a;if(!A||!fx[j])return;const ks=Object.keys(A).filter(k=>engAn(e.p,k,s,1,isClipVid));if(ks.length!==1||Object.keys(A).length!==1||EFX[e.t]&&EFX[e.t].pre2)return;
+  const k=ks[0],a=A[k],base={...e.p};delete base.$a;delete base[k];const key=JSON.stringify([k,a.lo,a.hi,base]);
+  if(e._atK!==key){e._atK=key;e._atT=[];for(let i=0;i<=16;i++){const pp={...base,[k]:a.lo+(a.hi-a.lo)*i/16};const r=GLX.eng([{...e,p:pp}])[0];e._atT.push(...r.P.slice(0,8),...r.C0.slice(0,4),...r.C1.slice(0,4))}}
+  const f=fx[j],T=e._atT;f.P=T.slice(0,8);f.C0=T.slice(8,12);f.C1=T.slice(12,16);f.an=engAnRow(-1,0,a);f.tab=T})}
 function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,vid=!!s.ff||s.m.kind==='video';
   const anCl=engAn(cl,'op',s,1,vid),anL=L&&engAn(L,'op',s,0,vid);if(anL&&L._rest!=null)a=a&&L.op>1e-6?a/L.op:L._rest;
   a*=cl.noV?0:anCl?1:cl.op;if(a<=.001)return;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
@@ -4044,7 +4051,7 @@ function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,v
     const pk=(O,set,isClip)=>ENGTK.map((k,i)=>{const x=engAn(O,k,s,isClip,vid);if(x){an.push(engAnRow(set,i,x));mv=true;return 0}const v=O[k];return v==null||isNaN(v)?(i>=5&&i<=7?1:0):+v});
     const tf=[comp?pk(S,0,0):null,pk(Lx,1,0),pk(cl,2,1)];
     if(mv){o.tf=tf;delete o.inv}if(an.length)o.an=an}
-  if(chain.length){const bad=chain.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)return engNo('эффект «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет: '+s.m.name);o.fx=GLX.eng(chain)}
+  if(chain.length){const bad=chain.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)return engNo('эффект «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет: '+s.m.name);o.fx=GLX.eng(chain);engFxAnim(chain,o.fx,s,vid)}
   if(fd)o.fd=fd;o.Lr=L;ENG.rec.push(o);
   /* у тестовой сетки бегущий маркер рисует движок: сама сетка — картинкой только при смене настроек */
   if(G&&G.name==='Тестовая сетка'&&!o.fx){const U=genU('_marker',cl.p);ENG.rec.push({...o,mk:1,src:{kind:2,gen:'_marker',gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}})}}

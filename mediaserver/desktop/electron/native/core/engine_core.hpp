@@ -19,16 +19,6 @@
 
 namespace ms {
 
-/** Анимация параметра по часам движка (режимы ⚙ программы): таймлайн, BPM, позиция клипа. */
-struct ParAnim { int set = 0, key = 0, mode = 0; double lo = 0, hi = 0; int dir = 0, once = 0; double T0 = 0, dur = 1, beats = 4; };
-inline double animShape(double ph, int dir) {
-  auto fr = [](double x) { return x - std::floor(x); };
-  if (dir == 1) return 1 - fr(ph);
-  if (dir == 2) { double q = std::fmod(ph, 2.0); if (q < 0) q += 2; return q < 1 ? q : 2 - q; }
-  if (dir == 3) { const double i = std::floor(ph), f = ph - i; auto h = [&](double n) { const double x = std::sin(n * 127.1 + 31.7) * 43758.5453; return x - std::floor(x); };
-    const double sm = f * f * (3 - 2 * f); return h(i) + (h(i + 1) - h(i)) * sm; }
-  return fr(ph);
-}
 struct LayerCfg {
   bool hasTf = false, tfComp = false; float tf[3][10] = {};  // положение слоя числами (композиция, слой, клип): tx ty ax ay rot sc scw sch rx ry — движок строит матрицу сам
   std::vector<ParAnim> an;

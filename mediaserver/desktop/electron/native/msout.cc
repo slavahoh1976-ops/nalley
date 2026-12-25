@@ -383,7 +383,17 @@ Napi::Value CompOpen(const Napi::CallbackInfo& info) {
 }
 
 /** Цепочка эффектов из программы ([{k,id,P,C0,C1,KC,st,notch,diff,effOnly,tl,gw,on,n,sim}]) → FxItem. */
-std::vector<ms::FxItem> fxList(const Napi::Value& v) {
+/** Строка анимации из программы: [набор, ключ, режим, от, до, направление, один раз, T0, длительность, доли, точки огибающей, источник огибающей]. */
+bool parseAnim(const Napi::Value& v, double jsOff, ms::ParAnim& p) {
+  if (!v.IsArray()) return false; auto r = v.As<Napi::Array>(); if (r.Length() < 10) return false;
+  auto d = [&](uint32_t k) { Napi::Value z = r.Get(k); return z.IsNumber() ? z.ToNumber().DoubleValue() : 0.0; };
+  p.set = int(d(0)); p.key = int(d(1)); p.mode = int(d(2)); p.lo = d(3); p.hi = d(4); p.dir = int(d(5)); p.once = int(d(6));
+  p.T0 = p.mode == 5 ? d(7) : d(7) / 1000.0 + jsOff; p.dur = d(8); p.beats = d(9);
+  if (r.Length() > 10 && r.Get(10u).IsArray()) { auto e = r.Get(10u).As<Napi::Array>(); for (uint32_t k = 0; k < e.Length(); k++) p.env.push_back(e.Get(k).ToNumber().FloatValue()); }
+  if (r.Length() > 11) p.esrc = int(d(11));
+  return true;
+}
+std::vector<ms::FxItem> fxList(const Napi::Value& v, double jsOff = 0) {
   std::vector<ms::FxItem> out;
   if (!v.IsArray()) return out;
   auto A = v.As<Napi::Array>();
@@ -399,6 +409,7 @@ std::vector<ms::FxItem> fxList(const Napi::Value& v) {
     arr("P", e.P, 8); arr("C0", e.C0, 4); arr("C1", e.C1, 4);
     e.KC = num("KC", 1); e.tl = num("tl", 0); e.gw = num("gw", 0); e.n = int(num("n", 1));
     e.notch = bl("notch"); e.diff = bl("diff"); e.effOnly = bl("effOnly"); e.on = bl("on"); e.sim = bl("sim");
+    if (parseAnim(x.Get("an"), jsOff, e.an) && x.Get("tab").IsArray()) { auto T = x.Get("tab").As<Napi::Array>(); if (T.Length() >= 17 * 16) { e.tab.resize(17 * 16); for (uint32_t j = 0; j < 17 * 16; j++) e.tab[j] = T.Get(j).ToNumber().FloatValue(); e.hasA = true; } }
     out.push_back(e);
   }
   return out;
@@ -592,6 +603,7 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  std::atomic<double> tc0{0}, tcT{0}, tcRun{0};  // таймкод программы: tc0 в момент tcT (часы движка), идёт ли
   ms::AudioMix amix; ms::AudioOut aout; std::mutex ckm;  // звук движка; ckm — доступ к core из звукового потока
   std::string audDev; bool audWant = false;
   std::atomic<int> prvCap{-1};  // проверки: превью показывает снимок слоя № n вместо композиции
@@ -681,6 +693,19 @@ void feedOutputs(ID3D11Texture2D* compTex, const std::map<std::string, ID3D11Tex
   ES.fed++;
 }
 
+/** Эффекты с анимацией параметра: значение по часам движка → строка таблицы (плавно между соседними). */
+std::vector<ms::FxItem> fxAt(const std::vector<ms::FxItem>& in, double t, double beat, double tc, double pos) {
+  bool any = false; for (auto& e : in) if (e.hasA) { any = true; break; }
+  if (!any) return in;
+  std::vector<ms::FxItem> out = in;
+  for (auto& e : out) if (e.hasA && e.tab.size() >= 17 * 16) {
+    const double pv = ms::animEval(e.an, t, beat, tc, pos) * 16; const int i0 = std::min(15, std::max(0, int(pv))); const float fr = float(std::min(1.0, pv - i0));
+    const float* A = &e.tab[size_t(i0) * 16]; const float* B = A + 16;
+    for (int k = 0; k < 8; k++) e.P[k] = A[k] + (B[k] - A[k]) * fr;
+    for (int k = 0; k < 4; k++) { e.C0[k] = A[8 + k] + (B[8 + k] - A[8 + k]) * fr; e.C1[k] = A[12 + k] + (B[12 + k] - A[12 + k]) * fr; }
+  }
+  return out;
+}
 void engineLoop() {
   timeBeginPeriod(1);
   std::vector<ms::EngineCore::Draw> draws;
@@ -722,14 +747,10 @@ void engineLoop() {
               float v[4][10]; for (int g = 0; g < 3; g++) for (int j = 0; j < 10; j++) v[g][j] = c.tf[g][j]; v[3][0] = v[3][1] = 1;
               const double beat = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
               const ms::ELayer& EL = *it->second->L; const double durS = EL.fps > 0 ? EL.count / EL.fps : 0;
+              const double tcN = ES.tc0 + (t - ES.tcT) * ES.tcRun;
               for (const auto& p : c.an) {
-                double ph = 0, pv;
-                if (p.mode == 1) ph = (t - p.T0) / std::max(0.05, p.dur);
-                else if (p.mode == 2) ph = std::max(0.0, beat) / std::max(0.01, p.beats);
-                else if (p.mode == 3) { const double q = durS > 0 ? EL.posAt(t) / durS : 0; ph = q - std::floor(q); }
-                if (p.mode == 1 && p.once && ph >= (p.dir == 2 ? 2 : 1)) pv = p.dir == 2 ? 0 : p.dir == 1 ? 0 : 1;
-                else pv = ms::animShape(ph, p.dir);
-                pv = pv < 0 ? 0 : pv > 1 ? 1 : pv;
+                double q = -1; if (durS > 0 && (EL.cfg.kind == 0 || EL.cfg.kind == 4)) { q = EL.posAt(t) / durS; q -= std::floor(q); }
+                const double pv = ms::animEval(p, t, beat, tcN, q);
                 if (p.set >= 0 && p.set < 4 && p.key >= 0 && p.key < 10) v[p.set][p.key] = float(p.lo + (p.hi - p.lo) * pv);
               }
               fa *= std::max(0.f, v[3][0]) * std::max(0.f, v[3][1]);
@@ -769,7 +790,8 @@ void engineLoop() {
             const float r[4] = {c.q[0] + ES.W / 2.f, c.q[1] + ES.H / 2.f, c.q[2], c.q[3]};
             ID3D11ShaderResourceView* in = gsrc ? ES.comp.place(gsrc, r) : ES.comp.place(ES.cl[o.id], r);
             const double beats = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
-            ID3D11ShaderResourceView* res = in ? ES.fx.run(in, ES.W, ES.H, c.fx, t, beats, true) : nullptr;
+            double qf0 = -1; { const ms::ELayer& EL2 = *it->second->L; const double dS = EL2.fps > 0 ? EL2.count / EL2.fps : 0; if (dS > 0 && (c.kind == 0 || c.kind == 4)) { qf0 = EL2.posAt(t) / dS; qf0 -= std::floor(qf0); } }
+            ID3D11ShaderResourceView* res = in ? ES.fx.run(in, ES.W, ES.H, fxAt(c.fx, t, beats, ES.tc0 + (t - ES.tcT) * ES.tcRun, qf0), t, beats, true) : nullptr;
             const float qf[4] = {-ES.W / 2.f, -ES.H / 2.f, float(ES.W), float(ES.H)};
             if (res) ES.comp.layerSrv(res, inv, qf, fa, c.bm);
           }
@@ -785,7 +807,7 @@ void engineLoop() {
           { std::lock_guard<std::mutex> ol(ES.om); cfx = ES.cfx; ov = ES.ov; }
           if (!cfx.empty() && ES.fxOk) {
             const double beats = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
-            ID3D11ShaderResourceView* res = ES.fx.run(ES.comp.base(), ES.W, ES.H, cfx, t, beats, true);
+            ID3D11ShaderResourceView* res = ES.fx.run(ES.comp.base(), ES.W, ES.H, fxAt(cfx, t, beats, ES.tc0 + (t - ES.tcT) * ES.tcRun, -1), t, beats, true);
             if (res) ES.comp.replaceBase(res);
           }
           ID3D11ShaderResourceView* ovs = nullptr;
@@ -934,6 +956,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
   if (o.Get("dark").IsNumber()) ES.dark = o.Get("dark").ToNumber().FloatValue();
   // часы программы (performance.now, мс) → часы движка: сдвиг на момент этого сообщения
   const double jsOff = o.Get("jsT").IsNumber() ? ES.core->now() - o.Get("jsT").ToNumber().DoubleValue() / 1000.0 : 0;
+  if (o.Get("tc").IsArray()) { auto T = o.Get("tc").As<Napi::Array>(); if (T.Length() >= 3) { ES.tc0 = T.Get(0u).ToNumber().DoubleValue(); ES.tcT = T.Get(1u).ToNumber().DoubleValue() / 1000.0 + jsOff; ES.tcRun = T.Get(2u).ToNumber().DoubleValue(); } }
   if (o.Get("bpm").IsNumber() && o.Get("beat").IsNumber()) { ES.bpm = o.Get("bpm").ToNumber().DoubleValue(); ES.beat0 = o.Get("beat").ToNumber().DoubleValue(); ES.beatT = ES.core->now(); }
   std::vector<ms::LayerCfg> list;
   std::vector<EngOp> ops;
@@ -967,13 +990,11 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("q").IsArray()) { auto v = x.Get("q").As<Napi::Array>(); for (uint32_t k = 0; k < 4 && k < v.Length(); k++) c.q[k] = v.Get(k).ToNumber().FloatValue(); }
       if (x.Get("a").IsNumber()) c.alpha = x.Get("a").ToNumber().FloatValue();
       if (x.Get("bm").IsNumber()) c.bm = x.Get("bm").ToNumber().Int32Value();
-      c.fx = fxList(x.Get("fx"));
+      c.fx = fxList(x.Get("fx"), jsOff);
       if (x.Get("au").IsArray()) { auto A3 = x.Get("au").As<Napi::Array>(); if (A3.Length() >= 2 && A3.Get(0u).IsString()) { ms::AudioMix::In ai; ai.id = c.id; ai.path = A3.Get(0u).ToString().Utf8Value(); ai.vol = A3.Get(1u).ToNumber().FloatValue(); auds.push_back(ai); } }
       if (x.Get("tf").IsArray()) { auto T = x.Get("tf").As<Napi::Array>(); c.hasTf = T.Length() >= 3;
         for (uint32_t g = 0; g < 3 && g < T.Length(); g++) { Napi::Value z = T.Get(g); if (!z.IsArray()) { if (g == 0) c.tfComp = false; continue; } if (g == 0) c.tfComp = true; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < 10 && j < a.Length(); j++) c.tf[g][j] = a.Get(j).ToNumber().FloatValue(); } }
-      if (x.Get("an").IsArray()) { auto A2 = x.Get("an").As<Napi::Array>();
-        for (uint32_t j = 0; j < A2.Length(); j++) { if (!A2.Get(j).IsArray()) continue; auto r = A2.Get(j).As<Napi::Array>(); if (r.Length() < 10) continue; auto d = [&](uint32_t k) { return r.Get(k).ToNumber().DoubleValue(); };
-          ms::ParAnim p; p.set = int(d(0)); p.key = int(d(1)); p.mode = int(d(2)); p.lo = d(3); p.hi = d(4); p.dir = int(d(5)); p.once = int(d(6)); p.T0 = d(7) / 1000.0 + jsOff; p.dur = d(8); p.beats = d(9); c.an.push_back(p); } }
+      if (x.Get("an").IsArray()) { auto A2 = x.Get("an").As<Napi::Array>(); for (uint32_t j = 0; j < A2.Length(); j++) { ms::ParAnim p; if (parseAnim(A2.Get(j), jsOff, p)) c.an.push_back(p); } }
       if (x.Get("fade").IsArray()) { auto f = x.Get("fade").As<Napi::Array>(); if (f.Length() >= 3) { c.fadeDir = f.Get(0u).ToNumber().Int32Value(); c.fadeT0 = f.Get(1u).ToNumber().DoubleValue() / 1000.0 + jsOff; c.fadeDur = f.Get(2u).ToNumber().DoubleValue() / 1000.0; } }
       if (x.Get("kind").IsNumber()) c.kind = x.Get("kind").ToNumber().Int32Value();
       if (x.Get("gen").IsString()) c.gen = x.Get("gen").ToString().Utf8Value();
@@ -992,7 +1013,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
     }
   }
   {  // эффекты композиции и надписи поверх
-    std::vector<ms::FxItem> cfx = fxList(o.Get("cfx"));
+    std::vector<ms::FxItem> cfx = fxList(o.Get("cfx"), jsOff);
     const bool ov = o.Get("ov").ToBoolean().Value();
     std::lock_guard<std::mutex> ol(ES.om); ES.cfx = std::move(cfx); ES.ov = ov;
   }
