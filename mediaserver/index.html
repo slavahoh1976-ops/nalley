@@ -17,7 +17,7 @@
 
 /* ── свойства клипа в стиле Resolume: строки с подписью справа и сеткой, плоские ползунки с зелёной меткой, зелёные шапки источника и трансформации */
 .bpmg[hidden]{display:none!important}
-#pClip{--rz-bg:#111;--rz-row:#1a1a1a;--rz-ln:#262626;--rz-sh:#2a2a2a;--rz-gr:#22574a;--rz-ac:#6fe0bd;background:var(--rz-bg);font-size:13px}
+#pClip{--rz-bg:#111;--rz-row:#1a1a1a;--rz-ln:#262626;--rz-sh:#2a2a2a;--rz-gr:#1d3e6e;--rz-ac:#6aaeff;background:var(--rz-bg);font-size:13px}
 #pClip .sec{margin:0;border-bottom:1px solid #000}
 #pClip .sh{border-radius:0;background:var(--rz-sh);min-height:30px;padding-inline-end:6px}
 #pClip .tg{font-weight:400;font-size:13px;color:#e8e8e8;padding-inline-start:8px;gap:8px}
@@ -38,7 +38,7 @@
 #pClip .pm button:hover{color:var(--rz-ac)}
 #pClip .pr input[type=range]{-webkit-appearance:none;appearance:none;height:22px;margin:0 6px 0 4px;background:#0c0c0c;border-radius:0;cursor:ew-resize}
 #pClip .pr input[type=range]::-webkit-slider-runnable-track{height:22px;background:transparent}
-#pClip .pr input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:5px;height:22px;background:#4fae92;border:0;border-radius:0;box-shadow:-2000px 0 0 2000px #2c2c2c}
+#pClip .pr input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:5px;height:22px;background:#4a90e8;border:0;border-radius:0;box-shadow:-2000px 0 0 2000px #2c2c2c}
 #pClip .pr input[type=range]{overflow:hidden}
 #pClip .pr .ag{position:absolute;left:4px;top:50%;transform:translateY(-50%);font-style:normal;color:#666;font-size:11px}
 #pClip .btns{padding:6px 8px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln);margin:0}
@@ -59,18 +59,18 @@
 #pClip .trow select{background:transparent;border:0;color:#ddd}
 #pClip .srcb>.sh{background:var(--rz-gr);padding:6px 8px;min-height:58px}
 #pClip .srcb .tg{color:#fff}
-#pClip .srcb .tg::before{border-top-color:#cfe9e1}
-#pClip .srcb.cl .sh .tg::before{border-left-color:#cfe9e1;border-top-color:transparent}
+#pClip .srcb .tg::before{border-top-color:#d3e3fa}
+#pClip .srcb.cl .sh .tg::before{border-left-color:#d3e3fa;border-top-color:transparent}
 #pClip .srcb .tg i{width:64px;border-radius:0}
 #pClip .srcb .tg b{font-weight:400;color:#e9e9e9}
-#pClip .srcb .tg em{color:#b9cdc7}
+#pClip .srcb .tg em{color:#b8c9e4}
 #pClip .srcb .x2 button{background:transparent;border:0;color:#fff;font-size:15px}
-#pClip .srcb .x2 .rgba button{background:#8ad8c2;border:1px solid #22574a;color:#0b0b0b;min-width:20px;min-height:20px}
+#pClip .srcb .x2 .rgba button{background:#9cc6ff;border:1px solid #1d3e6e;color:#0b0b0b;min-width:20px;min-height:20px}
 #pClip .srcb .x2 .rgba button:not(.on){background:#4b4b4b;color:#999}
 #pClip [data-sk=cltrf]>.sh{background:var(--rz-gr)}
 #pClip [data-sk=cltrf]>.sh .tg{color:#fff}
 #pClip .pr.n:has(input[type=text]){grid-template-columns:116px 118px auto minmax(0,1fr)}
-#pClip .hin,#pClip .hout{border-bottom-color:#4fae92;border-width:0 5px 9px 5px;top:4px}
+#pClip .hin,#pClip .hout{border-bottom-color:#4a90e8;border-width:0 5px 9px 5px;top:4px}
 #pClip .dz{border:0;border-radius:0;margin:0;padding:48px 12px;color:#666;background:var(--rz-bg)}
 </style>
 <style>
@@ -190,7 +190,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .ctrk b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ctrk span{display:block;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ctrk.au{background:#5a2a45;border-left:3px solid #ff3f8e;position:relative;overflow:hidden}.ctrk.au>*{position:relative}
 .ctrk.au .twf{position:absolute;left:4px;right:4px;top:3px;bottom:3px;pointer-events:none}.ctrk.au .twf .wave{position:absolute;inset:0;width:100%;height:100%;transform:none}.ctrk.au .twf .wave path{fill:#ff3f8e88;stroke:#ff7ab0;stroke-width:.6;vector-effect:non-scaling-stroke}
-.ctrk.au.wv{min-height:44px}.ctrk.au.wv .tw.ti{background:#0000}.ctrk.au.wv b,.ctrk.au.wv span{text-shadow:0 1px 2px #000,0 0 4px #000}.ctrk.vi{background:#1f4a3c;border-left:3px solid #3ad29f}
+.ctrk.au.wv{min-height:44px}.ctrk.au.wv .tw.ti{background:#0000}.ctrk.au.wv b,.ctrk.au.wv span{text-shadow:0 1px 2px #000,0 0 4px #000}.ctrk.vi{background:#1d3e6e;border-left:3px solid #4a90e8}
 .ctrk .tw{display:block;width:52px;height:30px;border-radius:3px;background:#0005 center/cover no-repeat;position:relative}.ctrk .tw.ti{display:grid;place-items:center;font-size:16px;color:#ff7ab0}
 .ctrk .tw .wave{position:absolute;inset:4px;width:auto;height:auto;left:3px;right:3px;top:5px;bottom:5px;transform:none}.ctrk .tw .wave path{fill:#ff3f8e;stroke:#ff7ab0;stroke-width:.6;vector-effect:non-scaling-stroke}
 .slot .th{position:relative}.slot .appie{position:absolute;left:50%;top:50%;width:38%;max-width:44px;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 2px #000)}
