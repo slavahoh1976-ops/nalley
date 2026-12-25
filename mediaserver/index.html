@@ -77,6 +77,31 @@
 :is(#pComp,#pLayer) [data-sk$=trf]>.sh{background:var(--rz-gr)}:is(#pComp,#pLayer) [data-sk$=trf]>.sh .tg{color:#fff}
 #pComp [data-sk=caud] input[data-k=vol]::-webkit-slider-thumb,#pComp [data-sk=caud] input[data-k=pan]::-webkit-slider-thumb{background:#d0508a}
 .capd{display:flex;gap:0;padding:4px 6px}.capd button{background:transparent;border:0;border-right:1px solid var(--rz-ln);color:#ddd;min-width:58px;min-height:26px;border-radius:0;font-weight:700}.capd button.on{background:var(--rz-ac);color:#0b0b0b}
+
+/* меню как в Resolume: компактные строки, не уходит за край экрана (прокрутка), отметки — синие точки */
+.menu .dd{padding:3px;border-radius:3px;background:#2a2a2a;border-color:#3a3a3a}
+.menu .dd button{min-height:22px;padding:1px 8px;font-size:13px;border-radius:2px}
+.menu .dd button em{display:none}
+.menu .dd button:disabled{color:#6a6a6a}
+.menu .ck{color:transparent;position:relative}.menu .ck:not(:empty)::after{content:"";position:absolute;left:3px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:#4a90e8}
+.menu .mh2{padding:5px 8px 2px 30px;font-weight:600;color:#888}
+.menu .dd hr{margin:2px 0;border-top-color:#3a3a3a}
+.menu .dd.scr{max-height:calc(100vh - 50px);overflow-y:auto}.menu .dd.scr .sub{position:fixed}
+
+/* браузер (файлы, эффекты, источники, композиции) — как в Resolume, наш синий */
+.pc.br{background:#0b0b0b}
+.pc.br .sbar{background:#141414;border-bottom:1px solid #000;padding:6px}
+.pc.br .sin{background:#1c1c1c;border-radius:2px}
+.tcat .tr0{text-transform:uppercase;font-weight:700;font-size:12.5px;letter-spacing:.02em;min-height:30px}
+.tr1{min-height:30px}.tr1 .ti{font-size:13.5px;color:#e6e6e6;min-height:28px}.tr1 .ti small{color:#7d7d7d}
+.tr1:hover{background:#161a22}.tr1 .ti.sel{color:#fff;background:#1d3e6e}
+.flist .li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:center;border:0;border-radius:0;background:transparent;padding:4px 10px;min-height:52px;text-align:start}
+.flist .li i{width:76px;height:43px;background:#000 center/cover;border-radius:0}
+.flist .li b{font-weight:400;color:#eee;font-size:13.5px}.flist .li em{color:#8a8a8a;font-style:normal;font-size:12px;display:block;white-space:pre-line}
+.flist .li:hover{background:#141922}.flist .li.sel{background:#1d3e6e}
+.flist.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:6px}
+.flist.grid .li{grid-template-columns:1fr;grid-template-rows:auto auto;padding:4px;gap:4px}.flist.grid .li i{width:100%;height:auto;aspect-ratio:16/9}
+.fview{background:transparent;border:0;color:#5ea8ff;min-width:30px;font-size:16px}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -351,7 +376,7 @@ footer b{color:var(--ink);font-weight:500}footer>span{flex:none}
   <section class="pc" data-panel="comp"><div class="bd" id="pComp"></div></section>
   <section class="pc" data-panel="layer"><div class="bd" id="pLayer"></div></section>
   <section class="pc" data-panel="clip"><div class="bd" id="pClip"></div></section>
-  <section class="pc br" data-panel="files"><div class="sbar"><div class="sin"><span aria-hidden="true">⌕</span><input type="search" class="q" placeholder="Поиск" aria-label="Поиск"><button type="button" class="qx" aria-label="Очистить поиск">×</button></div><button type="button" class="qAdd" title="Добавить файлы" aria-label="Добавить файлы">+</button></div><div class="bd" id="pBr_files"></div></section>
+  <section class="pc br" data-panel="files"><div class="sbar"><div class="sin"><span aria-hidden="true">⌕</span><input type="search" class="q" placeholder="Поиск" aria-label="Поиск"><button type="button" class="qx" aria-label="Очистить поиск">×</button></div><button type="button" class="qAdd" title="Добавить файлы" aria-label="Добавить файлы">+</button><button type="button" class="fview" data-fview title="Список / плитка" aria-label="Список или плитка">▤</button></div><div class="bd" id="pBr_files"></div></section>
   <section class="pc" data-panel="slices"><div id="pSlices" class="slp"></div></section>
   <section class="pc" data-panel="smpte"><div id="pSmpte" class="smp"></div></section>
   <section class="pc" data-panel="notes"><textarea id="pNotes" class="notes" placeholder="Заметки к композиции: порядок номеров, кто на пульте, особенности площадки…" aria-label="Заметки к композиции"></textarea></section>
@@ -2425,7 +2450,7 @@ function renderTab(){
     ${SEC('laud','Аудио',R(o,'vol','Громкость',0,100,1,'db',100)+R(o,'pan','Панорама',-100,100,1,'pan',100))}
     ${SEC('lvid','Видео',R(o,'op','Прозрачность',0,100,1,'pct',100)+SEL(o,'blend','Наложение',BLENDS)+SEL(o,'fit','Масштаб клипа',FITS))}
     ${SEC('lcf','Кроссфейдер',SEL(o,'ab','Сторона',[['','Нет'],['A','A'],['B','B']]))}
-    ${SEC('lap','Автопилот',SEL(o,'ap','Действие',[['none','Нет'],['next','Следующий клип'],['prev','Предыдущий клип'],['random','Случайный клип']])+'<p style="color:var(--mute);margin:4px 0">Срабатывает, когда клип доиграл заданное число повторов. У клипа должно стоять «Решает слой».</p>')}
+    ${SEC('lap','Автопилот',`<div class="pr w"><span>Направление</span><span class="capd">${[['prev','◀◀','Предыдущий клип'],['none','ВЫКЛ','Выключен'],['next','▶▶','Следующий клип'],['random','⤨','Случайный клип']].map(([v,t,l])=>`<button type="button" data-lap="${v}" class="${(obj(o).ap||'none')===v?'on':''}" title="${l}" aria-label="${l}">${t}</button>`).join('')}</span></div>`+'<p style="color:var(--mute);margin:4px 0">Срабатывает, когда клип доиграл заданное число повторов. У клипа должно стоять «Решает слой».</p>')}
     ${SEC('lbl','Beat Looper',`<div class="btns bl">${[[0,'Выкл'],[.25,'¼'],[.5,'½'],[1,'1'],[2,'2'],[4,'4'],[8,'8']].map(([v,t])=>`<button type="button" data-bl="${v}" class="${(L.bl||0)===v?'on':''}">${t}</button>`).join('')}</div><p style="color:var(--mute);margin:4px 0">Зацикливает последние N ударов текущего клипа (по BPM ${S.bpm}).</p>`)}
     ${SEC('lfft','Звук → прозрачность',SEL(o,'fft','Полоса',[['off','Выключено'],['low','Низы'],['mid','Середина'],['high','Верха'],['all','Всё']])+(AUD.an?'':'<p style="color:var(--mute);margin:4px 0">Нужен микрофон: «Вид → Усиление FFT».</p>'))}
     ${SEC('ltr','Переход',SEL(o,'trans','Тип',[['fade','Плавный'],['cut','Резкий']])+SECS(o,'tdur','Время, с'))}
@@ -2558,6 +2583,8 @@ const bottom=$('#dock');
 bottom.addEventListener('click',e=>{
   const fx=e.target.closest('[data-fx]');if(fx){e.stopPropagation();fxAct(fx.dataset.fx);return}
   const sh=e.target.closest('[data-sec]');if(sh){const sec=sh.closest('.sec'),c=sec.classList.toggle('cl');open[sh.dataset.sec]=!c;return}
+  const la=e.target.closest('[data-lap]');if(la){const L=layers[S.selL];if(L){L.ap=la.dataset.lap;renderTab()}return}
+  if(e.target.closest('[data-fview]')){S.fgrid=!S.fgrid;try{localStorage.setItem('ms-fgrid',S.fgrid?'1':'')}catch(er){}renderBr();return}
   const ca=e.target.closest('[data-cap]');if(ca){S.cap=ca.dataset.cap;if(S.cap!=='off'&&S.col>=0)S.autoNext=capNext(S.col,performance.now());else if(S.cap==='off')S.autoNext=null;renderTab();return}
   const tb=e.target.closest('[data-tab]');if(tb){S.tab=tb.dataset.tab;renderTab();return}
   const bt=e.target.closest('[data-btab]');if(bt){S.btab=bt.dataset.btab;renderBr();return}
@@ -2626,34 +2653,34 @@ $('#csApply').addEventListener('click',()=>{S.name=$('#csName').value.trim()||'�
 csd.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName!=='TEXTAREA'){e.preventDefault();$('#csApply').click()}});
 
 /* ---------- браузер ---------- */
+try{S.fgrid=localStorage.getItem('ms-fgrid')==='1'}catch(e){}
 function renderBr(){['files','comps','fx','gen'].forEach(k=>{const el=$('#pBr_'+k);if(el)el.innerHTML=brHtml(k)});$$('.q').forEach(q=>{if(q!==document.activeElement)q.value=S.q});focusSoft(S.btab)}
 function brHtml(K){
   const q=S.q.toLowerCase().trim(),hit=n=>!q||n.toLowerCase().includes(q);
   const item=m=>`<button type="button" class="li${m.id===S.bsel?' sel':''}${m.bad?' bad':''}" draggable="true" data-id="${m.id}"><i style="${m.thumb?`background-image:url(${m.thumb})`:''}"></i><span><b>${esc(m.name)}</b><em>${esc(m.info)}</em></span></button>`;
-  const cat=(key,title,color,body)=>`<div class="tcat${open['bt'+key]===false?' cl':''}"><button type="button" class="tr0" data-bt="${key}" style="color:${color}">${title}</button><div class="tkids">${body}</div></div>`;
-  const node=(key,head,kids)=>`<div class="tnode${!q&&open['bt'+key]===false?' cl':''}"><div class="tr1"><button type="button" class="ar${kids?'':' no'}" data-bt="${key}" aria-label="Развернуть"></button>${head}</div>${kids?`<div class="tkids">${kids}</div>`:''}</div>`;
+  const cat=(key,title,color,body)=>`<div class="tcat${open['bt'+key]===false||(open['bt'+key]===undefined&&key==='afx')?' cl':''}"><button type="button" class="tr0" data-bt="${key}" style="color:${color}">${title}</button><div class="tkids">${body}</div></div>`;
+  const node=(key,head,kids)=>`<div class="tnode${!q&&(open['bt'+key]===false||(open['bt'+key]===undefined&&kids&&K!=='gen'))?' cl':''}"><div class="tr1"><button type="button" class="ar${kids?'':' no'}" data-bt="${key}" aria-label="Развернуть"></button>${head}</div>${kids?`<div class="tkids">${kids}</div>`:''}</div>`;
   const byName=(a,b)=>a.localeCompare(b,'ru');
   let h='';
   if(K==='files'){
     const list=media.filter(m=>m.kind!=='gen'&&hit(m.name));
-    h=list.length?list.map(item).join(''):'<p class="empty">Перетащи сюда видео (MP4, WebM) и картинки или нажми +. HAP, DXV и ProRes браузер не играет, они будут в нативной версии.</p>';
+    h=list.length?`<div class="flist${S.fgrid?' grid':''}">${list.map(item).join('')}</div>`:'<p class="empty">Перетащи сюда видео (MP4, WebM) и картинки или нажми +. HAP, DXV и ProRes браузер не играет, они будут в нативной версии.</p>';
   }else if(K==='gen'){
     const roots=media.filter(m=>m.kind==='gen'&&!m.parent&&!m.gen.group).sort((a,b)=>byName(a.name,b.name));
     const ti=m=>`<button type="button" class="ti${m.id===S.bsel?' sel':''}" draggable="true" data-id="${m.id}" title="${esc(m.full||m.name)}">${esc(m.name)}</button>`;
     const body=roots.map(r=>{const kids=media.filter(m=>m.parent===r.id&&(hit(m.name)||hit(r.name)));if(!hit(r.name)&&!kids.length)return '';return node('g'+r.id,ti(r),kids.map(k=>node('g'+k.id,ti(k),'')).join(''))}).join('');
     const grp=(g)=>media.filter(m=>m.kind==='gen'&&m.gen.group===g&&hit(m.name)).map(m=>node('g'+m.id,ti(m),'')).join('');
-    h=cat('gens','ГЕНЕРАТОРЫ','#3ad29f',body||'<p class="empty">Ничего не найдено</p>')+
-      cat('cap','УСТРОЙСТВА ЗАХВАТА','#3ad29f',grp('cap'))+
-      cat('route','МАРШРУТИЗАЦИЯ','#3ad29f',grp('route'));
+    h=cat('gens','ГЕНЕРАТОРЫ','#5ea8ff',body||'<p class="empty">Ничего не найдено</p>')+
+      cat('cap','УСТРОЙСТВА ЗАХВАТА','#5ea8ff',grp('cap'))+
+      cat('route','МАРШРУТИЗАЦИЯ','#5ea8ff',grp('route'));
   }else if(K==='fx'){
     const ti=(spec,name,en)=>`<button type="button" class="ti" draggable="true" data-efx="${spec}">${esc(name)}${en&&en!==name?`<small>${esc(en)}</small>`:''}</button>`;
     const list=(au,nt)=>Object.entries(EFX).filter(([k,E])=>!!E.au===au&&(au||(E.cat==='notch')===!!nt)).sort((a,b)=>byName(a[1].n,b[1].n)).map(([k,E])=>{const me=hit(E.n)||hit(E.en||'');const kids=(E.pre||[]).map((p,i)=>[i,p[0]]).filter(([i,n])=>hit(n)||me);
       if(!me&&!kids.length)return '';return node('f'+k,ti(k,E.n,E.en),kids.map(([i,n])=>node('f'+k+i,ti(k+':'+i,n),'')).join(''))}).join('');
     const nv=Object.values(EFX).filter(E=>!E.au).length;
-    h=cat('afx','АУДИОЭФФЕКТЫ','#e06a9a',(list(true)||'<p class="empty">Ничего не найдено</p>')+'<p style="color:var(--mute);margin:4px 2px 8px;font-size:12px">Работают на звуке видеоклипов. Подними громкость композиции.</p>')+
-      cat('nfx',`NOTCH-СТИЛЬ <small style="color:var(--mute);font-weight:500">${Object.values(EFX).filter(E=>E.cat==='notch').length}</small>`,'#ff8a3d',(list(false,true)||'<p class="empty">Ничего не найдено</p>')+'<p style="color:var(--mute);margin:4px 2px 8px;font-size:12px">Генеративные эффекты: частицы, огонь, мех и другие. «Наложение» — светом поверх клипа, поверх или только эффект. Кинь на пустой источник — будет отдельный слой.</p>')+
-      cat('vfx',`ВИДЕОЭФФЕКТЫ <small style="color:var(--mute);font-weight:500">${nv}</small>`,'#3ad29f',list(false)||'<p class="empty">Ничего не найдено</p>')+
-      '<p style="color:var(--mute);margin:10px 4px">Перетащи эффект на клип, на зону эффектов в панели или кликни — эффект добавится к выбранному клипу.</p>';
+    h=cat('vfx',`ВИДЕОЭФФЕКТЫ <small style="color:var(--mute);font-weight:500">${nv}</small>`,'#5ea8ff',list(false)||'<p class="empty">Ничего не найдено</p>')+
+      cat('nfx',`NOTCH-СТИЛЬ <small style="color:var(--mute);font-weight:500">${Object.values(EFX).filter(E=>E.cat==='notch').length}</small>`,'#ff8a3d',(list(false,true)||'<p class="empty">Ничего не найдено</p>'))+
+      cat('afx','АУДИОЭФФЕКТЫ','#e06a9a',(list(true)||'<p class="empty">Ничего не найдено</p>'));
   }else{
     const list=COMPS.filter(c=>hit(c.name));
     h=(CF.saved?'':`<button type="button" class="li sel" style="cursor:default"><i class="fxi">▦</i><span><b>${esc(S.name)}</b><em>${S.comp.w}×${S.comp.h} · открыта, не сохранена — ⌘S</em></span></button>`)+
@@ -2828,6 +2855,10 @@ function MENUS(){
   ];
 }
 let ACTS=[];
+document.addEventListener('toggle',e=>{const d=e.target;if(!(d instanceof HTMLDetailsElement)||!d.open||!d.closest('.menu'))return;const dd=d.querySelector('.dd');if(!dd)return;
+  dd.classList.remove('scr');requestAnimationFrame(()=>{const r=dd.getBoundingClientRect();if(r.bottom>innerHeight-4){dd.classList.add('scr');dd.style.maxHeight=(innerHeight-r.top-6)+'px'}else dd.style.maxHeight=''})},true);
+document.addEventListener('mouseover',e=>{const h=e.target.closest&&e.target.closest('.menu .dd.scr .has');if(!h)return;const sb=h.querySelector(':scope>.sub'),r=h.getBoundingClientRect();if(!sb)return;
+  sb.style.left=r.right+'px';sb.style.top=Math.max(4,Math.min(r.top-4,innerHeight-sb.offsetHeight-4))+'px'});
 function rItems(items){return items.map(it=>{
   if(it==='-')return '<hr>';
   if(it.h!=null)return `<div class="mh2">${esc(it.h)}</div>`;
