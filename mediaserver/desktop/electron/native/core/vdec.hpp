@@ -68,7 +68,7 @@ class VDec {
     std::unique_lock<std::mutex> l(m_);
     want_ = i;
     late = false;
-    if (live) { if (!failed && decoded == 0 && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(8)) { l.unlock(); fail("живой вход не отдал кадров"); return nullptr; } return latest_; }
+    if (live) { if (!failed && decoded == 0 && spawnT_.time_since_epoch().count() && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(8)) { l.unlock(); fail("живой вход не отдал кадров"); return nullptr; } return latest_; }
     if (rev) {  // назад: нужный кадр или ближайший уже показанный после него; прошедшее — долой; отрезки готовит поток
       if (!failed && revSpawned_ && decoded == dec0_ && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(6)) { l.unlock(); fail("ffmpeg не отдал ни одного кадра"); return nullptr; }
       if (failed) return nullptr;
@@ -168,8 +168,9 @@ class VDec {
     cmd += L"-ss " + wide(ss) + L" -i \"" + wide(path_) + L"\" -an -sn -dn -map 0:V:0? -fps_mode cfr -r " + wide(rr) + L" ";
     }
     // размер — ровно тот, что ждёт движок (видео с неквадратным пикселем, поворот с телефона и т.п. не сдвинут кадр)
-    char sz[128]; if (live) snprintf(sz, sizeof sz, "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", w, h, w, h); else snprintf(sz, sizeof sz, "scale=%d:%d", w, h);
-    cmd += rgba ? L"-vf " + wide(sz) + L",format=rgba -pix_fmt rgba " : L"-vf " + wide(sz) + L":out_color_matrix=bt709:out_range=tv,format=nv12 -pix_fmt nv12 ";
+    // живой вход — вписать с обрезкой (как камера в программе); файл — ровно в размер
+    char sc[96], cr[48] = ""; snprintf(sc, sizeof sc, live ? "scale=%d:%d:force_original_aspect_ratio=increase" : "scale=%d:%d", w, h); if (live) snprintf(cr, sizeof cr, ",crop=%d:%d", w, h);
+    cmd += rgba ? L"-vf " + wide(sc) + wide(cr) + L",format=rgba -pix_fmt rgba " : L"-vf " + wide(sc) + L":out_color_matrix=bt709:out_range=tv" + wide(cr) + L",format=nv12 -pix_fmt nv12 ";
     if (nFrames > 0) cmd += L"-frames:v " + std::to_wstring(nFrames) + L" ";
     cmd += L"-f rawvideo pipe:1";
     SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
@@ -242,6 +243,7 @@ class VDec {
   }
   std::shared_ptr<const VFrame> latest_;
   void runLive() {
+    int bad = 0;
     for (;;) {
       { std::lock_guard<std::mutex> l(m_); if (stop_) return; spawnT_ = std::chrono::steady_clock::now(); }
       if (!spawn(0)) { std::unique_lock<std::mutex> l(m_); cv_.wait_for(l, std::chrono::seconds(2), [&] { return stop_; }); if (stop_) return; continue; }
@@ -252,6 +254,7 @@ class VDec {
         decoded++; std::lock_guard<std::mutex> l(m_); latest_ = f;
       }
       killProc();
+      if (decoded == 0 && ++bad >= 3) { fail("живой вход не открылся"); return; }
       std::unique_lock<std::mutex> l(m_); if (stop_) return; cv_.wait_for(l, std::chrono::seconds(1), [&] { return stop_; }); if (stop_) return;  // вход пропал — пробуем снова
     }
   }

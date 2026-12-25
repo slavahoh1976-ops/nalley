@@ -326,6 +326,19 @@ class Comp {
     if (keepPrev && target(prev_, W_, H_)) ctx_->CopyResource(prev_.t.Get(), out_.t.Get());  // прошлый кадр — источник маршрутизатора
   }
   bool keepPrev = false;
+  /** Кадр out() целиком для записи: копия в очередь чтения, отдаёт кадр прошлого вызова (видеокарта не ждёт). */
+  bool grab(std::vector<uint8_t>& px) {
+    if (!out_.t) return false;
+    if (grW_ != W_ || grH_ != H_) { gr_[0].Reset(); gr_[1].Reset(); grHave_[0] = grHave_[1] = false; grW_ = W_; grH_ = H_; }
+    for (auto& st : gr_) if (!st) { D3D11_TEXTURE2D_DESC d = {}; d.Width = W_; d.Height = H_; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; if (FAILED(dev_->CreateTexture2D(&d, nullptr, &st))) return false; }
+    const int cur = grI_, old = grI_ ^ 1; grI_ = old;
+    ctx_->CopyResource(gr_[cur].Get(), out_.t.Get()); grHave_[cur] = true;
+    if (!grHave_[old]) return false;
+    D3D11_MAPPED_SUBRESOURCE m; if (FAILED(ctx_->Map(gr_[old].Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
+    px.resize(size_t(W_) * H_ * 4);
+    for (int y = 0; y < H_; y++) memcpy(px.data() + size_t(y) * W_ * 4, (const uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(W_) * 4);
+    ctx_->Unmap(gr_[old].Get(), 0); return true;
+  }
   ID3D11ShaderResourceView* prevSrv() { return prev_.t ? prev_.srv.Get() : nullptr; }
   ID3D11Texture2D* out() const { return out_.t.Get(); }
   ID3D11ShaderResourceView* outSrv() const { return out_.srv.Get(); }
@@ -333,11 +346,12 @@ class Comp {
   int height() const { return H_; }
 
   /** Уменьшенный кадр out() для монитора программы: w×h RGBA8. Отдаёт кадр прошлого вызова — видеокарта не ждёт чтения. */
-  bool preview(int w, int h, std::vector<uint8_t>& px, ID3D11ShaderResourceView* src = nullptr) {
+  bool preview(int w, int h, std::vector<uint8_t>& px, ID3D11ShaderResourceView* src = nullptr, int slot = 0) {
+    PrvSlot& P = pv_[slot & 1];
     if (w < 16 || h < 16 || !out_.t) return false;
-    if (!target(prv_, w, h)) return false;
-    if (prvW_ != w || prvH_ != h) { prvSt_[0].Reset(); prvSt_[1].Reset(); prvHave_[0] = prvHave_[1] = false; prvW_ = w; prvH_ = h; }
-    for (auto& st : prvSt_) if (!st) {
+    if (!target(P.prv, w, h)) return false;
+    if (P.w != w || P.h != h) { P.st[0].Reset(); P.st[1].Reset(); P.have[0] = P.have[1] = false; P.w = w; P.h = h; }
+    for (auto& st : P.st) if (!st) {
       D3D11_TEXTURE2D_DESC d = {}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
       d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
       if (FAILED(dev_->CreateTexture2D(&d, nullptr, &st))) return false;
@@ -345,15 +359,15 @@ class Comp {
     const float cb[4] = {1.f / w, 1.f / h, float(W_) / w / 4.f / W_, float(H_) / h / 4.f / H_};
     ctx_->UpdateSubresource(cbPrv_.Get(), 0, nullptr, cb, 0, 0);
     ID3D11ShaderResourceView* srv[1] = {src ? src : out_.srv.Get()};
-    draw(prv_, psPrv_.Get(), cbPrv_.Get(), srv, 1);
-    const int cur = prvI_, old = prvI_ ^ 1; prvI_ = old;
-    ctx_->CopyResource(prvSt_[cur].Get(), prv_.t.Get()); prvHave_[cur] = true;
-    if (!prvHave_[old]) return false;
+    draw(P.prv, psPrv_.Get(), cbPrv_.Get(), srv, 1);
+    const int cur = P.i, old = P.i ^ 1; P.i = old;
+    ctx_->CopyResource(P.st[cur].Get(), P.prv.t.Get()); P.have[cur] = true;
+    if (!P.have[old]) return false;
     D3D11_MAPPED_SUBRESOURCE m;
-    if (FAILED(ctx_->Map(prvSt_[old].Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
+    if (FAILED(ctx_->Map(P.st[old].Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
     px.resize(size_t(w) * h * 4);
     for (int y = 0; y < h; y++) memcpy(px.data() + size_t(y) * w * 4, (const uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(w) * 4);
-    ctx_->Unmap(prvSt_[old].Get(), 0);
+    ctx_->Unmap(P.st[old].Get(), 0);
     return true;
   }
 
@@ -378,9 +392,7 @@ class Comp {
   ComPtr<ID3D11VertexShader> vs_;
   ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_, psMsk_, psVid_, psPrv_;
   ComPtr<ID3D11Buffer> cbPrv_;
-  d3dc::Rt prv_;
-  ComPtr<ID3D11Texture2D> prvSt_[2];
-  int prvI_ = 0, prvW_ = 0, prvH_ = 0; bool prvHave_[2] = {false, false};
+  struct PrvSlot { d3dc::Rt prv; ComPtr<ID3D11Texture2D> st[2]; int i = 0, w = 0, h = 0; bool have[2] = {false, false}; } pv_[2];  // превью: 0 — композиция, 1 — монитор слоя/экрана
   ComPtr<ID3D11SamplerState> smp_;
   ComPtr<ID3D11Buffer> cbDec_, cbLay_, cbOut_, cbMsk_, cbVid_;
   ComPtr<ID3D11RasterizerState> rs_;
@@ -388,7 +400,8 @@ class Comp {
   struct Surf { d3dc::Rt a, b; };
   std::vector<Surf> stk_;  // [0] — композиция, выше — группы и маски
   std::map<int, d3dc::Rt> caps_;
-  d3dc::Rt prev_;  // снимки слоёв/групп (источники слайсов)
+  d3dc::Rt prev_;
+  ComPtr<ID3D11Texture2D> gr_[2]; int grI_ = 0, grW_ = 0, grH_ = 0; bool grHave_[2] = {false, false};  // снимки слоёв/групп (источники слайсов)
   size_t depth_ = 0;
   d3dc::Rt out_, fxin_, z_;
   bool zClear_ = false;

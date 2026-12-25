@@ -12,6 +12,7 @@
 #include <dxgi1_3.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
+#include "core/rec.hpp"
 #include "core/texdec.hpp"
 #include "core/d3dcomp.hpp"
 #include "core/engine_core.hpp"
@@ -603,10 +604,13 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  ms::LineIn ltcIn, fftIn;  // звуковые входы: таймкод LTC, FFT
+  ms::Recorder rec; double recAT = -1;  // запись выхода; recAT — до какого момента свели звук сами (нет звуковой карты)
   std::atomic<double> tc0{0}, tcT{0}, tcRun{0};  // таймкод программы: tc0 в момент tcT (часы движка), идёт ли
   ms::AudioMix amix; ms::AudioOut aout; std::mutex ckm;  // звук движка; ckm — доступ к core из звукового потока
   std::string audDev; bool audWant = false;
-  std::atomic<int> prvCap{-1};  // проверки: превью показывает снимок слоя № n вместо композиции
+  std::atomic<int> prvCap{-1};
+  std::atomic<int> p2W{0}, p2H{0}, p2Cap{-1}; std::vector<uint8_t> p2Px; int p2OutW = 0, p2OutH = 0; uint64_t p2Seq = 0;  // второй канал превью (монитор слоя, группы, экрана)  // проверки: превью показывает снимок слоя № n вместо композиции
   std::vector<ms::FxItem> cfx;  // эффекты на всю композицию (под om)
   bool ov = false;              // надписи поверх: точки — в pend[-1] (под om)
   std::mutex vm; std::vector<uint8_t> prvPx; std::atomic<int> prvW{0}, prvH{0}, prvEvery{2}; int prvOutW = 0, prvOutH = 0; uint64_t prvSeq = 0;  // уменьшенный кадр для монитора программы
@@ -695,11 +699,12 @@ void feedOutputs(ID3D11Texture2D* compTex, const std::map<std::string, ID3D11Tex
 
 /** Эффекты с анимацией параметра: значение по часам движка → строка таблицы (плавно между соседними). */
 std::vector<ms::FxItem> fxAt(const std::vector<ms::FxItem>& in, double t, double beat, double tc, double pos) {
+  float fftB[4]; { std::lock_guard<std::mutex> fl(ES.fftIn.m); for (int k = 0; k < 4; k++) fftB[k] = ES.fftIn.running() ? ES.fftIn.fft[k] : 0; }
   bool any = false; for (auto& e : in) if (e.hasA) { any = true; break; }
   if (!any) return in;
   std::vector<ms::FxItem> out = in;
   for (auto& e : out) if (e.hasA && e.tab.size() >= 17 * 16) {
-    const double pv = ms::animEval(e.an, t, beat, tc, pos) * 16; const int i0 = std::min(15, std::max(0, int(pv))); const float fr = float(std::min(1.0, pv - i0));
+    const double pv = ms::animEval(e.an, t, beat, tc, pos, fftB) * 16; const int i0 = std::min(15, std::max(0, int(pv))); const float fr = float(std::min(1.0, pv - i0));
     const float* A = &e.tab[size_t(i0) * 16]; const float* B = A + 16;
     for (int k = 0; k < 8; k++) e.P[k] = A[k] + (B[k] - A[k]) * fr;
     for (int k = 0; k < 4; k++) { e.C0[k] = A[8 + k] + (B[8 + k] - A[8 + k]) * fr; e.C1[k] = A[12 + k] + (B[12 + k] - A[12 + k]) * fr; }
@@ -748,9 +753,10 @@ void engineLoop() {
               const double beat = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
               const ms::ELayer& EL = *it->second->L; const double durS = EL.fps > 0 ? EL.count / EL.fps : 0;
               const double tcN = ES.tc0 + (t - ES.tcT) * ES.tcRun;
+              float fftB[4]; { std::lock_guard<std::mutex> fl(ES.fftIn.m); for (int k = 0; k < 4; k++) fftB[k] = ES.fftIn.running() ? ES.fftIn.fft[k] : 0; }
               for (const auto& p : c.an) {
                 double q = -1; if (durS > 0 && (EL.cfg.kind == 0 || EL.cfg.kind == 4)) { q = EL.posAt(t) / durS; q -= std::floor(q); }
-                const double pv = ms::animEval(p, t, beat, tcN, q);
+                const double pv = ms::animEval(p, t, beat, tcN, q, fftB);
                 if (p.set >= 0 && p.set < 4 && p.key >= 0 && p.key < 10) v[p.set][p.key] = float(p.lo + (p.hi - p.lo) * pv);
               }
               fa *= std::max(0.f, v[3][0]) * std::max(0.f, v[3][1]);
@@ -833,10 +839,19 @@ void engineLoop() {
           }
         }
         if (ES.feed) feedOutputs(ES.comp.out(), byKey);
+        if (ES.rec.on) {  // запись: кадр прошлого такта (чтение без ожидания) + звук, если звуковой карты нет — сводим сами
+          std::vector<uint8_t> px; if (ES.comp.grab(px)) ES.rec.frame(px.data(), ES.W, ES.H, t - ES.core->tickSec);
+          if (!ES.aout.running()) { if (ES.recAT < 0) ES.recAT = t; const int n = int((t - ES.recAT) * 48000); if (n > 0) { std::vector<float> ab(size_t(n) * 2); ES.amix.mix(ab.data(), n, 48000, ES.recAT); ES.rec.audio(ab.data(), n, 48000, ES.recAT); ES.recAT += n / 48000.0; } }
+        } else ES.recAT = -1;
+        if (ES.p2W > 0 && ES.ticks % std::max(1, ES.prvEvery.load()) == 0) {  // второй канал: снимок слоя/группы или экран
+          const int c2 = ES.p2Cap; ID3D11ShaderResourceView* s2 = c2 >= 0 ? ES.comp.capSrv(c2) : c2 <= -10 ? ES.scr.srvAt(size_t(-10 - c2)) : nullptr;
+          std::vector<uint8_t> tmp2; const int pw2 = ES.p2W, ph2 = ES.p2H;
+          if (s2 && ES.comp.preview(pw2, ph2, tmp2, s2, 1)) { std::lock_guard<std::mutex> vl(ES.vm); ES.p2Px.swap(tmp2); ES.p2OutW = pw2; ES.p2OutH = ph2; ES.p2Seq++; }
+        }
         if (ES.prvW > 0 && ES.ticks % std::max(1, ES.prvEvery.load()) == 0) {  // монитор программы — уменьшенный кадр движка
           static std::vector<uint8_t> tmp;
           const int pw = ES.prvW, ph = ES.prvH;
-          if (ES.comp.preview(pw, ph, tmp, ES.prvCap >= 0 ? ES.comp.capSrv(ES.prvCap) : nullptr)) { std::lock_guard<std::mutex> vl(ES.vm); ES.prvPx.swap(tmp); ES.prvOutW = pw; ES.prvOutH = ph; ES.prvSeq++; }
+          if (ES.comp.preview(pw, ph, tmp, ES.prvCap >= 0 ? ES.comp.capSrv(ES.prvCap) : ES.prvCap <= -10 ? ES.scr.srvAt(size_t(-10 - ES.prvCap)) : nullptr)) { std::lock_guard<std::mutex> vl(ES.vm); ES.prvPx.swap(tmp); ES.prvOutW = pw; ES.prvOutH = ph; ES.prvSeq++; }
         }
         std::unique_lock<std::mutex> sl(ES.sm);
         if (ES.wantSnap) {
@@ -868,6 +883,7 @@ void engineLoop() {
 }
 
 void engineStop() {
+  if (ES.rec.on) ES.rec.stop();
   ES.run = false;
   if (ES.th.joinable()) ES.th.join();
   { std::lock_guard<std::mutex> l(ES.pm); ES.pend.clear(); ES.shownVer.clear(); ES.imgPath.clear(); }
@@ -1133,6 +1149,17 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   // монитор: preview({w,h,every}) включает и отдаёт последний уменьшенный кадр (или null), preview(0) — выключить
   eng.Set("preview", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
     Napi::Env env = info.Env();
+    if (info.Length() > 0 && info[0].IsObject() && info[0].As<Napi::Object>().Get("slot").IsNumber() && info[0].As<Napi::Object>().Get("slot").ToNumber().Int32Value() == 1) {
+      auto o = info[0].As<Napi::Object>();
+      const int w = o.Get("w").ToNumber().Int32Value(), h = o.Get("h").ToNumber().Int32Value();
+      ES.p2W = std::max(0, std::min(1920, w)) & ~1; ES.p2H = std::max(0, std::min(1080, h)) & ~1; ES.p2Cap = o.Has("cap") ? o.Get("cap").ToNumber().Int32Value() : -1;
+      const uint64_t since = o.Has("since") ? (uint64_t)o.Get("since").ToNumber().Int64Value() : 0;
+      std::lock_guard<std::mutex> vl(ES.vm);
+      if (!ES.run || ES.p2Px.empty() || ES.p2Seq == since || ES.p2W == 0) return env.Null();
+      auto ab = Napi::ArrayBuffer::New(env, ES.p2Px.size()); memcpy(ab.Data(), ES.p2Px.data(), ES.p2Px.size());
+      Napi::Object r = Napi::Object::New(env); r.Set("px", Napi::Uint8Array::New(env, ES.p2Px.size(), ab, 0)); r.Set("w", ES.p2OutW); r.Set("h", ES.p2OutH); r.Set("seq", (double)ES.p2Seq);
+      return r;
+    }
     if (info.Length() > 0 && info[0].IsObject()) {
       auto o = info[0].As<Napi::Object>();
       const int w = o.Get("w").ToNumber().Int32Value(), h = o.Get("h").ToNumber().Int32Value();
@@ -1164,6 +1191,37 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
       else if (!ES.aout.running() || dev != ES.audDev) { ES.audWant = true; ES.audDev = dev; ES.aout.start(dev); } }
     r.Set("ok", ES.aout.running()); r.Set("err", ES.aout.err + (ES.aout.running() ? "" : "") ); r.Set("dev", ES.aout.dev); r.Set("rate", ES.aout.rate.load()); r.Set("lat", ES.aout.latMs.load()); r.Set("files", ES.amix.errors());
     return r; }));
+  // record({on, path, codec, ffmpeg}) — запись выхода движка → {ok, path, err, frames, dropped}
+  eng.Set("record", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); Napi::Object r = Napi::Object::New(env);
+    if (info.Length() > 0 && info[0].IsObject()) { auto o = info[0].As<Napi::Object>();
+      if (o.Get("on").ToBoolean().Value()) { const std::string ff = o.Get("ffmpeg").IsString() ? o.Get("ffmpeg").ToString().Utf8Value() : (ES.core ? ES.core->ffmpeg : "");
+        const double fps = ES.core ? 1.0 / ES.core->tickSec : 60;
+        const bool ok = ES.run && ES.rec.start(ff, o.Get("path").ToString().Utf8Value(), o.Get("codec").IsString() ? o.Get("codec").ToString().Utf8Value() : "h264", ES.W, ES.H, fps);
+        r.Set("ok", ok); if (!ok) r.Set("err", ES.run ? ES.rec.err : std::string("движок не запущен")); }
+      else if (o.Has("on")) { const std::string p = ES.rec.stop(); r.Set("ok", !p.empty()); r.Set("path", p); r.Set("err", ES.rec.err); } }
+    r.Set("rec", ES.rec.on.load()); r.Set("frames", double(ES.rec.frames.load())); r.Set("dropped", double(ES.rec.dropped.load())); if (!r.Has("path")) r.Set("path", ES.rec.path);
+    return r; }));
+  // lineIn({kind:'ltc'|'fft', on, dev}) — звуковой вход движка; lineState() — последний кадр LTC и полосы FFT
+  eng.Set("lineIn", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); Napi::Object r = Napi::Object::New(env); if (info.Length() < 1 || !info[0].IsObject()) return r;
+    auto o = info[0].As<Napi::Object>(); const bool ltc = o.Get("kind").ToString().Utf8Value() == "ltc"; ms::LineIn& L = ltc ? ES.ltcIn : ES.fftIn;
+    if (o.Get("on").ToBoolean().Value()) { L.wantLtc = ltc; L.wantFft = !ltc; L.start(o.Get("dev").IsString() ? o.Get("dev").ToString().Utf8Value() : ""); } else L.stop();
+    r.Set("ok", L.running()); r.Set("err", L.err); r.Set("dev", L.dev); return r; }));
+  eng.Set("lineState", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); Napi::Object r = Napi::Object::New(env);
+    { std::lock_guard<std::mutex> k(ES.ckm); r.Set("now", ES.core ? ES.core->now() : 0.0); }
+    { std::lock_guard<std::mutex> l(ES.ltcIn.m); Napi::Object t = Napi::Object::New(env); t.Set("on", ES.ltcIn.running()); t.Set("v", ES.ltcIn.ltcV); t.Set("fps", ES.ltcIn.ltcFps); t.Set("t", ES.ltcIn.ltcT); t.Set("seq", double(ES.ltcIn.ltcSeq)); t.Set("bad", ES.ltcIn.ltcBad); r.Set("ltc", t); }
+    { std::lock_guard<std::mutex> l(ES.fftIn.m); Napi::Array f = Napi::Array::New(env, 4); for (uint32_t k = 0; k < 4; k++) f.Set(k, ES.fftIn.fft[k]); r.Set("fft", f); r.Set("fftOn", ES.fftIn.running()); }
+    return r; }));
+  eng.Set("inDevices", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); auto d = ms::LineIn::devices(); Napi::Array a = Napi::Array::New(env, d.size());
+    for (size_t i = 0; i < d.size(); i++) { Napi::Object o = Napi::Object::New(env); o.Set("id", d[i].first); o.Set("name", d[i].second); a.Set(uint32_t(i), o); } return a; }));
+  // ltcTest(samples Float32Array, sr) — проверки: прогнать звук через декодер LTC движка → кадры [v, fps]
+  eng.Set("ltcTest", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); auto a = info[0].As<Napi::Float32Array>(); ms::LtcDec d(info[1].ToNumber().DoubleValue()); Napi::Array out = Napi::Array::New(env); uint32_t n = 0;
+    d.onFrame = [&](double v, double fps, double) { Napi::Array e = Napi::Array::New(env, 2); e.Set(0u, v); e.Set(1u, fps); out.Set(n++, e); };
+    d.feed(a.Data(), int(a.ElementLength()), 0); return out; }));
   eng.Set("audioDevices", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
     Napi::Env env = info.Env(); auto d = ms::AudioOut::devices(); Napi::Array a = Napi::Array::New(env, d.size());
     for (size_t i = 0; i < d.size(); i++) { Napi::Object o = Napi::Object::New(env); o.Set("id", d[i].first); o.Set("name", d[i].second); a.Set(uint32_t(i), o); } return a; }));
@@ -1174,8 +1232,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   eng.Set("now", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value { std::lock_guard<std::mutex> k(ES.ckm); return Napi::Number::New(info.Env(), ES.core ? ES.core->now() : 0); }));
   eng.Set("feed", Napi::Function::New(env, [](const Napi::CallbackInfo& info) { if (info.Length() > 0) ES.feed = info[0].ToBoolean().Value(); return Napi::Boolean::New(info.Env(), ES.feed); }));
   ES.amix.clockOf = [](int id, ms::LayerClock& c) { std::lock_guard<std::mutex> k(ES.ckm); return ES.core && ES.core->clock(id, c); };
-  ES.aout.fill = [](float* o, int n, int sr, double t0) { ES.amix.mix(o, n, sr, t0); };
+  ES.aout.fill = [](float* o, int n, int sr, double t0) { ES.amix.mix(o, n, sr, t0); if (ES.rec.on) ES.rec.audio(o, n, sr, t0); };
   ES.aout.now = [] { std::lock_guard<std::mutex> k(ES.ckm); return ES.core ? ES.core->now() : 0.0; };
+  ES.ltcIn.now = ES.aout.now; ES.fftIn.now = ES.aout.now;
   exports.Set("engine", eng);
   exports.Set("prefer", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {
     PREF_VEN = info.Length() > 0 ? info[0].ToNumber().Uint32Value() : 0; PREF_DEV = info.Length() > 1 ? info[1].ToNumber().Uint32Value() : 0;

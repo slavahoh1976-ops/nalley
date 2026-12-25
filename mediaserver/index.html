@@ -159,6 +159,8 @@
 .pr>b,.pf-rng>output{cursor:text}.pr input[type=number]{cursor:ns-resize}.pr>b:hover,.pf-rng>output:hover{color:#fff;text-decoration:underline dotted}.numed{width:64px!important;height:18px;padding:0 4px!important;font:inherit;font-size:11px;background:#000!important;color:#fff;border:1px solid var(--rz-ac,#6aaeff)!important;border-radius:2px;text-align:right}
 
 [data-pm]{cursor:ew-resize;touch-action:none;user-select:none}body.pmdrag,body.pmdrag *{cursor:ew-resize!important;user-select:none!important}
+
+.recp{padding:10px}.rc-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}.rc-btn{min-height:40px;padding:0 18px;border-radius:4px;border:1px solid #444;background:#1e1e1e;color:#ff5a5a;font-weight:700;font-size:14px}.rc-btn.on{background:#c62828;color:#fff;border-color:#c62828}.rc-t{font:600 16px 'JetBrains Mono',monospace;color:#fff}.rc-info{font-size:12px;color:#9aa;margin-top:8px;word-break:break-all}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -436,6 +438,7 @@ footer b{color:var(--ink);font-weight:500}footer>span{flex:none}
   <section class="pc br" data-panel="files"><div class="sbar"><div class="sin"><span aria-hidden="true">⌕</span><input type="search" class="q" placeholder="Поиск" aria-label="Поиск"><button type="button" class="qx" aria-label="Очистить поиск">×</button></div><button type="button" class="qAdd" title="Добавить файлы" aria-label="Добавить файлы">+</button><button type="button" class="fview" data-fview title="Список / плитка" aria-label="Список или плитка">▤</button></div><div class="bd" id="pBr_files"></div></section>
   <section class="pc" data-panel="slices"><div id="pSlices" class="slp"></div></section>
   <section class="pc" data-panel="smpte"><div id="pSmpte" class="smp"></div></section>
+  <section class="pc" data-panel="rec"><div id="pRec" class="recp"></div></section>
   <section class="pc" data-panel="notes"><textarea id="pNotes" class="notes" placeholder="Заметки к композиции: порядок номеров, кто на пульте, особенности площадки…" aria-label="Заметки к композиции"></textarea></section>
   <section class="pc br" data-panel="comps"><div class="sbar"><div class="sin"><span aria-hidden="true">⌕</span><input type="search" class="q" placeholder="Поиск" aria-label="Поиск"><button type="button" class="qx" aria-label="Очистить поиск">×</button></div><button type="button" class="qAdd" title="Добавить файлы" aria-label="Добавить файлы">+</button></div><div class="bd" id="pBr_comps"></div></section>
   <section class="pc br" data-panel="fx"><div class="sbar"><div class="sin"><span aria-hidden="true">⌕</span><input type="search" class="q" placeholder="Поиск" aria-label="Поиск"><button type="button" class="qx" aria-label="Очистить поиск">×</button></div><button type="button" class="qAdd" title="Добавить файлы" aria-label="Добавить файлы">+</button></div><div class="bd" id="pBr_fx"></div></section>
@@ -1777,7 +1780,7 @@ GEN.forEach(g=>{const id=nid++;media.push({id,name:g.name,kind:'gen',gen:g,thumb
 /* ---------- состояние ---------- */
 let COLS=9;
 const S={pan:0,comp:{w:1920,h:1080},name:'Без названия',cf:.5,cfb:'both',cfc:'lin',desc:'',snap:'none',deftrig:'normal',selKind:'clip',selColP:0,out:null,monSrc:'comp',pvSrc:'prev',chk:{},tcSrc:'int',tcfps:25,tcRun:false,tcBase:0,tcOff:0,tcLast:null,sync:null,autoNext:null,outOff:false,showTest:false,showFps:false,showInfo:false,ident:0,fpsv:0,clip0:null,cols:[],
-  V:{help:0,bigcol:0,spd:1,bar:0,tcl:0,undo:1,ltr:1,pmon:0,bl:1,fft:0,grp:1,slices:0,smpte:0,notes:0,audio:1,trans:1,cf:1,dash:1,ap:1,cue:1,stats:1,mon:1,prev:1,layer:1,clip:1,comp:1,files:1,comps:1,fx:1,gen:1},fps:'auto',ax:0,ay:0,master:1,op:1,speed:1,vol:1,aud2:1,bpm:120,paused:false,bo:false,boV:0,bodur:500,tx:0,ty:0,sc:1,rot:0,fx:[],
+  V:{help:0,bigcol:0,spd:1,bar:0,tcl:0,undo:1,ltr:1,pmon:0,bl:1,fft:0,grp:1,slices:0,smpte:0,notes:0,rec:0,audio:1,trans:1,cf:1,dash:1,ap:1,cue:1,stats:1,mon:1,prev:1,layer:1,clip:1,comp:1,files:1,comps:1,fx:1,gen:1},fps:'auto',ax:0,ay:0,master:1,op:1,speed:1,vol:1,aud2:1,bpm:120,paused:false,bo:false,boV:0,bodur:500,tx:0,ty:0,sc:1,rot:0,fx:[],
   col:-1,deck:0,selL:0,selC:null,tab:'comp',btab:'gen',bsel:null,q:''};
 const layers=[],decks=[{name:'Дека 1',grid:[]}],open={};
 const G=()=>decks[S.deck].grid;
@@ -2008,8 +2011,14 @@ function engAud(r){if(!ENG.audOn||(P.audEng||'on')==='off'||r.mk||!r.src||(r.src
   const v=cl.noA||!L?0:S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(cl.vol??1);return [m.awav,Math.round(v*1000)/1000]}
 function engAudStart(){if(ENG.audReq||(P.audEng||'on')==='off'||!window.PS_NATIVE.eng)return;ENG.audReq=1;
   window.PS_NATIVE.eng('audio',{on:true,dev:P.audDev||''}).then(r=>{ENG.aud=r;ENG.audOn=!!(r&&r.ok);if(r&&!r.ok&&r.err)toast('Звук движка: '+r.err+' — звук играет программа')}).catch(()=>{ENG.audOn=false});
-  window.PS_NATIVE.eng('audioDevices').then(d=>{ENG.adevs=Array.isArray(d)?d:[]}).catch(()=>{})}
+  window.PS_NATIVE.eng('audioDevices').then(d=>{ENG.adevs=Array.isArray(d)?d:[]}).catch(()=>{});window.PS_NATIVE.eng('inDevices').then(d=>{ENG.idevs=Array.isArray(d)?d:[]}).catch(()=>{})}
 function engAudStop(){if(!ENG.audReq)return;ENG.audReq=0;ENG.audOn=false;ENG.au=null;window.PS_NATIVE.eng&&window.PS_NATIVE.eng('audio',{on:false}).catch(()=>{})}
+function engPreview2(){if(!ENG.on)return;const k=ENG.mon2,c=ENG.mon2Cap;if(k==null||c==null){if(ENG.pv2On){ENG.pv2On=0;ENG.pv2T=0;window.PS_NATIVE.eng('preview',{slot:1,w:0,h:0})}return}
+  if(ENG.pv2Busy)return;ENG.pv2Busy=true;ENG.pv2On=1;const W=S.comp.w,H=S.comp.h,k2=Math.min(1,640/W,360/H),pw=Math.max(16,Math.round(W*k2))&~1,ph=Math.max(16,Math.round(H*k2))&~1;
+  window.PS_NATIVE.eng('preview',{slot:1,w:pw,h:ph,cap:c,since:ENG.pv2Seq||0}).then(r=>{ENG.pv2Busy=false;if(!r||!r.px)return;const cv=ENG.pv2Cv||(ENG.pv2Cv=document.createElement('canvas'));if(cv.width!==r.w||cv.height!==r.h){cv.width=r.w;cv.height=r.h}
+    const px=r.px instanceof Uint8Array?r.px:new Uint8Array(r.px);cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer,px.byteOffset,r.w*r.h*4),r.w,r.h),0,0);ENG.pv2Seq=r.seq;ENG.pv2T=performance.now();ENG.pv2K=k}).catch(()=>{ENG.pv2Busy=false})}
+setInterval(()=>{if(!(XTC.eng||(AUD.an&&AUD.an.eng))||!window.PS_NATIVE||!window.PS_NATIVE.eng||ENG.linBusy)return;ENG.linBusy=1;
+  window.PS_NATIVE.eng('lineState').then(r=>{ENG.linBusy=0;if(!r)return;ENG.lin=r;const L=r.ltc;if(XTC.eng&&L&&L.seq&&L.seq!==XTC.lseq){XTC.lseq=L.seq;xtcSet(L.v,L.fps,false,performance.now()-(r.now-L.t)*1000)}}).catch(()=>{ENG.linBusy=0})},25);
 function engNo(why){if(ENG.rec&&!ENG.why)ENG.why=why}
 function simpleScreen(sc){if(!sc||!sc.on||Math.abs((sc.op??1)-1)>.001||sc.br||sc.ct||sc.r||sc.g||sc.b||(sc.masks||[]).some(m=>m.on))return false;
   const L=sc.slices.filter(x=>x.on);if(L.length!==1)return false;const l=L[0],i=l.in,o=l.out,W=S.comp.w,H=S.comp.h,n=(a,b)=>Math.abs(a-b)<.5;
@@ -2030,10 +2039,17 @@ function engFrame(gpu,over,w,h,dark){
   const cpl=posts(S.fx);let cfx=null;if(cpl.length){const bad=cpl.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)engNo('эффект композиции «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет');else{cfx=GLX.eng(cpl);engFxAnim(cpl,cfx,null,false)}}
   const ovOn=S.outOff||S.showTest||S.showFps||S.showInfo||S.ident>performance.now();
   /* экраны: слайсы, маски и цвет строит движок; источник слайса пока только композиция */
-  const caps=[],capOf=k=>{if(k==='comp')return -1;let n=caps.indexOf(k);if(n<0){n=caps.length;caps.push(k)}return n};
+  const caps=[],capOf=k=>{if(k==='comp')return -1;if(/^S\d+$/.test(k))return k;let n=caps.indexOf(k);if(n<0){n=caps.length;caps.push(k)}return n};
   const scr=new Map();OW.forEach((o,key)=>{const sc=(o.sc!=null&&S.out.screens.find(x=>x.id===o.sc))||outScreen();if(!sc||simpleScreen(sc))return;
-    const bad=sc.slices.find(l=>l.on&&!/^(comp|L\d+|G\d+)$/.test(l.src));if(bad)return engNo('экран «'+sc.name+'»: источник слайса «'+bad.name+'» — '+(bad.src==='prev'?'превью':'другой экран'));
+    const bad=sc.slices.find(l=>l.on&&!/^(comp|prev|[LGS]\d+)$/.test(l.src));if(bad)return engNo('экран «'+sc.name+'»: источник слайса «'+bad.name+'» — '+(bad.src==='prev'?'превью':'другой экран'));
     const d=scr.get(sc)||scrDesc(sc,capOf);d.keys.push(String(key));scr.set(sc,d)});
+  /* экраны-источники (слайс «другой экран», монитор экрана): движок строит их, даже если они не на выходе; номер = место в списке */
+  {const want=k=>{const sc2=S.out.screens.find(x=>'S'+x.id===k);if(sc2&&!scr.has(sc2))scr.set(sc2,scrDesc(sc2,capOf));return sc2};
+    if(ENG.mon2&&ENG.mon2[0]==='S')want(ENG.mon2);for(let pass=0;pass<3;pass++)[...scr.values()].forEach(d=>d.slices.forEach(l=>{if(typeof l.src==='string')want(l.src)}));
+    const order=[...scr.keys()];[...scr.values()].forEach(d=>d.slices.forEach(l=>{if(typeof l.src==='string'){const i=order.findIndex(x=>'S'+x.id===l.src);l.src=i<0?-1:-10-i}}));
+    ENG.mon2Cap=!ENG.mon2?null:ENG.mon2[0]==='S'?(()=>{const i=order.findIndex(x=>'S'+x.id===ENG.mon2);return i<0?null:-10-i})():capOf(ENG.mon2);
+    /* слайс «Превью»: клип превью ещё раз — в снимок движка */
+    const np=caps.indexOf('prev');if(np>=0&&S.pv&&ENG.rec){engOp({op:'cb'});ENG.alt=(ENG.alt||0)+1;engSrc(S.pv,1,null,w,h,0);ENG.alt--;engOp({op:'ce',cap:np})}}
   ENG.whyShown=ENG.why;if(ENG.why){engOff();ENG.rec=null;return}
   if(!ENG.started){const t=performance.now();if(!ENG.pend&&t>ENG.retry){ENG.pend=true;window.PS_NATIVE.eng('start',{w,h,cacheMB:P.ramMB||512}).then(r=>{ENG.pend=false;if(r&&r.ok){ENG.started=true;ENG.runN=(ENG.runN||0)+1;ENG.adapter=r.adapter}else{ENG.err=r&&r.err;ENG.retry=performance.now()+(r&&r.wait?500:5000)}})}
     ENG.why=ENG.err&&!ENG.pend?'не запустился: '+ENG.err:'запускается';ENG.rec=null;return}
@@ -2062,7 +2078,7 @@ function engFrame(gpu,over,w,h,dark){
   {const tn=performance.now();ENG.rec.forEach((r,i)=>{if(r.op||!layers[i])return;if(r.fd)layers[i].fade=r.fd;if(r.tf)layers[i].tf=r.tf;if(r.an)layers[i].an=r.an;
     const au=engAud(r);if(au){layers[i].au=au;r.s._engA=tn}})}
   /* снимки слоёв/групп для слайсов: те же слои ещё раз — на отдельный кадр движка (в композицию не идёт) */
-  {const n0=layers.length;caps.forEach((k,n)=>{const r=k[0]==='L'?ENG.lrng[+k.slice(1)]:ENG.grng.get(+k.slice(1));layers.push({op:'cb'});
+  {const n0=layers.length;caps.forEach((k,n)=>{if(k==='prev')return;const r=k[0]==='L'?ENG.lrng[+k.slice(1)]:ENG.grng.get(+k.slice(1));layers.push({op:'cb'});
     if(r)for(let i=r[0];i<r[1]&&i<n0;i++){const o=layers[i];layers.push(o.op?{...o}:{op:'d',id:o.id})}layers.push({op:'ce',cap:n})})}
   if(ENG.needTc){ENG.needTc=0;const tn=performance.now(),tc=tcNow(),run=tcRunning()?1:0,R=ENG.tcRef;if(!R||R.run!==run||Math.abs(R.tc+(tn-R.jsT)/1000*R.run-tc)>.04)ENG.tcRef={jsT:tn,tc,run}}
   if(layers.some(o=>o.op==='rp')){const out=[];layers.forEach(o=>{if(o.op!=='rp'){out.push(o);return}const r=ENG.lrng[o.li];if(r)for(let k=r[0];k<r[1];k++){const q=layers[k];if(!q||q.op==='rp')continue;out.push(q.op?{...q}:{op:'d',id:q.id})}});layers.length=0;layers.push(...out)}
@@ -2115,7 +2131,7 @@ function frame(now){
     else CVO=GPX.end(1-S.master*(1-S.boV))}else CVO=cv;
   engFrame(GPU,cpl0.length||needOv,w,h,1-S.master*(1-S.boV));
   layers.forEach((L,li)=>{const el=S.V.ltr&&$(`[data-li="${li}"] .lpos i`);if(el){const f=lposFrac(L);el.style.width=f<0?'0':(f*100).toFixed(2)+'%'}});
-  if(S.V.pmon){const lm=$('#lmon');if(lm&&lm.offsetParent){const src=layerCanvas(S.selL);if(src){const g=lm.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,lm.width,lm.height);g.drawImage(src,0,0,lm.width,lm.height)}}}
+  if(S.V.pmon){const lm=$('#lmon');if(lm&&lm.offsetParent){const src=S.lite&&ENG.mon2==='L'+S.selL&&ENG.pv2Cv?ENG.pv2Cv:layerCanvas(S.selL);if(src){const g=lm.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,lm.width,lm.height);g.drawImage(src,0,0,lm.width,lm.height)}}}
   const cpl=CV2&&!(ENG.on&&ENG.pvCv)?cpl0:[];if(cpl.length){const b=bufc(S,'_c',w,h);b.getContext('2d').drawImage(cv,0,0);const out=runPosts(cpl,b,S,w,h);
     x.setTransform(1,0,0,1,0,0);x.filter='none';x.globalAlpha=1;x.globalCompositeOperation='source-over';x.fillStyle='#000';x.fillRect(0,0,w,h);x.drawImage(out,0,0)}
   const dark=1-S.master*(1-S.boV);
@@ -2123,7 +2139,7 @@ function frame(now){
   if(FN-(S._lastWant||-99)<5){if(!S._last)S._last=document.createElement('canvas');if(S._last.width!==w||S._last.height!==h){S._last.width=w;S._last.height=h}S._last.getContext('2d').drawImage(CVO,0,0)}
   if(CV2)overlays(now,w,h);
   tcTick(now,dt);
-  if(ENG.on)engPreview();else if(ENG.pvT){ENG.pvT=0;window.PS_NATIVE.eng&&window.PS_NATIVE.eng('preview',0)}
+  if(ENG.on){engPreview();engPreview2()}else if(ENG.pvT){ENG.pvT=0;window.PS_NATIVE.eng&&window.PS_NATIVE.eng('preview',0)}
   {const eSrc=ENG.on&&ENG.pvCv&&performance.now()-ENG.pvT<400&&(S.monSrc==='comp'||!S.monSrc)?ENG.pvCv:null;const src=eSrc||(S.monSrc==='prev'?pv:monSource(S.monSrc)||CVO);if(MCS.w>0){const d=devicePixelRatio||1,k=Math.min(1,MCS.w*d/src.width,MCS.h*d/src.height),tw=Math.max(1,Math.round(src.width*k)),th=Math.max(1,Math.round(src.height*k));if(mc.width!==tw||mc.height!==th){mc.width=tw;mc.height=th}mcx.imageSmoothingQuality='high';mcx.clearRect(0,0,tw,th);mcx.drawImage(src,0,0,tw,th)}
    const cap=monName(S.monSrc);if($('#capComp').textContent!==cap)$('#capComp').textContent=cap}
   if(document.fullscreenElement===OC)renderScreen(outScreen(),OC);
@@ -2223,7 +2239,9 @@ function ltcDecoder(sr){let lvl=0,last=0,n=0,T=sr/2000,half=false,pk=.05,tNow=0,
     const nl=x>th?1:x<-th?-1:lvl;if(nl!==lvl&&nl!==0){const iv=n-last;last=n;lvl=nl;
       if(iv>T*1.6||iv<T*.25){half=false;continue}
       if(iv>T*.75){T=T*.9+iv*.1;half=false;bit(0)}else if(half){half=false;bit(1)}else half=true}}}}
-function ltcStart(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){XTC.err='нет доступа к звуковому входу';return}
+function ltcStart(){if(NATIVE&&window.PS_NATIVE.eng&&(P.inEng||'on')!=='off'){XTC.eng=true;window.PS_NATIVE.eng('lineIn',{kind:'ltc',on:true,dev:P.ltcInEng||''}).then(r=>{if(!r||!r.ok){XTC.err='вход LTC: '+((r&&r.err)||'не открылся');XTC.eng=false}}).catch(()=>{XTC.eng=false});
+    XTC.stop=()=>{XTC.eng=false;window.PS_NATIVE.eng('lineIn',{kind:'ltc',on:false}).catch(()=>{})};return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){XTC.err='нет доступа к звуковому входу';return}
   const id=XTC.dev;navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}}).then(st=>{
     navigator.mediaDevices.enumerateDevices().then(ds=>xtcDevs(ds.filter(d=>d.kind==='audioinput').map(d=>[d.deviceId,d.label||'Вход '+d.deviceId.slice(0,4)])));
     const ac=new (window.AudioContext||window.webkitAudioContext)(),src=ac.createMediaStreamSource(st),sp=ac.createScriptProcessor(1024,1,1),dec=ltcDecoder(ac.sampleRate);
@@ -2965,7 +2983,7 @@ function MENUS(){
     {t:'Метки',chk:V.cue,a:tv('cue')},{t:'Кроссфейдер (A/B)',chk:V.bar,a:tv('bar')},{t:'Denon StageLinQ',dis:NS},{t:'Панель (Dashboard)',chk:V.dash,a:tv('dash')},{t:'FPS и статистика',chk:V.stats,a:tv('stats')},{t:'Усиление FFT',chk:V.fft,a:tv('fft')},{t:'Справка (панель)',chk:V.help,a:tv('help')},{t:'Руководство…',a:help},
     {t:'Переходы слоя',chk:V.trans,a:tv('trans')},{t:'Транспорт слоя',chk:V.ltr,a:tv('ltr')},{t:'Pioneer TCNet',dis:NS},{t:'Отмена и повтор',chk:V.undo,a:tv('undo')},{t:'Таймлайн таймкода',chk:V.tcl,a:tv('tcl')},'-',
     {h:'Панели свойств'},{t:'Клип',chk:V.clip,a:tv('clip')},{t:'Композиция',chk:V.comp,a:tv('comp')},{t:'Группа',chk:V.grp,a:tv('grp')},{t:'Слой',chk:V.layer,a:tv('layer')},{t:'Заметки',chk:V.notes,a:tv('notes')},{t:'SMPTE (таймкод)',chk:V.smpte,a:tv('smpte')},{t:'Монитор композиции',chk:V.mon,a:tv('mon')},{t:'Монитор превью',chk:V.prev,a:tv('prev')},{t:'Мониторы в панелях',chk:V.pmon,a:tv('pmon')},'-',
-    {h:'Панели браузера'},{t:'Композиции',chk:V.comps,a:tv('comps')},{t:'Эффекты',chk:V.fx,a:tv('fx')},{t:'Файлы',chk:V.files,a:tv('files')},{t:'Запись',dis:NS},{t:'Рендер',dis:NS},{t:'Слайсы',chk:V.slices,a:tv('slices')},{t:'Источники',chk:V.gen,a:tv('gen')},'-',
+    {h:'Панели браузера'},{t:'Композиции',chk:V.comps,a:tv('comps')},{t:'Эффекты',chk:V.fx,a:tv('fx')},{t:'Файлы',chk:V.files,a:tv('files')},{t:'Запись',chk:V.rec,a:tv('rec')},{t:'Рендер',dis:NS},{t:'Слайсы',chk:V.slices,a:tv('slices')},{t:'Источники',chk:V.gen,a:tv('gen')},'-',
     {t:'Язык',sub:[{t:'Русский',chk:P.lang!=='en',a:()=>{P.lang='ru';prefsSave();setLang('ru')}},{t:'English',chk:P.lang==='en',a:()=>{P.lang='en';prefsSave();setLang('en')}}]},'-',{t:'Раскладка',sub:layoutMenu()}]],
   ];
 }
@@ -2989,8 +3007,8 @@ menu.addEventListener('toggle',e=>{const d=e.target;if(!d.open)return;menu.query
 document.addEventListener('click',e=>{if(!e.target.closest('#menu'))menu.querySelectorAll('details[open]').forEach(d=>d.open=false)});
 menu.addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const f=ACTS[+b.dataset.mi];b.closest('details').open=false;if(f){f();renderAll()}});
 /* ---------- блоки: растягивание, перенос, вкладки ---------- */
-const PT={deck:'Сетка клипов',mon:'Монитор композиции',prev:'Монитор превью',comp:'Композиция',layer:'Слой',clip:'Клип',files:'Файлы',comps:'Композиции',fx:'Эффекты',gen:'Источники',slices:'Слайсы',smpte:'SMPTE',notes:'Заметки'};
-const PGRP={comp:'p',layer:'p',files:'b',comps:'b',fx:'b',gen:'b',slices:'b',smpte:'b',notes:'p'};
+const PT={deck:'Сетка клипов',mon:'Монитор композиции',prev:'Монитор превью',comp:'Композиция',layer:'Слой',clip:'Клип',files:'Файлы',comps:'Композиции',fx:'Эффекты',gen:'Источники',slices:'Слайсы',smpte:'SMPTE',notes:'Заметки',rec:'Запись'};
+const PGRP={comp:'p',layer:'p',files:'b',comps:'b',fx:'b',gen:'b',slices:'b',smpte:'b',notes:'p',rec:'b'};
 const PEL={};$$('#panels>.pc').forEach(p=>PEL[p.dataset.panel]=p);
 const DOCK0=()=>({t:'row',sz:[2,1],ch:[{t:'col',sz:[1.7,1],ch:[{t:'st',tabs:['deck'],a:'deck'},{t:'row',sz:[1,1],ch:[{t:'st',tabs:['mon'],a:'mon'},{t:'st',tabs:['prev'],a:'prev'}]}]},{t:'col',sz:[1.15,1],ch:[{t:'st',tabs:['clip'],a:'clip'},{t:'st',tabs:['comp','layer','files','fx','gen','comps','slices','smpte','notes'],a:'layer'}]}]});
 /* дополнительные мониторы (Дублировать) и откреплённые окна */
@@ -3405,7 +3423,7 @@ function aoKey(e){const k=e.key,sl=curSl(),mk=curMk(),st=e.shiftKey?10:1;
   const o=mk||(sl&&(AO.tab==='in'?sl.in:(sl.pts?null:sl.out)));if(o){o.cx+=d[0];o.cy+=d[1]}else if(sl&&sl.pts)sl.pts=sl.pts.map(p=>[p[0]+d[0],p[1]+d[1]]);aoProps()}
 
 /* ---------- мониторы: что показывать ---------- */
-function monSource(key){if(key==='comp')return CVO;if(key==='prev')return null;if(key[0]==='L')return layerCanvas(+key.slice(1));if(key[0]==='G')return grpCanvas(+key.slice(1))||CVO;if(key[0]==='S'){const sc=S.out.screens.find(s=>'S'+s.id===key);return sc?screenCv(sc):CVO}return CVO}
+function monSource(key){if(key==='comp')return CVO;if(S.lite&&key&&key===ENG.mon2&&ENG.pv2Cv)return ENG.pv2Cv;if(key==='prev')return null;if(key[0]==='L')return layerCanvas(+key.slice(1));if(key[0]==='G')return grpCanvas(+key.slice(1))||CVO;if(key[0]==='S'){const sc=S.out.screens.find(s=>'S'+s.id===key);return sc?screenCv(sc):CVO}return CVO}
 function monName(key){if(key==='comp')return 'Композиция · '+S.comp.w+'×'+S.comp.h;if(key==='prev')return 'Превью';if(key[0]==='L')return 'Слой · '+(layers[+key.slice(1)]?.name||'');if(key[0]==='G')return 'Группа · '+(grpById(+key.slice(1))?.name||'—');const sc=S.out.screens.find(s=>'S'+s.id===key);return sc?'Выход · '+sc.name+' · '+sc.w+'×'+sc.h:'—'}
 function monMenu(which,btn){const xm=EXM.find(m=>m.id===which),cur=xm?xm.src:which==='mon'?S.monSrc:S.pvSrc,set=v=>{if(xm){xm.src=v;saveExtra()}else if(which==='mon')S.monSrc=v;else S.pvSrc=v},r=btn.getBoundingClientRect();
   openCtx({preventDefault(){},clientX:r.left,clientY:r.bottom+2},[{h:'Монитор'},{t:'Композиция',chk:cur==='comp',a:()=>set('comp')},{t:'Превью',chk:cur==='prev',a:()=>set('prev')},
@@ -4019,10 +4037,11 @@ function layerMat(L,cl,w,h,comp){const m=new DOMMatrix(),fc={translate:(a,b)=>m.
   fc.translate(w/2,h/2);if(comp)T(fc,S);T(fc,L);T(fc,cl);return m}
 /* слой на видеокарту; CSS-фильтры клипа/слоя/композиции — через 2D-буфер этого слоя */
 /* сцена для движка C++: слой-источник (как его кладёт gpuDraw) */
-const ENGAM={tl:1,bpm:2,pos:3,tc:5,env:6},ENGDIR={fw:0,bw:1,pp:2,rnd:3},ENGTK=['tx','ty','ax','ay','rot','sc','scw','sch','rx','ry'];
+const ENGAM={tl:1,bpm:2,pos:3,fft:4,tc:5,env:6},ENGDIR={fw:0,bw:1,pp:2,rnd:3},ENGTK=['tx','ty','ax','ay','rot','sc','scw','sch','rx','ry'];
 /* анимация, которую движок ведёт сам по своим часам: таймлайн, BPM, позиция клипа (только видео самого клипа) */
-function engAn(O,k,s,isClip,vid){const a=O&&O.$a&&O.$a[k];if(!a||!ENGAM[a.m])return null;if((a.m==='pos'||(a.m==='env'&&a.src!=='tl'))&&!(vid&&isClip))return null;return a}
+function engAn(O,k,s,isClip,vid){const a=O&&O.$a&&O.$a[k];if(!a||!ENGAM[a.m])return null;if(a.m==='fft'&&!(AUD.an&&AUD.an.eng))return null;if((a.m==='pos'||(a.m==='env'&&a.src!=='tl'))&&!(vid&&isClip))return null;return a}
 const engAnRow=(set,key,a)=>{if(a.m==='tc')ENG.needTc=1;const t0=a.m==='tc'?(()=>{const v=parseTC(a.t0s||'00:00:00:00');return isNaN(v)?0:v})():a._T0||0;
+  if(a.m==='fft')return [set,key,4,+a.lo||0,+a.hi||0,0,0,0,S.fftGain??1,{low:0,mid:1,high:2,all:3}[a.band||'all']??3,0,0];
   return [set,key,ENGAM[a.m],+a.lo||0,+a.hi||0,ENGDIR[a.dir]||0,a.play==='once'?1:0,t0,Math.max(.05,+a.dur||1),+a.beats||4,a.m==='env'?(a.env||[]).flat():0,a.src==='tl'?1:0]};
 /* анимация параметра эффекта движком: таблица значений шейдера в 17 точках от «От» до «До» (считается при изменении настроек) */
 function engFxAnim(chain,fx,s,isClipVid){chain.forEach((e,j)=>{const A=e.p&&e.p.$a;if(!A||!fx[j])return;const ks=Object.keys(A).filter(k=>engAn(e.p,k,s,1,isClipVid));if(ks.length!==1||Object.keys(A).length!==1||EFX[e.t]&&EFX[e.t].pre2)return;
@@ -4106,9 +4125,12 @@ const engTxt=r=>!r?'':Object.entries(r).map(([k,v])=>(k==='gpu'?'видеока�
 const NOP=()=>{};
 function liteOk(now){if(!(ENG.on&&ENG.pvCv&&performance.now()-ENG.pvT<400)||BENCH.run||AO.open)return false;
   if(document.fullscreenElement===OC||FN-(S._lastWant||-99)<5)return false;
-  const jsSrc=k=>k&&k!=='comp'&&k!=='prev';if(jsSrc(S.monSrc)||jsSrc(S.pvSrc))return false;
-  if(S.V.pmon){const lm=$('#lmon');if(lm&&lm.offsetParent)return false}
-  if(EXM.some(m=>m.cv&&m.cv.isConnected&&!PEL[m.id].hidden&&jsSrc(m.src)))return false;
+  const jsSrc=k=>k&&k!=='comp'&&k!=='prev';if(jsSrc(S.pvSrc))return false;
+  let k2=jsSrc(S.monSrc)?S.monSrc:null;
+  if(S.V.pmon){const lm=$('#lmon');if(lm&&lm.offsetParent){const kl='L'+S.selL;if(k2&&k2!==kl){ENG.mon2=null;return false}k2=kl}}
+  if(EXM.some(m=>m.cv&&m.cv.isConnected&&!PEL[m.id].hidden&&jsSrc(m.src)&&m.src!==k2))return false;
+  if(k2&&!/^[LGS]\d+$/.test(k2)){ENG.mon2=null;return false}
+  ENG.mon2=k2;if(k2&&!(ENG.pv2Cv&&performance.now()-ENG.pv2T<400&&ENG.pv2K===k2))return false;
   return true}
 function composeLayers(now,dt,w,h){
   ENG.lrng=[];ENG.grng=new Map();ENG.rcapN=0;
@@ -4141,11 +4163,15 @@ function seekLayer(li,f){const L=layers[li],s=L.cur;if(!s)return;if(s.m.kind==='
 
 /* ---------- FFT: звук с микрофона ---------- */
 const AUD={an:null,data:null,b:{low:0,mid:0,high:0,all:0},err:''};
-function fftStop(){try{AUD.st&&AUD.st.getTracks().forEach(t=>t.stop());AUD.ac&&AUD.ac.close()}catch(e){}AUD.an=null;AUD.st=null;AUD.ac=null}
-function fftStart(){if(AUD.an)return;if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){AUD.err='Браузер не даёт микрофон';toast(AUD.err);return}
+function fftStop(){if(AUD.an&&AUD.an.eng){AUD.an=null;window.PS_NATIVE.eng('lineIn',{kind:'fft',on:false}).catch(()=>{});return}try{AUD.st&&AUD.st.getTracks().forEach(t=>t.stop());AUD.ac&&AUD.ac.close()}catch(e){}AUD.an=null;AUD.st=null;AUD.ac=null}
+function fftStart(){if(AUD.an)return;
+  if(NATIVE&&window.PS_NATIVE.eng&&(P.inEng||'on')!=='off'){AUD.an={eng:1};window.PS_NATIVE.eng('lineIn',{kind:'fft',on:true,dev:P.fftInEng||''}).then(r=>{if(r&&r.ok)toast('Звуковой вход для FFT: '+(r.dev||'по умолчанию'));else{AUD.an=null;AUD.err='вход FFT: '+((r&&r.err)||'не открылся');toast(AUD.err)}}).catch(()=>{AUD.an=null});return}if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){AUD.err='Браузер не даёт микрофон';toast(AUD.err);return}
   const fd=P.fftDev;navigator.mediaDevices.getUserMedia({audio:fd?{deviceId:{exact:fd},echoCancellation:false,noiseSuppression:false,autoGainControl:false}:true}).then(st=>{const ac=new (window.AudioContext||window.webkitAudioContext)();AUD.st=st;AUD.ac=ac;const src=ac.createMediaStreamSource(st),an=ac.createAnalyser();an.fftSize=512;an.smoothingTimeConstant=.6;src.connect(an);AUD.an=an;AUD.data=new Uint8Array(an.frequencyBinCount);toast('Микрофон подключён: FFT работает');renderAll()},
     e=>{AUD.err='Доступ к микрофону не дан'+(e&&e.name?' ('+e.name+')':'')+'. Внутри окна чата браузер может его запрещать — открой артефакт в отдельной вкладке.';toast(AUD.err)})}
-function fftTick(){if(!AUD.an)return;AUD.an.getByteFrequencyData(AUD.data);const d=AUD.data,n=d.length,avg=(a,b)=>{let s=0;for(let i=a;i<b;i++)s+=d[i];return s/(b-a)/255};
+function fftTick(){if(!AUD.an)return;
+  if(AUD.an.eng){const f=ENG.lin&&ENG.lin.fft||[0,0,0,0],gn=S.fftGain??1;AUD.b={low:Math.min(1,f[0]*gn),mid:Math.min(1,f[1]*gn),high:Math.min(1,f[2]*gn),all:Math.min(1,f[3]*gn)};
+    const m=$('#fftm');if(m&&!m.closest('[hidden]')){const g=m.getContext('2d');g.clearRect(0,0,m.width,m.height);[['low','#ff6b6b'],['mid','#ffe14a'],['high','#3ad29f']].forEach(([k,c],i)=>{g.fillStyle=c;const v=AUD.b[k];g.fillRect(i*14+1,m.height*(1-v),12,m.height*v)})}return}
+  AUD.an.getByteFrequencyData(AUD.data);const d=AUD.data,n=d.length,avg=(a,b)=>{let s=0;for(let i=a;i<b;i++)s+=d[i];return s/(b-a)/255};
   const gn=S.fftGain??1;AUD.b={low:Math.min(1,avg(1,Math.floor(n*.06))*gn),mid:Math.min(1,avg(Math.floor(n*.06),Math.floor(n*.3))*gn),high:Math.min(1,avg(Math.floor(n*.3),n)*gn)};AUD.b.all=Math.min(1,(AUD.b.low+AUD.b.mid+AUD.b.high)/3*1.5);
   const m=$('#fftm');if(m&&!m.closest('[hidden]')){const g=m.getContext('2d');g.clearRect(0,0,m.width,m.height);[['low','#ff6b6b'],['mid','#ffe14a'],['high','#3ad29f']].forEach(([k,c],i)=>{g.fillStyle=c;const v=AUD.b[k];g.fillRect(i*14+1,m.height*(1-v),12,m.height*v)})}}
 function fftMul(L){if(!L.fft||L.fft==='off'||!AUD.an)return 1;return AUD.b[L.fft]??1}
@@ -4212,6 +4238,9 @@ function pfSecs(){return[
     {h:'Вывод звука',right:pfDevBtn()},{sel:[['','Устройство по умолчанию'],...NET.adev.out],get:()=>P.aoutDev||'',set:v=>{P.aoutDev=v;audioSink()},hint:'Звук клипов и эффектов.'},
     {h:'Звук через движок C++'},{chk:'Звук клипов играет движок C++ (WASAPI, точно по кадру)',get:()=>(P.audEng||'on')!=='off',set:v=>{P.audEng=v?'on':'off';engAudStop();if(v&&ENG.started)engAudStart()},hint:'Видео DXV/HAP и через ffmpeg звучат по часам движка. Клипы со звуковыми эффектами — пока через программу.'},
     {sel:[['','Устройство по умолчанию'],...(ENG.adevs||[]).map(d=>[d.id,d.name])],get:()=>P.audDev||'',set:v=>{P.audDev=v;engAudStop();engAudStart()}},
+    {h:'Звуковые входы через движок C++'},{chk:'LTC и FFT читает движок C++ (WASAPI)',get:()=>(P.inEng||'on')!=='off',set:v=>{P.inEng=v?'on':'off'},hint:'Таймкод LTC и звук для FFT — с точным временем, без браузера.'},
+    {sel:[['','LTC: вход по умолчанию'],...(ENG.idevs||[]).map(d=>[d.id,'LTC: '+d.name])],get:()=>P.ltcInEng||'',set:v=>{P.ltcInEng=v;if(S.tcSrc==='ltc')xtcStart('ltc')}},
+    {sel:[['','FFT: вход по умолчанию'],...(ENG.idevs||[]).map(d=>[d.id,'FFT: '+d.name])],get:()=>P.fftInEng||'',set:v=>{P.fftInEng=v;if(AUD.an){fftStop();fftStart()}}},
     {h:'Вход таймкода LTC'},{sel:[['','Вход по умолчанию'],...NET.adev.in],get:()=>P.ltcDev||'',set:v=>{P.ltcDev=v;XTC.dev=v;if(S.tcSrc==='ltc')xtcStart('ltc')}},
     {h:'Вход FFT (звук для эффектов)'},{sel:[['','Вход по умолчанию'],...NET.adev.in],get:()=>P.fftDev||'',set:v=>{P.fftDev=v;if(AUD.an){fftStop();fftStart()}}},
     {h:'Частота кадров SMPTE'},{sel:[[24,'24'],[25,'25'],[30,'30']],get:()=>S.tcfps,set:v=>{S.tcfps=+v;syncTcUi()}},
@@ -4430,6 +4459,20 @@ function settings(){return{comp:S.comp,bpm:S.bpm,master:S.master,bodur:S.bodur,n
 function save(){try{localStorage.setItem('ms-settings3',JSON.stringify(settings()))}catch(e){}}
 window.claude?.hot?.snapshot?.(settings);
 function syncTcUi(){const a=$('#tcSrc'),b=$('#tcFps');if(a&&a.value!==S.tcSrc){a.value=S.tcSrc;if(isXtc(S.tcSrc))xtcStart(S.tcSrc);else{xtcStopAll();XTC.src='';$('#tcDev').hidden=true}}if(b&&b.value!==String(S.tcfps))b.value=String(S.tcfps)}
+/* ---------- запись выхода (движок C++: кадры композиции + звук → файл в «Загрузки») ---------- */
+const REC={on:false,t0:0,frames:0,dropped:0,last:'',err:'',codec:'h264'};
+function renderRec(){const el=$('#pRec');if(!el)return;const can=NATIVE&&window.PS_NATIVE.eng;try{REC.codec=localStorage.getItem('ms-rec-codec')||REC.codec}catch(e){}
+  const tm=REC.on?Math.floor((performance.now()-REC.t0)/1000):0,ts=String(Math.floor(tm/60)).padStart(2,'0')+':'+String(tm%60).padStart(2,'0');
+  el.innerHTML=`<div class="rc-row"><button type="button" class="rc-btn${REC.on?' on':''}" data-rec="toggle" ${can?'':'disabled'} aria-label="${REC.on?'Остановить запись':'Начать запись'}">${REC.on?'■ Стоп':'● Запись'}</button><span class="rc-t">${REC.on?ts:''}</span></div>
+  <label class="pr w"><span>Формат</span><select data-rec="codec" ${REC.on?'disabled':''}>${[['h264','H.264 (.mp4)'],['prores','ProRes 422 (.mov)'],['hap','HAP Q (.mov)']].map(([v,t])=>`<option value="${v}"${REC.codec===v?' selected':''}>${t}</option>`).join('')}</select></label>
+  <div class="rc-info">${!can?'Запись работает в программе для Windows (движок C++).':REC.on?`Кадров: ${REC.frames}${REC.dropped?` · пропущено: ${REC.dropped}`:''}`:REC.err?'Ошибка: '+esc(REC.err):REC.last?'Сохранено: '+esc(REC.last):'Пишется то, что идёт на выход: композиция с эффектами и звук. Файл — в «Загрузки».'}</div>`}
+document.addEventListener('change',e=>{const t=e.target.closest('[data-rec="codec"]');if(!t)return;REC.codec=t.value;try{localStorage.setItem('ms-rec-codec',REC.codec)}catch(er){}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rec="toggle"]');if(!b)return;
+  if(!REC.on){if(!ENG.on){REC.err='движок C++ сейчас не ведёт картинку ('+(ENG.whyShown||'запускается')+')';renderRec();return}
+    window.PS_NATIVE.eng('record',{on:true,codec:REC.codec}).then(r=>{if(r&&r.ok){REC.on=true;REC.t0=performance.now();REC.err='';REC.frames=0;REC.dropped=0}else REC.err=(r&&r.err)||'не началась';renderRec()})}
+  else{REC.on=false;renderRec();$('#pRec .rc-info')&&($('#pRec .rc-info').textContent='Сохраняю…');window.PS_NATIVE.eng('record',{on:false}).then(r=>{REC.last=r&&r.path||'';REC.err=r&&!r.ok?r.err||'':'';renderRec();if(REC.last)toast('Запись сохранена: '+REC.last)})}});
+setInterval(()=>{if(!REC.on||!window.PS_NATIVE||!window.PS_NATIVE.eng)return;window.PS_NATIVE.eng('recState').then(r=>{if(!r)return;REC.frames=r.frames||0;REC.dropped=r.dropped||0;if(!r.rec&&REC.on){REC.on=false;REC.err='запись остановилась'}renderRec()}).catch(()=>{})},500);
+setTimeout(renderRec,0);
 function renderAll(){syncTcUi();renderGrid();renderDecks();renderTab();renderClip();renderBr();renderTCL();renderSlices();renderSmpte();const nt=$('#pNotes');if(nt&&document.activeElement!==nt)nt.value=S.notes||''}
 const SMV={w:0};setTimeout(()=>{try{new ResizeObserver(e=>{SMV.w=e[0].contentRect.width}).observe($('#pSmpte'))}catch(e){SMV.w=1}},0);
 /* панель SMPTE: крупный таймкод, источник, сигнал и что им управляется */

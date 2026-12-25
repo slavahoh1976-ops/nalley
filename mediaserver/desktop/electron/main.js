@@ -249,6 +249,18 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
     if (cmd === "stats") return Object.assign(NOUT.engine.stats(), { active: ENG_ON, fps: ENG_FPS, fpsWant: engFpsWant() });
     if (cmd === "preview") return NOUT.engine.preview ? NOUT.engine.preview(arg || 0) : null;
     if (cmd === "audio") return NOUT.engine.audio ? NOUT.engine.audio(arg || { on: false }) : { ok: false, err: "нет звука в движке" };
+    if (cmd === "record") {  // запись выхода движка → файл в «Загрузки»
+      if (!NOUT.engine.record) return { ok: false, err: "нет записи в движке" };
+      const a = arg || {};
+      if (!a.on) return NOUT.engine.record({ on: false });
+      const d = new Date(), p2 = (n) => String(n).padStart(2, "0"), codec = a.codec || "h264";
+      const name = `Медиасервер-запись-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}${codec === "h264" ? ".mp4" : ".mov"}`;
+      return NOUT.engine.record({ on: true, codec, path: require("path").join(app.getPath("downloads"), name), ffmpeg: ffmpegPath(app) || "" });
+    }
+    if (cmd === "recState") return NOUT.engine.record ? NOUT.engine.record({}) : { rec: false };
+    if (cmd === "lineIn") return NOUT.engine.lineIn ? NOUT.engine.lineIn(arg || {}) : { ok: false, err: "нет входа в движке" };
+    if (cmd === "lineState") return NOUT.engine.lineState ? NOUT.engine.lineState() : null;
+    if (cmd === "inDevices") return NOUT.engine.inDevices ? NOUT.engine.inDevices() : [];
     if (cmd === "audioDevices") return NOUT.engine.audioDevices ? NOUT.engine.audioDevices() : [];
     if (cmd === "stop") { ENG_ON = false; ENG_RUN = false; NOUT.engine.stop(); return { ok: true }; }
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }

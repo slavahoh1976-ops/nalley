@@ -150,6 +150,7 @@ class ScreenRun {
     setup(r);
     for (const auto& sl : sc.slices) {
       ID3D11ShaderResourceView* comp = (sl.src >= 0 && caps && size_t(sl.src) < caps->size() && (*caps)[sl.src]) ? (*caps)[sl.src] : comp0;
+      if (sl.src <= -10) { const size_t k = size_t(-10 - sl.src); comp = (k != slot && k < rt_.size() && rt_[k].srv) ? rt_[k].srv.Get() : nullptr; if (!comp) continue; }  // другой экран (готовый в этом кадре или прошлом)
       std::vector<V> v;
       if (sl.pts.size() >= 8) {  // трапеция: сетка 8×8, в каждой клетке два треугольника (как warp)
         auto bl = [&](float u, float w) { const float* P = sl.pts.data();
@@ -194,17 +195,20 @@ class ScreenRun {
 
  private:
   template <class T> using ComPtr = Microsoft::WRL::ComPtr<T>;
-  struct Rt { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11RenderTargetView> rtv; int w = 0, h = 0; };
+  struct Rt { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
   ComPtr<ID3D11Device> dev_; ComPtr<ID3D11DeviceContext> ctx_;
   ComPtr<ID3D11VertexShader> vs_, vsF_; ComPtr<ID3D11PixelShader> psSl_, psMk_; ComPtr<ID3D11InputLayout> il_;
   ComPtr<ID3D11SamplerState> smp_; ComPtr<ID3D11Buffer> cbS_, cbM_, vb_; ComPtr<ID3D11RasterizerState> rs_; ComPtr<ID3D11BlendState> bsOver_, bsMul_;
   std::vector<Rt> rt_;
+ public:
+  ID3D11ShaderResourceView* srvAt(size_t k) { return k < rt_.size() ? rt_[k].srv.Get() : nullptr; }
+ private:
   bool target(Rt& r, int w, int h) {
     if (r.t && r.w == w && r.h == h) return true;
     r = Rt();
     D3D11_TEXTURE2D_DESC d = {}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
     d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &r.t)) || FAILED(dev_->CreateRenderTargetView(r.t.Get(), nullptr, &r.rtv))) { err = "цель экрана"; r = Rt(); return false; }
+    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &r.t)) || FAILED(dev_->CreateRenderTargetView(r.t.Get(), nullptr, &r.rtv)) || FAILED(dev_->CreateShaderResourceView(r.t.Get(), nullptr, &r.srv))) { err = "цель экрана"; r = Rt(); return false; }
     r.w = w; r.h = h;
     return true;
   }
