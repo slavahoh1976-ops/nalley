@@ -147,7 +147,7 @@ footer a { color: var(--mute); }
     const btn = document.getElementById('main-btn');
     if (main) {
       btn.href = main.url;
-      document.getElementById('main-sub').textContent = 'для Windows' + ' · ' + tail(main);
+      document.getElementById('main-sub').textContent = 'для Windows' + (tail(main) ? ' · ' + tail(main) : '');
       document.getElementById('main-alt').textContent = 'Windows 10 / 11 · есть версия без установки — ниже';
     } else { btn.href = '#dl'; }
     (document.getElementById('vlist')||{}).innerHTML = list.filter(r => r.assets.some(a => KIND.some(([re]) => re.test(a.name)))).map((r, i) =>
