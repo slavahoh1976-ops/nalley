@@ -540,7 +540,8 @@ void uiGrid() {
   ImGui::SameLine(); ImGui::SetNextItemWidth(130); pct("Мастер", &A.cmp.master);
   ImGui::SameLine(); ImGui::SetNextItemWidth(130); pct("Громкость", &A.cmp.vol);
   const float cw = std::max(90.f, (ImGui::GetContentRegionAvail().x - 200) / COLS - 6), chh = cw * 9 / 16;
-  if (ImGui::BeginTable("grid", COLS + 1, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY)) {
+  if (ImGui::BeginTable("grid", COLS + 1, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX)) {
+    ImGui::TableSetupScrollFreeze(1, 1);  // слои слева и номера колонок сверху стоят при прокрутке
     ImGui::TableSetupColumn("слой", ImGuiTableColumnFlags_WidthFixed, 190);
     for (int c = 0; c < COLS; c++) ImGui::TableSetupColumn(("##c" + std::to_string(c)).c_str(), ImGuiTableColumnFlags_WidthFixed, cw);
     ImGui::TableNextRow(); ImGui::TableSetColumnIndex(0); ImGui::TextDisabled("Колонки");
