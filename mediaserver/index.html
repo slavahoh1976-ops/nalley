@@ -2044,10 +2044,11 @@ function engFrame(gpu,over,w,h,dark){
     const o={id,path:s.m.path,play:!v.paused,rate:Math.max(.01,v.playbackRate||1)*(v.reverse?-1:1),loop:v.loop?0:1,inv:r.inv,q:r.q,a:r.a,bm:r.bm};if(r.fx)o.fx=r.fx;
     const k=v.gen+'|'+v.paused+'|'+ENG.epoch;if(s._ek!==k){s._ek=k;o.pos=v.currentTime}return o});
   if(ovOn)engOverlay(w,h);else ENG.ovK='';
+  ENG.rec.forEach((r,i)=>{if(r.fd&&!r.op&&layers[i])layers[i].fade=r.fd});
   /* снимки слоёв/групп для слайсов: те же слои ещё раз — на отдельный кадр движка (в композицию не идёт) */
   {const n0=layers.length;caps.forEach((k,n)=>{const r=k[0]==='L'?ENG.lrng[+k.slice(1)]:ENG.grng.get(+k.slice(1));layers.push({op:'cb'});
     if(r)for(let i=r[0];i<r[1]&&i<n0;i++){const o=layers[i];layers.push(o.op?{...o}:{op:'d',id:o.id})}layers.push({op:'ce',cap:n})})}
-  const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=performance.now()/60000*S.bpm;if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
+  const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=performance.now()/60000*S.bpm;msg.jsT=performance.now();if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
   if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
   if(!ENG.on&&!OW.size&&P.outEng==='native'&&!NOUT.failed){e.textContent='ждёт выход';e.style.color='';sp.title='Движок C++ готов и включится, как только откроется выход на экран (F). Пока выхода нет, мониторы рисует программа.';return}
@@ -4000,7 +4001,7 @@ function layerMat(L,cl,w,h,comp){const m=new DOMMatrix(),fc={translate:(a,b)=>m.
   fc.translate(w/2,h/2);if(comp)T(fc,S);T(fc,L);T(fc,cl);return m}
 /* слой на видеокарту; CSS-фильтры клипа/слоя/композиции — через 2D-буфер этого слоя */
 /* сцена для движка C++: слой-источник (как его кладёт gpuDraw) */
-function engSrc(s,a,L,w,h,comp){if(!ENG.rec)return;const cl=s.clip;a*=cl.noV?0:cl.op;if(a<=.001)return;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
+function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip;a*=cl.noV?0:cl.op;if(a<=.001)return;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
   /* источник: клип DXV/HAP — распаковывает движок; генератор — шейдером в движке или готовой картинкой (текст); картинка — файлом */
   let src=null;const G=s.m.gen;
   if(s.m.kind==='gen'&&G&&ENGGEN[G.name]){const U=genU(G.name,cl.p);src={kind:2,gen:G.name,gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}}
@@ -4021,7 +4022,7 @@ function engSrc(s,a,L,w,h,comp){if(!ENG.rec)return;const cl=s.clip;a*=cl.noV?0:c
   const sw=src.sw,sh=src.sh,r=src.scroll?[0,src.sy,sw,sh]:cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,L.fit),im=layerMat(L,cl,w,h,comp).inverse();
   const o={s,src,inv:[im.a,im.b,im.c,im.d,im.e,im.f],q:[r[0]-w/2,r[1]-h/2,r[2],r[3]],a:Math.min(1,a),bm:EBM[bm]??0};
   if(chain.length){const bad=chain.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)return engNo('эффект «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет: '+s.m.name);o.fx=GLX.eng(chain)}
-  ENG.rec.push(o);
+  if(fd)o.fd=fd;ENG.rec.push(o);
   /* у тестовой сетки бегущий маркер рисует движок: сама сетка — картинкой только при смене настроек */
   if(G&&G.name==='Тестовая сетка'&&!o.fx){const U=genU('_marker',cl.p);ENG.rec.push({...o,mk:1,src:{kind:2,gen:'_marker',gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}})}}
 /* генераторы, которые движок получает картинкой (в них текст): ключ — когда картинку надо прислать заново */
@@ -4073,13 +4074,14 @@ function composeLayers(now,dt,w,h){
     if(ENG.rec){if(li>0)ENG.lrng[li-1][1]=ENG.rec.length;ENG.lrng[li]=[ENG.rec.length,ENG.rec.length]}
     const tg=g?gx:x,gvis=!g||(!g.byp&&(!gsolo||g.solo));
     const tr=L.ov||L,td=tr.trans==='cut'?0:tr.tdur,k=td?Math.min(1,(now-L.t0)/td):1;
+    const fin=td&&k<1?[1,L.t0,td]:null,fout=td&&k<1?[-1,L.t0,td]:null;
     const vis=gvis&&!L.byp&&!L.vmute&&(!solo||L.solo),a=L.op*(L.mst??1)*(g?1:S.op)*abMul(L)*fftMul(L);
     if(L.cur)act++;
-    if(L.mask&&L.mask!=='none'){if(vis&&S.lite){engOp({op:'mb'});if(L.prev)engSrc(L.prev,a*(1-k),L,w,h,1);if(L.cur)engSrc(L.cur,a*k,L,w,h,1);engOp({op:'me',m:L.mask==='alpha'?1:L.mask==='luma'?2:3})}else if(vis){const mb=bufOf(MBUF,w,h);engOp({op:'mb'});if(L.prev){draw(mb,L.prev,a*(1-k),L,w,h,1);engSrc(L.prev,a*(1-k),L,w,h,1)}if(L.cur){draw(mb,L.cur,a*k,L,w,h,1);engSrc(L.cur,a*k,L,w,h,1)}engOp({op:'me',m:L.mask==='alpha'?1:L.mask==='luma'?2:3});
+    if(L.mask&&L.mask!=='none'){if(vis&&S.lite){engOp({op:'mb'});if(L.prev)engSrc(L.prev,fout?a:a*(1-k),L,w,h,1,fout);if(L.cur)engSrc(L.cur,fin?a:a*k,L,w,h,1,fin);engOp({op:'me',m:L.mask==='alpha'?1:L.mask==='luma'?2:3})}else if(vis){const mb=bufOf(MBUF,w,h);engOp({op:'mb'});if(L.prev){draw(mb,L.prev,a*(1-k),L,w,h,1);engSrc(L.prev,fout?a:a*(1-k),L,w,h,1,fout)}if(L.cur){draw(mb,L.cur,a*k,L,w,h,1);engSrc(L.cur,fin?a:a*k,L,w,h,1,fin)}engOp({op:'me',m:L.mask==='alpha'?1:L.mask==='luma'?2:3});
         tg.save();tg.setTransform(1,0,0,1,0,0);tg.globalAlpha=1;tg.globalCompositeOperation='destination-in';tg.filter=maskFilter(L.mask);tg.drawImage(MBUF.c,0,0);tg.restore()}
       if(L.prev&&k>=1){stop(L.prev);L.prev=null}return}
-    if(L.prev){if(vis){(DRAWF||draw)(tg,L.prev,a*(1-k),L,w,h,1);engSrc(L.prev,a*(1-k),L,w,h,1)}if(k>=1){stop(L.prev);L.prev=null}}
-    if(L.cur&&vis){(DRAWF||draw)(tg,L.cur,a*k,L,w,h,1);engSrc(L.cur,a*k,L,w,h,1)}
+    if(L.prev){if(vis){(DRAWF||draw)(tg,L.prev,a*(1-k),L,w,h,1);engSrc(L.prev,fout?a:a*(1-k),L,w,h,1,fout)}if(k>=1){stop(L.prev);L.prev=null}}
+    if(L.cur&&vis){(DRAWF||draw)(tg,L.cur,a*k,L,w,h,1);engSrc(L.cur,fin?a:a*k,L,w,h,1,fin)}
   });if(ENG.rec&&layers.length)ENG.lrng[layers.length-1][1]=ENG.rec.length;flush();
   return act}
 

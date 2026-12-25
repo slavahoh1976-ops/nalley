@@ -19,6 +19,8 @@
 namespace ms {
 
 struct LayerCfg {
+  int fadeDir = 0; double fadeT0 = 0, fadeDur = 0;  // наплыв по часам движка: +1 — появление, −1 — уход; начало и длительность, с
+  float alphaAt(double t) const { if (!fadeDir || fadeDur <= 0) return alpha; double k = (t - fadeT0) / fadeDur; k = k < 0 ? 0 : k > 1 ? 1 : k; return float(alpha * (fadeDir > 0 ? k : 1 - k)); }
   int id = 0;
   std::string path;
   bool play = true;

@@ -713,6 +713,7 @@ void engineLoop() {
             auto it = byId.find(o.id);
             if (it == byId.end()) continue;
             const auto& c = it->second->L->cfg;
+            const float fa = c.alphaAt(t);  // прозрачность с наплывом — по часам движка
             ID3D11ShaderResourceView* gsrc = nullptr;  // генератор шейдером — свой кадр размером с композицию
             if (c.kind == 2) {
               if (!ES.fxOk) continue;
@@ -724,10 +725,10 @@ void engineLoop() {
                 const double per = c.scrPer, sh = std::fmod(it->second->L->posAt(t) * c.scrSp, per);
                 float q[4] = {c.q[0], c.q[1], c.q[2], c.q[3]};
                 double x = c.q[0] - per + (sh < 0 ? sh + per : sh);  // c.q[0] — левый край кадра
-                for (int k = 0; k < 64 && x < ES.W / 2.0 + per; k++, x += per) { q[0] = float(x); ES.comp.layer(ES.cl[o.id], c.inv, q, c.alpha, c.bm); }
+                for (int k = 0; k < 64 && x < ES.W / 2.0 + per; k++, x += per) { q[0] = float(x); ES.comp.layer(ES.cl[o.id], c.inv, q, fa, c.bm); }
                 continue;
               }
-              if (gsrc) ES.comp.layerSrv(gsrc, c.inv, c.q, c.alpha, c.bm); else ES.comp.layer(ES.cl[o.id], c.inv, c.q, c.alpha, c.bm);
+              if (gsrc) ES.comp.layerSrv(gsrc, c.inv, c.q, fa, c.bm); else ES.comp.layer(ES.cl[o.id], c.inv, c.q, fa, c.bm);
               continue;
             }
             // эффекты: источник — в кадр композиции на своё место, цепочка, результат — с матрицей слоя на весь кадр
@@ -736,7 +737,7 @@ void engineLoop() {
             const double beats = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
             ID3D11ShaderResourceView* res = in ? ES.fx.run(in, ES.W, ES.H, c.fx, t, beats, true) : nullptr;
             const float qf[4] = {-ES.W / 2.f, -ES.H / 2.f, float(ES.W), float(ES.H)};
-            if (res) ES.comp.layerSrv(res, c.inv, qf, c.alpha, c.bm);
+            if (res) ES.comp.layerSrv(res, c.inv, qf, fa, c.bm);
           }
           else if (o.k == 1) ES.comp.groupBegin();
           else if (o.k == 2) ES.comp.groupEnd(o.a, o.bm);
@@ -897,6 +898,8 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
   if (o.Get("w").IsNumber()) ES.W = std::max(16, o.Get("w").ToNumber().Int32Value());
   if (o.Get("h").IsNumber()) ES.H = std::max(16, o.Get("h").ToNumber().Int32Value());
   if (o.Get("dark").IsNumber()) ES.dark = o.Get("dark").ToNumber().FloatValue();
+  // часы программы (performance.now, мс) → часы движка: сдвиг на момент этого сообщения
+  const double jsOff = o.Get("jsT").IsNumber() ? ES.core->now() - o.Get("jsT").ToNumber().DoubleValue() / 1000.0 : 0;
   if (o.Get("bpm").IsNumber() && o.Get("beat").IsNumber()) { ES.bpm = o.Get("bpm").ToNumber().DoubleValue(); ES.beat0 = o.Get("beat").ToNumber().DoubleValue(); ES.beatT = ES.core->now(); }
   std::vector<ms::LayerCfg> list;
   std::vector<EngOp> ops;
@@ -930,6 +933,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("a").IsNumber()) c.alpha = x.Get("a").ToNumber().FloatValue();
       if (x.Get("bm").IsNumber()) c.bm = x.Get("bm").ToNumber().Int32Value();
       c.fx = fxList(x.Get("fx"));
+      if (x.Get("fade").IsArray()) { auto f = x.Get("fade").As<Napi::Array>(); if (f.Length() >= 3) { c.fadeDir = f.Get(0u).ToNumber().Int32Value(); c.fadeT0 = f.Get(1u).ToNumber().DoubleValue() / 1000.0 + jsOff; c.fadeDur = f.Get(2u).ToNumber().DoubleValue() / 1000.0; } }
       if (x.Get("kind").IsNumber()) c.kind = x.Get("kind").ToNumber().Int32Value();
       if (x.Get("gen").IsString()) c.gen = x.Get("gen").ToString().Utf8Value();
       if (x.Get("sw").IsNumber()) c.sw = x.Get("sw").ToNumber().Int32Value();
