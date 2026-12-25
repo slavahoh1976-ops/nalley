@@ -1058,11 +1058,13 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
       ES.prvW = std::max(0, std::min(1920, w)) & ~1; ES.prvH = std::max(0, std::min(1080, h)) & ~1;
       if (o.Has("every")) ES.prvEvery = std::max(1, o.Get("every").ToNumber().Int32Value());
       const uint64_t since = o.Has("since") ? (uint64_t)o.Get("since").ToNumber().Int64Value() : 0;
+      Napi::Array wait = Napi::Array::New(env);  // слои-видео, ждущие первый кадр: программа держит их звук
+      if (ES.core) { uint32_t n = 0; ES.core->each([&](ms::ELayer& x) { if (x.vd && !x.armed) wait.Set(n++, x.cfg.id); }); }
       std::lock_guard<std::mutex> vl(ES.vm);
-      if (!ES.run || ES.prvPx.empty() || ES.prvSeq == since) return env.Null();
+      if (!ES.run || ES.prvPx.empty() || ES.prvSeq == since) { Napi::Object r = Napi::Object::New(env); r.Set("wait", wait); return r; }
       auto ab = Napi::ArrayBuffer::New(env, ES.prvPx.size()); memcpy(ab.Data(), ES.prvPx.data(), ES.prvPx.size());
       Napi::Object r = Napi::Object::New(env);
-      r.Set("px", Napi::Uint8Array::New(env, ES.prvPx.size(), ab, 0)); r.Set("w", ES.prvOutW); r.Set("h", ES.prvOutH); r.Set("seq", (double)ES.prvSeq);
+      r.Set("px", Napi::Uint8Array::New(env, ES.prvPx.size(), ab, 0)); r.Set("w", ES.prvOutW); r.Set("h", ES.prvOutH); r.Set("seq", (double)ES.prvSeq); r.Set("wait", wait);
       return r;
     }
     ES.prvW = 0; ES.prvH = 0; return env.Null();

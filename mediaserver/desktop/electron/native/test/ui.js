@@ -77,9 +77,11 @@ app.whenReady().then(async () => {
     { const ff = path.join(__dirname, '..', '..', 'ffmpeg', 'ffmpeg.exe'), mp4 = path.join(require('os').tmpdir(), 'ms-ui-av.mp4');
       require('child_process').execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25:d=8', '-f', 'lavfi', '-i', 'sine=f=440:d=8', '-ac', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', mp4]);
       const mv = await js(`__ms.addPath(${JSON.stringify(mp4)})`); await sleep(4000);
-      await js(`__ms.putClip(2,1,${mv});__ms.col(1);1`); await sleep(4000);
+      await js(`__ms.putClip(2,1,${mv});__ms.col(1);1`);
+      let waitSeen = 0; for (let i = 0; i < 50; i++) { const w = await js('__ms.engState().wait.length'); if (w > waitSeen) waitSeen = w; await sleep(40); }
+      await sleep(2000);
       const st5 = await js(`window.PS_NATIVE.eng('stats')`), es = await js('__ms.engState()');
-      rep.mp4 = { mid: mv, engOn: es.on, why: es.why, active: st5 && st5.active, layers: st5 && (st5.layers || []).map((l) => ({ id: l.id, err: l.err, shown: l.shown, vdecoded: l.vdecoded, vrestarts: l.vrestarts })),
+      rep.mp4 = { mid: mv, engOn: es.on, why: es.why, active: st5 && st5.active, waitSeen, layers: st5 && (st5.layers || []).map((l) => ({ id: l.id, err: l.err, shown: l.shown, vdecoded: l.vdecoded, vrestarts: l.vrestarts, late: l.late, wrong: l.wrong, ticks: l.ticks })),
         media: await js(`(()=>{const s=__ms.stateOf?__ms.stateOf():null;return JSON.stringify(s&&s.names||null).slice(0,300)})()`),
         footer: await js(`[document.querySelector('#stCpp').textContent,document.querySelector('#stCppT').title]`) };
       rep.decoders = require('child_process').spawnSync(ff, ['-hide_banner', '-decoders']).stdout.toString().split('\n').filter((x) => /\b(aac|mp3|mp3float|opus|vorbis|ac3|eac3|pcm_s16le|flac|h264|hevc|vp9|av1|libdav1d|prores|mpeg4|mjpeg|png)\b/.test(x)).map((x) => x.trim().slice(0, 40));

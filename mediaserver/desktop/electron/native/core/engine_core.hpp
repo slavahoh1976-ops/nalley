@@ -6,6 +6,7 @@
 //    (с учётом скорости и направления), читая их через чтение наперёд и общий кэш клипов (player.hpp).
 //  • Такт движка берёт для каждого слоя кадр своего времени. Не готов — остаётся прошлый кадр, это считается опозданием.
 #pragma once
+#include <atomic>
 #include "player.hpp"
 #include "fxitem.hpp"
 #ifdef _WIN32
@@ -45,6 +46,7 @@ struct ELayer {
   int count = 0, vw = 0, vh = 0;
   // часы
   double pos0 = 0, t0 = 0, rate = 1;
+  std::atomic<bool> armed{true};  // видео ffmpeg: false — ждём первый кадр, часы стоят (старт без рывка)
   bool play = true;
   // распаковка
   std::thread th;
@@ -153,7 +155,7 @@ class EngineCore {
         if (c.kind == 4) {  // видео через ffmpeg: свои часы, распаковка — в VDec
           n->fps = c.vfps > 1 ? c.vfps : 25; n->count = std::max(1, c.vcount); n->vw = c.sw; n->vh = c.sh;
           n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
-          n->vd = std::make_unique<VDec>();
+          n->vd = std::make_unique<VDec>(); n->armed = false;
           if (!n->vd->open(ffmpeg, c.path, c.sw, c.sh, n->fps, n->count, c.valpha, c.loop == 0)) { errs += "слой " + std::to_string(c.id) + ": " + n->vd->err + "\n"; layers_.erase(c.id); continue; }
           L = std::move(n);
           order_.push_back(c.id);
@@ -178,7 +180,7 @@ class EngineCore {
         L = std::move(n);
       } else if (c.kind != 0) {
         ELayer& x = *L;
-        if (c.setPos) { x.pos0 = c.pos; x.t0 = t; }
+        if (c.setPos) { x.pos0 = c.pos; x.t0 = t; if (x.vd) x.armed = false; }  // перемотка видео: ждём кадр нового места
         else if (c.rate != x.rate || c.play != x.play) { x.pos0 = x.posAt(t); x.t0 = t; }
         x.rate = c.rate; x.play = c.play; x.cfg = c; x.vw = c.sw; x.vh = c.sh;
         order_.push_back(c.id);
@@ -220,6 +222,17 @@ class EngineCore {
       auto Lp = it->second;
       ELayer& L = *Lp;
 #ifdef _WIN32
+      if (L.cfg.kind == 4 && L.vd && !L.armed) {  // старт/перемотка: стоим на кадре pos0, пока распаковка его не отдала, — потом часы идут с него
+        const int i0 = L.indexAt(L.pos0);
+        bool lt = false;
+        auto f0 = L.vd->get(i0, lt);
+        if (L.vd->failed) { std::lock_guard<std::mutex> lk(L.m); if (L.err.empty()) L.err = L.vd->error(); continue; }
+        L.t0 = t;
+        Draw d{Lp, nullptr, nullptr};
+        if (f0 && !lt) { L.armed = true; if (f0 != L.vlast) { d.vf = f0; L.vlast = f0; L.changes++; } L.shown = i0; }
+        if (L.vlast) out.push_back(d);
+        continue;
+      }
       if (L.cfg.kind == 4 && L.vd) {  // видео: кадр своего времени из распаковки наперёд
         const int idx = L.indexAt(L.posAt(t));
         bool late = false;
