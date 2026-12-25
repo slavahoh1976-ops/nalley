@@ -1,4 +1,4 @@
-name: Сборка Медиасервера (Windows)
+name: Сборка Медиасервера (Windows, Mac)
 
 # Медиасервер (папка mediaserver/) — отдельная программа в репозитории VLP, к сборке VLP отношения не имеет.
 # Выпуск: метка mediaserver-v<версия>, никогда не «последний» — VLP проверяет обновления по последнему выпуску.
@@ -94,6 +94,31 @@ jobs:
           foreach ($m in "msout", "msdec") { if (-not (Test-Path "native/build/Release/$m.node")) { throw "$m.node не собран" } }
           "::notice::движок C++: msout $([math]::Round((Get-Item native/build/Release/msout.node).Length/1KB,1)) КБ, msdec $([math]::Round((Get-Item native/build/Release/msdec.node).Length/1KB,1)) КБ, Electron $ev"
 
+      - name: NDI® для движка (библиотека NDI 6 — копия в служебном выпуске ndi-win)
+        shell: pwsh
+        working-directory: mediaserver/desktop/electron
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Continue"
+          $dll = "native/build/Release/Processing.NDI.Lib.x64.dll"
+          curl.exe -fsL --retry 3 -o ndi.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ndi-win/ndi-win.zip"
+          if ($LASTEXITCODE -eq 0) { 7z x ndi.zip -ondi -y | Out-Null }
+          else {
+            curl.exe -fsL --retry 3 -o inno.zip "https://constexpr.org/innoextract/files/innoextract-1.9-windows.zip"; 7z x inno.zip -oinno -y | Out-Null
+            curl.exe -fsL --retry 3 -o ndisdk.exe "https://downloads.ndi.tv/SDK/NDI_SDK/NDI%206%20SDK.exe"
+            & (Get-ChildItem inno -Recurse -Filter innoextract.exe | Select-Object -First 1).FullName -s -d sdk ndisdk.exe
+            New-Item -ItemType Directory -Force ndi | Out-Null
+            Get-ChildItem sdk -Recurse -Filter Processing.NDI.Lib.x64.dll | Select-Object -First 1 | Copy-Item -Destination ndi/
+            Get-ChildItem sdk -Recurse -Include "*License*","*LICENSE*" | Select-Object -First 3 | Copy-Item -Destination ndi/ -ErrorAction SilentlyContinue
+            if (Test-Path ndi/Processing.NDI.Lib.x64.dll) { 7z a ndi-win.zip ./ndi/* | Out-Null
+              gh release view ndi-win -R $env:GITHUB_REPOSITORY 2>$null | Out-Null; if ($LASTEXITCODE -ne 0) { gh release create ndi-win -R $env:GITHUB_REPOSITORY --prerelease --latest=false --title "NDI для сборки (служебный)" --notes "Библиотека NDI 6 для движка Медиасервера. NDI® — товарный знак Vizrt NDI AB." }
+              gh release upload ndi-win ndi-win.zip -R $env:GITHUB_REPOSITORY --clobber }
+          }
+          $src = Get-ChildItem ndi -Recurse -Filter Processing.NDI.Lib.x64.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($src) { Copy-Item $src.FullName $dll; "::notice::NDI: $([math]::Round((Get-Item $dll).Length/1MB,1)) МБ" } else { "::warning::NDI не скачался — сборка без NDI" }
+          exit 0
+
       - name: Сборка (установщик + без установки)
         working-directory: mediaserver/desktop/electron
         env:
@@ -140,8 +165,77 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # ─────────── Mac: картинку ведёт программа (движок C++ — пока только Windows) ───────────
+  mac-apple-silicon:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Программа и ffmpeg (arm64)
+        working-directory: mediaserver
+        run: |
+          VER=$(tr -d ' \r\n' < VERSION); echo "VER=$VER" >> "$GITHUB_ENV"
+          mkdir -p desktop/electron/web desktop/electron/ffmpeg; cp index.html desktop/electron/web/index.html
+          (cd desktop/electron && npm version $VER --no-git-tag-version --allow-same-version)
+          curl -fL --retry 3 -o ff.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip"
+          unzip -o ff.zip -d desktop/electron/ffmpeg; chmod +x desktop/electron/ffmpeg/ffmpeg; xattr -cr desktop/electron/ffmpeg || true
+          desktop/electron/ffmpeg/ffmpeg -hide_banner -version | head -1
+      - name: Сборка (dmg, zip)
+        working-directory: mediaserver/desktop/electron
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --mac dmg zip --arm64 --publish never
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-arm64
+          path: |
+            mediaserver/desktop/electron/dist/*.dmg
+            mediaserver/desktop/electron/dist/*.zip
+          retention-days: 3
+
+  # Новые Electron на Mojave не запускаются: Electron 26 — последний для macOS 10.14
+  mac-mojave-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "10.14"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Программа и ffmpeg (Intel, macOS 10.13+)
+        working-directory: mediaserver
+        run: |
+          VER=$(tr -d ' \r\n' < VERSION); echo "VER=$VER" >> "$GITHUB_ENV"
+          mkdir -p desktop/electron/web desktop/electron/ffmpeg; cp index.html desktop/electron/web/index.html
+          (cd desktop/electron && npm version $VER --no-git-tag-version --allow-same-version)
+          curl -fL --retry 3 -o ff.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/ffmpeg-mac-intel/ffmpeg.zip"
+          unzip -o ff.zip -d desktop/electron/ffmpeg; chmod +x desktop/electron/ffmpeg/ffmpeg; xattr -cr desktop/electron/ffmpeg || true
+          desktop/electron/ffmpeg/ffmpeg -hide_banner -version | head -1
+      - name: Сборка (Electron 26, dmg, zip)
+        working-directory: mediaserver/desktop/electron
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --save-dev electron@26.6.10
+          npx electron-builder --mac dmg zip --x64 --publish never -c.electronVersion=26.6.10 -c.mac.minimumSystemVersion=10.14 '-c.mac.artifactName=Mediaserver-Mac-Mojave-Intel-${version}.${ext}'
+          ls -la dist
+          APP=$(ls -d dist/mac*/*.app | head -1); echo "Минимальная macOS: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-mojave
+          path: |
+            mediaserver/desktop/electron/dist/*.dmg
+            mediaserver/desktop/electron/dist/*.zip
+          retention-days: 3
+
   release:
-    needs: [windows]
+    needs: [windows, mac-apple-silicon, mac-mojave-intel]
+    if: always() && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -154,6 +248,7 @@ jobs:
           VER=$(tr -d ' \r\n' < VERSION); echo "VER=$VER" >> "$GITHUB_ENV"
           mkdir -p files
           cp art/windows/* files/
+          for d in mac-arm64 mac-mojave; do [ -d art/$d ] && cp art/$d/* files/ || echo "::warning::нет сборки $d"; done
           cp index.html "files/Mediaserver-Web-$VER.html"
           ls -la files
 
@@ -164,8 +259,9 @@ jobs:
           tag="mediaserver-v$VER"
           gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$tag" files/* \
-            --title "Медиасервер $VER — Windows" \
+            --title "Медиасервер $VER — Windows и Mac" \
             --notes "**Windows 10/11 (x64):** Mediaserver-Setup-$VER.exe — установщик (без прав администратора); Mediaserver-Portable-$VER.exe — без установки.
           Windows может предупредить «Неизвестный издатель» — «Подробнее» → «Выполнить в любом случае».
+          **Mac (Apple Silicon, macOS 11+):** Mediaserver-Mac-arm64-$VER.dmg. **Mac Intel (Mojave 10.14 и новее):** Mediaserver-Mac-Mojave-Intel-$VER.dmg. Первый запуск: правый клик по программе → «Открыть». На Mac картинку ведёт программа (движок C++ и NDI — в версии для Windows).
           **Браузер:** Mediaserver-Web-$VER.html. Страница загрузки: https://slavahoh1976-ops.github.io/nalley/mediaserver/download/ · сборка ${{ github.run_number }}." \
             --target "$GITHUB_SHA" --latest=false

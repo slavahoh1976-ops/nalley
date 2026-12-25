@@ -40,7 +40,8 @@
       "netio.js",
       "movpcm.js",
       "native/build/Release/msout.node",
-      "native/build/Release/msdec.node"
+      "native/build/Release/msdec.node",
+      "native/build/Release/Processing.NDI.Lib.x64.dll"
     ],
     "win": {
       "icon": "build/icon.ico",
@@ -92,7 +93,23 @@
       }
     ],
     "asarUnpack": [
-      "native/build/Release/*.node"
-    ]
+      "native/build/Release/*.node",
+      "native/build/Release/*.dll"
+    ],
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.video",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "Mediaserver-Mac-${arch}-${version}.${ext}",
+      "minimumSystemVersion": "11.0",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "title": "Медиасервер ${version}"
+    }
   }
 }

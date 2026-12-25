@@ -604,6 +604,7 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  ms::ndi::Send ndiOut;  // выход NDI (композиция + звук)
   ms::LineIn ltcIn, fftIn;  // звуковые входы: таймкод LTC, FFT
   ms::Recorder rec; double recAT = -1;  // запись выхода; recAT — до какого момента свели звук сами (нет звуковой карты)
   std::atomic<double> tc0{0}, tcT{0}, tcRun{0};  // таймкод программы: tc0 в момент tcT (часы движка), идёт ли
@@ -839,9 +840,10 @@ void engineLoop() {
           }
         }
         if (ES.feed) feedOutputs(ES.comp.out(), byKey);
-        if (ES.rec.on) {  // запись: кадр прошлого такта (чтение без ожидания) + звук, если звуковой карты нет — сводим сами
-          std::vector<uint8_t> px; if (ES.comp.grab(px)) ES.rec.frame(px.data(), ES.W, ES.H, t - ES.core->tickSec);
-          if (!ES.aout.running()) { if (ES.recAT < 0) ES.recAT = t; const int n = int((t - ES.recAT) * 48000); if (n > 0) { std::vector<float> ab(size_t(n) * 2); ES.amix.mix(ab.data(), n, 48000, ES.recAT); ES.rec.audio(ab.data(), n, 48000, ES.recAT); ES.recAT += n / 48000.0; } }
+        if (ES.rec.on || ES.ndiOut.on) {  // запись и NDI: один кадр прошлого такта на обоих (чтение без ожидания); звук — если звуковой карты нет, сводим сами
+          std::vector<uint8_t> px;
+          if (ES.comp.grab(px)) { if (ES.rec.on) ES.rec.frame(px.data(), ES.W, ES.H, t - ES.core->tickSec); if (ES.ndiOut.on) ES.ndiOut.video(px.data(), ES.W, ES.H); }
+          if (!ES.aout.running()) { if (ES.recAT < 0) ES.recAT = t; const int n = int((t - ES.recAT) * 48000); if (n > 0) { std::vector<float> ab(size_t(n) * 2); ES.amix.mix(ab.data(), n, 48000, ES.recAT); if (ES.rec.on) ES.rec.audio(ab.data(), n, 48000, ES.recAT); if (ES.ndiOut.on) ES.ndiOut.audio(ab.data(), n, 48000); ES.recAT += n / 48000.0; } }
         } else ES.recAT = -1;
         if (ES.p2W > 0 && ES.ticks % std::max(1, ES.prvEvery.load()) == 0) {  // второй канал: снимок слоя/группы или экран
           const int c2 = ES.p2Cap; ID3D11ShaderResourceView* s2 = c2 >= 0 ? ES.comp.capSrv(c2) : c2 <= -10 ? ES.scr.srvAt(size_t(-10 - c2)) : nullptr;
@@ -884,6 +886,7 @@ void engineLoop() {
 
 void engineStop() {
   if (ES.rec.on) ES.rec.stop();
+  if (ES.ndiOut.on) ES.ndiOut.stop();
   ES.run = false;
   if (ES.th.joinable()) ES.th.join();
   { std::lock_guard<std::mutex> l(ES.pm); ES.pend.clear(); ES.shownVer.clear(); ES.imgPath.clear(); }
@@ -1076,6 +1079,7 @@ Napi::Value EngStats(const Napi::CallbackInfo& info) {
       for (auto& h : x.hist) if (h.t - first > warm) { tot++; if (h.want != h.shown) bad++; } }
     o.Set("ticks", double(tot)); o.Set("wrong", double(bad));
     if (x.vd) { o.Set("vrestarts", double(x.vd->restarts)); o.Set("vdecoded", double(x.vd->decoded)); }
+    if (x.nr) { o.Set("ndiState", x.nr->state.load()); o.Set("ndiType", x.nr->lastType.load()); o.Set("ndiUrl", x.nr->url); o.Set("ndiW", x.nr->w.load()); o.Set("ndiH", x.nr->h.load()); o.Set("ndiFrames", double(x.nr->frames.load())); }
     L.Set(n++, o);
   });
   r.Set("layers", L);
@@ -1222,6 +1226,16 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     Napi::Env env = info.Env(); auto a = info[0].As<Napi::Float32Array>(); ms::LtcDec d(info[1].ToNumber().DoubleValue()); Napi::Array out = Napi::Array::New(env); uint32_t n = 0;
     d.onFrame = [&](double v, double fps, double) { Napi::Array e = Napi::Array::New(env, 2); e.Set(0u, v); e.Set(1u, fps); out.Set(n++, e); };
     d.feed(a.Data(), int(a.ElementLength()), 0); return out; }));
+  // NDI: ndiSources(ждать мс) → имена в сети; ndiOut({on, name}) — выход композиции со звуком → {ok, err, name, frames, conn}
+  eng.Set("ndiSources", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); auto& L = ms::ndi::Lib::get(); Napi::Object r = Napi::Object::New(env); r.Set("ok", L.ok()); r.Set("err", L.err);
+    auto v = ms::ndi::Finder::get().list(info.Length() > 0 ? info[0].ToNumber().Uint32Value() : 0); Napi::Array a = Napi::Array::New(env, v.size()); for (size_t i = 0; i < v.size(); i++) a.Set(uint32_t(i), v[i]); r.Set("list", a); return r; }));
+  eng.Set("ndiOut", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); Napi::Object r = Napi::Object::New(env);
+    if (info.Length() > 0 && info[0].IsObject()) { auto o = info[0].As<Napi::Object>(); if (o.Has("on")) {
+      if (o.Get("on").ToBoolean().Value()) { const std::string nm = o.Get("name").IsString() ? o.Get("name").ToString().Utf8Value() : "Медиасервер"; if (!ES.ndiOut.on || nm != ES.ndiOut.name) ES.ndiOut.start(nm, ES.core ? 1.0 / ES.core->tickSec : 60); }
+      else ES.ndiOut.stop(); } }
+    r.Set("ok", ES.ndiOut.on.load()); r.Set("err", ES.ndiOut.err); r.Set("name", ES.ndiOut.name); r.Set("frames", double(ES.ndiOut.frames.load())); r.Set("dropped", double(ES.ndiOut.dropped.load())); r.Set("conn", ES.ndiOut.on ? ES.ndiOut.connections() : 0); return r; }));
   eng.Set("audioDevices", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
     Napi::Env env = info.Env(); auto d = ms::AudioOut::devices(); Napi::Array a = Napi::Array::New(env, d.size());
     for (size_t i = 0; i < d.size(); i++) { Napi::Object o = Napi::Object::New(env); o.Set("id", d[i].first); o.Set("name", d[i].second); a.Set(uint32_t(i), o); } return a; }));
@@ -1232,7 +1246,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   eng.Set("now", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value { std::lock_guard<std::mutex> k(ES.ckm); return Napi::Number::New(info.Env(), ES.core ? ES.core->now() : 0); }));
   eng.Set("feed", Napi::Function::New(env, [](const Napi::CallbackInfo& info) { if (info.Length() > 0) ES.feed = info[0].ToBoolean().Value(); return Napi::Boolean::New(info.Env(), ES.feed); }));
   ES.amix.clockOf = [](int id, ms::LayerClock& c) { std::lock_guard<std::mutex> k(ES.ckm); return ES.core && ES.core->clock(id, c); };
-  ES.aout.fill = [](float* o, int n, int sr, double t0) { ES.amix.mix(o, n, sr, t0); if (ES.rec.on) ES.rec.audio(o, n, sr, t0); };
+  ES.aout.fill = [](float* o, int n, int sr, double t0) { ES.amix.mix(o, n, sr, t0); if (ES.rec.on) ES.rec.audio(o, n, sr, t0); if (ES.ndiOut.on) ES.ndiOut.audio(o, n, sr); };
   ES.aout.now = [] { std::lock_guard<std::mutex> k(ES.ckm); return ES.core ? ES.core->now() : 0.0; };
   ES.ltcIn.now = ES.aout.now; ES.fftIn.now = ES.aout.now;
   exports.Set("engine", eng);

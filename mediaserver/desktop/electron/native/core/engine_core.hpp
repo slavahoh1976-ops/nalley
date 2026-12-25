@@ -12,6 +12,7 @@
 #include "audio.hpp"
 #ifdef _WIN32
 #include "vdec.hpp"
+#include "ndi.hpp"
 #endif
 #include <cmath>
 #include <functional>
@@ -70,6 +71,7 @@ struct ELayer {
   std::deque<Hist> hist;  // последние такты (для проверок)
 #ifdef _WIN32
   std::unique_ptr<VDec> vd;  // видео не DXV/HAP (вид 4)
+  std::unique_ptr<ndi::Recv> nr;  // приём NDI (вид 7)
   std::shared_ptr<const VFrame> vlast;
 #endif
 
@@ -167,6 +169,12 @@ class EngineCore {
         auto n = std::make_shared<ELayer>();
         n->cfg = c;
 #ifdef _WIN32
+        if (c.kind == 7) {  // приём NDI: свой поток, самый свежий кадр
+          n->fps = 60; n->count = 1; n->vw = c.sw; n->vh = c.sh; n->pos0 = 0; n->t0 = t; n->rate = 1; n->play = true;
+          n->nr = std::make_unique<ndi::Recv>();
+          if (!n->nr->open(c.path)) { errs += "слой " + std::to_string(c.id) + ": " + n->nr->err + "\n"; layers_.erase(c.id); continue; }
+          L = std::move(n); order_.push_back(c.id); continue;
+        }
         if (c.kind == 4 || c.kind == 6) {  // видео через ffmpeg (6 — живой вход: камера, карта захвата): свои часы, распаковка — в VDec
           n->fps = c.vfps > 1 ? c.vfps : 25; n->count = std::max(1, c.vcount); n->vw = c.sw; n->vh = c.sh;
           n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
@@ -237,6 +245,11 @@ class EngineCore {
       auto Lp = it->second;
       ELayer& L = *Lp;
 #ifdef _WIN32
+      if (L.cfg.kind == 7 && L.nr) {  // NDI — самый свежий кадр
+        auto f = L.nr->latest(); Draw d{Lp, nullptr, nullptr}; if (f && f != L.vlast) { d.vf = f; L.vlast = f; L.changes++; }
+        if (L.vlast) out.push_back(d);
+        continue;
+      }
       if (L.cfg.kind == 6 && L.vd) {  // живой вход — самый свежий кадр
         bool lt = false; auto f = L.vd->get(0, lt);
         if (L.vd->failed) { std::lock_guard<std::mutex> lk(L.m); if (L.err.empty()) L.err = L.vd->error(); continue; }
