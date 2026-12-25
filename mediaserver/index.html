@@ -1726,7 +1726,8 @@ Object.assign(EFX,{
 /* индикатор звука: пик за кадр (после громкости слоя и композиции) — зелёный столбик на полосе «A» слоя, спадает плавно */
 const AMB=new Float32Array(512);
 /* уровень по огибающей звука файла (снята заранее): в момент воспроизведения × громкость клипа, слоя и композиции; левый и правый канал */
-function audioMeters(){layers.forEach((L,li)=>{let pl=0,pr=0;for(const s of [L.cur,L.prev]){const e=s&&s.m&&s.m.env,v=s&&s.el;
+function audioMeters(){layers.forEach((L,li)=>{let pl=0,pr=0;for(const s of [L.cur,L.prev]){
+    if(s&&ENG.on&&ENG.au&&performance.now()-(s._engA||0)<400){const id=ENG.ids.get(s),lv=id&&ENG.au.L&&ENG.au.L[id];if(lv){pl=Math.max(pl,lv[0]);pr=Math.max(pr,lv[1])}continue}const e=s&&s.m&&s.m.env,v=s&&s.el;
     if(!e&&s&&s.ag&&s.ag.an){const pk=an=>{if(!an)return 0;an.getFloatTimeDomainData(AMB);let p=0;for(let i=0;i<AMB.length;i++){const x=Math.abs(AMB[i]);if(x>p)p=x}return p};pl=Math.max(pl,pk(s.ag.an));pr=Math.max(pr,pk(s.ag.an2||s.ag.an));continue}
     if(!e||!v||v.paused||s.m.kind!=='video')continue;
     const g=s.clip.noA?0:S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(s.clip.vol??1),i=Math.floor(v.currentTime*e.hz);if(i<0||i>=e.l.length)continue;pl=Math.max(pl,e.l[i]/255*g);pr=Math.max(pr,e.r[i]/255*g)}
@@ -1842,7 +1843,7 @@ function tick(s,dt,L,li){
   /* бесшовный круг: клип вперёд по кругу целиком — круг делает сам плеер (следующий проход готовится заранее, без перемотки и перезапуска) */
   const nat=cl.loop==='loop'&&cl.tmode!=='tc'&&dir>0&&cl.in<=.001&&cl.out>=.999;if(v.loop!==nat)v.loop=nat;
   if(s.ff){const bm=cl.fblend||'auto';if(v.blend!==bm)v.blend=bm}
-  const vol=L&&!cl.noA?S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*cl.vol:0;
+  const vol=L&&!cl.noA&&!(ENG.on&&performance.now()-(s._engA||0)<400)?S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*cl.vol:0;
   if(s.ff)ffAudio(s,vol,v,dir,r);
   if(v.setSinkId&&v.sinkId!==(P.aoutDev||''))audioSink(v);
   if(audioRoute(s,L)){v.muted=false;v.volume=1;s.ag.g.gain.value=vol}else{v.muted=vol<=0;if(vol>0)v.volume=Math.min(1,vol)}
@@ -1994,8 +1995,19 @@ function engRestart(){ENG.on=false;ENG.started=false;ENG.epoch++;ENG.last='';ENG
 /* монитор композиции: кадр движка, уменьшенный на видеокарте (то же, что идёт на выход) */
 function engPreview(){if(!ENG.on||ENG.pvBusy)return;const W=S.comp.w,H=S.comp.h,d=devicePixelRatio||1,k=Math.min(1,1280/W,720/H,Math.max(MCS.w*d/W,MCS.h*d/H,.15)),pw=Math.max(16,Math.round(W*k))&~1,ph=Math.max(16,Math.round(H*k))&~1;
   const ev=Math.max(1,Math.round((ENG.st&&ENG.st.fps||60)/30));ENG.pvBusy=true;
-  window.PS_NATIVE.eng('preview',{w:pw,h:ph,every:ev,since:ENG.pvSeq||0}).then(r=>{ENG.pvBusy=false;if(r&&r.wait){ENG.wait=new Set(r.wait);ENG.waitT=performance.now()}if(!r||!r.px||!ENG.on)return;const c=ENG.pvCv||(ENG.pvCv=document.createElement('canvas'));if(c.width!==r.w||c.height!==r.h){c.width=r.w;c.height=r.h}
+  window.PS_NATIVE.eng('preview',{w:pw,h:ph,every:ev,since:ENG.pvSeq||0}).then(r=>{ENG.pvBusy=false;if(r&&r.wait){ENG.wait=new Set(r.wait);ENG.waitT=performance.now()}if(r&&r.au)ENG.au=r.au;if(!r||!r.px||!ENG.on)return;const c=ENG.pvCv||(ENG.pvCv=document.createElement('canvas'));if(c.width!==r.w||c.height!==r.h){c.width=r.w;c.height=r.h}
     const px=r.px instanceof Uint8Array?r.px:new Uint8Array(r.px);c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer,px.byteOffset,r.w*r.h*4),r.w,r.h),0,0);ENG.pvSeq=r.seq;ENG.pvT=performance.now()}).catch(()=>{ENG.pvBusy=false})}
+/* звук клипа — движком (WASAPI по часам слоя): видео DXV/HAP и через ffmpeg; WAV готовит программа. Со звуковыми эффектами — пока браузером */
+function engAud(r){if(!ENG.audOn||(P.audEng||'on')==='off'||r.mk||!r.src||(r.src.kind!==0&&r.src.kind!==4))return null;const s=r.s,m=s.m,L=r.Lr,cl=s.clip;
+  if(!m.path||m.hasAudio===false||(m.trk&&!m.trk.audio))return null;
+  if([...(cl.fx||[]),...(L&&L.fx||[]),...(L?S.fx:[])].some(e=>e.on&&EFX[e.t]&&EFX[e.t].au))return null;
+  if(m.awav===undefined){m.awav=null;window.PS_NATIVE.audioWav(m.path).then(x=>{m.awav=x&&x.file||0;if(x&&x.none)m.hasAudio=false;if(x&&x.err)m.waveErr=x.err}).catch(()=>{m.awav=0})}
+  if(!m.awav)return null;
+  const v=cl.noA||!L?0:S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(cl.vol??1);return [m.awav,Math.round(v*1000)/1000]}
+function engAudStart(){if(ENG.audReq||(P.audEng||'on')==='off'||!window.PS_NATIVE.eng)return;ENG.audReq=1;
+  window.PS_NATIVE.eng('audio',{on:true,dev:P.audDev||''}).then(r=>{ENG.aud=r;ENG.audOn=!!(r&&r.ok);if(r&&!r.ok&&r.err)toast('Звук движка: '+r.err+' — звук играет программа')}).catch(()=>{ENG.audOn=false});
+  window.PS_NATIVE.eng('audioDevices').then(d=>{ENG.adevs=Array.isArray(d)?d:[]}).catch(()=>{})}
+function engAudStop(){if(!ENG.audReq)return;ENG.audReq=0;ENG.audOn=false;ENG.au=null;window.PS_NATIVE.eng&&window.PS_NATIVE.eng('audio',{on:false}).catch(()=>{})}
 function engNo(why){if(ENG.rec&&!ENG.why)ENG.why=why}
 function simpleScreen(sc){if(!sc||!sc.on||Math.abs((sc.op??1)-1)>.001||sc.br||sc.ct||sc.r||sc.g||sc.b||(sc.masks||[]).some(m=>m.on))return false;
   const L=sc.slices.filter(x=>x.on);if(L.length!==1)return false;const l=L[0],i=l.in,o=l.out,W=S.comp.w,H=S.comp.h,n=(a,b)=>Math.abs(a-b)<.5;
@@ -2009,7 +2021,7 @@ function scrDesc(sc,capOf){const n=v=>+v||0;return{keys:[],w:sc.w,h:sc.h,on:sc.o
 function engOverlay(w,h){const now=performance.now(),d=new Date(),k=[w,h,S.outOff,S.showTest?d.getSeconds():'',S.showFps?S.fpsv:'',S.showInfo,S.ident>now,ENG.runN].join('|');if(ENG.ovK===k)return;ENG.ovK=k;
   const c=ENG.ovC||(ENG.ovC=document.createElement('canvas'));if(c.width!==w||c.height!==h){c.width=w;c.height=h}const g=c.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,w,h);
   overlays(now,w,h,g);window.PS_NATIVE.engPix&&window.PS_NATIVE.engPix(-1,w,h,g.getImageData(0,0,w,h).data)}
-function engOff(){if(ENG.on){ENG.on=false;ENG.epoch++;ENG.last='';window.PS_NATIVE.eng('active',false);window.PS_NATIVE.engSet({layers:[]})}}
+function engOff(){engAudStop();if(ENG.on){ENG.on=false;ENG.epoch++;ENG.last='';window.PS_NATIVE.eng('active',false);window.PS_NATIVE.engSet({layers:[]})}}
 function engFrame(gpu,over,w,h,dark){
   if(!ENG.rec){if(ENG.on)engOff();return}
   /* эффекты на всю композицию — движок C++ после всех слоёв; надписи поверх (тест, FPS, инфо, опознавание, «выход отключён») — верхним слоем после затемнения */
@@ -2044,12 +2056,13 @@ function engFrame(gpu,over,w,h,dark){
     const o={id,path:s.m.path,play:!v.paused,rate:Math.max(.01,v.playbackRate||1)*(v.reverse?-1:1),loop:v.loop?0:1,inv:r.inv,q:r.q,a:r.a,bm:r.bm};if(r.fx)o.fx=r.fx;
     const k=v.gen+'|'+v.paused+'|'+ENG.epoch;if(s._ek!==k){s._ek=k;o.pos=v.currentTime}return o});
   if(ovOn)engOverlay(w,h);else ENG.ovK='';
-  ENG.rec.forEach((r,i)=>{if(r.op||!layers[i])return;if(r.fd)layers[i].fade=r.fd;if(r.tf)layers[i].tf=r.tf;if(r.an)layers[i].an=r.an});
+  {const tn=performance.now();ENG.rec.forEach((r,i)=>{if(r.op||!layers[i])return;if(r.fd)layers[i].fade=r.fd;if(r.tf)layers[i].tf=r.tf;if(r.an)layers[i].an=r.an;
+    const au=engAud(r);if(au){layers[i].au=au;r.s._engA=tn}})}
   /* снимки слоёв/групп для слайсов: те же слои ещё раз — на отдельный кадр движка (в композицию не идёт) */
   {const n0=layers.length;caps.forEach((k,n)=>{const r=k[0]==='L'?ENG.lrng[+k.slice(1)]:ENG.grng.get(+k.slice(1));layers.push({op:'cb'});
     if(r)for(let i=r[0];i<r[1]&&i<n0;i++){const o=layers[i];layers.push(o.op?{...o}:{op:'d',id:o.id})}layers.push({op:'ce',cap:n})})}
   const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=(performance.now()-(S.bOff||0))/60000*S.bpm;msg.jsT=performance.now();if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
-  if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
+  engAudStart();if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
   if(!ENG.on&&!OW.size&&P.outEng==='native'&&!NOUT.failed){e.textContent='ждёт выход';e.style.color='';sp.title='Движок C++ готов и включится, как только откроется выход на экран (F). Пока выхода нет, мониторы рисует программа.';return}
   if(!ENG.on){e.textContent='старый путь';e.style.color='';sp.title='Экраны сейчас ведёт программа. Почему: '+(OW.size?(ENG.whyShown||'—'):'выход на экран не открыт')+(P.outEng!=='native'?'\nНужен «Вывод на экраны: Движок C++» в Настройках':'');return}
@@ -4032,7 +4045,7 @@ function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,v
     const tf=[comp?pk(S,0,0):null,pk(Lx,1,0),pk(cl,2,1)];
     if(mv){o.tf=tf;delete o.inv}if(an.length)o.an=an}
   if(chain.length){const bad=chain.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)return engNo('эффект «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет: '+s.m.name);o.fx=GLX.eng(chain)}
-  if(fd)o.fd=fd;ENG.rec.push(o);
+  if(fd)o.fd=fd;o.Lr=L;ENG.rec.push(o);
   /* у тестовой сетки бегущий маркер рисует движок: сама сетка — картинкой только при смене настроек */
   if(G&&G.name==='Тестовая сетка'&&!o.fx){const U=genU('_marker',cl.p);ENG.rec.push({...o,mk:1,src:{kind:2,gen:'_marker',gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}})}}
 /* генераторы, которые движок получает картинкой (в них текст): ключ — когда картинку надо прислать заново */
@@ -4174,6 +4187,8 @@ function pfSecs(){return[
     {chk:'Воспроизведение на экранах движком C++',get:()=>(P.playEng||'web')==='cpp',set:v=>{const n=v?'cpp':'web';if(n!==(P.playEng||'web')){P.playEng=n;if(n!=='cpp'&&NATIVE&&window.PS_NATIVE.eng){engOff();ENG.started=false;window.PS_NATIVE.eng('stop')}}},hint:'Включено — так быстрее. Что движок пока не умеет (эффекты, маски, группы, генераторы, картинки, H.264), программа сама показывает старым путём. Внизу, в строке состояния, видно, кто сейчас ведёт экран.'}]},
   {id:'audio',t:'Аудио',h:'Аудио',cols:2,rows:[
     {h:'Вывод звука',right:pfDevBtn()},{sel:[['','Устройство по умолчанию'],...NET.adev.out],get:()=>P.aoutDev||'',set:v=>{P.aoutDev=v;audioSink()},hint:'Звук клипов и эффектов.'},
+    {h:'Звук через движок C++'},{chk:'Звук клипов играет движок C++ (WASAPI, точно по кадру)',get:()=>(P.audEng||'on')!=='off',set:v=>{P.audEng=v?'on':'off';engAudStop();if(v&&ENG.started)engAudStart()},hint:'Видео DXV/HAP и через ffmpeg звучат по часам движка. Клипы со звуковыми эффектами — пока через программу.'},
+    {sel:[['','Устройство по умолчанию'],...(ENG.adevs||[]).map(d=>[d.id,d.name])],get:()=>P.audDev||'',set:v=>{P.audDev=v;engAudStop();engAudStart()}},
     {h:'Вход таймкода LTC'},{sel:[['','Вход по умолчанию'],...NET.adev.in],get:()=>P.ltcDev||'',set:v=>{P.ltcDev=v;XTC.dev=v;if(S.tcSrc==='ltc')xtcStart('ltc')}},
     {h:'Вход FFT (звук для эффектов)'},{sel:[['','Вход по умолчанию'],...NET.adev.in],get:()=>P.fftDev||'',set:v=>{P.fftDev=v;if(AUD.an){fftStop();fftStart()}}},
     {h:'Частота кадров SMPTE'},{sel:[[24,'24'],[25,'25'],[30,'30']],get:()=>S.tcfps,set:v=>{S.tcfps=+v;syncTcUi()}},

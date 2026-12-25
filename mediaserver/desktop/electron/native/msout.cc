@@ -592,6 +592,8 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  ms::AudioMix amix; ms::AudioOut aout; std::mutex ckm;  // звук движка; ckm — доступ к core из звукового потока
+  std::string audDev; bool audWant = false;
   std::atomic<int> prvCap{-1};  // проверки: превью показывает снимок слоя № n вместо композиции
   std::vector<ms::FxItem> cfx;  // эффекты на всю композицию (под om)
   bool ov = false;              // надписи поверх: точки — в pend[-1] (под om)
@@ -688,6 +690,7 @@ void engineLoop() {
     auto t0 = clk::now();
     const double t = ES.core->now();
     ES.core->tick(t, draws);
+    ES.core->publishClocks();
     {
       std::lock_guard<std::recursive_mutex> cx(CTX);
       for (auto& d : draws) if (d.up) ES.comp.frame(ES.cl[d.L->cfg.id], *d.up, d.L->vw, d.L->vh);
@@ -847,7 +850,7 @@ void engineStop() {
   { std::lock_guard<std::mutex> l(ES.pm); ES.pend.clear(); ES.shownVer.clear(); ES.imgPath.clear(); }
   std::lock_guard<std::recursive_mutex> cx(CTX);
   ES.cl.clear();
-  ES.core.reset();
+  { std::lock_guard<std::mutex> k(ES.ckm); ES.core.reset(); }
 }
 
 // start({w, h, fps, warp, cacheMB}) → {ok, err, adapter}
@@ -866,7 +869,7 @@ Napi::Value EngStart(const Napi::CallbackInfo& info) {
     if (!ES.fxOk) ES.fxOk = ES.fx.init(G.dev.Get(), G.ctx.Get());
     if (!ES.scrOk) ES.scrOk = ES.scr.init(G.dev.Get(), G.ctx.Get());
   }
-  ES.core = std::make_unique<ms::EngineCore>();
+  { std::lock_guard<std::mutex> k(ES.ckm); ES.core = std::make_unique<ms::EngineCore>(); }
   ES.core->tickSec = 1.0 / std::max(10.0, std::min(240.0, num("fps", 60)));
   if (o.Get("ffmpeg").IsString()) ES.core->ffmpeg = o.Get("ffmpeg").ToString().Utf8Value();
   ES.core->cacheBytes = size_t(std::max(0.0, num("cacheMB", 512))) << 20;
@@ -934,6 +937,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
   if (o.Get("bpm").IsNumber() && o.Get("beat").IsNumber()) { ES.bpm = o.Get("bpm").ToNumber().DoubleValue(); ES.beat0 = o.Get("beat").ToNumber().DoubleValue(); ES.beatT = ES.core->now(); }
   std::vector<ms::LayerCfg> list;
   std::vector<EngOp> ops;
+  std::vector<ms::AudioMix::In> auds;
   if (o.Get("layers").IsArray()) {
     auto A = o.Get("layers").As<Napi::Array>();
     for (uint32_t i = 0; i < A.Length(); i++) {
@@ -964,6 +968,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("a").IsNumber()) c.alpha = x.Get("a").ToNumber().FloatValue();
       if (x.Get("bm").IsNumber()) c.bm = x.Get("bm").ToNumber().Int32Value();
       c.fx = fxList(x.Get("fx"));
+      if (x.Get("au").IsArray()) { auto A3 = x.Get("au").As<Napi::Array>(); if (A3.Length() >= 2 && A3.Get(0u).IsString()) { ms::AudioMix::In ai; ai.id = c.id; ai.path = A3.Get(0u).ToString().Utf8Value(); ai.vol = A3.Get(1u).ToNumber().FloatValue(); auds.push_back(ai); } }
       if (x.Get("tf").IsArray()) { auto T = x.Get("tf").As<Napi::Array>(); c.hasTf = T.Length() >= 3;
         for (uint32_t g = 0; g < 3 && g < T.Length(); g++) { Napi::Value z = T.Get(g); if (!z.IsArray()) { if (g == 0) c.tfComp = false; continue; } if (g == 0) c.tfComp = true; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < 10 && j < a.Length(); j++) c.tf[g][j] = a.Get(j).ToNumber().FloatValue(); } }
       if (x.Get("an").IsArray()) { auto A2 = x.Get("an").As<Napi::Array>();
@@ -981,6 +986,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       farr("gP", c.gP, 8); farr("gC0", c.gC0, 4); farr("gC1", c.gC1, 4);
       if (x.Has("scroll") && x.Get("scroll").IsArray()) { auto a = x.Get("scroll").As<Napi::Array>(); if (a.Length() >= 2) { c.scrSp = a.Get(0u).ToNumber().FloatValue(); c.scrPer = a.Get(1u).ToNumber().FloatValue(); } }
       if (c.kind == 1) engLoadImage(c.id, c.path);
+      if (!auds.empty() && auds.back().id == c.id) { auds.back().fadeDir = c.fadeDir; auds.back().fadeT0 = c.fadeT0; auds.back().fadeDur = c.fadeDur; }  // звук уходит/приходит вместе с наплывом
       list.push_back(c);
       EngOp e; e.id = c.id; ops.push_back(e);
     }
@@ -1000,6 +1006,8 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
     std::lock_guard<std::mutex> ol(ES.om); ES.screens = std::move(scs);
   }
   std::string r = ES.core->set(list);
+  ES.core->publishClocks();
+  ES.amix.set(auds);
   { std::lock_guard<std::mutex> ol(ES.om); ES.ops = std::move(ops); }
   return Napi::String::New(env, r);
 }
@@ -1107,18 +1115,42 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
       ES.prvCap = o.Has("cap") ? o.Get("cap").ToNumber().Int32Value() : -1;
       if (o.Has("every")) ES.prvEvery = std::max(1, o.Get("every").ToNumber().Int32Value());
       const uint64_t since = o.Has("since") ? (uint64_t)o.Get("since").ToNumber().Int64Value() : 0;
+      Napi::Object au = Napi::Object::New(env);  // звук движка: уровни L/R общий и по слоям, полосы FFT
+      { float l = 0, rr = 0, f[4]; std::map<int, std::pair<float, float>> lay; ES.amix.levels(l, rr, lay, f);
+        au.Set("on", ES.aout.running()); au.Set("l", l); au.Set("r", rr);
+        Napi::Object L = Napi::Object::New(env); for (auto& kv : lay) { Napi::Array a = Napi::Array::New(env, 2); a.Set(0u, kv.second.first); a.Set(1u, kv.second.second); L.Set(std::to_string(kv.first), a); } au.Set("L", L);
+        Napi::Array fa = Napi::Array::New(env, 4); for (uint32_t k = 0; k < 4; k++) fa.Set(k, f[k]); au.Set("f", fa); }
       Napi::Array wait = Napi::Array::New(env);  // слои-видео, ждущие первый кадр: программа держит их звук
       if (ES.core) { uint32_t n = 0; ES.core->each([&](ms::ELayer& x) { if (x.vd && !x.armed) wait.Set(n++, x.cfg.id); }); }
       std::lock_guard<std::mutex> vl(ES.vm);
-      if (!ES.run || ES.prvPx.empty() || ES.prvSeq == since) { Napi::Object r = Napi::Object::New(env); r.Set("wait", wait); return r; }
+      if (!ES.run || ES.prvPx.empty() || ES.prvSeq == since) { Napi::Object r = Napi::Object::New(env); r.Set("wait", wait); r.Set("au", au); return r; }
       auto ab = Napi::ArrayBuffer::New(env, ES.prvPx.size()); memcpy(ab.Data(), ES.prvPx.data(), ES.prvPx.size());
       Napi::Object r = Napi::Object::New(env);
-      r.Set("px", Napi::Uint8Array::New(env, ES.prvPx.size(), ab, 0)); r.Set("w", ES.prvOutW); r.Set("h", ES.prvOutH); r.Set("seq", (double)ES.prvSeq); r.Set("wait", wait);
+      r.Set("px", Napi::Uint8Array::New(env, ES.prvPx.size(), ab, 0)); r.Set("w", ES.prvOutW); r.Set("h", ES.prvOutH); r.Set("seq", (double)ES.prvSeq); r.Set("wait", wait); r.Set("au", au);
       return r;
     }
     ES.prvW = 0; ES.prvH = 0; return env.Null();
   }));
+  // audio({on, dev}) — вывод звука движка (WASAPI); → {ok, err, dev, rate, lat}
+  eng.Set("audio", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); Napi::Object r = Napi::Object::New(env);
+    if (info.Length() > 0 && info[0].IsObject()) { auto o = info[0].As<Napi::Object>(); const bool on = o.Get("on").ToBoolean().Value(); const std::string dev = o.Get("dev").IsString() ? o.Get("dev").ToString().Utf8Value() : "";
+      if (!on) { ES.audWant = false; ES.aout.stop(); }
+      else if (!ES.aout.running() || dev != ES.audDev) { ES.audWant = true; ES.audDev = dev; ES.aout.start(dev); } }
+    r.Set("ok", ES.aout.running()); r.Set("err", ES.aout.err + (ES.aout.running() ? "" : "") ); r.Set("dev", ES.aout.dev); r.Set("rate", ES.aout.rate.load()); r.Set("lat", ES.aout.latMs.load()); r.Set("files", ES.amix.errors());
+    return r; }));
+  eng.Set("audioDevices", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); auto d = ms::AudioOut::devices(); Napi::Array a = Napi::Array::New(env, d.size());
+    for (size_t i = 0; i < d.size(); i++) { Napi::Object o = Napi::Object::New(env); o.Set("id", d[i].first); o.Set("name", d[i].second); a.Set(uint32_t(i), o); } return a; }));
+  // audioMix(t0, n, sr) — проверки: свести n кадров к моменту t0 (часы движка) без устройства → Float32Array стерео
+  eng.Set("audioMix", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env(); const double t0 = info[0].ToNumber().DoubleValue(); const int n = std::max(1, std::min(480000, info[1].ToNumber().Int32Value())), sr = info.Length() > 2 ? info[2].ToNumber().Int32Value() : 48000;
+    auto f = Napi::Float32Array::New(env, size_t(n) * 2); ES.amix.mix(f.Data(), n, sr, t0); return f; }));
+  eng.Set("now", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value { std::lock_guard<std::mutex> k(ES.ckm); return Napi::Number::New(info.Env(), ES.core ? ES.core->now() : 0); }));
   eng.Set("feed", Napi::Function::New(env, [](const Napi::CallbackInfo& info) { if (info.Length() > 0) ES.feed = info[0].ToBoolean().Value(); return Napi::Boolean::New(info.Env(), ES.feed); }));
+  ES.amix.clockOf = [](int id, ms::LayerClock& c) { std::lock_guard<std::mutex> k(ES.ckm); return ES.core && ES.core->clock(id, c); };
+  ES.aout.fill = [](float* o, int n, int sr, double t0) { ES.amix.mix(o, n, sr, t0); };
+  ES.aout.now = [] { std::lock_guard<std::mutex> k(ES.ckm); return ES.core ? ES.core->now() : 0.0; };
   exports.Set("engine", eng);
   exports.Set("prefer", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {
     PREF_VEN = info.Length() > 0 ? info[0].ToNumber().Uint32Value() : 0; PREF_DEV = info.Length() > 1 ? info[1].ToNumber().Uint32Value() : 0;

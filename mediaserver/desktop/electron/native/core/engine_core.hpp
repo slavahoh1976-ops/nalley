@@ -9,6 +9,7 @@
 #include <atomic>
 #include "player.hpp"
 #include "fxitem.hpp"
+#include "audio.hpp"
 #ifdef _WIN32
 #include "vdec.hpp"
 #endif
@@ -144,6 +145,7 @@ struct ELayer {
 };
 
 class EngineCore {
+  std::mutex cm_; std::map<int, LayerClock> clk_;
  public:
   double tickSec = 1.0 / 60;
   size_t cacheBytes = size_t(512) << 20;
@@ -151,6 +153,14 @@ class EngineCore {
   EngineCore() : start_(std::chrono::steady_clock::now()) {}
   ~EngineCore() { std::lock_guard<std::mutex> l(m_); layers_.clear(); }
   double now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count(); }
+  /** Часы слоёв для звука: снимок после каждого такта/команды (звуковой поток не ждёт такт). */
+  void publishClocks() {
+    std::map<int, LayerClock> c;
+    { std::lock_guard<std::mutex> l(m_);
+      for (auto& kv : layers_) { const ELayer& L = *kv.second; LayerClock k; k.pos0 = L.pos0; k.t0 = L.t0; k.rate = L.rate; k.play = L.play; k.armed = L.armed; k.loop = L.cfg.loop; k.dur = L.fps > 0 ? L.count / L.fps : 0; c[kv.first] = k; } }
+    std::lock_guard<std::mutex> l(cm_); clk_.swap(c);
+  }
+  bool clock(int id, LayerClock& c) { std::lock_guard<std::mutex> l(cm_); auto it = clk_.find(id); if (it == clk_.end()) return false; c = it->second; return true; }
 
   /** Полный список слоёв снизу вверх. Новые открываются, пропавшие закрываются. Всё, что пришло одной командой, — в один момент. */
   std::string set(const std::vector<LayerCfg>& list) {
