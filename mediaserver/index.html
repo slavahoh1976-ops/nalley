@@ -2045,10 +2045,10 @@ function engFrame(gpu,over,w,h,dark){
         if(ENG.wait.has(id)||ENG.waitT<s._engT0+40){if(s._holdT==null)s._holdT=now}else s._holdT=null;
         const hold=s._holdT!=null&&now-s._holdT<1500;
         if(hold&&!v.paused&&!s._engHeld){v.pause();s._engHeld=true}else if(!hold&&s._engHeld){s._engHeld=false;v.play().catch(()=>{});s._ev=null}
-        const rt=v.paused&&!s._engHeld?0:(v.playbackRate||1),e=s._ev;
+        const back=(s.clip.dir||1)*(s.bdir||1)<0,rt=back?(S.paused||s.held?0:-Math.max(.07,S.speed*rateOf(s.clip,s.m))):v.paused&&!s._engHeld?0:(v.playbackRate||1),e=s._ev;
         if(!e||e.rt!==rt||Math.abs(e.p+(now-e.t)/1000*rt-v.currentTime)>.15||e.ep!==ENG.epoch){s._ev={p:v.currentTime,t:now,rt,ep:ENG.epoch};o.pos=v.currentTime}
         if(s._engHeld)s._ev={p:v.currentTime,t:now,rt,ep:ENG.epoch};
-        o.rate=Math.max(.0001,rt);o.play=rt>0;return o}
+        o.rate=rt>0?Math.max(.0001,rt):rt<0?rt:1;o.play=rt!==0;return o}
       /* время генератора: движок ведёт его сам; присылаем заново при паузе/смене скорости или если разошлось больше чем на 40 мс */
       const rt=S.paused||s.held?0:S.speed*rateOf(s.clip,s.m)*(s.clip.dir||1)*(s.bdir||1),now=performance.now(),e=s._eg;
       if(!e||e.rt!==rt||Math.abs(e.gt+(now-e.t)*rt-s.gt)>40||e.ep!==ENG.epoch){s._eg={gt:s.gt,t:now,rt,ep:ENG.epoch};o.pos=s.gt/1000}o.rate=rt;o.play=rt!==0;
@@ -4035,9 +4035,8 @@ function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,v
   else if(s.m.kind==='gen'&&G&&GENPX.has(G.name))src={kind:3,sw:w,sh:h,pix:1};
   else if(s.m.kind==='image'&&s.m.path&&s.el&&s.el.naturalWidth)src={kind:1,img:s.m.path,sw:s.el.naturalWidth,sh:s.el.naturalHeight};
   else if(s.ff&&s.el.gpu&&s.m.path&&!ENG.bad.has(s.m.path)){if(!s.el.framesDrawn)return;src={kind:0,sw:s.m.nw,sh:s.m.nh}}
-  /* видео не DXV/HAP (H.264, HEVC, ProRes…): распаковывает ffmpeg в движке; назад — пока старым путём */
+  /* видео не DXV/HAP (H.264, HEVC, ProRes…): распаковывает ffmpeg в движке; назад — отрезками */
   else if(!s.ff&&s.m.kind==='video'&&s.m.path&&!ENG.bad.has(s.m.path)&&s.m.nw&&s.m.nh&&s.m.dur&&s.el&&s.el.readyState>=2){
-    if((s.clip.dir||1)*(s.bdir||1)<0)return engNo('видео не DXV/HAP назад — перекодируй в DXV/HAP: '+s.m.name);
     const fps=(s.m.trk&&s.m.trk.video&&s.m.trk.video.fps)||s.m.fps||25;src={kind:4,sw:s.m.nw,sh:s.m.nh,vpath:s.m.path,vfps:fps,vcount:Math.max(1,Math.round(s.m.dur*fps)),valpha:/\.(mov)$/i.test(s.m.path)&&!!s.m.alpha}}
   if(!src)return engNo((s.m.kind==='gen'?'генератор «'+(G&&G.name)+'»':s.m.kind==='image'?'картинка не с диска':s.ff?'клип ещё не готов':'не DXV/HAP')+': '+s.m.name);
   L=L||ID;const bm=cl.blend&&cl.blend!=='layer'?cl.blend:L.blend;

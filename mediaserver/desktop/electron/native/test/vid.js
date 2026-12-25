@@ -36,6 +36,8 @@ app.whenReady().then(async () => {
     await check('перемотка');
     rep.set3 = N.engine.set({ layers: L({ rate: 2 }) });    // вдвое быстрее, по кругу
     await check('x2');
+    rep.set4 = N.engine.set({ layers: L({ pos: 5.0, rate: -1 }) });  // назад (H.264): отрезками через ffmpeg
+    await check('назад');
     // как у пользователя: видео со звуком (AAC стерео) и обложкой первой дорожкой — движок должен показать тот же кадр
     { const av = mp4.replace(/\.mp4$/, '_av.mp4'), png = mp4.replace(/\.mp4$/, '_cov.png');
       cp.execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=32x32', '-frames:v', '1', png]);
@@ -76,7 +78,7 @@ app.whenReady().then(async () => {
     { const st = N.engine.stats(0.4), l = st.layers && st.layers.find((x) => x.id === 2) || (st.layers && st.layers[0]); rep['битый'] = { err: l && l.err }; }
     N.engine.stop(); N.close('v');
     const ok1 = (x) => x && x.по_цвету >= 0 && Math.abs(x.по_цвету - x.движок_показал) <= 1;
-    rep.ok = ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err) && ok1(rep['со_звуком']) && !rep['со_звуком'].err && rep['много_видео'].худшая_смена_мс < 3000 && rep['монитор'].кадров_за_2с >= 20;
+    rep.ok = ok1(rep['назад']) && rep['назад'].не_тот_кадр <= rep['назад'].из * 0.3 && !rep['назад'].err && ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err) && ok1(rep['со_звуком']) && !rep['со_звуком'].err && rep['много_видео'].худшая_смена_мс < 3000 && rep['монитор'].кадров_за_2с >= 20;
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });

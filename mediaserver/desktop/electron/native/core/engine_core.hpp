@@ -236,6 +236,7 @@ class EngineCore {
       auto Lp = it->second;
       ELayer& L = *Lp;
 #ifdef _WIN32
+      if (L.cfg.kind == 4 && L.vd) L.vd->rev = L.play && L.rate < 0;  // назад — декодер отрезками
       if (L.cfg.kind == 4 && L.vd && !L.armed) {  // старт/перемотка: стоим на кадре pos0, пока распаковка его не отдала, — потом часы идут с него
         const int i0 = L.indexAt(L.pos0);
         bool lt = false;
