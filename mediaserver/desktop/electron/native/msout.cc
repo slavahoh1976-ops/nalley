@@ -770,6 +770,7 @@ void engineLoop() {
               }
             }
             ID3D11ShaderResourceView* gsrc = nullptr;  // генератор шейдером — свой кадр размером с композицию
+            if (c.kind == 5) { gsrc = c.cap == -2 ? ES.comp.prevSrv() : ES.comp.capSrv(c.cap); if (!gsrc) continue; }  // маршрутизатор: снимок слоя/ячейки или прошлый кадр
             if (c.kind == 2) {
               if (!ES.fxOk) continue;
               gsrc = ES.fx.gen(c.gen, c.gP, c.gC0, c.gC1, it->second->L->posAt(t), ES.W, ES.H);
@@ -961,6 +962,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
   std::vector<ms::LayerCfg> list;
   std::vector<EngOp> ops;
   std::vector<ms::AudioMix::In> auds;
+  bool keepPrev = false;
   if (o.Get("layers").IsArray()) {
     auto A = o.Get("layers").As<Napi::Array>();
     for (uint32_t i = 0; i < A.Length(); i++) {
@@ -997,6 +999,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("an").IsArray()) { auto A2 = x.Get("an").As<Napi::Array>(); for (uint32_t j = 0; j < A2.Length(); j++) { ms::ParAnim p; if (parseAnim(A2.Get(j), jsOff, p)) c.an.push_back(p); } }
       if (x.Get("fade").IsArray()) { auto f = x.Get("fade").As<Napi::Array>(); if (f.Length() >= 3) { c.fadeDir = f.Get(0u).ToNumber().Int32Value(); c.fadeT0 = f.Get(1u).ToNumber().DoubleValue() / 1000.0 + jsOff; c.fadeDur = f.Get(2u).ToNumber().DoubleValue() / 1000.0; } }
       if (x.Get("kind").IsNumber()) c.kind = x.Get("kind").ToNumber().Int32Value();
+      if (x.Get("cap").IsNumber()) { c.cap = x.Get("cap").ToNumber().Int32Value(); if (c.cap == -2) keepPrev = true; }
       if (x.Get("gen").IsString()) c.gen = x.Get("gen").ToString().Utf8Value();
       if (x.Get("sw").IsNumber()) c.sw = x.Get("sw").ToNumber().Int32Value();
       if (x.Get("sh").IsNumber()) c.sh = x.Get("sh").ToNumber().Int32Value();
@@ -1026,6 +1029,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
     }
     std::lock_guard<std::mutex> ol(ES.om); ES.screens = std::move(scs);
   }
+  ES.comp.keepPrev = keepPrev;
   std::string r = ES.core->set(list);
   ES.core->publishClocks();
   ES.amix.set(auds);

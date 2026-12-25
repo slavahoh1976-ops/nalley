@@ -20,6 +20,7 @@
 namespace ms {
 
 struct LayerCfg {
+  int cap = -1;  // kind 5: источник — снимок № cap (−2 — прошлый кадр композиции)
   bool hasTf = false, tfComp = false; float tf[3][10] = {};  // положение слоя числами (композиция, слой, клип): tx ty ax ay rot sc scw sch rx ry — движок строит матрицу сам
   std::vector<ParAnim> an;
   int fadeDir = 0; double fadeT0 = 0, fadeDur = 0;  // наплыв по часам движка: +1 — появление, −1 — уход; начало и длительность, с
@@ -166,10 +167,10 @@ class EngineCore {
         auto n = std::make_shared<ELayer>();
         n->cfg = c;
 #ifdef _WIN32
-        if (c.kind == 4) {  // видео через ffmpeg: свои часы, распаковка — в VDec
+        if (c.kind == 4 || c.kind == 6) {  // видео через ffmpeg (6 — живой вход: камера, карта захвата): свои часы, распаковка — в VDec
           n->fps = c.vfps > 1 ? c.vfps : 25; n->count = std::max(1, c.vcount); n->vw = c.sw; n->vh = c.sh;
           n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
-          n->vd = std::make_unique<VDec>(); n->armed = false;
+          n->vd = std::make_unique<VDec>(); n->armed = c.kind == 6;
           if (!n->vd->open(ffmpeg, c.path, c.sw, c.sh, n->fps, n->count, c.valpha, c.loop == 0)) { errs += "слой " + std::to_string(c.id) + ": " + n->vd->err + "\n"; layers_.erase(c.id); continue; }
           L = std::move(n);
           order_.push_back(c.id);
@@ -236,6 +237,13 @@ class EngineCore {
       auto Lp = it->second;
       ELayer& L = *Lp;
 #ifdef _WIN32
+      if (L.cfg.kind == 6 && L.vd) {  // живой вход — самый свежий кадр
+        bool lt = false; auto f = L.vd->get(0, lt);
+        if (L.vd->failed) { std::lock_guard<std::mutex> lk(L.m); if (L.err.empty()) L.err = L.vd->error(); continue; }
+        Draw d{Lp, nullptr, nullptr}; if (f && f != L.vlast) { d.vf = f; L.vlast = f; L.changes++; }
+        if (L.vlast) out.push_back(d);
+        continue;
+      }
       if (L.cfg.kind == 4 && L.vd) L.vd->rev = L.play && L.rate < 0;  // назад — декодер отрезками
       if (L.cfg.kind == 4 && L.vd && !L.armed) {  // старт/перемотка: стоим на кадре pos0, пока распаковка его не отдала, — потом часы идут с него
         const int i0 = L.indexAt(L.pos0);

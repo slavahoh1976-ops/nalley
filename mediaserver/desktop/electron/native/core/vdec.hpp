@@ -31,12 +31,14 @@ class VDec {
   int w = 0, h = 0, count = 1; double fps = 25; bool rgba = false, loop = true;
   std::atomic<uint64_t> restarts{0}, decoded{0};
   std::atomic<bool> failed{false};
-  std::atomic<bool> rev{false};  // назад: кадры отрезками (≈1 с) до нужного, отдаём по убыванию  // ffmpeg не отдал ни кадра — движок отказывается от файла (программа покажет его старым путём)
+  std::atomic<bool> rev{false};
+  bool live = false; std::string liveIn;  // живой вход: ffmpeg с этими параметрами входа (-f dshow -i video=…), отдаём самый свежий кадр  // назад: кадры отрезками (≈1 с) до нужного, отдаём по убыванию  // ffmpeg не отдал ни кадра — движок отказывается от файла (программа покажет его старым путём)
   std::string error() { std::lock_guard<std::mutex> l(em_); return ferr_; }
 
   ~VDec() { close(); }
   bool open(const std::string& ffmpeg, const std::string& path, int w_, int h_, double fps_, int count_, bool alpha, bool loop_) {
     close();
+    live = path.rfind("live:", 0) == 0; liveIn = live ? path.substr(5) : "";
     ff_ = ffmpeg; path_ = path; w = w_; h = h_; fps = fps_ > 1 ? fps_ : 25; count = std::max(1, count_); loop = loop_;
     rgba = alpha || (w & 1) || (h & 1);  // NV12 — только чётные размеры
     if (w <= 0 || h <= 0 || ff_.empty()) { err = "нет размера видео или ffmpeg"; return false; }
@@ -66,6 +68,7 @@ class VDec {
     std::unique_lock<std::mutex> l(m_);
     want_ = i;
     late = false;
+    if (live) { if (!failed && decoded == 0 && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(8)) { l.unlock(); fail("живой вход не отдал кадров"); return nullptr; } return latest_; }
     if (rev) {  // назад: нужный кадр или ближайший уже показанный после него; прошедшее — долой; отрезки готовит поток
       if (!failed && revSpawned_ && decoded == dec0_ && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(6)) { l.unlock(); fail("ffmpeg не отдал ни одного кадра"); return nullptr; }
       if (failed) return nullptr;
@@ -159,10 +162,13 @@ class VDec {
     char ss[64]; snprintf(ss, sizeof ss, "%.6f", from / fps);
     char rr[32]; snprintf(rr, sizeof rr, "%.6f", fps);
     std::wstring cmd = L"\"" + wide(ff_) + L"\" -hide_banner -loglevel error -nostdin -hwaccel auto ";
+    if (live) cmd += wide(liveIn) + L" -an -sn -dn ";
+    else {
     if (loop && !nFrames) cmd += L"-stream_loop -1 ";
     cmd += L"-ss " + wide(ss) + L" -i \"" + wide(path_) + L"\" -an -sn -dn -map 0:V:0? -fps_mode cfr -r " + wide(rr) + L" ";
+    }
     // размер — ровно тот, что ждёт движок (видео с неквадратным пикселем, поворот с телефона и т.п. не сдвинут кадр)
-    char sz[48]; snprintf(sz, sizeof sz, "scale=%d:%d", w, h);
+    char sz[128]; if (live) snprintf(sz, sizeof sz, "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", w, h, w, h); else snprintf(sz, sizeof sz, "scale=%d:%d", w, h);
     cmd += rgba ? L"-vf " + wide(sz) + L",format=rgba -pix_fmt rgba " : L"-vf " + wide(sz) + L":out_color_matrix=bt709:out_range=tv,format=nv12 -pix_fmt nv12 ";
     if (nFrames > 0) cmd += L"-frames:v " + std::to_wstring(nFrames) + L" ";
     cmd += L"-f rawvideo pipe:1";
@@ -234,8 +240,24 @@ class VDec {
     // по кругу через начало: следующий отрезок — с конца файла
     return true;
   }
+  std::shared_ptr<const VFrame> latest_;
+  void runLive() {
+    for (;;) {
+      { std::lock_guard<std::mutex> l(m_); if (stop_) return; spawnT_ = std::chrono::steady_clock::now(); }
+      if (!spawn(0)) { std::unique_lock<std::mutex> l(m_); cv_.wait_for(l, std::chrono::seconds(2), [&] { return stop_; }); if (stop_) return; continue; }
+      for (;;) {
+        { std::lock_guard<std::mutex> l(m_); if (stop_) break; }
+        auto f = std::make_shared<VFrame>(); f->w = w; f->h = h; f->rgba = rgba; f->px.resize(frameBytes());
+        if (!readAll(f->px.data(), f->px.size())) break;
+        decoded++; std::lock_guard<std::mutex> l(m_); latest_ = f;
+      }
+      killProc();
+      std::unique_lock<std::mutex> l(m_); if (stop_) return; cv_.wait_for(l, std::chrono::seconds(1), [&] { return stop_; }); if (stop_) return;  // вход пропал — пробуем снова
+    }
+  }
   void run() {
     { HANDLE h = nullptr; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, SYNCHRONIZE | THREAD_TERMINATE | 0x0001 /*THREAD_TERMINATE для CancelSynchronousIo*/, FALSE, 0); std::lock_guard<std::mutex> l(pm_); thH_ = h; }
+    if (live) { runLive(); return; }
     for (;;) {
       if (rev) { if (!revStep()) return; continue; }
       int from;
