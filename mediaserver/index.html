@@ -161,6 +161,8 @@
 [data-pm]{cursor:ew-resize;touch-action:none;user-select:none}body.pmdrag,body.pmdrag *{cursor:ew-resize!important;user-select:none!important}
 
 .recp{padding:10px}.rc-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}.rc-btn{min-height:40px;padding:0 18px;border-radius:4px;border:1px solid #444;background:#1e1e1e;color:#ff5a5a;font-weight:700;font-size:14px}.rc-btn.on{background:#c62828;color:#fff;border-color:#c62828}.rc-t{font:600 16px 'JetBrains Mono',monospace;color:#fff}.rc-info{font-size:12px;color:#9aa;margin-top:8px;word-break:break-all}
+
+.mon-bd{position:relative}.mon-dir{position:absolute;object-fit:contain;pointer-events:none;background:#000}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -2148,7 +2150,7 @@ function frame(now){
   if(CV2)overlays(now,w,h);
   tcTick(now,dt);
   if(ENG.on){engPreview();engPreview2()}else if(ENG.pvT){ENG.pvT=0;window.PS_NATIVE.eng&&window.PS_NATIVE.eng('preview',0)}
-  {const eSrc=ENG.on&&ENG.pvCv&&performance.now()-ENG.pvT<400&&(S.monSrc==='comp'||!S.monSrc)?ENG.pvCv:null;const src=eSrc||(S.monSrc==='prev'?pv:monSource(S.monSrc)||CVO);if(MCS.w>0){const d=devicePixelRatio||1,k=Math.min(1,MCS.w*d/src.width,MCS.h*d/src.height),tw=Math.max(1,Math.round(src.width*k)),th=Math.max(1,Math.round(src.height*k));if(mc.width!==tw||mc.height!==th){mc.width=tw;mc.height=th}mcx.imageSmoothingQuality='high';mcx.clearRect(0,0,tw,th);mcx.drawImage(src,0,0,tw,th)}
+  {const eSrc=ENG.on&&ENG.pvCv&&performance.now()-ENG.pvT<400&&(S.monSrc==='comp'||!S.monSrc)?ENG.pvCv:null;const src=eSrc||(S.monSrc==='prev'?pv:monSource(S.monSrc)||CVO);monDirect(src===GPX.canvas&&!document.fullscreenElement?src:null);if(MCS.w>0&&!MON.dir){const d=devicePixelRatio||1,k=Math.min(1,MCS.w*d/src.width,MCS.h*d/src.height),tw=Math.max(1,Math.round(src.width*k)),th=Math.max(1,Math.round(src.height*k));if(mc.width!==tw||mc.height!==th){mc.width=tw;mc.height=th}mcx.imageSmoothingQuality='high';mcx.clearRect(0,0,tw,th);mcx.drawImage(src,0,0,tw,th)}
    const cap=monName(S.monSrc);if($('#capComp').textContent!==cap)$('#capComp').textContent=cap}
   if(document.fullscreenElement===OC)renderScreen(outScreen(),OC);
   if(OW.size)outFrame();
@@ -3140,7 +3142,9 @@ renderDock();
 /* ===================== РАСШИРЕННЫЙ ВЫХОД: экраны, срезы, маски ===================== */
 const newSlice=(id,w,h,cw,ch)=>({id,name:'Срез '+id,on:true,src:'comp',in:{cx:(cw||w)/2,cy:(ch||h)/2,w:cw||w,h:ch||h,rot:0},out:{cx:w/2,cy:h/2,w,h,rot:0},pts:null,flip:'none',key:false,bbg:false,br:0,ct:0,r:0,g:0,b:0,soft:{on:false,l:0,r:0,t:0,b:0,gm:1}});
 const newScreen=id=>({id,name:'Экран '+id,dev:id===1?'display':'virtual',w:S.comp.w,h:S.comp.h,op:1,br:0,ct:0,r:0,g:0,b:0,on:true,gIn:'',gOut:'',slices:[newSlice(1,S.comp.w,S.comp.h)],masks:[]});
-const OC=$('#oc'),mc=$('#mc'),mcx=mc.getContext('2d'),MCS={w:1,h:1};try{new ResizeObserver(e=>{const r=e[0].contentRect;MCS.w=r.width;MCS.h=r.height}).observe(mc)}catch(e){MCS.w=1920;MCS.h=1080}let FN=0;const LBUF=[],IB=new WeakMap(),SCV=new Map(),GIMG={};
+const OC=$('#oc'),mc=$('#mc'),mcx=mc.getContext('2d'),MCS={w:1,h:1};
+/* монитор без копирования: холст видеокарты (WebGL) сам стоит поверх монитора, уменьшает его видеокарта (CSS), а не копия каждый кадр */
+const MON={dir:null,k:''};function monDirect(c){if(c&&MON.dir===c){if(FN%30&&MON.k)return;const k=mc.offsetLeft+','+mc.offsetTop+','+mc.clientWidth+','+mc.clientHeight;if(k!==MON.k){MON.k=k;Object.assign(c.style,{left:mc.offsetLeft+'px',top:mc.offsetTop+'px',width:mc.clientWidth+'px',height:mc.clientHeight+'px'})}return}if(MON.dir===c)return;MON.k='';if(MON.dir){MON.dir.classList.remove('mon-dir');if(MON.dir.parentNode===mc.parentNode)MON.dir.remove()}MON.dir=c;mc.style.visibility=c?'hidden':'';if(c){c.classList.add('mon-dir');mc.parentNode.insertBefore(c,mc.nextSibling)}}try{new ResizeObserver(e=>{const r=e[0].contentRect;MCS.w=r.width;MCS.h=r.height}).observe(mc)}catch(e){MCS.w=1920;MCS.h=1080}let FN=0;const LBUF=[],IB=new WeakMap(),SCV=new Map(),GIMG={};
 function outScreen(){const L=S.out.screens;return L.find(s=>(s.dev==='display'||/^disp:/.test(s.dev||''))&&s.on)||L[0]}
 function layerCanvas(i){const L=layers[i];if(!L)return null;let b=LBUF[i];if(!b)b=LBUF[i]={c:document.createElement('canvas'),f:-1};const{w,h}=S.comp;
   if(b.c.width!==w||b.c.height!==h){b.c.width=w;b.c.height=h}

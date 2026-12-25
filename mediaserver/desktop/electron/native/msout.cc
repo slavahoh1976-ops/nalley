@@ -1079,7 +1079,7 @@ Napi::Value EngStats(const Napi::CallbackInfo& info) {
       for (auto& h : x.hist) if (h.t - first > warm) { tot++; if (h.want != h.shown) bad++; } }
     o.Set("ticks", double(tot)); o.Set("wrong", double(bad));
     if (x.vd) { o.Set("vrestarts", double(x.vd->restarts)); o.Set("vdecoded", double(x.vd->decoded)); }
-    if (x.nr) { o.Set("ndiW", x.nr->w.load()); o.Set("ndiH", x.nr->h.load()); o.Set("ndiFrames", double(x.nr->frames.load())); }
+    if (x.nr) { o.Set("ndiState", x.nr->state.load()); o.Set("ndiType", x.nr->lastType.load()); o.Set("ndiUrl", x.nr->url); o.Set("ndiW", x.nr->w.load()); o.Set("ndiH", x.nr->h.load()); o.Set("ndiFrames", double(x.nr->frames.load())); }
     L.Set(n++, o);
   });
   r.Set("layers", L);

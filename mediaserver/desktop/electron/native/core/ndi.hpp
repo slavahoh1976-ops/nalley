@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -80,18 +81,22 @@ class Finder {
     if (!f_) { FindCreate c = {true, nullptr, nullptr}; f_ = L.find_create_v2(&c); if (!f_) return {}; }
     if (waitMs && L.find_wait_for_sources) L.find_wait_for_sources(f_, waitMs);
     uint32_t n = 0; const Source* s = L.find_get_current_sources(f_, &n);
-    std::vector<std::string> r; for (uint32_t i = 0; i < n; i++) if (s[i].p_ndi_name) r.push_back(s[i].p_ndi_name);
+    std::vector<std::string> r; for (uint32_t i = 0; i < n; i++) if (s[i].p_ndi_name) { r.push_back(s[i].p_ndi_name); url_[s[i].p_ndi_name] = s[i].p_url_address ? s[i].p_url_address : ""; }
     return r;
+  }
+  /** Адрес источника по имени (из последнего поиска; ждёт до waitMs). */
+  std::string url(const std::string& name, uint32_t waitMs) {
+    for (uint32_t t = 0;; t += 250) { list(t ? 250 : 0); { std::lock_guard<std::mutex> l(m_); auto it = url_.find(name); if (it != url_.end()) return it->second; } if (t >= waitMs) return {}; }
   }
   static Finder& get() { static Finder F; return F; }
  private:
-  std::mutex m_; void* f_ = nullptr;
+  std::mutex m_; void* f_ = nullptr; std::map<std::string, std::string> url_;
 };
 
 /** Приём: свой поток, самый свежий кадр (RGBA) — как живой вход. */
 class Recv {
  public:
-  std::atomic<bool> failed{false}; std::atomic<uint64_t> frames{0}; std::atomic<int> w{0}, h{0};
+  std::atomic<bool> failed{false}; std::atomic<uint64_t> frames{0}; std::atomic<int> w{0}, h{0}, state{0}, lastType{-1}; std::string url;  // state: 1 — подключение создано
   std::string err, name;
   ~Recv() { close(); }
   bool open(const std::string& src) {
@@ -107,13 +112,14 @@ class Recv {
     void* rx = nullptr;
     while (run_) {
       if (!rx) {
-        Finder::get().list(0);  // поиск должен идти, иначе имя не разрешится
-        RecvCreateV3 c = {}; c.source_to_connect_to.p_ndi_name = name.c_str(); c.color_format = 2 /*RGBX_RGBA*/; c.bandwidth = 100 /*highest*/; c.allow_video_fields = false; c.p_ndi_recv_name = "Медиасервер";
-        rx = L.recv_create_v3(&c);
+        const std::string u = Finder::get().url(name, 3000);  // имя + адрес из поиска — так приём подключается надёжно
+        RecvCreateV3 c = {}; c.source_to_connect_to.p_ndi_name = name.c_str(); c.source_to_connect_to.p_url_address = u.empty() ? nullptr : u.c_str(); c.color_format = 2 /*RGBX_RGBA*/; c.bandwidth = 100 /*highest*/; c.allow_video_fields = false; c.p_ndi_recv_name = "Медиасервер";
+        rx = L.recv_create_v3(&c); url = u;
         if (!rx) { Sleep(500); continue; }
+        state = 1;
       }
       VideoFrameV2 v = {};
-      const int t = L.recv_capture_v2(rx, &v, nullptr, nullptr, 100);
+      const int t = L.recv_capture_v2(rx, &v, nullptr, nullptr, 100); if (t) lastType = t;
       if (t == 1 && v.p_data && v.xres > 0 && v.yres > 0) {
         auto f = std::make_shared<VFrame>(); f->w = v.xres; f->h = v.yres; f->rgba = true; f->px.resize(size_t(v.xres) * v.yres * 4);
         const int st = v.line_stride_in_bytes > 0 ? v.line_stride_in_bytes : v.xres * 4;

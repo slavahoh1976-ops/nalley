@@ -130,7 +130,7 @@ app.whenReady().then(async () => {
         N.engine.set({ w: W, h: H, dark: 0, layers: [{ id: 92, kind: 7, path: src, sw: W, sh: H, q: [-W / 2, -H / 2, W, H], inv: R.layerInv(W, H, 0, 0, 0, 1, 1), a: 1, bm: 0 }] });
         await sleep(3000); const st = N.engine.stats(0.4), l = st.layers && st.layers.find((x) => x.id === 92), os = N.engine.ndiOut({});
         const o = { w: 100, h: 60, every: 1, since: 0 }; N.engine.preview(o); await sleep(150); N.engine.preview(o); await sleep(100); const r = N.engine.preview(o);
-        rep.ndi.приём = { кадров: l && l.ndiFrames, размер: l && [l.ndiW, l.ndiH], err: l && l.err, центр: r && r.px ? [r.px[(30 * r.w + 50) * 4], r.px[(30 * r.w + 50) * 4 + 1], r.px[(30 * r.w + 50) * 4 + 2]] : null };
+        rep.ndi.приём = { состояние: l && l.ndiState, тип: l && l.ndiType, адрес: l && l.ndiUrl, кадров: l && l.ndiFrames, размер: l && [l.ndiW, l.ndiH], err: l && l.err, центр: r && r.px ? [r.px[(30 * r.w + 50) * 4], r.px[(30 * r.w + 50) * 4 + 1], r.px[(30 * r.w + 50) * 4 + 2]] : null };
         rep.ndi.отправлено = os.frames; rep.ndi.подключений = os.conn;
       }
       N.engine.ndiOut({ on: false });
