@@ -236,9 +236,9 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
   if (!NOUT || !NOUT.engine) return { ok: false, err: NOUT_ERR || "модуль движка не загружен" };
   try {
     if (cmd === "start") {
-      const st = [...NOUTS.values()];
-      if (!st.length) return { ok: false, err: "окно выхода ещё не открыто", wait: true };  // кадр программы движку не нужен — он рисует сам
-      const fps = Math.max(24, ...st.map((x) => x.hz || 60));
+      // частота движка — по выходам; без выхода — по экрану программы (движок работает всегда, мониторы показывают его кадр)
+      const fps = engFpsWant();
+      ENG_FPS = fps;
       ENG_RUN = true;
       const r = NOUT.engine.start(Object.assign({ fps, ffmpeg: ffmpegPath(app) || "" }, arg || {}));
       if (NOUT.engine.feed) NOUT.engine.feed(ENG_ON);  // пока программа не включила движок — выход ведёт она
@@ -246,7 +246,8 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
       return r;
     }
     if (cmd === "active") { ENG_ON = !!arg; if (NOUT.engine.feed) NOUT.engine.feed(ENG_ON); return { ok: true }; }
-    if (cmd === "stats") return Object.assign(NOUT.engine.stats(), { active: ENG_ON });
+    if (cmd === "stats") return Object.assign(NOUT.engine.stats(), { active: ENG_ON, fps: ENG_FPS, fpsWant: engFpsWant() });
+    if (cmd === "preview") return NOUT.engine.preview ? NOUT.engine.preview(arg || 0) : null;
     if (cmd === "stop") { ENG_ON = false; ENG_RUN = false; NOUT.engine.stop(); return { ok: true }; }
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }
   return { ok: false, err: "неизвестная команда" };
@@ -339,6 +340,12 @@ function audioWavFor(file) {
   });
   AWAV.set(key, pr); pr.then((r) => { if (!r || !r.file) AWAV.delete(key); });
   return pr;
+}
+let ENG_FPS = 0;
+function engFpsWant() {
+  const st = [...NOUTS.values()];
+  if (st.length) return Math.max(24, ...st.map((x) => x.hz || 60));
+  try { return Math.max(24, Math.min(60, Math.round(require("electron").screen.getPrimaryDisplay().displayFrequency || 60))); } catch (er) { return 60; }  // без выхода — не чаще 60 к/с
 }
 ipcMain.on("ms-eng-pix", (e, id, w, h, px) => { try { if (NOUT && NOUT.engine && NOUT.engine.pix) NOUT.engine.pix(id, w, h, px); } catch (er) { /* */ } });
 ipcMain.on("ms-eng-set", (e, m) => { try { if (NOUT && NOUT.engine) { const err = NOUT.engine.set(m); if (err && main && !main.isDestroyed()) main.webContents.send("ms-eng-err", err); } } catch (er) { /* */ } });

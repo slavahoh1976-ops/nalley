@@ -64,6 +64,11 @@ app.whenReady().then(async () => {
       N.engine.set({ layers: LH({ pos: 6 }) }); await sleep(3000); const s2 = N.engine.stats(0.4), l2 = (s2.layers || [])[0] || {};
       rep['hd60_перемотка'] = { не_тот_кадр: l2.wrong, из: l2.ticks, опозданий: l2.late, перезапусков: l2.vrestarts, показан: l2.shown, ждём: Math.round(9 * HF) };
     }
+    // монитор программы: уменьшенный кадр движка — сколько новых кадров за 2 с (движок ~60 к/с, кадр монитора — каждый 2-й такт)
+    { N.engine.set({ layers: L({ id: 40, pos: 0 }) }); await sleep(500);
+      let seq = 0, got = 0, w = 0; const t0 = Date.now();
+      while (Date.now() - t0 < 2000) { const r = N.engine.preview({ w: 640, h: 360, every: 2, since: seq }); if (r) { got++; seq = r.seq; w = r.w; } await sleep(10); }
+      rep['монитор'] = { кадров_за_2с: got, ширина: w }; }
     // битый файл: движок должен отказаться (err), а не показывать чёрное
     const bad = mp4.replace(/\.mp4$/, '_bad.mp4'); fs.writeFileSync(bad, Buffer.alloc(50000, 7));
     N.engine.set({ layers: L({ id: 2, path: bad }) });
@@ -71,7 +76,7 @@ app.whenReady().then(async () => {
     { const st = N.engine.stats(0.4), l = st.layers && st.layers.find((x) => x.id === 2) || (st.layers && st.layers[0]); rep['битый'] = { err: l && l.err }; }
     N.engine.stop(); N.close('v');
     const ok1 = (x) => x && x.по_цвету >= 0 && Math.abs(x.по_цвету - x.движок_показал) <= 1;
-    rep.ok = ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err) && ok1(rep['со_звуком']) && !rep['со_звуком'].err && rep['много_видео'].худшая_смена_мс < 3000;
+    rep.ok = ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err) && ok1(rep['со_звуком']) && !rep['со_звуком'].err && rep['много_видео'].худшая_смена_мс < 3000 && rep['монитор'].кадров_за_2с >= 20;
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });
