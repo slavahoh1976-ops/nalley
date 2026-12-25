@@ -8,6 +8,10 @@ on:
         description: "Выложить пробную сборку (выпуск mediaserver2-v<версия>, предварительный)"
         type: boolean
         default: false
+      shots:
+        description: "Снимки окна программы → ветка ms2-shots"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -64,6 +68,21 @@ jobs:
           $p = Start-Process out/Mediaserver2.exe -ArgumentList "--selftest", $d, $rep -PassThru
           if (-not $p.WaitForExit(240000)) { $p.Kill(); "время вышло" }
           if (Test-Path $rep) { Get-Content $rep; Copy-Item $rep out/selftest.json; $j = Get-Content $rep -Raw | ConvertFrom-Json; if (-not $j.ok) { throw "самопроверка не прошла" } } else { throw "нет отчёта самопроверки" }
+      - name: Снимки окна (только по команде)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.shots }}
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $d = "$env:RUNNER_TEMP\clips"; $o = "$env:RUNNER_TEMP\shots"
+          $p = Start-Process out/Mediaserver2.exe -ArgumentList "--shot", $d, $o -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); "время вышло" }
+          Get-ChildItem $o | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1KB)) КБ" }
+          git config --global user.name "github-actions"; git config --global user.email "github-actions@users.noreply.github.com"
+          $w = "$env:RUNNER_TEMP\shotsrepo"; git init -q $w; Copy-Item "$o\*.png" $w
+          Push-Location $w; git checkout -q -b ms2-shots; git add -A; git commit -qm "Снимки Медиасервера 2 ($env:GITHUB_SHA)"
+          git push -q -f "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" ms2-shots; Pop-Location
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Архив
         shell: pwsh
         run: |
