@@ -592,6 +592,7 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  std::mutex vm; std::vector<uint8_t> prvPx; std::atomic<int> prvW{0}, prvH{0}, prvEvery{2}; int prvOutW = 0, prvOutH = 0; uint64_t prvSeq = 0;  // уменьшенный кадр для монитора программы
   std::atomic<bool> feed{true};  // экраны ведёт движок; false — кадры даёт программа (старый путь), движок выход не трогает
   ms::ScreenRun scr;
   bool scrOk = false;
@@ -742,6 +743,11 @@ void engineLoop() {
           }
         }
         if (ES.feed) feedOutputs(ES.comp.out(), byKey);
+        if (ES.prvW > 0 && ES.ticks % std::max(1, ES.prvEvery.load()) == 0) {  // монитор программы — уменьшенный кадр движка
+          static std::vector<uint8_t> tmp;
+          const int pw = ES.prvW, ph = ES.prvH;
+          if (ES.comp.preview(pw, ph, tmp)) { std::lock_guard<std::mutex> vl(ES.vm); ES.prvPx.swap(tmp); ES.prvOutW = pw; ES.prvOutH = ph; ES.prvSeq++; }
+        }
         std::unique_lock<std::mutex> sl(ES.sm);
         if (ES.wantSnap) {
           ES.comp.readback(ES.comp.out(), ES.snap);
@@ -1011,6 +1017,24 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   eng.Set("stats", Napi::Function::New(env, EngStats));
   eng.Set("snapshot", Napi::Function::New(env, EngSnapshot));
   eng.Set("stop", Napi::Function::New(env, EngStop));
+  // монитор: preview({w,h,every}) включает и отдаёт последний уменьшенный кадр (или null), preview(0) — выключить
+  eng.Set("preview", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
+    Napi::Env env = info.Env();
+    if (info.Length() > 0 && info[0].IsObject()) {
+      auto o = info[0].As<Napi::Object>();
+      const int w = o.Get("w").ToNumber().Int32Value(), h = o.Get("h").ToNumber().Int32Value();
+      ES.prvW = std::max(0, std::min(1920, w)) & ~1; ES.prvH = std::max(0, std::min(1080, h)) & ~1;
+      if (o.Has("every")) ES.prvEvery = std::max(1, o.Get("every").ToNumber().Int32Value());
+      const uint64_t since = o.Has("since") ? (uint64_t)o.Get("since").ToNumber().Int64Value() : 0;
+      std::lock_guard<std::mutex> vl(ES.vm);
+      if (!ES.run || ES.prvPx.empty() || ES.prvSeq == since) return env.Null();
+      auto ab = Napi::ArrayBuffer::New(env, ES.prvPx.size()); memcpy(ab.Data(), ES.prvPx.data(), ES.prvPx.size());
+      Napi::Object r = Napi::Object::New(env);
+      r.Set("px", Napi::Uint8Array::New(env, ES.prvPx.size(), ab, 0)); r.Set("w", ES.prvOutW); r.Set("h", ES.prvOutH); r.Set("seq", (double)ES.prvSeq);
+      return r;
+    }
+    ES.prvW = 0; ES.prvH = 0; return env.Null();
+  }));
   eng.Set("feed", Napi::Function::New(env, [](const Napi::CallbackInfo& info) { if (info.Length() > 0) ES.feed = info[0].ToBoolean().Value(); return Napi::Boolean::New(info.Env(), ES.feed); }));
   exports.Set("engine", eng);
   exports.Set("prefer", Napi::Function::New(env, [](const Napi::CallbackInfo& info) {

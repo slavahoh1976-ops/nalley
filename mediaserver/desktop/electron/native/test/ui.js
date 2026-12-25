@@ -23,9 +23,14 @@ app.whenReady().then(async () => {
     rep.outEng = await window_outEngine(js);
     await js(`__ms.pref('outEng','native');__ms.pref('playEng','cpp');1`);
     await js(`window.PS_NATIVE.outEngine('native')`);
-    await js(`(async()=>{const d=await window.PS_NATIVE.displays();__ms.outOpen(d[0].id,null,true);return d.length})()`);
+    // без выхода: движок должен работать сам, а монитор — получать его уменьшенный кадр
     await sleep(5000);
+    rep.noOut = await js('__ms.engState()');
+    rep.noOutStats = await js(`window.PS_NATIVE.eng('stats').then(s=>s&&{fps:s.fps,fpsWant:s.fpsWant,ticks:s.ticks,active:s.active})`);
+    await js(`(async()=>{const d=await window.PS_NATIVE.displays();__ms.outOpen(d[0].id,null,true);return d.length})()`);
+    await sleep(6000);
     rep.eng = await js('__ms.engState()');
+    rep.withOutStats = await js(`window.PS_NATIVE.eng('stats').then(s=>s&&{fps:s.fps,fpsWant:s.fpsWant,ticks:s.ticks,active:s.active})`);
     const st = await js(`window.PS_NATIVE.eng('stats')`);
     rep.stats = st && { active: st.active, ticks: st.ticks, overrun: st.overrun, renderMs: st.renderMs && +st.renderMs.toFixed(2), fps: st.fps, layers: (st.layers || []).map((l) => ({ id: l.id, shown: l.shown, count: l.count, wrong: l.wrong, of: l.ticks, late: l.late, err: l.err })) };
     const os = await js(`window.PS_NATIVE.outStats()`);
@@ -95,7 +100,7 @@ app.whenReady().then(async () => {
       const os5 = await js(`window.PS_NATIVE.outStats()`); rep.mp4.out = os5 && Object.values(os5.outs || {}).map((v) => ({ frames: v.frames, presents: v.presents }));
     }
     const L = (rep.stats && rep.stats.layers) || [];
-    rep.ok = !!(rep.dxvAudio && Object.keys(rep.dxvAudio).filter((k) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).length >= 1 && Object.entries(rep.dxvAudio).filter(([k]) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).every(([, v]) => v.идёт) && rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === true && rep.withFxLayers === 2 && rep.back && rep.back.active && rep.back.layers === 2 && rep.withGroup.active && Object.values(rep.sources).every((x) => x.active && x.layers >= 3) && rep.withShaderFx.active && rep.withShaderFx.layers === 2 && rep.withGroup.layers === 2 && rep.withMask.active && rep.withMask.layers === 2 &&
+    rep.ok = !!(rep.noOut && rep.noOut.on && rep.noOut.pvSeq > 0 && rep.noOut.pvAge >= 0 && rep.noOut.pvAge < 1000 && rep.eng && rep.eng.pvSeq > 0 && rep.dxvAudio && Object.keys(rep.dxvAudio).filter((k) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).length >= 1 && Object.entries(rep.dxvAudio).filter(([k]) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).every(([, v]) => v.идёт) && rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === true && rep.withFxLayers === 2 && rep.back && rep.back.active && rep.back.layers === 2 && rep.withGroup.active && Object.values(rep.sources).every((x) => x.active && x.layers >= 3) && rep.withShaderFx.active && rep.withShaderFx.layers === 2 && rep.withGroup.layers === 2 && rep.withMask.active && rep.withMask.layers === 2 &&
       rep.out && Object.values(rep.out.outs).some((o) => o.frames > 0));
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   rep.consoleErr = errs.slice(0, 6);

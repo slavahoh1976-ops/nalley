@@ -103,6 +103,13 @@ float4 outp(float4 pos : SV_Position) : SV_Target {
   float4 b = t0.Load(int3(int2(pos.xy), 0));
   return float4(b.rgb * (1.0 - D), 1.0);
 }
+// ── уменьшенный кадр для монитора программы: 4×4 выборки на пиксель (без ряби при сильном уменьшении)
+cbuffer Prv : register(b0) { float2 PI; float2 PS; }
+float4 prev(float4 pos : SV_Position) : SV_Target {
+  float2 uv = pos.xy * PI; float3 c = 0;
+  [unroll] for (int j = 0; j < 4; j++) [unroll] for (int i = 0; i < 4; i++) c += t0.SampleLevel(ss, uv + (float2(i, j) - 1.5) * PS, 0).rgb;
+  return float4(c / 16.0, 1.0);
+}
 )";
 struct CbDec { float sc[2], sc2[2], rt[2], mode, pm, noA, pad[3]; };
 struct CbLay { float M0[4], M1[4], Q[4], A; int BM; float pad[2]; };
@@ -147,7 +154,7 @@ class Comp {
     };
     if (FAILED(D3DCompile(d3dc::kHlsl, strlen(d3dc::kHlsl), "comp", nullptr, nullptr, "vs", "vs_4_0", 0, 0, &b, &e))) { err = e ? (const char*)e->GetBufferPointer() : "vs"; return false; }
     if (FAILED(dev_->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs_))) { err = "vs"; return false; }
-    if (!ps("dec", psDec_) || !ps("lay", psLay_) || !ps("outp", psOut_) || !ps("msk", psMsk_) || !ps("vid", psVid_)) return false;
+    if (!ps("dec", psDec_) || !ps("lay", psLay_) || !ps("outp", psOut_) || !ps("msk", psMsk_) || !ps("vid", psVid_) || !ps("prev", psPrv_)) return false;
     D3D11_SAMPLER_DESC sd = {};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -157,7 +164,7 @@ class Comp {
       D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = (size + 15) / 16 * 16; bd.Usage = D3D11_USAGE_DEFAULT; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
       return SUCCEEDED(dev_->CreateBuffer(&bd, nullptr, &out));
     };
-    if (!cb(sizeof(d3dc::CbDec), cbDec_) || !cb(sizeof(d3dc::CbLay), cbLay_) || !cb(sizeof(d3dc::CbOut), cbOut_) || !cb(sizeof(d3dc::CbMsk), cbMsk_) || !cb(sizeof(d3dc::CbVid), cbVid_)) { err = "cbuffer"; return false; }
+    if (!cb(sizeof(d3dc::CbDec), cbDec_) || !cb(sizeof(d3dc::CbLay), cbLay_) || !cb(sizeof(d3dc::CbOut), cbOut_) || !cb(sizeof(d3dc::CbMsk), cbMsk_) || !cb(sizeof(d3dc::CbVid), cbVid_) || !cb(16, cbPrv_)) { err = "cbuffer"; return false; }
     D3D11_RASTERIZER_DESC rd = {}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_NONE; rd.DepthClipEnable = TRUE;
     dev_->CreateRasterizerState(&rd, &rs_);
     D3D11_BLEND_DESC bd = {}; bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
@@ -290,6 +297,31 @@ class Comp {
   int width() const { return W_; }
   int height() const { return H_; }
 
+  /** Уменьшенный кадр out() для монитора программы: w×h RGBA8. Отдаёт кадр прошлого вызова — видеокарта не ждёт чтения. */
+  bool preview(int w, int h, std::vector<uint8_t>& px) {
+    if (w < 16 || h < 16 || !out_.t) return false;
+    if (!target(prv_, w, h)) return false;
+    if (prvW_ != w || prvH_ != h) { prvSt_[0].Reset(); prvSt_[1].Reset(); prvHave_[0] = prvHave_[1] = false; prvW_ = w; prvH_ = h; }
+    for (auto& st : prvSt_) if (!st) {
+      D3D11_TEXTURE2D_DESC d = {}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
+      d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+      if (FAILED(dev_->CreateTexture2D(&d, nullptr, &st))) return false;
+    }
+    const float cb[4] = {1.f / w, 1.f / h, float(W_) / w / 4.f / W_, float(H_) / h / 4.f / H_};
+    ctx_->UpdateSubresource(cbPrv_.Get(), 0, nullptr, cb, 0, 0);
+    ID3D11ShaderResourceView* srv[1] = {out_.srv.Get()};
+    draw(prv_, psPrv_.Get(), cbPrv_.Get(), srv, 1);
+    const int cur = prvI_, old = prvI_ ^ 1; prvI_ = old;
+    ctx_->CopyResource(prvSt_[cur].Get(), prv_.t.Get()); prvHave_[cur] = true;
+    if (!prvHave_[old]) return false;
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (FAILED(ctx_->Map(prvSt_[old].Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
+    px.resize(size_t(w) * h * 4);
+    for (int y = 0; y < h; y++) memcpy(px.data() + size_t(y) * w * 4, (const uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(w) * 4);
+    ctx_->Unmap(prvSt_[old].Get(), 0);
+    return true;
+  }
+
   /** Прочитать кадр (проверки, снимок экрана): RGBA8 построчно сверху вниз. */
   bool readback(ID3D11Texture2D* src, std::vector<uint8_t>& px) {
     D3D11_TEXTURE2D_DESC d; src->GetDesc(&d);
@@ -309,7 +341,11 @@ class Comp {
   ComPtr<ID3D11Device> dev_;
   ComPtr<ID3D11DeviceContext> ctx_;
   ComPtr<ID3D11VertexShader> vs_;
-  ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_, psMsk_, psVid_;
+  ComPtr<ID3D11PixelShader> psDec_, psLay_, psOut_, psMsk_, psVid_, psPrv_;
+  ComPtr<ID3D11Buffer> cbPrv_;
+  d3dc::Rt prv_;
+  ComPtr<ID3D11Texture2D> prvSt_[2];
+  int prvI_ = 0, prvW_ = 0, prvH_ = 0; bool prvHave_[2] = {false, false};
   ComPtr<ID3D11SamplerState> smp_;
   ComPtr<ID3D11Buffer> cbDec_, cbLay_, cbOut_, cbMsk_, cbVid_;
   ComPtr<ID3D11RasterizerState> rs_;
