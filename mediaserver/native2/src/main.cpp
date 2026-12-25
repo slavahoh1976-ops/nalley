@@ -12,6 +12,7 @@
 #include <shlobj.h>
 #include <commdlg.h>
 #include <d3d11.h>
+#include <d3dcompiler.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -371,6 +372,99 @@ struct App {
 };
 App A;
 
+// ───────── вывод на экраны: окно без рамки на весь монитор, композиция вписана с сохранением пропорций ─────────
+struct Mon { RECT r; std::string name; bool primary; };
+std::vector<Mon> listMonitors() {
+  std::vector<Mon> v;
+  EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM lp) -> BOOL {
+    MONITORINFOEXW mi = {}; mi.cbSize = sizeof mi; GetMonitorInfoW(hm, &mi);
+    auto* out = reinterpret_cast<std::vector<Mon>*>(lp); Mon m; m.r = mi.rcMonitor; m.primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+    DISPLAY_DEVICEW dd = {}; dd.cb = sizeof dd; std::wstring nm = mi.szDevice; if (EnumDisplayDevicesW(mi.szDevice, 0, &dd, 0) && dd.DeviceString[0]) nm = dd.DeviceString;
+    m.name = u8(nm); out->push_back(m); return TRUE; }, reinterpret_cast<LPARAM>(&v));
+  std::sort(v.begin(), v.end(), [](const Mon& a, const Mon& b) { return a.r.left != b.r.left ? a.r.left < b.r.left : a.r.top < b.r.top; });
+  return v;
+}
+struct OutWin { HWND h = nullptr; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv; RECT r = {}; std::string name; };
+struct Outputs {
+  std::vector<OutWin> wins; ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11PixelShader> ps; ComPtr<ID3D11SamplerState> smp; bool ok = false; std::string err;
+  bool init() {
+    static const char* src = R"(
+Texture2D T : register(t0); SamplerState S : register(s0);
+struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };
+O vsm(uint id : SV_VertexID) { O o; float2 q = float2(id == 1 ? 2.0 : 0.0, id == 2 ? 2.0 : 0.0); o.uv = q; o.p = float4(q.x * 2 - 1, 1 - q.y * 2, 0, 1); return o; }
+float4 psm(O i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb, 1); })";
+    ComPtr<ID3DBlob> b, e;
+    if (FAILED(D3DCompile(src, strlen(src), "out", nullptr, nullptr, "vsm", "vs_5_0", 0, 0, &b, &e)) || FAILED(A.dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs))) { err = "вывод: vs"; return false; }
+    b.Reset(); e.Reset();
+    if (FAILED(D3DCompile(src, strlen(src), "out", nullptr, nullptr, "psm", "ps_5_0", 0, 0, &b, &e)) || FAILED(A.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &ps))) { err = "вывод: ps"; return false; }
+    D3D11_SAMPLER_DESC sd = {}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX;
+    A.dev->CreateSamplerState(&sd, &smp); ok = true; return true;
+  }
+  int find(const RECT& r) const { for (size_t i = 0; i < wins.size(); i++) if (EqualRect(&wins[i].r, &r)) return int(i); return -1; }
+  static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l);
+  bool open(const Mon& mon) {
+    if (!ok || find(mon.r) >= 0) return false;
+    static bool reg = false; if (!reg) { WNDCLASSEXW wc = {sizeof wc, 0, proc, 0, 0, GetModuleHandleW(nullptr), nullptr, LoadCursorW(nullptr, IDC_ARROW), (HBRUSH)GetStockObject(BLACK_BRUSH), nullptr, L"Mediaserver2Out", nullptr}; RegisterClassExW(&wc); reg = true; }
+    OutWin o; o.r = mon.r; o.name = mon.name;
+    o.h = CreateWindowExW(WS_EX_TOOLWINDOW, L"Mediaserver2Out", L"Медиасервер 2 — выход", WS_POPUP, mon.r.left, mon.r.top, mon.r.right - mon.r.left, mon.r.bottom - mon.r.top, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!o.h) return false;
+    ComPtr<IDXGIDevice> dd; ComPtr<IDXGIAdapter> ad; ComPtr<IDXGIFactory2> f; A.dev.As(&dd); dd->GetAdapter(&ad); ad->GetParent(IID_PPV_ARGS(&f));
+    DXGI_SWAP_CHAIN_DESC1 sd = {}; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    sd.Width = UINT(mon.r.right - mon.r.left); sd.Height = UINT(mon.r.bottom - mon.r.top);
+    if (FAILED(f->CreateSwapChainForHwnd(A.dev.Get(), o.h, &sd, nullptr, nullptr, &o.sc))) { DestroyWindow(o.h); return false; }
+    f->MakeWindowAssociation(o.h, DXGI_MWA_NO_ALT_ENTER);
+    ComPtr<ID3D11Texture2D> bb; o.sc->GetBuffer(0, IID_PPV_ARGS(&bb)); A.dev->CreateRenderTargetView(bb.Get(), nullptr, &o.rtv);
+    ShowWindow(o.h, SW_SHOWNOACTIVATE); SetWindowPos(o.h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    wins.push_back(o); return true;
+  }
+  void close(int i) { if (i < 0 || i >= (int)wins.size()) return; HWND h = wins[i].h; wins[i].rtv.Reset(); wins[i].sc.Reset(); wins.erase(wins.begin() + i); if (h) DestroyWindow(h); }
+  void closeHwnd(HWND h) { for (size_t i = 0; i < wins.size(); i++) if (wins[i].h == h) { close(int(i)); return; } }
+  void closeAll() { while (!wins.empty()) close(int(wins.size()) - 1); }
+  /** Кадр композиции на все выходы; vsync — только в главном окне, здесь Present(0). */
+  void draw(ID3D11ShaderResourceView* src, int W, int H) {
+    if (!ok || wins.empty() || !src) return;
+    ID3D11DeviceContext* c = A.ctx.Get(); const float blk[4] = {0, 0, 0, 1};
+    for (auto& o : wins) {
+      const float ow = float(o.r.right - o.r.left), oh = float(o.r.bottom - o.r.top), k = std::min(ow / W, oh / H);
+      ID3D11RenderTargetView* rt = o.rtv.Get(); c->OMSetRenderTargets(1, &rt, nullptr); c->ClearRenderTargetView(rt, blk);
+      D3D11_VIEWPORT vp = {(ow - W * k) / 2, (oh - H * k) / 2, W * k, H * k, 0, 1}; c->RSSetViewports(1, &vp);
+      c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+      c->VSSetShader(vs.Get(), nullptr, 0); c->PSSetShader(ps.Get(), nullptr, 0); c->PSSetShaderResources(0, 1, &src); ID3D11SamplerState* ss = smp.Get(); c->PSSetSamplers(0, 1, &ss);
+      c->OMSetBlendState(nullptr, nullptr, 0xffffffff); c->RSSetState(nullptr); c->Draw(3, 0);
+      ID3D11ShaderResourceView* nul = nullptr; c->PSSetShaderResources(0, 1, &nul);
+      o.sc->Present(0, 0);
+    }
+  }
+};
+Outputs OUTS;
+LRESULT CALLBACK Outputs::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+  if (m == WM_KEYDOWN && w == VK_ESCAPE) { OUTS.closeHwnd(h); return 0; }
+  if (m == WM_CLOSE) { OUTS.closeHwnd(h); return 0; }
+  if (m == WM_SETCURSOR && LOWORD(l) == HTCLIENT) { SetCursor(nullptr); return TRUE; }
+  return DefWindowProcW(h, m, w, l);
+}
+/** F — выход на экран: первый не основной монитор (если он один — основной); повторно — закрыть все выходы. */
+void toggleOutput() {
+  if (!OUTS.wins.empty()) { OUTS.closeAll(); A.status = "Выход закрыт"; return; }
+  auto ms = listMonitors(); if (ms.empty()) return;
+  const Mon* pick = &ms[0]; for (auto& m : ms) if (!m.primary) { pick = &m; break; }
+  A.status = OUTS.open(*pick) ? "Выход: " + pick->name + (pick->primary ? " (основной — Esc закрывает)" : "") : "Выход не открылся";
+}
+// ───────── настройки программы: звуковое устройство, выходы ─────────
+std::string audioDevId;
+void saveSettings() {
+  std::ostringstream o; o << "audio|" << audioDevId << "\n";
+  for (auto& w : OUTS.wins) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
+  const std::string s = o.str(); FILE* f = _wfopen((dataDir() + L"settings.txt").c_str(), L"wb"); if (f) { fwrite(s.data(), 1, s.size(), f); fclose(f); }
+}
+void loadSettings(bool openOuts) {
+  FILE* f = _wfopen((dataDir() + L"settings.txt").c_str(), L"rb"); if (!f) return; std::string s; char b[1024]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f);
+  std::istringstream in(s); std::string line; auto ms = listMonitors();
+  while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
+    else if (openOuts && line.rfind("out|", 0) == 0) { RECT r; if (sscanf(line.c_str() + 4, "%ld %ld %ld %ld", &r.left, &r.top, &r.right, &r.bottom) == 4) for (auto& m : ms) if (EqualRect(&m.r, &r) && !m.primary) OUTS.open(m); } }
+}
+
 // ───────── окно ─────────
 void resizeRT() {
   A.rtv.Reset(); RECT r; GetClientRect(A.hwnd, &r);
@@ -383,7 +477,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE: if (A.sc && wp != SIZE_MINIMIZED) resizeRT(); return 0;
     case WM_DROPFILES: { HDROP d = (HDROP)wp; const UINT n = DragQueryFileW(d, 0xFFFFFFFF, nullptr, 0); for (UINT i = 0; i < n; i++) { wchar_t p[MAX_PATH * 4]; DragQueryFileW(d, i, p, MAX_PATH * 4); A.addFile(p); } DragFinish(d); return 0; }
     case WM_SYSCOMMAND: if ((wp & 0xfff0) == SC_KEYMENU) return 0; break;
-    case WM_CLOSE: if (!A.selftest) A.save(dataDir() + L"last.ms2"); break;
+    case WM_CLOSE: if (!A.selftest) { A.save(dataDir() + L"last.ms2"); saveSettings(); } OUTS.closeAll(); break;
     case WM_DESTROY: PostQuitMessage(0); return 0;
   }
   return DefWindowProcW(h, msg, wp, lp);
@@ -742,12 +836,14 @@ void uiStatus() {
   ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + vp->WorkSize.y - h)); ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x, h));
   ImGui::Begin("##status", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
   ImGui::Text("%.0f к/с · сведение %.2f мс · %dx%d · %s%s · звук: %s", ImGui::GetIO().Framerate, A.renderMs, A.cmp.W, A.cmp.H, A.adapter.c_str(), A.warp ? " (программно)" : "", A.aout.running() ? A.aout.dev.c_str() : "нет");
+  ImGui::SameLine(); if (OUTS.wins.empty()) ImGui::TextDisabled(" · выход: нет"); else ImGui::TextColored(ImVec4(1, 0.36f, 0.42f, 1), " · ● выход: %d", (int)OUTS.wins.size());
   if (!A.status.empty()) { ImGui::SameLine(); ImGui::TextDisabled(" · %s", A.status.c_str()); }
   if (!A.lastErr.empty()) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), " · %s", A.lastErr.c_str()); }
   ImGui::End();
 }
 
 // ───────── самопроверка: клипы, колонка, наплыв, свойства, сохранение ─────────
+int stMons = 0;
 void selftestStep() {
   if (!A.selftest) return;
   A.stFrame++;
@@ -788,19 +884,21 @@ void selftestStep() {
     center(inv); A.cmp.fx.clear();
     // цепочка из нескольких эффектов на клипе (Notch-стиль в том числе) — кадр не должен пропасть
     for (const char* k : {"blur", "kal", "hue", "posterize"}) { const int d = fxByKey(k); if (d >= 0) addFx(A.layers[0].cells[0].fx, d, -1); }
+    { auto ms = listMonitors(); stMons = (int)ms.size(); if (!ms.empty()) OUTS.open(ms[0]); }  // выход на экран
     A.stPhase = 7; A.stFrame = 0; return;
   }
   if (A.stPhase == 7 && A.stFrame >= 15) {
     A.comp.readback(A.comp.out(), px); for (size_t i = 0; i < px.size(); i += 4 * 97) if (px[i] + px[i + 1] + px[i + 2] > 30) chainLit++;
+    const int outN = (int)OUTS.wins.size(); OUTS.closeAll();
     fxFail = A.fxOk ? A.fx.compileAll() : -1; std::string bad; for (auto& b : A.fx.bad) bad += b + " ";
     std::string files; { std::lock_guard<std::mutex> g(A.mm); for (auto& m : A.media) files += "{\"имя\":\"" + m->name + "\",\"кодек\":\"" + m->codec + "\",\"свой\":" + (m->own ? "true" : "false") + ",\"миниатюра\":" + (m->thumb.size() == size_t(TW * TH * 4) ? "true" : "false") + ",\"err\":\"" + m->err + "\"},"; }
     if (!files.empty()) files.pop_back();
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
-    const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0;
+    const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1);
     char b[1400]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -836,7 +934,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
   A.aout.fill = [](float* o, int n, int sr, double t0) { A.amix.mix(o, n, sr, t0); };
   A.aout.now = [] { return A.core.now(); };
-  A.aout.start("");
+  OUTS.init();
+  if (!A.selftest) loadSettings(true);
+  if (!A.aout.start(audioDevId) && !audioDevId.empty()) { audioDevId.clear(); A.aout.start(""); }
   if (A.selftest || !A.load(dataDir() + L"last.ms2")) A.newComp();
 
   bool run = true;
@@ -854,9 +954,23 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
         ImGui::Separator(); if (ImGui::MenuItem("Выход")) SendMessageW(A.hwnd, WM_CLOSE, 0, 0);
         ImGui::EndMenu(); }
       if (ImGui::BeginMenu("Композиция")) { if (ImGui::MenuItem("Добавить слой")) A.addLayer(); if (ImGui::MenuItem("Остановить все слои")) for (int i = 0; i < (int)A.layers.size(); i++) A.stopLayer(i); ImGui::EndMenu(); }
+      if (ImGui::BeginMenu("Выход")) {
+        if (ImGui::MenuItem("Выход на экран", "F", !OUTS.wins.empty())) toggleOutput();
+        ImGui::Separator(); ImGui::TextDisabled("Экраны");
+        auto ms = listMonitors();
+        for (size_t i = 0; i < ms.size(); i++) { const Mon& m = ms[i]; char b[256]; snprintf(b, sizeof b, "Экран %d: %s — %ldx%ld%s", int(i + 1), m.name.c_str(), m.r.right - m.r.left, m.r.bottom - m.r.top, m.primary ? " (основной)" : "");
+          const int k = OUTS.find(m.r); if (ImGui::MenuItem(b, nullptr, k >= 0)) { if (k >= 0) OUTS.close(k); else OUTS.open(m); saveSettings(); } }
+        ImGui::Separator(); if (ImGui::MenuItem("Закрыть все выходы", nullptr, false, !OUTS.wins.empty())) { OUTS.closeAll(); saveSettings(); }
+        ImGui::TextDisabled("Esc в окне выхода — закрыть его");
+        ImGui::EndMenu(); }
+      if (ImGui::BeginMenu("Звук")) {
+        if (ImGui::MenuItem("Устройство по умолчанию", nullptr, audioDevId.empty())) { audioDevId.clear(); A.aout.stop(); A.aout.start(""); saveSettings(); }
+        for (auto& d : ms::AudioOut::devices()) if (ImGui::MenuItem(d.second.c_str(), nullptr, audioDevId == d.first)) { audioDevId = d.first; A.aout.stop(); if (!A.aout.start(d.first)) { A.status = "Звук: устройство не открылось"; audioDevId.clear(); A.aout.start(""); } saveSettings(); }
+        ImGui::EndMenu(); }
       ImGui::EndMainMenuBar();
     }
     const ImGuiID ds = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport()); layoutOnce(ds);
+    if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F, false) && !ImGui::GetIO().KeyCtrl) toggleOutput();
     uiGrid(); uiClip(); uiLayer(); uiComp(); uiMonitor(); uiFiles(); uiEffects(); uiSources(); uiStatus();
     selftestStep();
     ImGui::Render();
@@ -865,6 +979,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     RECT r; GetClientRect(A.hwnd, &r); D3D11_VIEWPORT vp = {0, 0, float(r.right), float(r.bottom), 0, 1}; A.ctx->RSSetViewports(1, &vp);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     A.sc->Present(1, 0);
+    OUTS.draw(A.comp.outSrv(), A.cmp.W, A.cmp.H);
   }
   A.aout.stop();
   ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
