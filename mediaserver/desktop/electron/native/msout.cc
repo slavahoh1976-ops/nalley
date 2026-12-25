@@ -606,7 +606,8 @@ struct EngineState {
   std::atomic<double> tc0{0}, tcT{0}, tcRun{0};  // таймкод программы: tc0 в момент tcT (часы движка), идёт ли
   ms::AudioMix amix; ms::AudioOut aout; std::mutex ckm;  // звук движка; ckm — доступ к core из звукового потока
   std::string audDev; bool audWant = false;
-  std::atomic<int> prvCap{-1};  // проверки: превью показывает снимок слоя № n вместо композиции
+  std::atomic<int> prvCap{-1};
+  std::atomic<int> p2W{0}, p2H{0}, p2Cap{-1}; std::vector<uint8_t> p2Px; int p2OutW = 0, p2OutH = 0; uint64_t p2Seq = 0;  // второй канал превью (монитор слоя, группы, экрана)  // проверки: превью показывает снимок слоя № n вместо композиции
   std::vector<ms::FxItem> cfx;  // эффекты на всю композицию (под om)
   bool ov = false;              // надписи поверх: точки — в pend[-1] (под om)
   std::mutex vm; std::vector<uint8_t> prvPx; std::atomic<int> prvW{0}, prvH{0}, prvEvery{2}; int prvOutW = 0, prvOutH = 0; uint64_t prvSeq = 0;  // уменьшенный кадр для монитора программы
@@ -833,10 +834,15 @@ void engineLoop() {
           }
         }
         if (ES.feed) feedOutputs(ES.comp.out(), byKey);
+        if (ES.p2W > 0 && ES.ticks % std::max(1, ES.prvEvery.load()) == 0) {  // второй канал: снимок слоя/группы или экран
+          const int c2 = ES.p2Cap; ID3D11ShaderResourceView* s2 = c2 >= 0 ? ES.comp.capSrv(c2) : c2 <= -10 ? ES.scr.srvAt(size_t(-10 - c2)) : nullptr;
+          std::vector<uint8_t> tmp2; const int pw2 = ES.p2W, ph2 = ES.p2H;
+          if (s2 && ES.comp.preview(pw2, ph2, tmp2, s2, 1)) { std::lock_guard<std::mutex> vl(ES.vm); ES.p2Px.swap(tmp2); ES.p2OutW = pw2; ES.p2OutH = ph2; ES.p2Seq++; }
+        }
         if (ES.prvW > 0 && ES.ticks % std::max(1, ES.prvEvery.load()) == 0) {  // монитор программы — уменьшенный кадр движка
           static std::vector<uint8_t> tmp;
           const int pw = ES.prvW, ph = ES.prvH;
-          if (ES.comp.preview(pw, ph, tmp, ES.prvCap >= 0 ? ES.comp.capSrv(ES.prvCap) : nullptr)) { std::lock_guard<std::mutex> vl(ES.vm); ES.prvPx.swap(tmp); ES.prvOutW = pw; ES.prvOutH = ph; ES.prvSeq++; }
+          if (ES.comp.preview(pw, ph, tmp, ES.prvCap >= 0 ? ES.comp.capSrv(ES.prvCap) : ES.prvCap <= -10 ? ES.scr.srvAt(size_t(-10 - ES.prvCap)) : nullptr)) { std::lock_guard<std::mutex> vl(ES.vm); ES.prvPx.swap(tmp); ES.prvOutW = pw; ES.prvOutH = ph; ES.prvSeq++; }
         }
         std::unique_lock<std::mutex> sl(ES.sm);
         if (ES.wantSnap) {
@@ -1133,6 +1139,17 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   // монитор: preview({w,h,every}) включает и отдаёт последний уменьшенный кадр (или null), preview(0) — выключить
   eng.Set("preview", Napi::Function::New(env, [](const Napi::CallbackInfo& info) -> Napi::Value {
     Napi::Env env = info.Env();
+    if (info.Length() > 0 && info[0].IsObject() && info[0].As<Napi::Object>().Get("slot").IsNumber() && info[0].As<Napi::Object>().Get("slot").ToNumber().Int32Value() == 1) {
+      auto o = info[0].As<Napi::Object>();
+      const int w = o.Get("w").ToNumber().Int32Value(), h = o.Get("h").ToNumber().Int32Value();
+      ES.p2W = std::max(0, std::min(1920, w)) & ~1; ES.p2H = std::max(0, std::min(1080, h)) & ~1; ES.p2Cap = o.Has("cap") ? o.Get("cap").ToNumber().Int32Value() : -1;
+      const uint64_t since = o.Has("since") ? (uint64_t)o.Get("since").ToNumber().Int64Value() : 0;
+      std::lock_guard<std::mutex> vl(ES.vm);
+      if (!ES.run || ES.p2Px.empty() || ES.p2Seq == since || ES.p2W == 0) return env.Null();
+      auto ab = Napi::ArrayBuffer::New(env, ES.p2Px.size()); memcpy(ab.Data(), ES.p2Px.data(), ES.p2Px.size());
+      Napi::Object r = Napi::Object::New(env); r.Set("px", Napi::Uint8Array::New(env, ES.p2Px.size(), ab, 0)); r.Set("w", ES.p2OutW); r.Set("h", ES.p2OutH); r.Set("seq", (double)ES.p2Seq);
+      return r;
+    }
     if (info.Length() > 0 && info[0].IsObject()) {
       auto o = info[0].As<Napi::Object>();
       const int w = o.Get("w").ToNumber().Int32Value(), h = o.Get("h").ToNumber().Int32Value();

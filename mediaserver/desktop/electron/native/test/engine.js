@@ -98,6 +98,16 @@ app.whenReady().then(async () => {
       await sleep(400); N.engine.preview(o); await sleep(150); N.engine.preview(o); await sleep(100); const r2 = N.engine.preview(o);
       if (r2 && r2.px) { const v = new Set(); for (let x = 0; x < 200; x += 7) v.add(r2.px[(60 * r2.w + x) * 4]); rep.noise = { разных_значений: v.size }; } else rep.noise = null;
       const rr = rep.router; rep.routerOk = !!(rr && rr.свой[0] > 200 && rr.через_маршрутизатор[0] > 200 && rr.между[0] < 40 && rep.noise && rep.noise.разных_значений > 10); }
+    // экран из экрана + второй канал превью (монитор экрана/слоя)
+    { const sq = new Uint8Array(64); for (let i = 0; i < 64; i += 4) { sq[i] = 255; sq[i + 3] = 255; }
+      const full = { id: 81, kind: 3, sw: 4, sh: 4, q: [-2, -2, 4, 4], inv: R.layerInv(W, H, 0, 0, 0, W / 4, H / 4), a: 1, bm: 0 };
+      const sl = (src) => ({ src, in: [W / 2, H / 2, W, H, 0], out: [W / 2, H / 2, W, H, 0], pts: null, flip: 0, soft: null, bbg: false, br: 0, ct: 0, rgb: [0, 0, 0], fast: true });
+      const scr = (src) => ({ keys: [], w: W, h: H, on: true, op: 1, slices: [sl(src)], masks: [] });
+      N.engine.set({ w: W, h: H, dark: 0, layers: [full], screens: [scr(-1), scr(-10)] }); N.engine.pix(81, 4, 4, sq);
+      await sleep(500); const o = { slot: 1, w: 100, h: 60, cap: -11, since: 0 }; N.engine.preview(o); await sleep(200); N.engine.preview(o); await sleep(100); const r = N.engine.preview(o);
+      rep.scrScr = r && r.px ? { центр: [r.px[(30 * r.w + 50) * 4], r.px[(30 * r.w + 50) * 4 + 1], r.px[(30 * r.w + 50) * 4 + 2]], w: r.w } : null;
+      N.engine.preview({ slot: 1, w: 0, h: 0 });
+      rep.scrScrOk = !!(rep.scrScr && rep.scrScr.центр[0] > 200 && rep.scrScr.центр[1] < 40 && rep.scrScr.w === 100); }
     // звук движка: WAV-рампа (значение = позиция в клипе) — микшер играет по часам слоя; проверка без звуковой карты (audioMix)
     { const sr = 48000, dur = 1.2, nS = Math.round(sr * dur), buf = Buffer.alloc(44 + nS * 2);
       buf.write('RIFF', 0); buf.writeUInt32LE(36 + nS * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
@@ -127,7 +137,7 @@ app.whenReady().then(async () => {
     rep.fadeOk = !!(f1 && f2 && f1[0] > 50 && f1[0] < 210 && f1[2] > 50 && f1[2] < 210 && f2[0] < 20 && f2[2] > 235);
     const ax = (k, want, tol) => { const v = rep.anim && rep.anim[k]; if (!v || v[0] < 0) return false; const tt = v[2] / 1000; const exp = 100 + Math.max(-100, Math.min(100, -100 + 100 * tt)) / 2; return Math.abs(v[0] - exp) < tol; };
     rep.animOk = !!(ax('в_0_5с', 0, 6) && ax('в_1_5с', 0, 6) && rep.anim.в_2_5с && Math.abs(rep.anim.в_2_5с[0] - 150) < 3);
-    rep.ok = !!(rep.routerOk && rep.anim2Ok && rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
+    rep.ok = !!(rep.scrScrOk && rep.routerOk && rep.anim2Ok && rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });
