@@ -248,6 +248,8 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
     if (cmd === "active") { ENG_ON = !!arg; if (NOUT.engine.feed) NOUT.engine.feed(ENG_ON); return { ok: true }; }
     if (cmd === "stats") return Object.assign(NOUT.engine.stats(), { active: ENG_ON, fps: ENG_FPS, fpsWant: engFpsWant() });
     if (cmd === "preview") return NOUT.engine.preview ? NOUT.engine.preview(arg || 0) : null;
+    if (cmd === "audio") return NOUT.engine.audio ? NOUT.engine.audio(arg || { on: false }) : { ok: false, err: "нет звука в движке" };
+    if (cmd === "audioDevices") return NOUT.engine.audioDevices ? NOUT.engine.audioDevices() : [];
     if (cmd === "stop") { ENG_ON = false; ENG_RUN = false; NOUT.engine.stop(); return { ok: true }; }
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }
   return { ok: false, err: "неизвестная команда" };

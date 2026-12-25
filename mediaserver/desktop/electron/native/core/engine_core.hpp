@@ -9,6 +9,7 @@
 #include <atomic>
 #include "player.hpp"
 #include "fxitem.hpp"
+#include "audio.hpp"
 #ifdef _WIN32
 #include "vdec.hpp"
 #endif
@@ -18,16 +19,6 @@
 
 namespace ms {
 
-/** Анимация параметра по часам движка (режимы ⚙ программы): таймлайн, BPM, позиция клипа. */
-struct ParAnim { int set = 0, key = 0, mode = 0; double lo = 0, hi = 0; int dir = 0, once = 0; double T0 = 0, dur = 1, beats = 4; };
-inline double animShape(double ph, int dir) {
-  auto fr = [](double x) { return x - std::floor(x); };
-  if (dir == 1) return 1 - fr(ph);
-  if (dir == 2) { double q = std::fmod(ph, 2.0); if (q < 0) q += 2; return q < 1 ? q : 2 - q; }
-  if (dir == 3) { const double i = std::floor(ph), f = ph - i; auto h = [&](double n) { const double x = std::sin(n * 127.1 + 31.7) * 43758.5453; return x - std::floor(x); };
-    const double sm = f * f * (3 - 2 * f); return h(i) + (h(i + 1) - h(i)) * sm; }
-  return fr(ph);
-}
 struct LayerCfg {
   bool hasTf = false, tfComp = false; float tf[3][10] = {};  // положение слоя числами (композиция, слой, клип): tx ty ax ay rot sc scw sch rx ry — движок строит матрицу сам
   std::vector<ParAnim> an;
@@ -144,6 +135,7 @@ struct ELayer {
 };
 
 class EngineCore {
+  std::mutex cm_; std::map<int, LayerClock> clk_;
  public:
   double tickSec = 1.0 / 60;
   size_t cacheBytes = size_t(512) << 20;
@@ -151,6 +143,14 @@ class EngineCore {
   EngineCore() : start_(std::chrono::steady_clock::now()) {}
   ~EngineCore() { std::lock_guard<std::mutex> l(m_); layers_.clear(); }
   double now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count(); }
+  /** Часы слоёв для звука: снимок после каждого такта/команды (звуковой поток не ждёт такт). */
+  void publishClocks() {
+    std::map<int, LayerClock> c;
+    { std::lock_guard<std::mutex> l(m_);
+      for (auto& kv : layers_) { const ELayer& L = *kv.second; LayerClock k; k.pos0 = L.pos0; k.t0 = L.t0; k.rate = L.rate; k.play = L.play; k.armed = L.armed; k.loop = L.cfg.loop; k.dur = L.fps > 0 ? L.count / L.fps : 0; c[kv.first] = k; } }
+    std::lock_guard<std::mutex> l(cm_); clk_.swap(c);
+  }
+  bool clock(int id, LayerClock& c) { std::lock_guard<std::mutex> l(cm_); auto it = clk_.find(id); if (it == clk_.end()) return false; c = it->second; return true; }
 
   /** Полный список слоёв снизу вверх. Новые открываются, пропавшие закрываются. Всё, что пришло одной командой, — в один момент. */
   std::string set(const std::vector<LayerCfg>& list) {
@@ -236,6 +236,7 @@ class EngineCore {
       auto Lp = it->second;
       ELayer& L = *Lp;
 #ifdef _WIN32
+      if (L.cfg.kind == 4 && L.vd) L.vd->rev = L.play && L.rate < 0;  // назад — декодер отрезками
       if (L.cfg.kind == 4 && L.vd && !L.armed) {  // старт/перемотка: стоим на кадре pos0, пока распаковка его не отдала, — потом часы идут с него
         const int i0 = L.indexAt(L.pos0);
         bool lt = false;

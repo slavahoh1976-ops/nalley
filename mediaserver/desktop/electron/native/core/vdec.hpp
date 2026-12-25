@@ -30,7 +30,8 @@ class VDec {
   std::string err;
   int w = 0, h = 0, count = 1; double fps = 25; bool rgba = false, loop = true;
   std::atomic<uint64_t> restarts{0}, decoded{0};
-  std::atomic<bool> failed{false};  // ffmpeg не отдал ни кадра — движок отказывается от файла (программа покажет его старым путём)
+  std::atomic<bool> failed{false};
+  std::atomic<bool> rev{false};  // назад: кадры отрезками (≈1 с) до нужного, отдаём по убыванию  // ffmpeg не отдал ни кадра — движок отказывается от файла (программа покажет его старым путём)
   std::string error() { std::lock_guard<std::mutex> l(em_); return ferr_; }
 
   ~VDec() { close(); }
@@ -65,6 +66,18 @@ class VDec {
     std::unique_lock<std::mutex> l(m_);
     want_ = i;
     late = false;
+    if (rev) {  // назад: нужный кадр или ближайший уже показанный после него; прошедшее — долой; отрезки готовит поток
+      if (!failed && revSpawned_ && decoded == dec0_ && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(6)) { l.unlock(); fail("ffmpeg не отдал ни одного кадра"); return nullptr; }
+      if (failed) return nullptr;
+      std::shared_ptr<const VFrame> r;
+      auto it = ready_.find(i);
+      if (it != ready_.end()) r = it->second;
+      else { late = true; int best = -1, bd = 1 << 30; for (auto& kv : ready_) { const int d = dist(i, kv.first); if (d >= 0 && d < bd) { bd = d; best = kv.first; } } if (best >= 0) r = ready_[best]; }
+      const int CH = chunk();
+      for (auto x = ready_.begin(); x != ready_.end();) { const int d = dist(i, x->first); x = (d > 2 || d < -3 * CH) ? ready_.erase(x) : std::next(x); }
+      cv_.notify_all();
+      return r;
+    }
     if (!failed && start_ >= 0 && decoded == dec0_ && std::chrono::steady_clock::now() - spawnT_ > std::chrono::seconds(6)) { l.unlock(); fail("ffmpeg не отдал ни одного кадра"); return nullptr; }
     if (failed) return nullptr;
     // кадр далеко от того, что распаковывается (перемотка, начало) — перезапуск с него
@@ -141,16 +154,17 @@ class VDec {
     if (!w.empty() && w.back() == L'\0') w.pop_back();
     return w;
   }
-  bool spawn(int from) {
+  bool spawn(int from, int nFrames = 0) {
     killProc();
     char ss[64]; snprintf(ss, sizeof ss, "%.6f", from / fps);
     char rr[32]; snprintf(rr, sizeof rr, "%.6f", fps);
     std::wstring cmd = L"\"" + wide(ff_) + L"\" -hide_banner -loglevel error -nostdin -hwaccel auto ";
-    if (loop) cmd += L"-stream_loop -1 ";
+    if (loop && !nFrames) cmd += L"-stream_loop -1 ";
     cmd += L"-ss " + wide(ss) + L" -i \"" + wide(path_) + L"\" -an -sn -dn -map 0:V:0? -fps_mode cfr -r " + wide(rr) + L" ";
     // размер — ровно тот, что ждёт движок (видео с неквадратным пикселем, поворот с телефона и т.п. не сдвинут кадр)
     char sz[48]; snprintf(sz, sizeof sz, "scale=%d:%d", w, h);
     cmd += rgba ? L"-vf " + wide(sz) + L",format=rgba -pix_fmt rgba " : L"-vf " + wide(sz) + L":out_color_matrix=bt709:out_range=tv,format=nv12 -pix_fmt nv12 ";
+    if (nFrames > 0) cmd += L"-frames:v " + std::to_wstring(nFrames) + L" ";
     cmd += L"-f rawvideo pipe:1";
     SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
     HANDLE r = nullptr, w = nullptr;
@@ -187,14 +201,49 @@ class VDec {
     while (n) { DWORD got = 0; if (!r || !ReadFile(r, p, DWORD(std::min<size_t>(n, 1 << 20)), &got, nullptr) || !got) return false; p += got; n -= got; }
     return true;
   }
+  int chunk() const { return std::max(8, int(fps * 1.0 + 0.5)); }
+  bool revSpawned_ = false;
+  /** Назад: какой отрезок нужен (кончается на кадре end) — или −1, если наперёд всё есть. */
+  int revNeed() {
+    const int CH = chunk(); int j = want_, n = 0;
+    while (n < 3 * CH && ready_.count(wrap(j))) { j--; n++; if (!loop && j < 0) return -1; }
+    if (n >= CH * 3 / 2) return -1;
+    if (!loop && j < 0) return -1;
+    return wrap(j);
+  }
+  /** Один отрезок назад: ffmpeg с (end−CH+1) на CH кадров → в кэш. false — стоп. */
+  bool revStep() {
+    int end, from, n;
+    { std::unique_lock<std::mutex> l(m_);
+      cv_.wait_for(l, std::chrono::milliseconds(200), [&] { return stop_ || !rev || revNeed() >= 0; });
+      if (stop_) return false;
+      if (!rev) { restartAt_ = want_; return true; }  // снова вперёд — прямой ход с нужного кадра
+      end = revNeed(); if (end < 0) return true;
+      const int CH = chunk(); from = end - CH + 1; if (from < 0) from = loop ? 0 : 0; n = end - from + 1;
+      if (loop && end - CH + 1 < 0) { from = 0; n = end + 1; }
+      start_ = from; pos_ = from; spawnT_ = std::chrono::steady_clock::now(); dec0_ = decoded; revSpawned_ = true; }
+    if (!spawn(from, n)) return true;
+    for (int k = 0; k < n; k++) {
+      { std::lock_guard<std::mutex> l(m_); if (stop_ || !rev) break; }
+      auto f = std::make_shared<VFrame>(); f->w = w; f->h = h; f->rgba = rgba; f->px.resize(frameBytes());
+      if (!readAll(f->px.data(), f->px.size())) break;
+      decoded++;
+      std::lock_guard<std::mutex> l(m_); ready_[wrap(from + k)] = f;
+    }
+    killProc();
+    // по кругу через начало: следующий отрезок — с конца файла
+    return true;
+  }
   void run() {
     { HANDLE h = nullptr; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, SYNCHRONIZE | THREAD_TERMINATE | 0x0001 /*THREAD_TERMINATE для CancelSynchronousIo*/, FALSE, 0); std::lock_guard<std::mutex> l(pm_); thH_ = h; }
     for (;;) {
+      if (rev) { if (!revStep()) return; continue; }
       int from;
       {
         std::unique_lock<std::mutex> l(m_);
-        cv_.wait(l, [&] { return stop_ || restartAt_ >= 0; });
+        cv_.wait(l, [&] { return stop_ || restartAt_ >= 0 || rev; });
         if (stop_) return;
+        if (rev) continue;
         from = wrap(restartAt_); restartAt_ = -1;
         start_ = from; pos_ = from;
         spawnT_ = std::chrono::steady_clock::now(); dec0_ = decoded;  // отсчёт «3 с без кадров» — с этого запуска
@@ -204,8 +253,8 @@ class VDec {
       for (;;) {
         {  // не уходим вперёд дальше нужного (немного наперёд) и слушаем перезапуск
           std::unique_lock<std::mutex> l(m_);
-          cv_.wait(l, [&] { return stop_ || restartAt_ >= 0 || dist(want_, pos_) < 6; });
-          if (stop_ || restartAt_ >= 0) break;
+          cv_.wait(l, [&] { return stop_ || restartAt_ >= 0 || rev || dist(want_, pos_) < 6; });
+          if (stop_ || restartAt_ >= 0 || rev) break;
         }
         auto f = std::make_shared<VFrame>();
         f->w = w; f->h = h; f->rgba = rgba; f->px.resize(frameBytes());
