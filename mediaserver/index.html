@@ -17,61 +17,66 @@
 
 /* ── свойства клипа в стиле Resolume: строки с подписью справа и сеткой, плоские ползунки с зелёной меткой, зелёные шапки источника и трансформации */
 .bpmg[hidden]{display:none!important}
-#pClip{--rz-bg:#111;--rz-row:#1a1a1a;--rz-ln:#262626;--rz-sh:#2a2a2a;--rz-gr:#1d3e6e;--rz-ac:#6aaeff;background:var(--rz-bg);font-size:13px}
-#pClip .sec{margin:0;border-bottom:1px solid #000}
-#pClip .sh{border-radius:0;background:var(--rz-sh);min-height:30px;padding-inline-end:6px}
-#pClip .tg{font-weight:400;font-size:13px;color:#e8e8e8;padding-inline-start:8px;gap:8px}
-#pClip .tg::before{content:"";width:0;height:0;border:5px solid transparent;border-top:6px solid #9a9a9a;border-bottom:0;margin-top:2px}
-#pClip .sec.cl .sh .tg::before{border:5px solid transparent;border-left:6px solid #9a9a9a;border-right:0;margin:0 1px 0 2px}
-#pClip .sh select{background:transparent;border:0;color:#e8e8e8;min-height:24px}
-#pClip .sb{padding:0}
-#pClip .pr{margin:0;min-height:30px;gap:0;grid-template-columns:116px 76px minmax(0,1fr);border-bottom:1px solid var(--rz-ln);background:var(--rz-row);color:#e8e8e8}
-#pClip .pr.n{grid-template-columns:116px 72px auto minmax(0,1fr)}
-#pClip .pr.w{grid-template-columns:116px minmax(0,1fr)}
-#pClip .pr>span:first-child{position:relative;align-self:stretch;display:flex;align-items:center;justify-content:flex-end;text-align:right;padding:0 9px 0 4px;border-right:1px solid var(--rz-ln);color:#ddd;font-size:13px;line-height:1.15}
-#pClip .pr>b{padding:0 8px;font-weight:400;color:#eee;font-variant-numeric:tabular-nums}
-#pClip .pr input[type=number],#pClip .pr input[type=text],#pClip .pr select{background:transparent;border:0;border-radius:0;color:#eee;min-height:28px;padding:0 8px;width:100%;font-size:13px}
-#pClip .pr select{cursor:pointer}
-#pClip .pr input:focus,#pClip .pr select:focus{outline:1px solid var(--rz-ac);outline-offset:-1px}
-#pClip .pm{gap:0;padding-inline-start:4px}
-#pClip .pm button{background:transparent;border:0;color:#ddd;min-width:26px;min-height:28px;font-size:14px}
-#pClip .pm button:hover{color:var(--rz-ac)}
-#pClip .pr input[type=range]{-webkit-appearance:none;appearance:none;height:22px;margin:0 6px 0 4px;background:#0c0c0c;border-radius:0;cursor:ew-resize}
-#pClip .pr input[type=range]::-webkit-slider-runnable-track{height:22px;background:transparent}
-#pClip .pr input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:5px;height:22px;background:#4a90e8;border:0;border-radius:0;box-shadow:-2000px 0 0 2000px #2c2c2c}
-#pClip .pr input[type=range]{overflow:hidden}
-#pClip .pr .ag{position:absolute;left:4px;top:50%;transform:translateY(-50%);font-style:normal;color:#666;font-size:11px}
-#pClip .btns{padding:6px 8px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln);margin:0}
-#pClip .btns button{background:#262626;border:1px solid #333;color:#ddd}
-#pClip p{padding:4px 10px;margin:0!important}
-#pClip .chead{border-radius:0;margin:0;height:42px;padding:0 8px}
-#pClip .chead input{background:#0c0c0c;border:0;border-radius:3px;color:#fff;min-height:28px;padding:0 10px;font-size:14px}
-#pClip .chead .st{font-size:11px}
-#pClip .ctrks{margin:0;gap:0}
-#pClip .tl{padding:22px 16px 8px;background:var(--rz-row)}
-#pClip .trk{height:10px;background:#3a3a3a;border-radius:0}
-#pClip .trk .rg{background:#4a4a4a}
-#pClip .ph{background:var(--rz-gr);width:14px;margin-left:-7px;top:-16px;bottom:auto;height:16px;border-radius:2px 2px 0 0;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
-#pClip .tlab{color:#aaa;right:10px;left:auto!important;transform:none}
-#pClip .trow{margin:0;padding:6px 12px 8px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln)}
-#pClip .tr button{background:transparent;border:0;color:#ddd;min-width:34px;min-height:30px;font-size:14px;border-radius:2px}
-#pClip .tr button.on{background:var(--rz-ac);color:#0b0b0b}
-#pClip .trow select{background:transparent;border:0;color:#ddd}
-#pClip .srcb>.sh{background:var(--rz-gr);padding:6px 8px;min-height:58px}
-#pClip .srcb .tg{color:#fff}
-#pClip .srcb .tg::before{border-top-color:#d3e3fa}
-#pClip .srcb.cl .sh .tg::before{border-left-color:#d3e3fa;border-top-color:transparent}
-#pClip .srcb .tg i{width:64px;border-radius:0}
-#pClip .srcb .tg b{font-weight:400;color:#e9e9e9}
-#pClip .srcb .tg em{color:#b8c9e4}
-#pClip .srcb .x2 button{background:transparent;border:0;color:#fff;font-size:15px}
-#pClip .srcb .x2 .rgba button{background:#9cc6ff;border:1px solid #1d3e6e;color:#0b0b0b;min-width:20px;min-height:20px}
-#pClip .srcb .x2 .rgba button:not(.on){background:#4b4b4b;color:#999}
-#pClip [data-sk=cltrf]>.sh{background:var(--rz-gr)}
-#pClip [data-sk=cltrf]>.sh .tg{color:#fff}
-#pClip .pr.n:has(input[type=text]){grid-template-columns:116px 118px auto minmax(0,1fr)}
-#pClip .hin,#pClip .hout{border-bottom-color:#4a90e8;border-width:0 5px 9px 5px;top:4px}
-#pClip .dz{border:0;border-radius:0;margin:0;padding:48px 12px;color:#666;background:var(--rz-bg)}
+#pClip,#pComp,#pLayer{--rz-bg:#111;--rz-row:#1a1a1a;--rz-ln:#262626;--rz-sh:#2a2a2a;--rz-gr:#1d3e6e;--rz-ac:#6aaeff;background:var(--rz-bg);font-size:13px}
+:is(#pClip,#pComp,#pLayer) .sec{margin:0;border-bottom:1px solid #000}
+:is(#pClip,#pComp,#pLayer) .sh{border-radius:0;background:var(--rz-sh);min-height:30px;padding-inline-end:6px}
+:is(#pClip,#pComp,#pLayer) .tg{font-weight:400;font-size:13px;color:#e8e8e8;padding-inline-start:8px;gap:8px}
+:is(#pClip,#pComp,#pLayer) .tg::before{content:"";width:0;height:0;border:5px solid transparent;border-top:6px solid #9a9a9a;border-bottom:0;margin-top:2px}
+:is(#pClip,#pComp,#pLayer) .sec.cl .sh .tg::before{border:5px solid transparent;border-left:6px solid #9a9a9a;border-right:0;margin:0 1px 0 2px}
+:is(#pClip,#pComp,#pLayer) .sh select{background:transparent;border:0;color:#e8e8e8;min-height:24px}
+:is(#pClip,#pComp,#pLayer) .sb{padding:0}
+:is(#pClip,#pComp,#pLayer) .pr{margin:0;min-height:30px;gap:0;grid-template-columns:116px 76px minmax(0,1fr);border-bottom:1px solid var(--rz-ln);background:var(--rz-row);color:#e8e8e8}
+:is(#pClip,#pComp,#pLayer) .pr.n{grid-template-columns:116px 72px auto minmax(0,1fr)}
+:is(#pClip,#pComp,#pLayer) .pr.w{grid-template-columns:116px minmax(0,1fr)}
+:is(#pClip,#pComp,#pLayer) .pr>span:first-child{position:relative;align-self:stretch;display:flex;align-items:center;justify-content:flex-end;text-align:right;padding:0 9px 0 4px;border-right:1px solid var(--rz-ln);color:#ddd;font-size:13px;line-height:1.15}
+:is(#pClip,#pComp,#pLayer) .pr>b{padding:0 8px;font-weight:400;color:#eee;font-variant-numeric:tabular-nums}
+:is(#pClip,#pComp,#pLayer) .pr input[type=number],:is(#pClip,#pComp,#pLayer) .pr input[type=text],:is(#pClip,#pComp,#pLayer) .pr select{background:transparent;border:0;border-radius:0;color:#eee;min-height:28px;padding:0 8px;width:100%;font-size:13px}
+:is(#pClip,#pComp,#pLayer) .pr select{cursor:pointer}
+:is(#pClip,#pComp,#pLayer) .pr input:focus,:is(#pClip,#pComp,#pLayer) .pr select:focus{outline:1px solid var(--rz-ac);outline-offset:-1px}
+:is(#pClip,#pComp,#pLayer) .pm{gap:0;padding-inline-start:4px}
+:is(#pClip,#pComp,#pLayer) .pm button{background:transparent;border:0;color:#ddd;min-width:26px;min-height:28px;font-size:14px}
+:is(#pClip,#pComp,#pLayer) .pm button:hover{color:var(--rz-ac)}
+:is(#pClip,#pComp,#pLayer) .pr input[type=range]{-webkit-appearance:none;appearance:none;height:22px;margin:0 6px 0 4px;background:#0c0c0c;border-radius:0;cursor:ew-resize}
+:is(#pClip,#pComp,#pLayer) .pr input[type=range]::-webkit-slider-runnable-track{height:22px;background:transparent}
+:is(#pClip,#pComp,#pLayer) .pr input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:5px;height:22px;background:#4a90e8;border:0;border-radius:0;box-shadow:-2000px 0 0 2000px #2c2c2c}
+:is(#pClip,#pComp,#pLayer) .pr input[type=range]{overflow:hidden}
+:is(#pClip,#pComp,#pLayer) .pr .ag{position:absolute;left:4px;top:50%;transform:translateY(-50%);font-style:normal;color:#666;font-size:11px}
+:is(#pClip,#pComp,#pLayer) .btns{padding:6px 8px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln);margin:0}
+:is(#pClip,#pComp,#pLayer) .btns button{background:#262626;border:1px solid #333;color:#ddd}
+:is(#pClip,#pComp,#pLayer) p{padding:4px 10px;margin:0!important}
+:is(#pClip,#pComp,#pLayer) .chead{border-radius:0;margin:0;height:42px;padding:0 8px}
+:is(#pClip,#pComp,#pLayer) .chead input{background:#0c0c0c;border:0;border-radius:3px;color:#fff;min-height:28px;padding:0 10px;font-size:14px}
+:is(#pClip,#pComp,#pLayer) .chead .st{font-size:11px}
+:is(#pClip,#pComp,#pLayer) .ctrks{margin:0;gap:0}
+:is(#pClip,#pComp,#pLayer) .tl{padding:22px 16px 8px;background:var(--rz-row)}
+:is(#pClip,#pComp,#pLayer) .trk{height:10px;background:#3a3a3a;border-radius:0}
+:is(#pClip,#pComp,#pLayer) .trk .rg{background:#4a4a4a}
+:is(#pClip,#pComp,#pLayer) .ph{background:var(--rz-gr);width:14px;margin-left:-7px;top:-16px;bottom:auto;height:16px;border-radius:2px 2px 0 0;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
+:is(#pClip,#pComp,#pLayer) .tlab{color:#aaa;right:10px;left:auto!important;transform:none}
+:is(#pClip,#pComp,#pLayer) .trow{margin:0;padding:6px 12px 8px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln)}
+:is(#pClip,#pComp,#pLayer) .tr button{background:transparent;border:0;color:#ddd;min-width:34px;min-height:30px;font-size:14px;border-radius:2px}
+:is(#pClip,#pComp,#pLayer) .tr button.on{background:var(--rz-ac);color:#0b0b0b}
+:is(#pClip,#pComp,#pLayer) .trow select{background:transparent;border:0;color:#ddd}
+:is(#pClip,#pComp,#pLayer) .srcb>.sh{background:var(--rz-gr);padding:6px 8px;min-height:58px}
+:is(#pClip,#pComp,#pLayer) .srcb .tg{color:#fff}
+:is(#pClip,#pComp,#pLayer) .srcb .tg::before{border-top-color:#d3e3fa}
+:is(#pClip,#pComp,#pLayer) .srcb.cl .sh .tg::before{border-left-color:#d3e3fa;border-top-color:transparent}
+:is(#pClip,#pComp,#pLayer) .srcb .tg i{width:64px;border-radius:0}
+:is(#pClip,#pComp,#pLayer) .srcb .tg b{font-weight:400;color:#e9e9e9}
+:is(#pClip,#pComp,#pLayer) .srcb .tg em{color:#b8c9e4}
+:is(#pClip,#pComp,#pLayer) .srcb .x2 button{background:transparent;border:0;color:#fff;font-size:15px}
+:is(#pClip,#pComp,#pLayer) .srcb .x2 .rgba button{background:#9cc6ff;border:1px solid #1d3e6e;color:#0b0b0b;min-width:20px;min-height:20px}
+:is(#pClip,#pComp,#pLayer) .srcb .x2 .rgba button:not(.on){background:#4b4b4b;color:#999}
+:is(#pClip,#pComp,#pLayer) [data-sk=cltrf]>.sh{background:var(--rz-gr)}
+:is(#pClip,#pComp,#pLayer) [data-sk=cltrf]>.sh .tg{color:#fff}
+:is(#pClip,#pComp,#pLayer) .pr.n:has(input[type=text]){grid-template-columns:116px 118px auto minmax(0,1fr)}
+:is(#pClip,#pComp,#pLayer) .hin,:is(#pClip,#pComp,#pLayer) .hout{border-bottom-color:#4a90e8;border-width:0 5px 9px 5px;top:4px}
+:is(#pClip,#pComp,#pLayer) .dz{border:0;border-radius:0;margin:0;padding:48px 12px;color:#666;background:var(--rz-bg)}
+:is(#pComp,#pLayer) .ttl{display:flex;align-items:center;gap:6px;padding:9px 10px;margin:0;font-weight:700;font-size:13px;color:#eee;background:var(--rz-bg);border-bottom:1px solid #000}
+:is(#pComp,#pLayer) .ttl button{background:transparent;border:0;color:#ddd;font-size:15px}
+:is(#pComp,#pLayer) [data-sk$=trf]>.sh{background:var(--rz-gr)}:is(#pComp,#pLayer) [data-sk$=trf]>.sh .tg{color:#fff}
+#pComp [data-sk=caud] input[data-k=vol]::-webkit-slider-thumb,#pComp [data-sk=caud] input[data-k=pan]::-webkit-slider-thumb{background:#d0508a}
+.capd{display:flex;gap:0;padding:4px 6px}.capd button{background:transparent;border:0;border-right:1px solid var(--rz-ln);color:#ddd;min-width:58px;min-height:26px;border-radius:0;font-weight:700}.capd button.on{background:var(--rz-ac);color:#0b0b0b}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -1815,6 +1820,17 @@ function trigger(li,ci,deck=S.deck,own){
 }
 function clearLayer(li){const L=layers[li];if(!L.cur)return;stop(L.prev);L.prev=L.cur;L.cur=null;L.t0=performance.now();L.active=-1}
 let START_GRP=null;
+/* автопилот композиции: когда отыграют клипы колонки (самый длинный, самый короткий или ведущий слой) — следующая / прошлая / случайная колонка */
+function capNext(c,now){const dir=S.cap||'off';if(dir==='off')return null;
+  const has=k=>layers.some((L,i)=>G()[i]&&G()[i][k]),cols=[...Array(COLS).keys()].filter(has);if(!cols.length)return null;
+  const dur=i=>{const cl=G()[i]&&G()[i][c];if(!cl)return null;const m=byId(cl.mid);if(!m||isLive(m))return null;const d=clipDur(cl,m);return d>0?d/Math.max(.01,rateOf(cl,m)*(S.speed||1)):null};
+  let D=null;if(S.capMaster&&S.capMaster!=='off')D=dur(+S.capMaster);
+  if(D==null){const ds=layers.map((_,i)=>dur(i)).filter(x=>x!=null);if(!ds.length)return null;D=(S.capDur==='shortest'?Math.min:Math.max)(...ds)}
+  let t;const ix=cols.indexOf(c),loop=S.capLoop!==false;
+  if(dir==='rand'){const o=cols.filter(k=>k!==c);if(!o.length)return null;t=o[Math.floor(Math.random()*o.length)]}
+  else if(dir==='next')t=ix<0?cols.find(k=>k>c):cols[ix+1]??(loop?cols[0]:undefined);
+  else t=ix<0?[...cols].reverse().find(k=>k<c):cols[ix-1]??(loop?cols[cols.length-1]:undefined);
+  return t==null?null:{at:now+D*1000,c:t}}
 function column(c){oscOut('/composition/columns/'+(c+1)+'/connect',[1]);
   if(c<0||c>=COLS)return;
   const meta=S.cols[c],done=[],now=performance.now();START_GRP='c'+c+'_'+now;
@@ -1826,6 +1842,7 @@ function column(c){oscOut('/composition/columns/'+(c+1)+'/connect',[1]);
   if(meta.bpm>0)setBpm(meta.bpm);
   S.sync=meta.sync&&P.colSync!=='off'?{c,t0:now,deck:S.deck}:null;
   S.autoNext=meta.auto>0&&c+1<COLS?{at:now+meta.auto*1000,c:c+1}:null;
+  if(!S.autoNext)S.autoNext=capNext(c,now);
   S.col=c;renderGrid();if(S.selKind==='col')renderClip();
 }
 /* колонка группы: запускает колонку только в слоях этой группы (как Group Column в Resolume) */
@@ -2386,9 +2403,12 @@ function fxList(pre,arr){return arr.map((e,i)=>SEC(pre+'fx'+i,esc(e.n||EFX[e.t].
 const dz=(t,what)=>`<div class="dz" data-drop="${t}">Перетащи сюда эффект${what}</div>`;
 
 function renderTab(){
-  let h='';
+  let h='';if(S.capLoop===undefined)S.capLoop=true;
   {
     h=`<div class="ttl" style="display:flex;align-items:center;gap:6px"><span style="flex:1">${esc(S.name)} (${S.comp.w}×${S.comp.h})</span><button type="button" data-cs title="Настройки композиции" aria-label="Настройки композиции">⚙</button></div>${dash('c')}
+    ${SEC('ccap','Автопилот',`<div class="pr w"><span>Направление</span><span class="capd">${[['prev','◀◀','Назад по колонкам'],['off','ВЫКЛ','Выключен'],['next','▶▶','Вперёд по колонкам'],['rand','⤨','Случайная колонка']].map(([v,t,l])=>`<button type="button" data-cap="${v}" class="${(S.cap||'off')===v?'on':''}" title="${l}" aria-label="${l}">${t}</button>`).join('')}</span></div>`
+      +SEL('comp','capDur','Длительность',[['longest','Самый длинный клип'],['shortest','Самый короткий клип']])+CHK('comp','capLoop','Цикл')
+      +SEL('comp','capMaster','Ведущий слой',[['off','Нет'],...layers.map((L,i)=>[String(i),L.name])]))}
     ${SEC('ccomp','Композиция',`${R('comp','master','Мастер',0,100,1,'pct',100)}${R('comp','speed','Скорость',0,400,1,'x',100)}`)}
     ${SEC('caud','Аудио',R('comp','vol','Громкость',0,100,1,'db',100)+R('comp','pan','Панорама',-100,100,1,'pan',100))}
     ${SEC('cvid','Видео',R('comp','op','Прозрачность',0,100,1,'pct',100)+R('comp','bodur','Затемнение',0,3000,50,'ms'))}
@@ -2538,6 +2558,7 @@ const bottom=$('#dock');
 bottom.addEventListener('click',e=>{
   const fx=e.target.closest('[data-fx]');if(fx){e.stopPropagation();fxAct(fx.dataset.fx);return}
   const sh=e.target.closest('[data-sec]');if(sh){const sec=sh.closest('.sec'),c=sec.classList.toggle('cl');open[sh.dataset.sec]=!c;return}
+  const ca=e.target.closest('[data-cap]');if(ca){S.cap=ca.dataset.cap;if(S.cap!=='off'&&S.col>=0)S.autoNext=capNext(S.col,performance.now());else if(S.cap==='off')S.autoNext=null;renderTab();return}
   const tb=e.target.closest('[data-tab]');if(tb){S.tab=tb.dataset.tab;renderTab();return}
   const bt=e.target.closest('[data-btab]');if(bt){S.btab=bt.dataset.btab;renderBr();return}
   const blb=e.target.closest('[data-bl]');if(blb){const L=layers[S.selL];L.bl=+blb.dataset.bl;if(L.cur)L.cur.blA=null;renderTab();renderGrid();return}
