@@ -106,6 +106,8 @@
 :is(#pClip,#pComp,#pLayer) .tsub{display:flex;align-items:center;min-height:30px;padding-inline-start:10px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln);color:#e8e8e8;gap:8px}:is(#pClip,#pComp,#pLayer) .tsub::before{content:'';border:5px solid transparent;border-top:6px solid #9a9a9a;border-bottom:0;margin-top:2px}
 
 #pLayer .lhd input{background:#0c0c0c;border:0;border-radius:3px;color:#fff;min-height:28px;padding:0 10px;font-size:14px;max-width:60%}
+
+:is(#pClip,#pComp,#pLayer) .tsub{width:100%;border:0;border-radius:0;text-align:start;font:inherit;font-size:13px;cursor:pointer}:is(#pClip,#pComp,#pLayer) .tgrp.cl>.tgb{display:none}:is(#pClip,#pComp,#pLayer) .tgrp.cl>.tsub::before{border:5px solid transparent;border-left:6px solid #9a9a9a;border-right:0;margin:0 1px 0 2px}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -2428,11 +2430,11 @@ const BLENDS=[['source-over','Альфа'],['lighter','Добавить'],['scre
 const FITS=[['fill','Заполнить'],['fit','Вписать'],['stretch','Растянуть']];
 const PRESETS=[[1920,1080],[3840,2160],[1280,720],[2560,1440],[1536,768],[1080,1920]];
 const trf=(o,key)=>{const O=obj(o);if(O){['scw','sch'].forEach(k=>{if(O[k]==null)O[k]=1});['rx','ry'].forEach(k=>{if(O[k]==null)O[k]=0})}
-  const sub=t=>`<div class="tsub">${t}</div>`;
+  const sub=(t,k,body)=>`<div class="tgrp${open[key+k]===false||(open[key+k]===undefined&&k!=='sc')?' cl':''}"><button type="button" class="tsub" data-tsub="${key+k}">${t}</button><div class="tgb">${body}</div></div>`;
   return SEC(key,'Трансформация',NUM(o,'tx','Позиция X')+NUM(o,'ty','Позиция Y')
-    +sub('Масштаб')+R(o,'sc','Масштаб',0,400,1,'x',100)+R(o,'scw','Масштаб Ш',0,400,1,'x',100)+R(o,'sch','Масштаб В',0,400,1,'x',100)
-    +sub('Поворот')+R(o,'rx','Поворот X',-180,180,1,'deg')+R(o,'ry','Поворот Y',-180,180,1,'deg')+R(o,'rot','Поворот Z',-180,180,1,'deg')
-    +sub('Привязка')+NUM(o,'ax','Привязка X')+NUM(o,'ay','Привязка Y')
+    +sub('Масштаб','sc',R(o,'sc','Масштаб',0,400,1,'x',100)+R(o,'scw','Масштаб Ш',0,400,1,'x',100)+R(o,'sch','Масштаб В',0,400,1,'x',100))
+    +sub('Поворот','rot',R(o,'rx','Поворот X',-180,180,1,'deg')+R(o,'ry','Поворот Y',-180,180,1,'deg')+R(o,'rot','Поворот Z',-180,180,1,'deg'))
+    +sub('Привязка','anc',NUM(o,'ax','Привязка X')+NUM(o,'ay','Привязка Y'))
     +`<div class="btns"><button type="button" data-reset="${o}">Сбросить</button></div>`)};
 const dash=key=>SEC(key+'dash','Панель','<p style="color:var(--mute);margin:4px 0">Сюда можно будет вынести любые параметры на крутилки для быстрого доступа.</p>');
 function fxList(pre,arr){return arr.map((e,i)=>SEC(pre+'fx'+i,esc(e.n||EFX[e.t].n),EFX[e.t].par.map(q=>PAR(pre+'fx'+i,q)).join(''),
@@ -2598,6 +2600,7 @@ bottom.addEventListener('click',e=>{
   const sh=e.target.closest('[data-sec]');if(sh){const sec=sh.closest('.sec'),c=sec.classList.toggle('cl');open[sh.dataset.sec]=!c;return}
   const la=e.target.closest('[data-lap]');if(la){const L=layers[S.selL];if(L){L.ap=la.dataset.lap;renderTab()}return}
   if(e.target.closest('[data-fview]')){S.fgrid=!S.fgrid;try{localStorage.setItem('ms-fgrid',S.fgrid?'1':'')}catch(er){}renderBr();return}
+  const ts=e.target.closest('[data-tsub]');if(ts){const g=ts.closest('.tgrp'),c=g.classList.toggle('cl');open[ts.dataset.tsub]=!c;return}
   const ca=e.target.closest('[data-cap]');if(ca){S.cap=ca.dataset.cap;if(S.cap!=='off'&&S.col>=0)S.autoNext=capNext(S.col,performance.now());else if(S.cap==='off')S.autoNext=null;renderTab();return}
   const tb=e.target.closest('[data-tab]');if(tb){S.tab=tb.dataset.tab;renderTab();return}
   const bt=e.target.closest('[data-btab]');if(bt){S.btab=bt.dataset.btab;renderBr();return}
@@ -3315,6 +3318,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-mon]');if(
 const stk=(tabs,a)=>({t:'st',tabs,a:a||tabs[0]}),BRW=()=>stk(['files','comps','fx','gen'],'gen'),PRP=()=>stk(['comp','layer']);
 const LAYOUTS={
   def:['По умолчанию',()=>({dk:DOCK0(),dh:640,gh:0})],
+  classic:['Как раньше — сетка сверху',()=>({dk:{t:'col',sz:[1.15,1],ch:[stk(['deck']),{t:'row',sz:[1.15,1,1,.9],ch:[{t:'col',sz:[1,1],ch:[stk(['mon']),stk(['prev'])]},stk(['comp','layer']),stk(['clip']),stk(['files','comps','fx','gen'])]}]},dh:640,gh:0})],
   big:['Большой монитор',()=>({dk:{t:'row',sz:[2.2,1,1],ch:[{t:'col',sz:[2.3,1],ch:[stk(['mon']),stk(['prev'])]},{t:'col',sz:[1,1],ch:[PRP(),stk(['clip'])]},BRW()]},dh:780,gh:0})],
   many:['Много слоёв',()=>({dk:DOCK0(),dh:420,gh:0})],
   monL:['Мониторы слева',()=>({dk:{t:'row',sz:[1.2,1,1],ch:[{t:'col',sz:[1,1],ch:[stk(['mon']),stk(['prev'])]},{t:'col',sz:[1,1],ch:[PRP(),stk(['clip'])]},BRW()]},dh:700,gh:0})],
