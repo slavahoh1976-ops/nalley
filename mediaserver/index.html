@@ -104,6 +104,8 @@
 .fview{background:transparent;border:0;color:#5ea8ff;min-width:30px;font-size:16px}
 
 :is(#pClip,#pComp,#pLayer) .tsub{display:flex;align-items:center;min-height:30px;padding-inline-start:10px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln);color:#e8e8e8;gap:8px}:is(#pClip,#pComp,#pLayer) .tsub::before{content:'';border:5px solid transparent;border-top:6px solid #9a9a9a;border-bottom:0;margin-top:2px}
+
+#pLayer .lhd input{background:#0c0c0c;border:0;border-radius:3px;color:#fff;min-height:28px;padding:0 10px;font-size:14px;max-width:60%}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -1817,7 +1819,7 @@ function ended(s,L,li){
   if(cl.loop==='once'){if(L&&L.cur===s){clearLayer(li);renderGrid()}else s.held=1;return}
   if(cl.loop==='hold'){s.held=1;return}
   s.lp++;
-  if(L&&L.cur===s){const ap=cl.ap==='layer'?L.ap:cl.ap;if(ap&&ap!=='none'&&s.lp>=cl.aploops)autopilot(li,ap)}
+  if(L&&L.cur===s){const ap=cl.ap==='layer'?L.ap:cl.ap,lps=cl.ap==='layer'&&L.aploops?L.aploops:cl.aploops;if(ap&&ap!=='none'&&s.lp>=lps)autopilot(li,ap)}
 }
 /* автопилот: какой клип запустится следующим и сколько осталось (доля пройденного и секунды) — для круга на миниатюре, как у Resolume */
 function apNext(li){const L=layers[li],s=L&&L.cur;if(!s||L.deck!==S.deck)return null;const cl=s.clip,ap=cl.ap==='layer'?L.ap:cl.ap;if(!ap||ap==='none'||ap==='random'||cl.loop==='once'||cl.loop==='hold')return null;
@@ -1835,6 +1837,7 @@ setInterval(()=>{try{apPies()}catch(e){}},100);
 function autopilot(li,ap){
   const L=layers[li],row=decks[L.deck].grid[li],idx=row.map((c,i)=>c?i:-1).filter(i=>i>=0);if(idx.length<2)return;
   const p=idx.indexOf(L.active);let n;
+  const wrap=L.aploop!==false;if(!wrap&&((ap==='next'&&p>=idx.length-1)||(ap==='prev'&&p<=0)))return;  /* без цикла — у края стоп */
   if(ap==='next')n=idx[(p+1)%idx.length];else if(ap==='prev')n=idx[(p-1+idx.length)%idx.length];else do n=idx[Math.floor(Math.random()*idx.length)];while(n===L.active);
   setTimeout(()=>{trigger(li,n,L.deck);renderGrid()});
 }
@@ -2420,7 +2423,7 @@ const NUM=(o,k,l,step=1,val)=>`<div class="pr n"><span>${l}</span><input type="n
 const CLR=(o,k,l)=>`<label class="pr w"><span>${l}</span><input type="color" data-o="${o}" data-k="${k}" value="${obj(o)[k]}"></label>`;
 const PAR=(o,q)=>q[6]==='num'?NUM(o,q[0],q[1],q[4]):q[6]==='chk'?CHK(o,q[0],q[1]):q[6]==='color'?CLR(o,q[0],q[1]):q[6]==='txt'?TXT(o,q[0],q[1]):q[6]==='sel'?SEL(o,q[0],q[1],q[4]):R(o,q[0],q[1],q[2],q[3],q[4],q[6]);
 const VK={lgrp:'grp',lbl:'bl',lfft:'fft',cdash:'dash',ldash:'dash',cldash:'dash',caud:'audio',laud:'audio',caud2:'audio',cap:'ap',lap:'ap',ccue:'cue'};
-const SEC=(key,title,body,extra='',cls='')=>S.V[VK[key]]===0?'':`<div class="sec ${cls}${open[key]===false||(open[key]===undefined&&/dash$|cue$/.test(key))?' cl':''}" data-sk="${key}"><div class="sh"><button type="button" class="tg" data-sec="${key}">${title}</button>${extra}</div><div class="sb">${body}</div></div>`;
+const SEC=(key,title,body,extra='',cls='')=>S.V[VK[key]]===0?'':`<div class="sec ${cls}${open[key]===false||(open[key]===undefined&&/dash$|cue$|^lbl$|^lfft$/.test(key))?' cl':''}" data-sk="${key}"><div class="sh"><button type="button" class="tg" data-sec="${key}">${title}</button>${extra}</div><div class="sb">${body}</div></div>`;
 const BLENDS=[['source-over','Альфа'],['lighter','Добавить'],['screen','Экран'],['multiply','Умножить'],['overlay','Перекрытие'],['difference','Разница']];
 const FITS=[['fill','Заполнить'],['fit','Вписать'],['stretch','Растянуть']];
 const PRESETS=[[1920,1080],[3840,2160],[1280,720],[2560,1440],[1536,768],[1080,1920]];
@@ -2453,16 +2456,17 @@ function renderTab(){
   {
     const o='layer',L=layers[S.selL];
     const lg=grpOf(L);
-    h=`<div class="ttl">${esc(L.name)}${lg?` <small style="color:var(--mute)">· ▦ ${esc(lg.name)}</small>`:''}</div>${S.V.pmon?'<canvas id="lmon" class="pmon" width="320" height="180"></canvas>':''}${dash('l')}
+    if(L.aploop===undefined)L.aploop=true;if(!L.aploops)L.aploops=1;
+    h=`<div class="ttl lhd"><input type="text" data-o="${o}" data-k="name" value="${esc(L.name)}" aria-label="Имя слоя">${lg?` <small style="color:var(--mute)">▦ ${esc(lg.name)}</small>`:''}</div>${S.V.pmon?'<canvas id="lmon" class="pmon" width="320" height="180"></canvas>':''}${dash('l')}
     ${lg?SEC('lgrp','Группа · '+esc(lg.name),TXT('G'+lg.id,'name','Имя')+R('G'+lg.id,'op','Прозрачность',0,100,1,'pct',100)+R('G'+lg.id,'mst','Мастер',0,100,1,'pct',100)+SEL('G'+lg.id,'blend','Наложение',BLENDS)+CHK('G'+lg.id,'byp','Скрыть (Bypass)')+CHK('G'+lg.id,'igncol','Игнорировать запуск колонкой')):''}
-    ${SEC('lmain','Слой',TXT(o,'name','Имя')+SEL(o,'mask','Режим маски',MASKS)+(L.mask&&L.mask!=='none'?'<p style="color:var(--mute);margin:4px 0">Слой не рисуется сам, а вырезает слои под собой'+(lg?' в своей группе':'')+': '+(L.mask==='alpha'?'видно там, где у слоя есть картинка.':L.mask==='luma'?'светлое — видно, тёмное — скрыто.':'тёмное — видно, светлое — скрыто.')+'</p>':''))}
+    ${SEC('lap','Автопилот',`<div class="pr w"><span>Направление</span><span class="capd">${[['prev','◀◀','Предыдущий клип'],['none','ВЫКЛ','Выключен'],['next','▶▶','Следующий клип'],['random','⤨','Случайный клип']].map(([v,t,l])=>`<button type="button" data-lap="${v}" class="${(obj(o).ap||'none')===v?'on':''}" title="${l}" aria-label="${l}">${t}</button>`).join('')}</span></div>`
+      +`<div class="pr w"><span>Длительность</span><span style="padding:0 8px;color:#eee">Транспорт клипа</span></div>`+NUM(o,'aploops','Повторов клипа',1)+CHK(o,'aploop','Цикл'))}
+    ${SEC('lmain','Слой',R(o,'mst','Мастер',0,100,1,'pct',100)+SEL(o,'mask','Режим маски',MASKS)+SEL(o,'ab','Кроссфейдер',[['','Нет'],['A','A'],['B','B']]))}
     ${SEC('laud','Аудио',R(o,'vol','Громкость',0,100,1,'db',100)+R(o,'pan','Панорама',-100,100,1,'pan',100))}
-    ${SEC('lvid','Видео',R(o,'op','Прозрачность',0,100,1,'pct',100)+SEL(o,'blend','Наложение',BLENDS)+SEL(o,'fit','Масштаб клипа',FITS))}
-    ${SEC('lcf','Кроссфейдер',SEL(o,'ab','Сторона',[['','Нет'],['A','A'],['B','B']]))}
-    ${SEC('lap','Автопилот',`<div class="pr w"><span>Направление</span><span class="capd">${[['prev','◀◀','Предыдущий клип'],['none','ВЫКЛ','Выключен'],['next','▶▶','Следующий клип'],['random','⤨','Случайный клип']].map(([v,t,l])=>`<button type="button" data-lap="${v}" class="${(obj(o).ap||'none')===v?'on':''}" title="${l}" aria-label="${l}">${t}</button>`).join('')}</span></div>`+'<p style="color:var(--mute);margin:4px 0">Срабатывает, когда клип доиграл заданное число повторов. У клипа должно стоять «Решает слой».</p>')}
-    ${SEC('lbl','Beat Looper',`<div class="btns bl">${[[0,'Выкл'],[.25,'¼'],[.5,'½'],[1,'1'],[2,'2'],[4,'4'],[8,'8']].map(([v,t])=>`<button type="button" data-bl="${v}" class="${(L.bl||0)===v?'on':''}">${t}</button>`).join('')}</div><p style="color:var(--mute);margin:4px 0">Зацикливает последние N ударов текущего клипа (по BPM ${S.bpm}).</p>`)}
-    ${SEC('lfft','Звук → прозрачность',SEL(o,'fft','Полоса',[['off','Выключено'],['low','Низы'],['mid','Середина'],['high','Верха'],['all','Всё']])+(AUD.an?'':'<p style="color:var(--mute);margin:4px 0">Нужен микрофон: «Вид → Усиление FFT».</p>'))}
-    ${SEC('ltr','Переход',SEL(o,'trans','Тип',[['fade','Плавный'],['cut','Резкий']])+SECS(o,'tdur','Время, с'))}
+    ${SEC('lvid','Видео',SEL(o,'blend','Наложение',BLENDS)+R(o,'op','Прозрачность',0,100,1,'pct',100)+SEL(o,'fit','Авторазмер',FITS))}
+    ${SEC('ltr','Переход',SEL(o,'trans','Тип',[['fade','Плавный'],['cut','Резкий']])+SECS(o,'tdur','Длительность, с'))}
+    ${SEC('lbl','Beat Looper',`<div class="btns bl">${[[0,'Выкл'],[.25,'¼'],[.5,'½'],[1,'1'],[2,'2'],[4,'4'],[8,'8']].map(([v,t])=>`<button type="button" data-bl="${v}" class="${(L.bl||0)===v?'on':''}">${t}</button>`).join('')}</div>`)}
+    ${SEC('lfft','Звук → прозрачность',SEL(o,'fft','Полоса',[['off','Выключено'],['low','Низы'],['mid','Середина'],['high','Верха'],['all','Всё']]))}
     ${trf(o,'ltrf')}${fxList('l',L.fx)}${dz('layer',' на слой')}`;
   }
   $('#pLayer').innerHTML=h;focusSoft(S.tab);
