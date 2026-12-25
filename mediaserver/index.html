@@ -102,6 +102,8 @@
 .flist.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:6px}
 .flist.grid .li{grid-template-columns:1fr;grid-template-rows:auto auto;padding:4px;gap:4px}.flist.grid .li i{width:100%;height:auto;aspect-ratio:16/9}
 .fview{background:transparent;border:0;color:#5ea8ff;min-width:30px;font-size:16px}
+
+:is(#pClip,#pComp,#pLayer) .tsub{display:flex;align-items:center;min-height:30px;padding-inline-start:10px;background:var(--rz-row);border-bottom:1px solid var(--rz-ln);color:#e8e8e8;gap:8px}:is(#pClip,#pComp,#pLayer) .tsub::before{content:'';border:5px solid transparent;border-top:6px solid #9a9a9a;border-bottom:0;margin-top:2px}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -1894,7 +1896,8 @@ function pvEnsure(){if(!S.pv){const c=selClip();if(c)S.pv=make(c)}return S.pv}
 const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let CVO=cv;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');pv.title='Превью выбранного клипа';
 function rect(sw,sh,w,h,fit){if(fit==='stretch')return[0,0,w,h];const k=fit==='fit'?Math.min(w/sw,h/sh):Math.max(w/sw,h/sh);return[(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k]}
 const ID={tx:0,ty:0,sc:1,rot:0,blend:'source-over',fit:'fill',fx:[]};
-const T=(c,o)=>{const ax=o.ax||0,ay=o.ay||0;c.translate(o.tx+ax,o.ty+ay);c.rotate(o.rot*Math.PI/180);c.scale(o.sc,o.sc);c.translate(-ax,-ay)};
+/* трансформация: масштаб общий × по ширине/высоте; поворот X/Y — наклон (сжатие по оси), Z — поворот в плоскости */
+const T=(c,o)=>{const ax=o.ax||0,ay=o.ay||0,D=Math.PI/180;c.translate(o.tx+ax,o.ty+ay);c.rotate(o.rot*D);c.scale(o.sc*(o.scw??1)*Math.cos((o.ry||0)*D),o.sc*(o.sch??1)*Math.cos((o.rx||0)*D));c.translate(-ax,-ay)};
 /* каналы RGBA через SVG-фильтр */
 function chF(mk){if(!mk||mk==='1111')return '';const id='ch'+mk;if(!document.getElementById(id)){const r=(i,on)=>on?[0,1,2,3].map(j=>j===i?1:0).join(' ')+' 0':(i===3?'0 0 0 0 1':'0 0 0 0 0');
   $('#svgf').insertAdjacentHTML('beforeend',`<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${[0,1,2,3].map(i=>r(i,mk[i]==='1')).join(' ')}"/></filter>`)}return `url(#${id})`}
@@ -2421,7 +2424,13 @@ const SEC=(key,title,body,extra='',cls='')=>S.V[VK[key]]===0?'':`<div class="sec
 const BLENDS=[['source-over','Альфа'],['lighter','Добавить'],['screen','Экран'],['multiply','Умножить'],['overlay','Перекрытие'],['difference','Разница']];
 const FITS=[['fill','Заполнить'],['fit','Вписать'],['stretch','Растянуть']];
 const PRESETS=[[1920,1080],[3840,2160],[1280,720],[2560,1440],[1536,768],[1080,1920]];
-const trf=(o,key)=>SEC(key,'Трансформация',NUM(o,'tx','Позиция X')+NUM(o,'ty','Позиция Y')+R(o,'sc','Масштаб',0,400,1,'x',100)+R(o,'rot','Поворот',-180,180,1,'deg')+NUM(o,'ax','Привязка X')+NUM(o,'ay','Привязка Y')+`<div class="btns"><button type="button" data-reset="${o}">Сбросить</button></div>`);
+const trf=(o,key)=>{const O=obj(o);if(O){['scw','sch'].forEach(k=>{if(O[k]==null)O[k]=1});['rx','ry'].forEach(k=>{if(O[k]==null)O[k]=0})}
+  const sub=t=>`<div class="tsub">${t}</div>`;
+  return SEC(key,'Трансформация',NUM(o,'tx','Позиция X')+NUM(o,'ty','Позиция Y')
+    +sub('Масштаб')+R(o,'sc','Масштаб',0,400,1,'x',100)+R(o,'scw','Масштаб Ш',0,400,1,'x',100)+R(o,'sch','Масштаб В',0,400,1,'x',100)
+    +sub('Поворот')+R(o,'rx','Поворот X',-180,180,1,'deg')+R(o,'ry','Поворот Y',-180,180,1,'deg')+R(o,'rot','Поворот Z',-180,180,1,'deg')
+    +sub('Привязка')+NUM(o,'ax','Привязка X')+NUM(o,'ay','Привязка Y')
+    +`<div class="btns"><button type="button" data-reset="${o}">Сбросить</button></div>`)};
 const dash=key=>SEC(key+'dash','Панель','<p style="color:var(--mute);margin:4px 0">Сюда можно будет вынести любые параметры на крутилки для быстрого доступа.</p>');
 function fxList(pre,arr){return arr.map((e,i)=>SEC(pre+'fx'+i,esc(e.n||EFX[e.t].n),EFX[e.t].par.map(q=>PAR(pre+'fx'+i,q)).join(''),
   `<span class="x"><i class="${e.on?'on':''}" data-fx="${pre}:${i}:on">${e.on?'вкл':'выкл'}</i><i data-fx="${pre}:${i}:up">↑</i><i data-fx="${pre}:${i}:del">✕</i></span>`,'fxs')).join('')}
@@ -2589,7 +2598,7 @@ bottom.addEventListener('click',e=>{
   const tb=e.target.closest('[data-tab]');if(tb){S.tab=tb.dataset.tab;renderTab();return}
   const bt=e.target.closest('[data-btab]');if(bt){S.btab=bt.dataset.btab;renderBr();return}
   const blb=e.target.closest('[data-bl]');if(blb){const L=layers[S.selL];L.bl=+blb.dataset.bl;if(L.cur)L.cur.blA=null;renderTab();renderGrid();return}
-  const rs=e.target.closest('[data-reset]');if(rs){Object.assign(obj(rs.dataset.reset),{tx:0,ty:0,sc:1,rot:0,ax:0,ay:0});rs.dataset.reset==='clip'?renderClip():renderTab();return}
+  const rs=e.target.closest('[data-reset]');if(rs){Object.assign(obj(rs.dataset.reset),{tx:0,ty:0,sc:1,scw:1,sch:1,rot:0,rx:0,ry:0,ax:0,ay:0});rs.dataset.reset==='clip'?renderClip():renderTab();return}
   const dr=e.target.closest('[data-dir]');if(dr){selClip().dir=+dr.dataset.dir;renderClip();return}
   if(e.target.closest('[data-cs]')){openCS();return}
   const kc=e.target.closest('[data-kc]');if(kc){const c=S.selColP,a=kc.dataset.kc;
