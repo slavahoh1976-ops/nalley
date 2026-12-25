@@ -153,6 +153,8 @@
 .anr .arng input[type=range]::-moz-range-thumb{pointer-events:auto;width:8px;height:14px;background:var(--rz-ac,#6aaeff);border:0;border-radius:1px}
 .anr .arng::before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:#333}
 .anr canvas.aenv{width:100%;height:46px;display:block;margin-top:2px}
+
+.srcb .x2{display:grid!important;grid-template-columns:auto auto;justify-items:end;align-content:start;gap:4px 6px!important}.srcb .x2 .rgba{grid-column:1/-1}.srcb .x2>button{min-width:22px;min-height:22px;padding:0;line-height:1}.srcb .tg em{white-space:normal;line-height:1.3}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -2548,7 +2550,7 @@ function renderClip(){
   if(!c){$('#pClip').innerHTML=`<p class="empty">${S.selC?'Пустая ячейка выбрана — можно вставить клип (⌘/Ctrl+V) или перетащить сюда источник.<br><br>':''}Выбери клип в сетке.<br>Клик по картинке запускает клип, клик по пустой ячейке гасит слой, клик по полоске с названием открывает настройки без запуска.</p>`;$('#capPv').textContent='Выбранный клип';return}
   const m=byId(c.mid),L=layers[S.selC[0]],live=L.cur&&L.cur.clip===c,[nw,nh]=natSize(m),D=clipDur(c,m),r=rateOf(c,m);
   $('#capPv').textContent=c.name+' · '+L.name+', колонка '+(S.selC[1]+1);
-  const info=m.kind==='video'?`видео · ${m.res||'—'} · ${fmtT(m.dur)}`:m.kind==='image'?`картинка · ${m.res||'—'}`:'генератор';
+  const info=m.kind==='video'?[m.ff&&m.ff.label||(m.trk&&m.trk.video&&m.trk.video.codec)||'видео',m.res,(m.ff&&m.ff.fps||m.fps)?String(+(+(m.ff&&m.ff.fps||m.fps)).toFixed(2)).replace('.',',')+' к/с':'',fmtT(m.dur)].filter(Boolean).join(', '):m.kind==='image'?`картинка · ${m.res||'—'}`:'генератор';
   const pct=v=>(v*100).toFixed(2)+'%',plain=isLive(m)||m.kind==='image';
   const plainSec=isLive(m)?`<p style="color:var(--mute);margin:6px 2px 10px">Живой источник: показывает то, что приходит сейчас. Таймлайн, метки и автопилот ему не нужны.</p>`
     :SEC('ctrans','Длительность',NUM('clip','len','Показывать, с',1)+SEL('clip','loop','По окончании',[['loop','Держать дальше'],['once','Убрать со слоя']])+`<p style="color:var(--mute);margin:4px 0">Картинка неподвижна, таймлайн ей не нужен. Длительность работает для автопилота и режима «Убрать со слоя».</p>`);
