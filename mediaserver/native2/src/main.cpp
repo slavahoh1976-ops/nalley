@@ -1188,7 +1188,7 @@ void shotStepFn() {
     case 0: { int n = 0; for (const wchar_t* pat : {L"\\*.mov", L"\\*.mp4"}) { WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((A.stDir + pat).c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) { do { A.addFile(A.stDir + L"\\" + fd.cFileName); n++; } while (FindNextFileW(h, &fd)); FindClose(h); } }
       shotStep = 1; shotFrame = 0; return; }
-    case 1: { std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; } bool all = !l.empty(); for (auto& m : l) all = all && m->ready; if (!all && shotFrame < 1200) return;
+    case 1: { std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; } bool all = !l.empty(); for (auto& m : l) all = all && m->ready; if (!all && shotFrame < 300) return;
       A.newComp(); A.addLayer(); A.layers[0].name = "Слой 4"; for (int i = 0; i < 4; i++) A.layers[i].name = "Слой " + std::to_string(4 - i);
       putGen(0, 0, "Точки"); putGen(0, 1, "Круги"); putGen(0, 2, "Волны"); putGen(0, 4, "Бегущая линия");
       putGen(1, 0, "Плазма"); putGen(1, 1, "Градиент"); putGen(1, 2, "Полосы"); putGen(1, 3, "Шашки");
@@ -1199,17 +1199,17 @@ void shotStepFn() {
       { const int b = fxByKey("bloom"); if (b >= 0) addFx(A.layers[0].fx, b, -1); }
       A.trigger(0, 0); A.trigger(1, 0); A.trigger(2, 1); A.selL = 1; A.selC = 0;
       shotStep = 2; shotFrame = 0; return; }
-    case 2: if (shotFrame == 2) { ImGui::SetWindowFocus("Клип"); ImGui::SetWindowFocus("Файлы"); } if (shotFrame == 150) shot(L"1-setka-i-klip.png"); if (shotFrame > 152) { shotStep = 3; shotFrame = 0; } return;
-    case 3: if (shotFrame == 2) { ImGui::SetWindowFocus("Слой"); ImGui::SetWindowFocus("Эффекты"); A.selL = 0; A.selC = -1; } if (shotFrame == 30) shot(L"2-effekty-i-sloy.png"); if (shotFrame > 32) { shotStep = 4; shotFrame = 0; } return;
-    case 4: if (shotFrame == 2) { ImGui::SetWindowFocus("Композиция"); ImGui::SetWindowFocus("Источники"); } if (shotFrame == 30) shot(L"3-istochniki-i-kompoziciya.png"); if (shotFrame > 32) { shotStep = 5; shotFrame = 0; } return;
+    case 2: if (shotFrame == 2) { ImGui::SetWindowFocus("Клип"); ImGui::SetWindowFocus("Файлы"); } static double t2 = 0; if (shotFrame == 3) t2 = ImGui::GetTime(); if (shotFrame > 3 && !shotPending.size() && ImGui::GetTime() - t2 > 3 && shotFrame < 100000) { shot(L"1-setka-i-klip.png"); shotFrame = 100000; } if (shotFrame > 100002) { shotStep = 3; shotFrame = 0; } return;
+    case 3: if (shotFrame == 2) { ImGui::SetWindowFocus("Слой"); ImGui::SetWindowFocus("Эффекты"); A.selL = 0; A.selC = -1; } if (shotFrame == 4) shot(L"2-effekty-i-sloy.png"); if (shotFrame > 5) { shotStep = 4; shotFrame = 0; } return;
+    case 4: if (shotFrame == 2) { ImGui::SetWindowFocus("Композиция"); ImGui::SetWindowFocus("Источники"); } if (shotFrame == 4) shot(L"3-istochniki-i-kompoziciya.png"); if (shotFrame > 5) { shotStep = 5; shotFrame = 0; } return;
     case 5: if (shotFrame == 2) {
         Screen S; S.name = "LED-экран сцены"; S.w = 1920; S.h = 1080; S.sl.clear();
         Slice a; a.name = "Левая часть"; a.in[0] = 480; a.in[1] = 540; a.in[2] = 960; a.in[3] = 1080; a.out[0] = 500; a.out[1] = 540; a.out[2] = 900; a.out[3] = 1000; a.out[4] = -6;
         Slice b; b.name = "Правая часть"; b.in[0] = 1440; b.in[1] = 540; b.in[2] = 960; b.in[3] = 1080; b.out[0] = 1440; b.out[1] = 420; b.out[2] = 760; b.out[3] = 700; b.soft = true; b.sf[0] = 12;
         S.sl.push_back(a); S.sl.push_back(b); SMask m; m.shape = 1; m.keep = true; m.c[0] = 960; m.c[1] = 540; m.c[2] = 1900; m.c[3] = 1060; S.mk.push_back(m);
         SCR.clear(); SCR.push_back(S); selS = 0; selSl = 1; ImGui::SetWindowFocus("Экраны"); }
-      if (shotFrame == 40) shot(L"4-ekrany-i-slaysy.png"); if (shotFrame > 42) { shotStep = 6; shotFrame = 0; } return;
-    case 6: if (shotFrame == 2) { ImGui::SetWindowFocus("Сетка клипов"); ImGui::SetWindowFocus("Запись и NDI"); A.selL = 2; A.selC = 1; ImGui::SetWindowFocus("Клип"); } if (shotFrame == 30) shot(L"5-zapis-ndi-i-video-klip.png"); if (shotFrame > 32) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 6) shot(L"4-ekrany-i-slaysy.png"); if (shotFrame > 7) { shotStep = 6; shotFrame = 0; } return;
+    case 6: if (shotFrame == 2) { ImGui::SetWindowFocus("Сетка клипов"); ImGui::SetWindowFocus("Запись и NDI"); A.selL = 2; A.selC = 1; ImGui::SetWindowFocus("Клип"); } if (shotFrame == 5) shot(L"5-zapis-ndi-i-video-klip.png"); if (shotFrame > 6) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
