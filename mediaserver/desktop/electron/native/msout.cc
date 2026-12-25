@@ -713,7 +713,38 @@ void engineLoop() {
             auto it = byId.find(o.id);
             if (it == byId.end()) continue;
             const auto& c = it->second->L->cfg;
-            const float fa = c.alphaAt(t);  // прозрачность с наплывом — по часам движка
+            float fa = c.alphaAt(t);  // прозрачность с наплывом — по часам движка
+            float invA[6]; const float* inv = c.inv;
+            if (c.hasTf || !c.an.empty()) {  // анимация параметров по часам движка (⚙): значения → матрица слоя и прозрачность
+              float v[4][10]; for (int g = 0; g < 3; g++) for (int j = 0; j < 10; j++) v[g][j] = c.tf[g][j]; v[3][0] = v[3][1] = 1;
+              const double beat = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
+              const ms::ELayer& EL = *it->second->L; const double durS = EL.fps > 0 ? EL.count / EL.fps : 0;
+              for (const auto& p : c.an) {
+                double ph = 0, pv;
+                if (p.mode == 1) ph = (t - p.T0) / std::max(0.05, p.dur);
+                else if (p.mode == 2) ph = std::max(0.0, beat) / std::max(0.01, p.beats);
+                else if (p.mode == 3) { const double q = durS > 0 ? EL.posAt(t) / durS : 0; ph = q - std::floor(q); }
+                if (p.mode == 1 && p.once && ph >= (p.dir == 2 ? 2 : 1)) pv = p.dir == 2 ? 0 : p.dir == 1 ? 0 : 1;
+                else pv = ms::animShape(ph, p.dir);
+                pv = pv < 0 ? 0 : pv > 1 ? 1 : pv;
+                if (p.set >= 0 && p.set < 4 && p.key >= 0 && p.key < 10) v[p.set][p.key] = float(p.lo + (p.hi - p.lo) * pv);
+              }
+              fa *= std::max(0.f, v[3][0]) * std::max(0.f, v[3][1]);
+              if (c.hasTf) {  // как layerMat программы: центр кадра, затем композиция, слой, клип; T: сдвиг+привязка, поворот, масштаб, −привязка
+                double m[6] = {1, 0, 0, 1, ES.W / 2.0, ES.H / 2.0};
+                auto mul = [&](double a, double b, double cc, double d, double e, double f) { const double n0 = m[0] * a + m[2] * b, n1 = m[1] * a + m[3] * b, n2 = m[0] * cc + m[2] * d, n3 = m[1] * cc + m[3] * d, n4 = m[0] * e + m[2] * f + m[4], n5 = m[1] * e + m[3] * f + m[5]; m[0] = n0; m[1] = n1; m[2] = n2; m[3] = n3; m[4] = n4; m[5] = n5; };
+                const double D = 3.14159265358979 / 180;
+                for (int g = c.tfComp ? 0 : 1; g < 3; g++) { const float* o2 = v[g];
+                  mul(1, 0, 0, 1, o2[0] + o2[2], o2[1] + o2[3]);
+                  const double r = o2[4] * D; mul(std::cos(r), std::sin(r), -std::sin(r), std::cos(r), 0, 0);
+                  mul(double(o2[5]) * o2[6] * std::cos(o2[9] * D), 0, 0, double(o2[5]) * o2[7] * std::cos(o2[8] * D), 0, 0);
+                  mul(1, 0, 0, 1, -o2[2], -o2[3]); }
+                const double det = m[0] * m[3] - m[1] * m[2];
+                if (std::fabs(det) > 1e-12) { invA[0] = float(m[3] / det); invA[1] = float(-m[1] / det); invA[2] = float(-m[2] / det); invA[3] = float(m[0] / det);
+                  invA[4] = float((m[2] * m[5] - m[3] * m[4]) / det); invA[5] = float((m[1] * m[4] - m[0] * m[5]) / det); inv = invA; }
+                else fa = 0;
+              }
+            }
             ID3D11ShaderResourceView* gsrc = nullptr;  // генератор шейдером — свой кадр размером с композицию
             if (c.kind == 2) {
               if (!ES.fxOk) continue;
@@ -725,10 +756,10 @@ void engineLoop() {
                 const double per = c.scrPer, sh = std::fmod(it->second->L->posAt(t) * c.scrSp, per);
                 float q[4] = {c.q[0], c.q[1], c.q[2], c.q[3]};
                 double x = c.q[0] - per + (sh < 0 ? sh + per : sh);  // c.q[0] — левый край кадра
-                for (int k = 0; k < 64 && x < ES.W / 2.0 + per; k++, x += per) { q[0] = float(x); ES.comp.layer(ES.cl[o.id], c.inv, q, fa, c.bm); }
+                for (int k = 0; k < 64 && x < ES.W / 2.0 + per; k++, x += per) { q[0] = float(x); ES.comp.layer(ES.cl[o.id], inv, q, fa, c.bm); }
                 continue;
               }
-              if (gsrc) ES.comp.layerSrv(gsrc, c.inv, c.q, fa, c.bm); else ES.comp.layer(ES.cl[o.id], c.inv, c.q, fa, c.bm);
+              if (gsrc) ES.comp.layerSrv(gsrc, inv, c.q, fa, c.bm); else ES.comp.layer(ES.cl[o.id], inv, c.q, fa, c.bm);
               continue;
             }
             // эффекты: источник — в кадр композиции на своё место, цепочка, результат — с матрицей слоя на весь кадр
@@ -737,7 +768,7 @@ void engineLoop() {
             const double beats = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
             ID3D11ShaderResourceView* res = in ? ES.fx.run(in, ES.W, ES.H, c.fx, t, beats, true) : nullptr;
             const float qf[4] = {-ES.W / 2.f, -ES.H / 2.f, float(ES.W), float(ES.H)};
-            if (res) ES.comp.layerSrv(res, c.inv, qf, fa, c.bm);
+            if (res) ES.comp.layerSrv(res, inv, qf, fa, c.bm);
           }
           else if (o.k == 1) ES.comp.groupBegin();
           else if (o.k == 2) ES.comp.groupEnd(o.a, o.bm);
@@ -933,6 +964,11 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("a").IsNumber()) c.alpha = x.Get("a").ToNumber().FloatValue();
       if (x.Get("bm").IsNumber()) c.bm = x.Get("bm").ToNumber().Int32Value();
       c.fx = fxList(x.Get("fx"));
+      if (x.Get("tf").IsArray()) { auto T = x.Get("tf").As<Napi::Array>(); c.hasTf = T.Length() >= 3;
+        for (uint32_t g = 0; g < 3 && g < T.Length(); g++) { Napi::Value z = T.Get(g); if (!z.IsArray()) { if (g == 0) c.tfComp = false; continue; } if (g == 0) c.tfComp = true; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < 10 && j < a.Length(); j++) c.tf[g][j] = a.Get(j).ToNumber().FloatValue(); } }
+      if (x.Get("an").IsArray()) { auto A2 = x.Get("an").As<Napi::Array>();
+        for (uint32_t j = 0; j < A2.Length(); j++) { if (!A2.Get(j).IsArray()) continue; auto r = A2.Get(j).As<Napi::Array>(); if (r.Length() < 10) continue; auto d = [&](uint32_t k) { return r.Get(k).ToNumber().DoubleValue(); };
+          ms::ParAnim p; p.set = int(d(0)); p.key = int(d(1)); p.mode = int(d(2)); p.lo = d(3); p.hi = d(4); p.dir = int(d(5)); p.once = int(d(6)); p.T0 = d(7) / 1000.0 + jsOff; p.dur = d(8); p.beats = d(9); c.an.push_back(p); } }
       if (x.Get("fade").IsArray()) { auto f = x.Get("fade").As<Napi::Array>(); if (f.Length() >= 3) { c.fadeDir = f.Get(0u).ToNumber().Int32Value(); c.fadeT0 = f.Get(1u).ToNumber().DoubleValue() / 1000.0 + jsOff; c.fadeDur = f.Get(2u).ToNumber().DoubleValue() / 1000.0; } }
       if (x.Get("kind").IsNumber()) c.kind = x.Get("kind").ToNumber().Int32Value();
       if (x.Get("gen").IsString()) c.gen = x.Get("gen").ToString().Utf8Value();

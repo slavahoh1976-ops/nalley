@@ -56,6 +56,15 @@ app.whenReady().then(async () => {
       N.engine.pix(21, 4, 4, sq(255, 0, 0)); N.engine.pix(22, 4, 4, sq(0, 0, 255));
       const center = async (ms) => { await sleep(Math.max(0, ms - (Date.now() - t0))); const o = { w: 200, h: 120, every: 1, since: 0 }; N.engine.preview(o); await sleep(80); N.engine.preview(o); await sleep(60); const r = N.engine.preview(o); if (!r || !r.px) return null; const i = (60 * r.w + 100) * 4; return [r.px[i], r.px[i + 1], r.px[i + 2], Date.now() - t0]; };
       rep.fade = { в_1с: await center(1000), в_2_5с: await center(2600) }; N.engine.preview(0); }
+    // анимация положения по часам движка (⚙ таймлайн): квадрат едет по X от −100 до +100 за 2 с — одна команда, матрицу строит движок
+    { const sq = new Uint8Array(64); for (let i = 0; i < 64; i += 4) { sq[i] = 255; sq[i + 3] = 255; }
+      const t0 = Date.now(), jsT = 5000000;
+      N.engine.set({ w: W, h: H, dark: 0, jsT, layers: [{ id: 31, kind: 3, sw: 4, sh: 4, q: [-2, -2, 4, 4], a: 1, bm: 0,
+        tf: [null, [0, 0, 0, 0, 0, 1, 1, 1, 0, 0], [0, 0, 0, 0, 0, 10, 1, 1, 0, 0]], an: [[2, 0, 1, -100, 100, 0, 1, jsT, 2, 4]] }] });
+      N.engine.pix(31, 4, 4, sq);
+      const xAt = async (ms) => { await sleep(Math.max(0, ms - (Date.now() - t0))); const o = { w: 200, h: 120, every: 1, since: 0 }; N.engine.preview(o); await sleep(60); N.engine.preview(o); await sleep(50); const r = N.engine.preview(o); if (!r || !r.px) return null;
+        let sx = 0, n = 0; for (let x = 0; x < r.w; x++) { const i = (60 * r.w + x) * 4; if (r.px[i] > 128) { sx += x; n++; } } return n ? [+(sx / n).toFixed(1), n, Date.now() - t0] : [-1, 0, Date.now() - t0]; };
+      rep.anim = { в_0_5с: await xAt(500), в_1_5с: await xAt(1500), в_2_5с: await xAt(2500) }; N.engine.preview(0); }
     // 1080p на этом устройстве (на GitHub — программный Direct3D, на видеокарте в разы быстрее)
     N.engine.set({ w: 1920, h: 1080, layers: layers().map((l) => Object.assign(l, { inv: R.layerInv(1920, 1080, 0, 0, l.id * 7, 4, 4) })) });
     await sleep(2000);
@@ -66,7 +75,9 @@ app.whenReady().then(async () => {
     rep.capOk = !!(cs && cc && cs.центр[0] < 30 && cs.угол[2] > 200 && cs.угол[0] < 60 && cc.центр[0] > 200 && cc.угол[2] > 200);
     const f1 = rep.fade && rep.fade.в_1с, f2 = rep.fade && rep.fade.в_2_5с;
     rep.fadeOk = !!(f1 && f2 && f1[0] > 50 && f1[0] < 210 && f1[2] > 50 && f1[2] < 210 && f2[0] < 20 && f2[2] > 235);
-    rep.ok = !!(rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
+    const ax = (k, want, tol) => { const v = rep.anim && rep.anim[k]; if (!v || v[0] < 0) return false; const tt = v[2] / 1000; const exp = 100 + Math.max(-100, Math.min(100, -100 + 100 * tt)) / 2; return Math.abs(v[0] - exp) < tol; };
+    rep.animOk = !!(ax('в_0_5с', 0, 6) && ax('в_1_5с', 0, 6) && rep.anim.в_2_5с && Math.abs(rep.anim.в_2_5с[0] - 150) < 3);
+    rep.ok = !!(rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });
