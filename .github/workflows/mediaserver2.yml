@@ -1,0 +1,62 @@
+name: Медиасервер 2 (нативная программа, Windows)
+
+# Нативный Медиасервер: интерфейс Dear ImGui + движок C++ в одном процессе. Сборка и самопроверка; выпуск — только по команде.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mediaserver/native2/**"
+      - ".github/workflows/mediaserver2.yml"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mediaserver/native2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dear ImGui (docking)
+        shell: pwsh
+        run: |
+          git clone -q https://github.com/ocornut/imgui.git imgui
+          git -C imgui checkout -q b8287e786bd5003f5c9f6e41949a2bf9f66ed819
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Сборка (MSVC)
+        shell: cmd
+        run: build.bat
+      - name: ffmpeg рядом с программой
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force out/ffmpeg | Out-Null
+          curl.exe -fL --retry 3 -o ff.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ffmpeg-win/ffmpeg-win.zip"
+          7z x ff.zip -offtmp -y | Out-Null
+          $exe = Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $exe.FullName out/ffmpeg/; Get-ChildItem $exe.DirectoryName -Filter *.dll | Copy-Item -Destination out/ffmpeg/
+          "::notice::Mediaserver2.exe: $([math]::Round((Get-Item out/Mediaserver2.exe).Length/1KB,1)) КБ"
+      - name: Самопроверка (HAP — свой декодер, H.264 со звуком — ffmpeg)
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $d = "$env:RUNNER_TEMP\clips"; New-Item -ItemType Directory -Force $d | Out-Null
+          & out/ffmpeg/ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1280x720:r=30:d=4" -c:v hap -format hap "$d\a_hap.mov"
+          & out/ffmpeg/ffmpeg.exe -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1280x720:r=25:d=4" -f lavfi -i "sine=f=440:d=4" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$d\b_h264.mp4"
+          $rep = "$env:RUNNER_TEMP\ms2.json"
+          $p = Start-Process out/Mediaserver2.exe -ArgumentList "--selftest", $d, $rep -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); "время вышло" }
+          if (Test-Path $rep) { Get-Content $rep; Copy-Item $rep out/selftest.json; $j = Get-Content $rep -Raw | ConvertFrom-Json; if (-not $j.ok) { throw "самопроверка не прошла" } } else { throw "нет отчёта самопроверки" }
+      - name: Архив
+        shell: pwsh
+        run: |
+          Remove-Item out/*.obj -ErrorAction SilentlyContinue
+          7z a "Mediaserver2-Windows.zip" ./out/Mediaserver2.exe ./out/ffmpeg | Out-Null
+          "::notice::архив: $([math]::Round((Get-Item Mediaserver2-Windows.zip).Length/1MB,1)) МБ"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mediaserver2-Windows
+          path: mediaserver/native2/Mediaserver2-Windows.zip
+          retention-days: 14
