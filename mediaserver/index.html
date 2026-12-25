@@ -136,6 +136,8 @@
 .dk-tab{min-height:26px!important;font-size:12px}
 .tr1{min-height:24px}.tr1 .ti{min-height:22px;font-size:12.5px}.tcat .tr0{min-height:24px;font-size:11.5px}
 .flist .li{min-height:42px;padding:3px 8px}.flist .li i{width:64px;height:36px}.flist .li b{font-size:12.5px}.flist .li em{font-size:11px}
+
+#pClip .ctrk{position:relative}#pClip .ctrk .tkx{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:0;color:#fff;font-size:14px;min-width:24px;min-height:24px;z-index:2;opacity:.75}#pClip .ctrk .tkx:hover{opacity:1}#pClip .ctrk.off{opacity:.38}#pClip .ctrk.off .tkx{opacity:1}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -1706,7 +1708,7 @@ const AMB=new Float32Array(512);
 function audioMeters(){layers.forEach((L,li)=>{let pl=0,pr=0;for(const s of [L.cur,L.prev]){const e=s&&s.m&&s.m.env,v=s&&s.el;
     if(!e&&s&&s.ag&&s.ag.an){const pk=an=>{if(!an)return 0;an.getFloatTimeDomainData(AMB);let p=0;for(let i=0;i<AMB.length;i++){const x=Math.abs(AMB[i]);if(x>p)p=x}return p};pl=Math.max(pl,pk(s.ag.an));pr=Math.max(pr,pk(s.ag.an2||s.ag.an));continue}
     if(!e||!v||v.paused||s.m.kind!=='video')continue;
-    const g=S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(s.clip.vol??1),i=Math.floor(v.currentTime*e.hz);if(i<0||i>=e.l.length)continue;pl=Math.max(pl,e.l[i]/255*g);pr=Math.max(pr,e.r[i]/255*g)}
+    const g=s.clip.noA?0:S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*(s.clip.vol??1),i=Math.floor(v.currentTime*e.hz);if(i<0||i>=e.l.length)continue;pl=Math.max(pl,e.l[i]/255*g);pr=Math.max(pr,e.r[i]/255*g)}
   {const pk=Math.max(pl,pr);L._al=L._ar=Math.max(pk,(L._al||0)*.86)}
   const f=grid.querySelector(`[data-li="${li}"] .vfad[data-tg="amute"]`);if(!f)return;for(const [c,lv] of [['l',L._al],['r',L._ar]]){const el=f.querySelector('.am.'+c);if(!el)continue;
     const db=lv>1e-4?20*Math.log10(lv):-80,h=Math.max(0,Math.min(1,(db+60)/60));el.firstChild.style.height=((1-h)*100).toFixed(1)+'%';el.classList.toggle('hot',db>-1)}})}
@@ -1819,7 +1821,7 @@ function tick(s,dt,L,li){
   /* бесшовный круг: клип вперёд по кругу целиком — круг делает сам плеер (следующий проход готовится заранее, без перемотки и перезапуска) */
   const nat=cl.loop==='loop'&&cl.tmode!=='tc'&&dir>0&&cl.in<=.001&&cl.out>=.999;if(v.loop!==nat)v.loop=nat;
   if(s.ff){const bm=cl.fblend||'auto';if(v.blend!==bm)v.blend=bm}
-  const vol=L?S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*cl.vol:0;
+  const vol=L&&!cl.noA?S.vol*L.vol*(L.mst??1)*(L.amute?0:1)*cl.vol:0;
   if(s.ff)ffAudio(s,vol,v,dir,r);
   if(v.setSinkId&&v.sinkId!==(P.aoutDev||''))audioSink(v);
   if(audioRoute(s,L)){v.muted=false;v.volume=1;s.ag.g.gain.value=vol}else{v.muted=vol<=0;if(vol>0)v.volume=Math.min(1,vol)}
@@ -1935,7 +1937,7 @@ const T=(c,o)=>{const ax=o.ax||0,ay=o.ay||0,D=Math.PI/180;c.translate(o.tx+ax,o.
 function chF(mk){if(!mk||mk==='1111')return '';const id='ch'+mk;if(!document.getElementById(id)){const r=(i,on)=>on?[0,1,2,3].map(j=>j===i?1:0).join(' ')+' 0':(i===3?'0 0 0 0 1':'0 0 0 0 0');
   $('#svgf').insertAdjacentHTML('beforeend',`<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${[0,1,2,3].map(i=>r(i,mk[i]==='1')).join(' ')}"/></filter>`)}return `url(#${id})`}
 function draw(c,s,a,L,w,h,comp){
-  const cl=s.clip;a*=cl.op;if(a<=.001)return;
+  const cl=s.clip;a*=cl.noV?0:cl.op;if(a<=.001)return;
   let src,sw,sh;
   if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
   if(s.m.kind==='gen'){if(s.cv.width!==w||s.cv.height!==h){s.cv.width=w;s.cv.height=h}const g=s.cv.getContext('2d');g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,w,h);s.m.gen.draw(g,w,h,s.gt,cl.p);src=s.cv;sw=w;sh=h}
@@ -2374,7 +2376,7 @@ function obj(o){
 const R=(o,k,l,min,max,step,f,m=1)=>{const O=obj(o),v=O[k],a=O.$a&&O.$a[k];
   return `<label class="pr${a?' anim':''}"><span><i class="ag" data-an="${o}|${k}|${min}|${max}|${m}|${f}|${esc(String(l).replace(/[|<>]/g,''))}" title="Режим параметра: таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая, пресеты">${a?AMI[a.m]:'⚙'}</i>${l}</span><b>${fmt(f,v)}</b><input type="range" data-o="${o}" data-k="${k}" data-f="${f}" data-m="${m}" min="${min}" max="${max}" step="${step}" value="${v*m}"></label>${a?animUI(o,k,a,min,max,step,m):''}`};
 /* ---------- режимы параметров (как в Resolume): значение ведёт свой таймлайн, BPM, позиция клипа, звук, кроссфейдер или огибающая ---------- */
-const AMN={tl:'Таймлайн',bpm:'BPM-синхро',pos:'Позиция клипа',fft:'FFT звука',cf:'Фаза кроссфейдера',env:'Огибающая'},AMI={tl:'◷',bpm:'♩',pos:'▸',fft:'≋',cf:'⇄',env:'∿'};
+const AMN={tl:'Таймлайн',tc:'Таймкод (ТС)',bpm:'BPM-синхро',pos:'Позиция клипа',fft:'FFT звука',cf:'Фаза кроссфейдера',env:'Огибающая'},AMI={tl:'◷',tc:'⏱',bpm:'♩',pos:'▸',fft:'≋',cf:'⇄',env:'∿'};
 const ANIM={list:[],t:0};
 function animSet(o,k,mode,min,max,m){const O=obj(o);if(!O)return;const v=O[k];
   if(!mode){if(O.$a&&O.$a[k]){O[k]=O.$a[k].base;delete O.$a[k];if(!Object.keys(O.$a).length)delete O.$a}}
@@ -2397,6 +2399,7 @@ function animUI(o,k,a,min,max,step,m){const id=`data-ao="${o}" data-ak="${k}"`,r
   const DIR=[['fw','▶ Вперёд'],['bw','◀ Назад'],['pp','⇄ Туда-обратно'],['rnd','⁇ Случайно']],PLAY=[['loop','По кругу'],['once','Один раз']];
   let b='';
   if(a.m==='tl')b=`<div class="ar"><span>Длительность, с</span><input type="number" ${id} data-af="dur" min="0.05" max="3600" step="0.1" value="${a.dur}"></div>`+sl('dir','Направление',DIR)+sl('play','Режим',PLAY);
+  else if(a.m==='tc')b=`<div class="ar"><span>Начало (ТС)</span><input type="text" ${id} data-af="t0s" value="${esc(a.t0s||'00:00:00:00')}" style="font-family:ui-monospace,Menlo,monospace"></div><div class="ar"><span>Длительность, с</span><input type="number" ${id} data-af="dur" min="0.05" max="36000" step="0.1" value="${a.dur}"></div>`+sl('dir','Направление',DIR)+sl('play','Режим',PLAY);
   else if(a.m==='bpm')b=sl('beats','Длина',[[.25,'1/4 доли'],[.5,'1/2 доли'],[1,'1 доля'],[2,'2 доли'],[4,'1 такт'],[8,'2 такта'],[16,'4 такта'],[32,'8 тактов'],[64,'16 тактов']])+sl('dir','Направление',DIR)+`<p class="an">Темп — общий BPM (${S.bpm}).</p>`;
   else if(a.m==='fft')b=sl('band','Полоса',[['all','Всё'],['low','Низ (бас)'],['mid','Середина'],['high','Верх']])+(AUD.an?'':`<p class="an">Нужен микрофон / звуковой вход — включится сам при первом кадре.</p>`);
   else if(a.m==='pos')b=`<p class="an">Значение идёт за плейхедом клипа: начало — «От», конец — «До».</p>`;
@@ -2437,6 +2440,7 @@ function animTick(now,dt){if(now-ANIM.t>400){ANIM.list=animWalk();ANIM.t=now}if(
     const shape=(ph,dir)=>{if(dir==='bw')return 1-(ph%1);if(dir==='pp'){const q=ph%2;return q<1?q:2-q}if(dir==='rnd'){const i=Math.floor(ph),f=ph-i;const h=n=>{const x=Math.sin(n*127.1+31.7)*43758.5453;return x-Math.floor(x)};const sm=f*f*(3-2*f);return h(i)+(h(i+1)-h(i))*sm}return ph%1};
     if(a.m==='tl'){a.ph=(a.ph||0)+dt/1000/Math.max(.05,a.dur);if(a.play==='once'&&a.ph>=(a.dir==='pp'?2:1))a.ph=a.dir==='pp'?2:1-1e-6;p=a.play==='once'&&a.ph>=1&&a.dir!=='pp'?(a.dir==='bw'?0:1):shape(a.ph,a.dir)}
     else if(a.m==='bpm')p=shape(Math.max(0,beat)/(+a.beats||4),a.dir);
+    else if(a.m==='tc'){const t0=parseTC(a.t0s||'00:00:00:00'),t=tcNow()-(isNaN(t0)?0:t0);p=t<0?0:a.play==='once'&&t>=a.dur?(a.dir==='bw'?0:1):shape(t/Math.max(.05,a.dur),a.dir)}  /* по таймкоду: от «Начало» за «Длительность» */
     else if(a.m==='pos')p=s?posOf(s):0;
     else if(a.m==='cf')p=S.cf??.5;
     else if(a.m==='fft'){if(!AUD.an&&!ANIM.fftAsk){ANIM.fftAsk=1;fftStart()}p=AUD.b[a.band||'all']||0}
@@ -2444,11 +2448,14 @@ function animTick(now,dt){if(now-ANIM.t>400){ANIM.list=animWalk();ANIM.t=now}if(
     O[k]=a.lo+(a.hi-a.lo)*Math.max(0,Math.min(1,p))}
   /* видимые ползунки анимированных параметров — показать текущее значение (раз в 3 кадра) */
   if((ANIM.f=(ANIM.f||0)+1)%3===0)$$('.pr.anim input[type=range][data-k]').forEach(el=>{const O=obj(el.dataset.o);if(!O)return;const v=O[el.dataset.k];if(el!==document.activeElement)el.value=v*(+el.dataset.m||1);const b=el.closest('.pr').querySelector('b');if(b)b.textContent=fmt(el.dataset.f,v)});
+  if(ANIM.f%3===0)$$('.pr.anim input[type=number][data-k]').forEach(el=>{const O=obj(el.dataset.o);if(O&&el!==document.activeElement)el.value=Math.round(O[el.dataset.k]*100)/100});
   $$('canvas.aenv').forEach(c=>{const O=obj(c.dataset.ao),a=O&&O.$a&&O.$a[c.dataset.ak];if(a)envDraw(c,a,a.x)})}
 const SEL=(o,k,l,opts)=>`<label class="pr w"><span>${l}</span><select data-o="${o}" data-k="${k}">${opts.map(([v,t])=>`<option value="${v}"${obj(o)[k]===v?' selected':''}>${t}</option>`).join('')}</select></label>`;
 const CHK=(o,k,l)=>`<label class="pr w"><span>${l}</span><span><input type="checkbox" data-o="${o}" data-k="${k}"${obj(o)[k]?' checked':''}></span></label>`;
 const TXT=(o,k,l)=>`<label class="pr w"><span>${l}</span><input type="text" data-o="${o}" data-k="${k}" value="${esc(obj(o)[k])}"></label>`;
 const SECS=(o,k,l)=>`<div class="pr n"><span>${l}</span><input type="number" data-o="${o}" data-k="${k}" data-m="0.001" min="0" max="10" step="0.05" value="${+((obj(o)[k]||0)/1000).toFixed(2)}" aria-label="${l}"><span class="pm"><button type="button" data-pm="-0.05" aria-label="Меньше">−</button><button type="button" data-pm="0.05" aria-label="Больше">+</button></span></div>`;
+/* число с режимом (⚙): таймлайн, таймкод, BPM, позиция клипа, FFT, кроссфейдер, огибающая */
+const NUMA=(o,k,l,min,max,step=1)=>{const O=obj(o),a=O&&O.$a&&O.$a[k];return `<div class="pr n${a?' anim':''}"><span><i class="ag" data-an="${o}|${k}|${min}|${max}|1|u|${esc(String(l).replace(/[|<>]/g,''))}" title="Режим параметра: таймлайн, таймкод, BPM, позиция клипа, FFT, кроссфейдер, огибающая">${a?AMI[a.m]:'⚙'}</i>${l}</span><input type="number" data-o="${o}" data-k="${k}" step="${step}" value="${Math.round((O?O[k]:0)*100)/100}"><span class="pm"><button type="button" data-pm="-${step}" aria-label="Меньше">−</button><button type="button" data-pm="${step}" aria-label="Больше">+</button></span></div>${a?animUI(o,k,a,min,max,step,1):''}`};
 const NUM=(o,k,l,step=1,val)=>`<div class="pr n"><span>${l}</span><input type="number" data-o="${o}" data-k="${k}" step="${step}" value="${val??obj(o)[k]}"><span class="pm"><button type="button" data-pm="-${step}" aria-label="Меньше">−</button><button type="button" data-pm="${step}" aria-label="Больше">+</button></span></div>`;
 const CLR=(o,k,l)=>`<label class="pr w"><span>${l}</span><input type="color" data-o="${o}" data-k="${k}" value="${obj(o)[k]}"></label>`;
 const PAR=(o,q)=>q[6]==='num'?NUM(o,q[0],q[1],q[4]):q[6]==='chk'?CHK(o,q[0],q[1]):q[6]==='color'?CLR(o,q[0],q[1]):q[6]==='txt'?TXT(o,q[0],q[1]):q[6]==='sel'?SEL(o,q[0],q[1],q[4]):R(o,q[0],q[1],q[2],q[3],q[4],q[6]);
@@ -2459,7 +2466,7 @@ const FITS=[['fill','Заполнить'],['fit','Вписать'],['stretch','�
 const PRESETS=[[1920,1080],[3840,2160],[1280,720],[2560,1440],[1536,768],[1080,1920]];
 const trf=(o,key)=>{const O=obj(o);if(O){['scw','sch'].forEach(k=>{if(O[k]==null)O[k]=1});['rx','ry'].forEach(k=>{if(O[k]==null)O[k]=0})}
   const sub=(t,k,body)=>`<div class="tgrp${open[key+k]===false||(open[key+k]===undefined&&k!=='sc')?' cl':''}"><button type="button" class="tsub" data-tsub="${key+k}">${t}</button><div class="tgb">${body}</div></div>`;
-  return SEC(key,'Трансформация',NUM(o,'tx','Позиция X')+NUM(o,'ty','Позиция Y')
+  return SEC(key,'Трансформация',NUMA(o,'tx','Позиция X',-4000,4000)+NUMA(o,'ty','Позиция Y',-4000,4000)
     +sub('Масштаб','sc',R(o,'sc','Масштаб',0,400,1,'x',100)+R(o,'scw','Масштаб Ш',0,400,1,'x',100)+R(o,'sch','Масштаб В',0,400,1,'x',100))
     +sub('Поворот','rot',R(o,'rx','Поворот X',-180,180,1,'deg')+R(o,'ry','Поворот Y',-180,180,1,'deg')+R(o,'rot','Поворот Z',-180,180,1,'deg'))
     +sub('Привязка','anc',R(o,'ax','Привязка X',-2000,2000,1,'u')+R(o,'ay','Привязка Y',-2000,2000,1,'u'))
@@ -2627,6 +2634,7 @@ bottom.addEventListener('click',e=>{
   const la=e.target.closest('[data-lap]');if(la){const L=layers[S.selL];if(L){L.ap=la.dataset.lap;renderTab()}return}
   if(e.target.closest('[data-fview]')){S.fgrid=!S.fgrid;try{localStorage.setItem('ms-fgrid',S.fgrid?'1':'')}catch(er){}renderBr();return}
   const ts=e.target.closest('[data-tsub]');if(ts){const g=ts.closest('.tgrp'),c=g.classList.toggle('cl');open[ts.dataset.tsub]=!c;return}
+  const tk=e.target.closest('[data-trk]');if(tk){const c=selClip();if(c){const k=tk.dataset.trk==='a'?'noA':'noV';c[k]=!c[k];renderClip();renderGrid()}return}
   const ca=e.target.closest('[data-cap]');if(ca){S.cap=ca.dataset.cap;if(S.cap!=='off'&&S.col>=0)S.autoNext=capNext(S.col,performance.now());else if(S.cap==='off')S.autoNext=null;renderTab();return}
   const tb=e.target.closest('[data-tab]');if(tb){S.tab=tb.dataset.tab;renderTab();return}
   const bt=e.target.closest('[data-btab]');if(bt){S.btab=bt.dataset.btab;renderBr();return}
@@ -3480,8 +3488,9 @@ let COMPS=[];const SESSION='\u0000сессия';function refreshComps(){return c
 /* дорожки клипа, как у Resolume: звук (розовая) и видео (зелёная) — кодек, частота, каналы, размер, к/с, длительность */
 function clipTracks(c,m){if(!m||m.kind!=='video')return '';const t=m.trk||{},chn=x=>({stereo:'стерео',mono:'моно'})[x]||x,fn=esc(m.fname||m.name),du=m.dur?fmtT(m.dur):'';
   const au=t.audio||(m.hasAudio?{}:null),vi=t.video||(m.ff?{codec:m.ff.label,size:m.nw+'x'+m.nh,fps:m.ff.fps}:m.nw?{codec:'',size:m.nw+'x'+m.nh,fps:m.fps}:null);
-  return `<div class="ctrks">${au?`<div class="ctrk au${m.wave?' wv':''}" title="Звуковая дорожка${m.path?'\n'+esc(m.path):''}${m.waveErr?'\nволна не прочитана: '+esc(m.waveErr):''}">${m.wave?`<span class="twf">${waveSvg(m.wave)}</span>`:''}<span class="tw ti">♪</span><div><b>${fn}</b><span>Звук${au.codec?': '+esc(au.codec):''}${au.hz?', '+(au.hz/1000).toFixed(1).replace('.0','')+' кГц':''}${au.ch?', '+esc(chn(au.ch)):''}</span><span>${du}</span></div></div>`:''}
-    ${vi?`<div class="ctrk vi" title="Видеодорожка"><span class="tw" style="${m.thumb?`background-image:url(${m.thumb})`:''}"></span><div><b>${fn}</b><span>Видео${vi.codec?': '+esc(vi.codec):''}${vi.size?', '+esc(String(vi.size).replace('x','×')):''}${vi.fps?', '+String(vi.fps).replace('.',',')+' к/с':''}</span><span>${du}</span></div></div>`:''}</div>`}
+  return `<div class="ctrks">${au?`<div class="ctrk au${m.wave?' wv':''}${c.noA?' off':''}" title="Звуковая дорожка${m.path?'\n'+esc(m.path):''}${m.waveErr?'\nволна не прочитана: '+esc(m.waveErr):''}">${m.wave?`<span class="twf">${waveSvg(m.wave)}</span>`:''}<span class="tw ti">♪</span><div><b>${fn}</b><span>Звук${au.codec?': '+esc(au.codec):''}${au.hz?', '+(au.hz/1000).toFixed(1).replace('.0','')+' кГц':''}${au.ch?', '+esc(chn(au.ch)):''}</span><span>${du}</span></div>${trkX('a',c.noA)}</div>`:''}
+    ${vi?`<div class="ctrk vi${c.noV?' off':''}" title="Видеодорожка"><span class="tw" style="${m.thumb?`background-image:url(${m.thumb})`:''}"></span><div><b>${fn}</b><span>Видео${vi.codec?': '+esc(vi.codec):''}${vi.size?', '+esc(String(vi.size).replace('x','×')):''}${vi.fps?', '+String(vi.fps).replace('.',',')+' к/с':''}</span><span>${du}</span></div>${trkX('v',c.noV)}</div>`:''}</div>`}
+const trkX=(k,off)=>`<button type="button" class="tkx" data-trk="${k}" title="${off?'Вернуть дорожку':(k==='a'?'Убрать звуковую дорожку':'Убрать видеодорожку')}" aria-label="${off?'Вернуть дорожку':'Убрать дорожку'}">${off?'↺':'✕'}</button>`;
 function waveSvg(w){if(!w||!w.length)return '';{const mx=Math.max(...w);if(mx>.02&&mx<1)w=w.map(v=>v/mx)}/* по высоте — во весь прямоугольник */const n=w.length;let d='M0 10';for(let i=0;i<n;i++)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10-w[i]*9).toFixed(1);for(let i=n-1;i>=0;i--)d+='L'+(i*240/(n-1)).toFixed(1)+' '+(10+w[i]*9).toFixed(1);
   return `<svg class="wave" viewBox="0 0 240 20" preserveAspectRatio="none" aria-hidden="true"><path d="${d}Z"/></svg>`}
 function waveBlob(m){if(m.wave!==undefined||!m.file||m.file.size>200e6)return;m.wave=null;const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,8000);
@@ -3945,7 +3954,7 @@ function layerMat(L,cl,w,h,comp){const m=new DOMMatrix(),fc={translate:(a,b)=>m.
   fc.translate(w/2,h/2);if(comp)T(fc,S);T(fc,L);T(fc,cl);return m}
 /* слой на видеокарту; CSS-фильтры клипа/слоя/композиции — через 2D-буфер этого слоя */
 /* сцена для движка C++: слой-источник (как его кладёт gpuDraw) */
-function engSrc(s,a,L,w,h,comp){if(!ENG.rec)return;const cl=s.clip;a*=cl.op;if(a<=.001)return;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
+function engSrc(s,a,L,w,h,comp){if(!ENG.rec)return;const cl=s.clip;a*=cl.noV?0:cl.op;if(a<=.001)return;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
   /* источник: клип DXV/HAP — распаковывает движок; генератор — шейдером в движке или готовой картинкой (текст); картинка — файлом */
   let src=null;const G=s.m.gen;
   if(s.m.kind==='gen'&&G&&ENGGEN[G.name]){const U=genU(G.name,cl.p);src={kind:2,gen:G.name,gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}}
@@ -3977,7 +3986,7 @@ function engPix(r,id,w,h){const s=r.s,G=s.m.gen,k=GENPX.get(G.name)(s,s.clip.p)+
   const c=bufc(s,'_ep',w,h),g=c.getContext('2d');G.draw(g,w,h,s.gt,G.name==='Тестовая сетка'?{...s.clip.p,_nomk:1}:s.clip.p);
   window.PS_NATIVE.engPix&&window.PS_NATIVE.engPix(id,w,h,g.getImageData(0,0,w,h).data)}
 const engOp=o=>{if(ENG.rec)ENG.rec.push(o)};
-function gpuDraw(c,s,a,L,w,h,comp){const cl=s.clip,a0=a;a*=cl.op;if(a<=.001)return;
+function gpuDraw(c,s,a,L,w,h,comp){const cl=s.clip,a0=a;a*=cl.noV?0:cl.op;if(a<=.001)return;
   let src,sw,sh;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
   if(s.m.kind==='gen'){if(s.cv.width!==w||s.cv.height!==h){s.cv.width=w;s.cv.height=h}const g=s.cv.getContext('2d');g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,w,h);s.m.gen.draw(g,w,h,s.gt,cl.p);src=s.cv;sw=w;sh=h}
   else if(s.ff){if(!s.el.framesDrawn)return;src=(s.el.sharedTex&&s.el.sharedTex(GPX.gl))||s.el.canvas;sw=s.m.nw;sh=s.m.nh}
