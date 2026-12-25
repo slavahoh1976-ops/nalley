@@ -889,6 +889,8 @@ const ROUTER={name:'Видеомаршрутизатор',group:'route',get par(
       tick(st.s,now-st.last,null,-1);st.last=now;draw(c,st.s,1,null,w,h,0);return}
     if(!L||!L.cur){msgCard(c,w,h,'Видеомаршрутизатор',L?L.name+': пусто':'слой не найден');return}if(L.cur.m.gen===ROUTER)return;draw(c,L.cur,L.op,L,w,h,0)}};
 GEN.push(
+ {name:'NDI (приём)',group:'cap',get par(){let l=[];try{l=(ENG.ndiList||[]).map(n=>[n,n])}catch(e){}return[['src','Источник NDI','','',l.length?l:[['','— источники не найдены —']],l.length?l[0][0]:'','sel']]},
+   draw(c,w,h,t,p){try{ndiPoll()}catch(e){}msgCard(c,w,h,'NDI (приём)',!NATIVE?'NDI — в программе для Windows (движок C++)':p.src?'источник «'+p.src+'» — картинку ведёт движок C++':'источник не выбран')}},
  {name:'Камера (захват)',group:'cap',par:[],draw(c,w,h){camStart();const v=CAM.el;if(v&&v.videoWidth){const k=Math.max(w/v.videoWidth,h/v.videoHeight);c.drawImage(v,(w-v.videoWidth*k)/2,(h-v.videoHeight*k)/2,v.videoWidth*k,v.videoHeight*k);return}
    msgCard(c,w,h,'Камера',CAM.err?'захват недоступен в браузерном прототипе — будет в нативной версии':'подключение…')}},
  ROUTER);
@@ -2019,6 +2021,12 @@ function engPreview2(){if(!ENG.on)return;const k=ENG.mon2,c=ENG.mon2Cap;if(k==nu
     const px=r.px instanceof Uint8Array?r.px:new Uint8Array(r.px);cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer,px.byteOffset,r.w*r.h*4),r.w,r.h),0,0);ENG.pv2Seq=r.seq;ENG.pv2T=performance.now();ENG.pv2K=k}).catch(()=>{ENG.pv2Busy=false})}
 setInterval(()=>{if(!(XTC.eng||(AUD.an&&AUD.an.eng))||!window.PS_NATIVE||!window.PS_NATIVE.eng||ENG.linBusy)return;ENG.linBusy=1;
   window.PS_NATIVE.eng('lineState').then(r=>{ENG.linBusy=0;if(!r)return;ENG.lin=r;const L=r.ltc;if(XTC.eng&&L&&L.seq&&L.seq!==XTC.lseq){XTC.lseq=L.seq;xtcSet(L.v,L.fps,false,performance.now()-(r.now-L.t)*1000)}}).catch(()=>{ENG.linBusy=0})},25);
+/* NDI: список источников в сети и размеры принимаемых кадров (для вписывания) — раз в 2 с, пока нужен */
+function ndiPoll(){const now=performance.now();if(!NATIVE||!window.PS_NATIVE.eng||now-(ENG.ndiT||0)<2000)return;ENG.ndiT=now;
+  window.PS_NATIVE.eng('ndiSources',0).then(r=>{if(!r)return;ENG.ndiOk=r.ok;ENG.ndiErr=r.err;const l=r.list||[];if(JSON.stringify(l)!==JSON.stringify(ENG.ndiList||[])){ENG.ndiList=l;renderClip()}}).catch(()=>{});
+  const st=ENG.st;if(st&&st.layers){const sz=ENG.ndiSz||(ENG.ndiSz={});st.layers.forEach(x=>{if(x.ndiW){const nm=ENG.idPath.get(x.id);if(nm)sz[nm]=[x.ndiW,x.ndiH]}})}}
+function ndiOutApply(){if(!NATIVE||!window.PS_NATIVE.eng)return;const want=!!P.ndiOut&&ENG.on;if(want===!!ENG.ndiOutOn&&(P.ndiName||'')===(ENG.ndiOutName||''))return;
+  ENG.ndiOutOn=want;ENG.ndiOutName=P.ndiName||'';window.PS_NATIVE.eng('ndiOut',want?{on:true,name:P.ndiName||'Медиасервер'}:{on:false}).then(r=>{ENG.ndiOutSt=r;if(want&&r&&!r.ok&&r.err)toast('Выход NDI: '+r.err)}).catch(()=>{})}
 function engNo(why){if(ENG.rec&&!ENG.why)ENG.why=why}
 function simpleScreen(sc){if(!sc||!sc.on||Math.abs((sc.op??1)-1)>.001||sc.br||sc.ct||sc.r||sc.g||sc.b||(sc.masks||[]).some(m=>m.on))return false;
   const L=sc.slices.filter(x=>x.on);if(L.length!==1)return false;const l=L[0],i=l.in,o=l.out,W=S.comp.w,H=S.comp.h,n=(a,b)=>Math.abs(a-b)<.5;
@@ -2032,7 +2040,7 @@ function scrDesc(sc,capOf){const n=v=>+v||0;return{keys:[],w:sc.w,h:sc.h,on:sc.o
 function engOverlay(w,h){const now=performance.now(),d=new Date(),k=[w,h,S.outOff,S.showTest?d.getSeconds():'',S.showFps?S.fpsv:'',S.showInfo,S.ident>now,ENG.runN].join('|');if(ENG.ovK===k)return;ENG.ovK=k;
   const c=ENG.ovC||(ENG.ovC=document.createElement('canvas'));if(c.width!==w||c.height!==h){c.width=w;c.height=h}const g=c.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,w,h);
   overlays(now,w,h,g);window.PS_NATIVE.engPix&&window.PS_NATIVE.engPix(-1,w,h,g.getImageData(0,0,w,h).data)}
-function engOff(){engAudStop();if(ENG.on){ENG.on=false;ENG.epoch++;ENG.last='';window.PS_NATIVE.eng('active',false);window.PS_NATIVE.engSet({layers:[]})}}
+function engOff(){engAudStop();if(ENG.ndiOutOn){ENG.ndiOutOn=false;window.PS_NATIVE.eng('ndiOut',{on:false}).catch(()=>{})}if(ENG.on){ENG.on=false;ENG.epoch++;ENG.last='';window.PS_NATIVE.eng('active',false);window.PS_NATIVE.engSet({layers:[]})}}
 function engFrame(gpu,over,w,h,dark){
   if(!ENG.rec){if(ENG.on)engOff();return}
   /* эффекты на всю композицию — движок C++ после всех слоёв; надписи поверх (тест, FPS, инфо, опознавание, «выход отключён») — верхним слоем после затемнения */
@@ -2055,7 +2063,7 @@ function engFrame(gpu,over,w,h,dark){
     ENG.why=ENG.err&&!ENG.pend?'не запустился: '+ENG.err:'запускается';ENG.rec=null;return}
   const layers=ENG.rec.map(r=>{if(r.op)return r;const s=r.s,v=s.el;const ik=r.mk?(s._mkKey||(s._mkKey={})):r.alt?(s._altKey||(s._altKey={})):s;let id=ENG.ids.get(ik);if(!id){id=ENG.nid++;ENG.ids.set(ik,id)}ENG.idPath.set(id,s.m.path||s.m.name);
     if(r.src&&r.src.kind){const c=r.src,o={id,kind:c.kind,inv:r.inv,q:r.q,a:r.a,bm:r.bm,sw:c.sw,sh:c.sh};if(r.fx)o.fx=r.fx;
-      if(c.kind===5)o.cap=c.cap;if(c.kind===6){o.path=c.vpath;o.vfps=30;o.vcount=1;o.loop=0;o.play=true;o.rate=1;return o}
+      if(c.kind===5)o.cap=c.cap;if(c.kind===7){o.path=c.vpath;return o}if(c.kind===6){o.path=c.vpath;o.vfps=30;o.vcount=1;o.loop=0;o.play=true;o.rate=1;return o}
       if(c.kind===1)o.path=c.img;if(c.kind===2){o.gen=c.gen;o.gP=c.gP;o.gC0=c.gC0;o.gC1=c.gC1}if(c.kind===3){engPix(r,id,w,h);if(c.scroll)o.scroll=c.scroll}
       if(c.kind===4){/* видео: часы ведёт движок; позицию — при запуске, перемотке и если разошлось с плеером больше 0,1 с */
         o.path=c.vpath;o.vfps=c.vfps;o.vcount=c.vcount;o.valpha=c.valpha;o.loop=v.loop?0:1;const now=performance.now();
@@ -2083,7 +2091,7 @@ function engFrame(gpu,over,w,h,dark){
   if(ENG.needTc){ENG.needTc=0;const tn=performance.now(),tc=tcNow(),run=tcRunning()?1:0,R=ENG.tcRef;if(!R||R.run!==run||Math.abs(R.tc+(tn-R.jsT)/1000*R.run-tc)>.04)ENG.tcRef={jsT:tn,tc,run}}
   if(layers.some(o=>o.op==='rp')){const out=[];layers.forEach(o=>{if(o.op!=='rp'){out.push(o);return}const r=ENG.lrng[o.li];if(r)for(let k=r[0];k<r[1];k++){const q=layers[k];if(!q||q.op==='rp')continue;out.push(q.op?{...q}:{op:'d',id:q.id})}});layers.length=0;layers.push(...out)}
   const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(ENG.tcRef)msg.tc=[ENG.tcRef.tc,ENG.tcRef.jsT,ENG.tcRef.run];if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=(performance.now()-(S.bOff||0))/60000*S.bpm;msg.jsT=performance.now();if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
-  engAudStart();if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
+  engAudStart();if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ndiOutApply();ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
   if(!ENG.on&&!OW.size&&P.outEng==='native'&&!NOUT.failed){e.textContent='ждёт выход';e.style.color='';sp.title='Движок C++ готов и включится, как только откроется выход на экран (F). Пока выхода нет, мониторы рисует программа.';return}
   if(!ENG.on){e.textContent='старый путь';e.style.color='';sp.title='Экраны сейчас ведёт программа. Почему: '+(OW.size?(ENG.whyShown||'—'):'выход на экран не открыт')+(P.outEng!=='native'?'\nНужен «Вывод на экраны: Движок C++» в Настройках':'');return}
@@ -4062,6 +4070,7 @@ function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,v
         engOp({op:'cb'});ENG.alt=(ENG.alt||0)+1;engSrc(sub,1,null,w,h,0);ENG.alt--;engOp({op:'ce',cap:n})}
       else{engOp({op:'cb'});engOp({op:'rp',li});engOp({op:'ce',cap:n})}
       src={kind:5,sw:w,sh:h,cap:n}}}
+  else if(G&&G.name==='NDI (приём)'){const nm=cl.p.src;if(!nm)return;ndiPoll();const sz=ENG.ndiSz&&ENG.ndiSz[nm];src={kind:7,sw:sz?sz[0]:w,sh:sz?sz[1]:h,vpath:nm}}
   /* камера: живой вход ffmpeg (DirectShow, первая камера) */
   else if(G&&G.name==='Камера (захват)'){if(ENG.camIn===undefined){ENG.camIn=null;(window.PS_NATIVE.cams?window.PS_NATIVE.cams():Promise.resolve([])).then(l=>{ENG.camIn=l&&l.length?`-f dshow -rtbufsize 100M -i video="${l[0]}"`:0}).catch(()=>{ENG.camIn=0})}
     if(!ENG.camIn)return engNo(ENG.camIn===0?'камера не найдена для движка':'камера: поиск устройства');src={kind:6,sw:w,sh:h,vpath:'live:'+ENG.camIn}}
@@ -4236,6 +4245,8 @@ function pfSecs(){return[
     {chk:'Воспроизведение на экранах движком C++',get:()=>(P.playEng||'web')==='cpp',set:v=>{const n=v?'cpp':'web';if(n!==(P.playEng||'web')){P.playEng=n;if(n!=='cpp'&&NATIVE&&window.PS_NATIVE.eng){engOff();ENG.started=false;window.PS_NATIVE.eng('stop')}}},hint:'Включено — так быстрее. Что движок пока не умеет (эффекты, маски, группы, генераторы, картинки, H.264), программа сама показывает старым путём. Внизу, в строке состояния, видно, кто сейчас ведёт экран.'}]},
   {id:'audio',t:'Аудио',h:'Аудио',cols:2,rows:[
     {h:'Вывод звука',right:pfDevBtn()},{sel:[['','Устройство по умолчанию'],...NET.adev.out],get:()=>P.aoutDev||'',set:v=>{P.aoutDev=v;audioSink()},hint:'Звук клипов и эффектов.'},
+    {h:'NDI®'},{chk:'Выход NDI: композиция со звуком',get:()=>!!P.ndiOut,set:v=>{P.ndiOut=v;ndiOutApply()},hint:'Приём — источник «NDI (приём)» в «Источниках». NDI® — товарный знак Vizrt NDI AB.'},
+    {text:1,get:()=>P.ndiName||'Медиасервер',set:v=>{P.ndiName=String(v).slice(0,60);ndiOutApply()}},
     {h:'Звук через движок C++'},{chk:'Звук клипов играет движок C++ (WASAPI, точно по кадру)',get:()=>(P.audEng||'on')!=='off',set:v=>{P.audEng=v?'on':'off';engAudStop();if(v&&ENG.started)engAudStart()},hint:'Видео DXV/HAP и через ffmpeg звучат по часам движка. Клипы со звуковыми эффектами — пока через программу.'},
     {sel:[['','Устройство по умолчанию'],...(ENG.adevs||[]).map(d=>[d.id,d.name])],get:()=>P.audDev||'',set:v=>{P.audDev=v;engAudStop();engAudStart()}},
     {h:'Звуковые входы через движок C++'},{chk:'LTC и FFT читает движок C++ (WASAPI)',get:()=>(P.inEng||'on')!=='off',set:v=>{P.inEng=v?'on':'off'},hint:'Таймкод LTC и звук для FFT — с точным временем, без браузера.'},

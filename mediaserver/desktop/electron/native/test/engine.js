@@ -6,7 +6,7 @@ const R = require('./compref.js');
 const out = process.env.NENG_REPORT || path.join(__dirname, 'engine-report.json');
 const rep = {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: 'время вышло', ok: false }), null, 2)); app.exit(2); }, 100000);
+setTimeout(() => { fs.writeFileSync(out, JSON.stringify(Object.assign(rep, { err: 'время вышло', ok: false }), null, 2)); app.exit(2); }, 170000);
 app.whenReady().then(async () => {
   try {
     const N = require(path.join(__dirname, '..', 'build', 'Release', 'msout.node'));
@@ -119,6 +119,22 @@ app.whenReady().then(async () => {
       const fr = N.engine.ltcTest(new Float32Array(sig), sr);
       rep.ltc = { кадров: fr.length, первый: fr[0], шаг: fr.length > 2 ? +(fr[2][0] - fr[1][0]).toFixed(4) : 0 };
       rep.ltcOk = fr.length > 40 && fr[0][1] === 25 && Math.abs(fr[1][0] - fr[0][0] - 0.04) < 1e-6 && fr[0][0] > 3723 && fr[0][0] < 3725; }
+    // NDI по кругу: движок шлёт красную композицию как «ms-test» и сам же её принимает (вид 7)
+    { const sq = new Uint8Array(64); for (let i = 0; i < 64; i += 4) { sq[i] = 255; sq[i + 3] = 255; }
+      const full = { id: 91, kind: 3, sw: 4, sh: 4, q: [-2, -2, 4, 4], inv: R.layerInv(W, H, 0, 0, 0, W / 4, H / 4), a: 1, bm: 0 };
+      N.engine.set({ w: W, h: H, dark: 0, layers: [full] }); N.engine.pix(91, 4, 4, sq);
+      const o1 = N.engine.ndiOut({ on: true, name: 'ms-test' }); rep.ndi = { выход: { ok: o1.ok, err: o1.err } };
+      let src = null; for (let k = 0; k < 10 && !src; k++) { const l = N.engine.ndiSources(1000); rep.ndi.библиотека = l.ok ? 'есть' : l.err; src = (l.list || []).find((x) => /ms-test/.test(x)); }
+      rep.ndi.источник = src || null;
+      if (src) {
+        N.engine.set({ w: W, h: H, dark: 0, layers: [{ id: 92, kind: 7, path: src, sw: W, sh: H, q: [-W / 2, -H / 2, W, H], inv: R.layerInv(W, H, 0, 0, 0, 1, 1), a: 1, bm: 0 }] });
+        await sleep(3000); const st = N.engine.stats(0.4), l = st.layers && st.layers.find((x) => x.id === 92), os = N.engine.ndiOut({});
+        const o = { w: 100, h: 60, every: 1, since: 0 }; N.engine.preview(o); await sleep(150); N.engine.preview(o); await sleep(100); const r = N.engine.preview(o);
+        rep.ndi.приём = { кадров: l && l.ndiFrames, размер: l && [l.ndiW, l.ndiH], err: l && l.err, центр: r && r.px ? [r.px[(30 * r.w + 50) * 4], r.px[(30 * r.w + 50) * 4 + 1], r.px[(30 * r.w + 50) * 4 + 2]] : null };
+        rep.ndi.отправлено = os.frames; rep.ndi.подключений = os.conn;
+      }
+      N.engine.ndiOut({ on: false });
+      const P2 = rep.ndi.приём; rep.ndiOk = !!(P2 && P2.кадров > 20 && P2.центр && P2.центр[0] > 200 && P2.центр[1] < 40 && P2.размер && P2.размер[0] === W); }
     // звук движка: WAV-рампа (значение = позиция в клипе) — микшер играет по часам слоя; проверка без звуковой карты (audioMix)
     { const sr = 48000, dur = 1.2, nS = Math.round(sr * dur), buf = Buffer.alloc(44 + nS * 2);
       buf.write('RIFF', 0); buf.writeUInt32LE(36 + nS * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
@@ -148,7 +164,7 @@ app.whenReady().then(async () => {
     rep.fadeOk = !!(f1 && f2 && f1[0] > 50 && f1[0] < 210 && f1[2] > 50 && f1[2] < 210 && f2[0] < 20 && f2[2] > 235);
     const ax = (k, want, tol) => { const v = rep.anim && rep.anim[k]; if (!v || v[0] < 0) return false; const tt = v[2] / 1000; const exp = 100 + Math.max(-100, Math.min(100, -100 + 100 * tt)) / 2; return Math.abs(v[0] - exp) < tol; };
     rep.animOk = !!(ax('в_0_5с', 0, 6) && ax('в_1_5с', 0, 6) && rep.anim.в_2_5с && Math.abs(rep.anim.в_2_5с[0] - 150) < 3);
-    rep.ok = !!(rep.ltcOk && rep.scrScrOk && rep.routerOk && rep.anim2Ok && rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
+    rep.ok = !!(rep.ndiOk && rep.ltcOk && rep.scrScrOk && rep.routerOk && rep.anim2Ok && rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });

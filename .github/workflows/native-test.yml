@@ -39,6 +39,20 @@ jobs:
           "Electron $ev"
           npx node-gyp rebuild --directory native --target=$ev --arch=x64 --dist-url=https://electronjs.org/headers
           Get-Item native/build/Release/*.node | Format-Table Name, Length
+      - name: NDI® (библиотека из служебного выпуска ndi-win; нет — с ndi.tv)
+        shell: pwsh
+        working-directory: mediaserver/desktop/electron
+        run: |
+          $ErrorActionPreference = "Continue"
+          curl.exe -fsL --retry 3 -o ndi.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ndi-win/ndi-win.zip"
+          if ($LASTEXITCODE -eq 0) { 7z x ndi.zip -ondi -y | Out-Null } else {
+            curl.exe -fsL --retry 3 -o inno.zip "https://constexpr.org/innoextract/files/innoextract-1.9-windows.zip"; 7z x inno.zip -oinno -y | Out-Null
+            curl.exe -fsL --retry 3 -o ndisdk.exe "https://downloads.ndi.tv/SDK/NDI_SDK/NDI%206%20SDK.exe"
+            & (Get-ChildItem inno -Recurse -Filter innoextract.exe | Select-Object -First 1).FullName -s -d sdk ndisdk.exe
+            New-Item -ItemType Directory -Force ndi | Out-Null; Get-ChildItem sdk -Recurse -Filter Processing.NDI.Lib.x64.dll | Select-Object -First 1 | Copy-Item -Destination ndi/ }
+          $src = Get-ChildItem ndi -Recurse -Filter Processing.NDI.Lib.x64.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($src) { Copy-Item $src.FullName native/build/Release/; "NDI есть" } else { "::warning::NDI не скачался" }
+          exit 0
       - name: Запуск проверки
         shell: pwsh
         run: |

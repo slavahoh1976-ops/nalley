@@ -261,6 +261,8 @@ ipcMain.handle("ms-eng", (e, cmd, arg) => {
     if (cmd === "lineIn") return NOUT.engine.lineIn ? NOUT.engine.lineIn(arg || {}) : { ok: false, err: "нет входа в движке" };
     if (cmd === "lineState") return NOUT.engine.lineState ? NOUT.engine.lineState() : null;
     if (cmd === "inDevices") return NOUT.engine.inDevices ? NOUT.engine.inDevices() : [];
+    if (cmd === "ndiSources") return NOUT.engine.ndiSources ? NOUT.engine.ndiSources(arg || 0) : { ok: false, err: "нет NDI в движке", list: [] };
+    if (cmd === "ndiOut") return NOUT.engine.ndiOut ? NOUT.engine.ndiOut(arg || {}) : { ok: false, err: "нет NDI в движке" };
     if (cmd === "audioDevices") return NOUT.engine.audioDevices ? NOUT.engine.audioDevices() : [];
     if (cmd === "stop") { ENG_ON = false; ENG_RUN = false; NOUT.engine.stop(); return { ok: true }; }
   } catch (er) { ENG_ON = false; ENG_RUN = false; return { ok: false, err: String(er && er.message || er) }; }
