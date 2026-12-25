@@ -138,6 +138,21 @@
 .flist .li{min-height:42px;padding:3px 8px}.flist .li i{width:64px;height:36px}.flist .li b{font-size:12.5px}.flist .li em{font-size:11px}
 
 #pClip .ctrk{position:relative}#pClip .ctrk .tkx{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:0;color:#fff;font-size:14px;min-width:24px;min-height:24px;z-index:2;opacity:.75}#pClip .ctrk .tkx:hover{opacity:1}#pClip .ctrk.off{opacity:.38}#pClip .ctrk.off .tkx{opacity:1}
+
+.anr{margin:0 0 2px 22px!important;padding:3px 6px!important;border-left:2px solid var(--rz-ac,#6aaeff)!important;background:rgba(106,174,255,.06)!important}
+.anr .arow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:22px}
+.anr .am{color:var(--rz-ac,#6aaeff);font-size:11px;margin-right:4px;white-space:nowrap}
+.anr .arow i{font-style:normal;font-size:11px;opacity:.6}
+.anr select,.anr input[type=number],.anr input[type=text]{flex:0 0 auto!important;height:20px;padding:0 4px;font-size:11px;width:auto;min-width:0;border-radius:3px}
+.anr .adur{width:46px!important;flex:0 0 46px!important}.anr .atc{width:88px!important;flex:0 0 88px!important;font-family:ui-monospace,Menlo,monospace}
+.anr .adir{display:inline-flex}.anr .adir button{min-width:22px;min-height:20px;padding:0;font-size:11px;background:#222;border:1px solid #333;color:#aaa;border-radius:0}
+.anr .adir button.on{background:var(--rz-ac,#6aaeff);color:#000}
+.anr .arng{position:relative;height:16px;margin-top:2px}
+.anr .arng input[type=range]{position:absolute;inset:0;width:100%;height:16px;margin:0;background:transparent;pointer-events:none;-webkit-appearance:none;appearance:none}
+.anr .arng input[type=range]::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:8px;height:14px;background:var(--rz-ac,#6aaeff);border-radius:1px;cursor:ew-resize}
+.anr .arng input[type=range]::-moz-range-thumb{pointer-events:auto;width:8px;height:14px;background:var(--rz-ac,#6aaeff);border:0;border-radius:1px}
+.anr .arng::before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:#333}
+.anr canvas.aenv{width:100%;height:46px;display:block;margin-top:2px}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -2394,18 +2409,22 @@ function animMenu(e,el,extra){const [o,k,min,max,m,f,lbl]=el.dataset.an.split('|
         {t:'Удалить пресет',sub:mine.map(x=>({t:esc(x.name),a:()=>{try{localStorage.setItem(APK,JSON.stringify(apList().filter(y=>!(y.k===x.k&&y.name===x.name))))}catch(er){}}}))}]:[])]}])}
 document.addEventListener('click',e=>{const g=e.target.closest('[data-an]');if(!g)return;e.preventDefault();e.stopPropagation();const r=g.getBoundingClientRect();animMenu({preventDefault(){},stopPropagation(){},clientX:r.left,clientY:r.bottom+2},g)},true);
 /* панель настроек режима под параметром */
-function animUI(o,k,a,min,max,step,m){const id=`data-ao="${o}" data-ak="${k}"`,rg=(f,l)=>`<div class="ar"><span>${l}</span><input type="range" ${id} data-af="${f}" min="${min}" max="${max}" step="${step}" value="${a[f]*m}"></div>`,
-    sl=(f,l,opts)=>`<div class="ar"><span>${l}</span><select ${id} data-af="${f}">${opts.map(([v,t])=>`<option value="${v}"${String(a[f])===String(v)?' selected':''}>${t}</option>`).join('')}</select></div>`;
-  const DIR=[['fw','▶ Вперёд'],['bw','◀ Назад'],['pp','⇄ Туда-обратно'],['rnd','⁇ Случайно']],PLAY=[['loop','По кругу'],['once','Один раз']];
+function animUI(o,k,a,min,max,step,m){const id=`data-ao="${o}" data-ak="${k}"`,
+    sl=(f,opts,t)=>`<select ${id} data-af="${f}" title="${t}">${opts.map(([v,x])=>`<option value="${v}"${String(a[f])===String(v)?' selected':''}>${x}</option>`).join('')}</select>`,
+    dir=()=>`<span class="adir">${[['bw','◀','Назад'],['fw','▶','Вперёд'],['pp','⇄','Туда-обратно'],['rnd','⁇','Случайно']].map(([v,x,t])=>`<button type="button" ${id} data-afv="dir" data-v="${v}" class="${a.dir===v?'on':''}" title="${t}">${x}</button>`).join('')}</span>`,
+    dur=()=>`<input type="number" class="adur" ${id} data-af="dur" min="0.05" max="36000" step="0.1" value="${a.dur}" title="Длительность, с"><i>с</i>`,
+    play=()=>sl('play',[['loop','↻'],['once','→|']],'По кругу / один раз');
   let b='';
-  if(a.m==='tl')b=`<div class="ar"><span>Длительность, с</span><input type="number" ${id} data-af="dur" min="0.05" max="3600" step="0.1" value="${a.dur}"></div>`+sl('dir','Направление',DIR)+sl('play','Режим',PLAY);
-  else if(a.m==='tc')b=`<div class="ar"><span>Начало (ТС)</span><input type="text" ${id} data-af="t0s" value="${esc(a.t0s||'00:00:00:00')}" style="font-family:ui-monospace,Menlo,monospace"></div><div class="ar"><span>Длительность, с</span><input type="number" ${id} data-af="dur" min="0.05" max="36000" step="0.1" value="${a.dur}"></div>`+sl('dir','Направление',DIR)+sl('play','Режим',PLAY);
-  else if(a.m==='bpm')b=sl('beats','Длина',[[.25,'1/4 доли'],[.5,'1/2 доли'],[1,'1 доля'],[2,'2 доли'],[4,'1 такт'],[8,'2 такта'],[16,'4 такта'],[32,'8 тактов'],[64,'16 тактов']])+sl('dir','Направление',DIR)+`<p class="an">Темп — общий BPM (${S.bpm}).</p>`;
-  else if(a.m==='fft')b=sl('band','Полоса',[['all','Всё'],['low','Низ (бас)'],['mid','Середина'],['high','Верх']])+(AUD.an?'':`<p class="an">Нужен микрофон / звуковой вход — включится сам при первом кадре.</p>`);
-  else if(a.m==='pos')b=`<p class="an">Значение идёт за плейхедом клипа: начало — «От», конец — «До».</p>`;
-  else if(a.m==='cf')b=`<p class="an">Кроссфейдер слева — «От», справа — «До».</p>`;
-  else if(a.m==='env')b=`<canvas class="aenv" ${id} width="600" height="120" title="Клик — точка, тяни — двигай, правый клик — убрать. По горизонтали время клипа, по вертикали значение"></canvas>`+sl('src','Время',[['pos','Позиция клипа'],['tl','Свой таймлайн']])+(a.src==='tl'?`<div class="ar"><span>Длительность, с</span><input type="number" ${id} data-af="dur" min="0.05" max="3600" step="0.1" value="${a.dur}"></div>`:'');
-  return `<div class="anr" ${id}><div class="ah">${AMI[a.m]} ${AMN[a.m]}</div>${b}${rg('lo','От')}${rg('hi','До')}</div>`}
+  if(a.m==='tl')b=dir()+dur()+play();
+  else if(a.m==='tc')b=`<input type="text" class="atc" ${id} data-af="t0s" value="${esc(a.t0s||'00:00:00:00')}" title="Начало по таймкоду">`+dur()+dir()+play();
+  else if(a.m==='bpm')b=sl('beats',[[.25,'1/4'],[.5,'1/2'],[1,'1 доля'],[2,'2 доли'],[4,'1 такт'],[8,'2 такта'],[16,'4 такта'],[32,'8 тактов'],[64,'16 тактов']],'Длина')+dir()+`<i>${S.bpm} BPM</i>`;
+  else if(a.m==='fft')b=sl('band',[['all','Всё'],['low','Бас'],['mid','Середина'],['high','Верх']],'Полоса')+(AUD.an?'':'<i>нужен звуковой вход</i>');
+  else if(a.m==='pos')b='<i>за плейхедом клипа</i>';
+  else if(a.m==='cf')b='<i>за кроссфейдером</i>';
+  else if(a.m==='env')b=sl('src',[['pos','Позиция клипа'],['tl','Свой таймлайн']],'Время')+(a.src==='tl'?dur():'');
+  const rg=f=>`<input type="range" ${id} data-af="${f}" min="${min}" max="${max}" step="${step}" value="${a[f]*m}" title="${f==='lo'?'От':'До'}">`;
+  return `<div class="anr" ${id}><div class="arow"><span class="am">${AMI[a.m]} ${AMN[a.m]}</span>${b}</div>${a.m==='env'?`<canvas class="aenv" ${id} width="600" height="70" title="Клик — точка, тяни — двигай, правый клик — убрать"></canvas>`:''}<div class="arng">${rg('lo')}${rg('hi')}</div></div>`}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-afv]');if(!t)return;const O=obj(t.dataset.ao),a=O&&O.$a&&O.$a[t.dataset.ak];if(!a)return;a[t.dataset.afv]=t.dataset.v;t.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===t))});
 document.addEventListener('input',e=>{const t=e.target,f=t.dataset.af;if(!f)return;const O=obj(t.dataset.ao),a=O&&O.$a&&O.$a[t.dataset.ak];if(!a)return;
   if(f==='lo'||f==='hi'){const m=+(t.closest('.anr').previousElementSibling?.querySelector('input[type=range]')?.dataset.m)||1;a[f]=+t.value/m}
   else if(f==='dur')a.dur=Math.max(.05,+t.value||1);else if(f==='beats')a.beats=+t.value;else a[f]=t.value;
