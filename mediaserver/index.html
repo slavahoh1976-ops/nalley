@@ -108,6 +108,34 @@
 #pLayer .lhd input{background:#0c0c0c;border:0;border-radius:3px;color:#fff;min-height:28px;padding:0 10px;font-size:14px;max-width:60%}
 
 :is(#pClip,#pComp,#pLayer) .tsub{width:100%;border:0;border-radius:0;text-align:start;font:inherit;font-size:13px;cursor:pointer}:is(#pClip,#pComp,#pLayer) .tgrp.cl>.tgb{display:none}:is(#pClip,#pComp,#pLayer) .tgrp.cl>.tsub::before{border:5px solid transparent;border-left:6px solid #9a9a9a;border-right:0;margin:0 1px 0 2px}
+
+/* компактно */
+:is(#pClip,#pComp,#pLayer){font-size:12px}
+:is(#pClip,#pComp,#pLayer) .sh{min-height:24px}
+:is(#pClip,#pComp,#pLayer) .tg{min-height:24px;font-size:12px}
+:is(#pClip,#pComp,#pLayer) .pr{min-height:24px;grid-template-columns:96px 62px minmax(0,1fr)}
+:is(#pClip,#pComp,#pLayer) .pr.n{grid-template-columns:96px 62px auto minmax(0,1fr)}
+:is(#pClip,#pComp,#pLayer) .pr.w{grid-template-columns:96px minmax(0,1fr)}
+:is(#pClip,#pComp,#pLayer) .pr.n:has(input[type=text]){grid-template-columns:96px 104px auto minmax(0,1fr)}
+:is(#pClip,#pComp,#pLayer) .pr>span:first-child{font-size:12px;padding:0 7px 0 4px}
+:is(#pClip,#pComp,#pLayer) .pr input[type=number],:is(#pClip,#pComp,#pLayer) .pr input[type=text],:is(#pClip,#pComp,#pLayer) .pr select{min-height:22px;font-size:12px;padding:0 6px}
+:is(#pClip,#pComp,#pLayer) .pm button{min-height:22px;min-width:22px;font-size:13px}
+:is(#pClip,#pComp,#pLayer) .pr input[type=range]{height:16px}
+:is(#pClip,#pComp,#pLayer) .pr input[type=range]::-webkit-slider-runnable-track{height:16px}
+:is(#pClip,#pComp,#pLayer) .pr input[type=range]::-webkit-slider-thumb{height:16px;width:4px}
+:is(#pClip,#pComp,#pLayer) .tsub{min-height:24px;font-size:12px}
+:is(#pClip,#pComp,#pLayer) .capd button{min-height:20px;min-width:48px;font-size:11px}
+:is(#pClip,#pComp,#pLayer) .btns{padding:3px 6px}
+:is(#pClip,#pComp,#pLayer) .btns button{min-height:22px;font-size:12px}
+#pClip .chead{height:34px}#pClip .chead input,#pLayer .lhd input{min-height:24px;font-size:13px}
+#pClip .srcb>.sh{min-height:46px;padding:4px 6px}#pClip .srcb .tg i{width:52px}
+#pClip .tl{padding:16px 12px 5px}#pClip .trow{padding:3px 10px 5px}#pClip .tr button{min-height:24px;min-width:28px;font-size:12px}
+#pClip .ctrk{min-height:34px}
+#pClip .dz{padding:28px 10px}
+:is(#pComp,#pLayer) .ttl{padding:5px 8px}
+.dk-tab{min-height:26px!important;font-size:12px}
+.tr1{min-height:24px}.tr1 .ti{min-height:22px;font-size:12.5px}.tcat .tr0{min-height:24px;font-size:11.5px}
+.flist .li{min-height:42px;padding:3px 8px}.flist .li i{width:64px;height:36px}.flist .li b{font-size:12.5px}.flist .li em{font-size:11px}
 </style>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--pan:#14171c;--pan2:#1b1f26;--pan3:#232832;--line:#2a2f38;--ink:#e8ecf1;--ink2:#d2d8e0;--mute:#a7b0bd;--acc:#2f7dff;--live:#ff3b5c;--ok:#ffb02e;--fx:#7a4dff}
@@ -1821,7 +1849,7 @@ function ended(s,L,li){
   if(cl.loop==='once'){if(L&&L.cur===s){clearLayer(li);renderGrid()}else s.held=1;return}
   if(cl.loop==='hold'){s.held=1;return}
   s.lp++;
-  if(L&&L.cur===s){const ap=cl.ap==='layer'?L.ap:cl.ap,lps=cl.ap==='layer'&&L.aploops?L.aploops:cl.aploops;if(ap&&ap!=='none'&&s.lp>=lps)autopilot(li,ap)}
+  if(L&&L.cur===s){const ap=cl.ap==='layer'?L.ap:cl.ap,lps=cl.ap==='layer'&&L.aploops?L.aploops:cl.aploops;if(ap&&ap!=='none'&&s.lp>=lps){if(ap==='pick'){const t=+cl.apt;if(cl.apt!==''&&cl.apt!=null&&G()[li]&&G()[li][t])setTimeout(()=>{trigger(li,t,L.deck);renderGrid()})}else autopilot(li,ap)}}
 }
 /* автопилот: какой клип запустится следующим и сколько осталось (доля пройденного и секунды) — для круга на миниатюре, как у Resolume */
 function apNext(li){const L=layers[li],s=L&&L.cur;if(!s||L.deck!==S.deck)return null;const cl=s.clip,ap=cl.ap==='layer'?L.ap:cl.ap;if(!ap||ap==='none'||ap==='random'||cl.loop==='once'||cl.loop==='hold')return null;
@@ -2434,9 +2462,9 @@ const trf=(o,key)=>{const O=obj(o);if(O){['scw','sch'].forEach(k=>{if(O[k]==null
   return SEC(key,'Трансформация',NUM(o,'tx','Позиция X')+NUM(o,'ty','Позиция Y')
     +sub('Масштаб','sc',R(o,'sc','Масштаб',0,400,1,'x',100)+R(o,'scw','Масштаб Ш',0,400,1,'x',100)+R(o,'sch','Масштаб В',0,400,1,'x',100))
     +sub('Поворот','rot',R(o,'rx','Поворот X',-180,180,1,'deg')+R(o,'ry','Поворот Y',-180,180,1,'deg')+R(o,'rot','Поворот Z',-180,180,1,'deg'))
-    +sub('Привязка','anc',NUM(o,'ax','Привязка X')+NUM(o,'ay','Привязка Y'))
+    +sub('Привязка','anc',R(o,'ax','Привязка X',-2000,2000,1,'u')+R(o,'ay','Привязка Y',-2000,2000,1,'u'))
     +`<div class="btns"><button type="button" data-reset="${o}">Сбросить</button></div>`)};
-const dash=key=>SEC(key+'dash','Панель','<p style="color:var(--mute);margin:4px 0">Сюда можно будет вынести любые параметры на крутилки для быстрого доступа.</p>');
+const dash=key=>'';  /* раздел «Панель» убран */
 function fxList(pre,arr){return arr.map((e,i)=>SEC(pre+'fx'+i,esc(e.n||EFX[e.t].n),EFX[e.t].par.map(q=>PAR(pre+'fx'+i,q)).join(''),
   `<span class="x"><i class="${e.on?'on':''}" data-fx="${pre}:${i}:on">${e.on?'вкл':'выкл'}</i><i data-fx="${pre}:${i}:up">↑</i><i data-fx="${pre}:${i}:del">✕</i></span>`,'fxs')).join('')}
 const dz=(t,what)=>`<div class="dz" data-drop="${t}">Перетащи сюда эффект${what}</div>`;
@@ -2514,10 +2542,8 @@ function renderClip(){
       `<select data-o="clip" data-k="tmode" aria-label="Режим транспорта"><option value="timeline"${c.tmode==='timeline'?' selected':''}>Таймлайн</option><option value="bpm"${c.tmode==='bpm'?' selected':''}>BPM-синхро</option><option value="tc"${c.tmode==='tc'?' selected':''}>Таймкод (SMPTE)</option></select>`):plainSec}
     ${!plain&&c.tmode==='tc'?SEC('ctco','Ведёт таймкод',`<div class="pr n"><span>Начало клипа</span><input type="text" data-o="clip" data-k="tco" value="${esc(c.tco||'00:00:00:00')}" aria-label="Таймкод начала клипа" style="font-family:ui-monospace,Menlo,monospace"><span class="pm"><button type="button" data-kc="ctconow" title="Подставить текущий таймкод">текущий</button></span></div>
       <p style="color:var(--mute);margin:4px 0">Кадр клипа идёт за таймкодом: на этом времени — начало клипа. Перемотали таймкод — клип перемотался, стоит таймкод — стоит кадр.</p>`):''}
-    ${!plain?SEC('ccue','Метки',`<div class="btns"><button type="button" data-cue="add">+ Поставить метку</button></div><div class="btns">${c.cues.map((f,i)=>`<span class="cue"><button type="button" data-cue="go:${i}">${i+1} · ${Math.round(f*100)}%</button><button type="button" data-cue="del:${i}" aria-label="Удалить метку">✕</button></span>`).join('')||'<span style="color:var(--mute)">Меток нет. Метка ставится в текущей позиции клипа.</span>'}</div>`):''}
-    ${SEC('ctc','Запуск по таймкоду',CHK('clip','tc','Включить')+`<div class="pr n"><span>Таймкод</span><input type="text" data-o="clip" data-k="tcv" value="${esc(c.tcv||'00:00:00:00')}" aria-label="Таймкод запуска клипа" style="font-family:ui-monospace,Menlo,monospace"><span class="pm"><button type="button" data-kc="ctcnow" title="Подставить текущий таймкод">текущий</button></span></div>
-      <p style="color:var(--mute);margin:4px 0">Клип сам запустится, когда таймкод дойдёт до этого времени. Метка видна на таймлайне под кроссфейдером.</p>`)}
-    ${!isLive(m)?SEC('cap','Автопилот',SEL('clip','ap','Действие',[['layer','Решает слой'],['none','Нет'],['next','Следующий клип'],['prev','Предыдущий клип'],['random','Случайный клип']])+NUM('clip','aploops','Повторов',1)):''}
+    ${SEC('ctc','Запуск по таймкоду',CHK('clip','tc','Включить')+`<div class="pr n"><span>Таймкод</span><input type="text" data-o="clip" data-k="tcv" value="${esc(c.tcv||'00:00:00:00')}" aria-label="Таймкод запуска клипа" style="font-family:ui-monospace,Menlo,monospace"><span class="pm"><button type="button" data-kc="ctcnow" title="Подставить текущий таймкод">текущий</button></span></div>`)}
+    ${!isLive(m)?SEC('cap','Автопилот',SEL('clip','ap','Действие',[['layer','Решает слой'],['none','Нет'],['next','Следующий клип'],['prev','Предыдущий клип'],['random','Случайный клип'],['pick','Выбрать клип']])+(c.ap==='pick'?SEL('clip','apt','Клип',[['','— выбери —'],...G()[S.selC[0]].map((x,i)=>x&&x!==c?[String(i),(i+1)+' · '+x.name]:null).filter(Boolean)]):'')+NUM('clip','aploops','Повторов',1)):''}
     ${SEC('ctrn','Переход',SEL('clip','trans','Тип',[['layer','Решает слой'],['fade','Плавный'],['cut','Резкий']])+((c.trans||'layer')==='fade'?NUM('clip','tdur','Длительность, мс',50,c.tdur??L.tdur):''))}
     <div class="sec srcb${open.csrc===false?' cl':''}"><div class="sh"><button type="button" class="tg" data-sec="csrc"><i style="background-image:url(${m.thumb||''})"></i><span><b>${esc(m.name)}</b><em>${esc(info)}</em></span></button>
       <span class="x2"><button type="button" data-src="fit" title="Размер клипа: по горизонтали → по вертикали → растянуть → реальный размер" aria-label="Размер клипа">⤢</button><button type="button" data-src="del" title="Удалить клип" aria-label="Удалить клип">✕</button>
@@ -2573,7 +2599,7 @@ document.addEventListener('input',e=>{
   sync(t,O,k,v);paintFaders();
   if(t.dataset.o==='clip'){if((k==='w'||k==='h')){const [nw,nh]=natSize(byId(O.mid));if(!O.w)O.w=nw;if(!O.h)O.h=nh}
     if(k==='aploops')O[k]=Math.max(1,Math.round(v)||1);if(k==='len')O[k]=Math.max(.1,v||1);
-    if(k==='tmode'||k==='speed'||k==='len'||(k==='w'&&t.type!=='number'))renderClipSoon(t)}
+    if(k==='tmode'||k==='speed'||k==='len'||k==='ap'||k==='trans'||(k==='w'&&t.type!=='number'))renderClipSoon(t)}
   if(t.dataset.o.startsWith('ao'))aoChanged(t,O,k,v);
   if(t.dataset.o==='col'){if(k==='bpm'||k==='auto')O[k]=Math.max(0,+v||0);renderGrid();if(t.type==='checkbox'||t.tagName==='SELECT')renderClipSoon(t)}
   if(/^L\d/.test(t.dataset.o)&&k==='blend')renderTab();
