@@ -592,6 +592,8 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  std::vector<ms::FxItem> cfx;  // эффекты на всю композицию (под om)
+  bool ov = false;              // надписи поверх: точки — в pend[-1] (под om)
   std::mutex vm; std::vector<uint8_t> prvPx; std::atomic<int> prvW{0}, prvH{0}, prvEvery{2}; int prvOutW = 0, prvOutH = 0; uint64_t prvSeq = 0;  // уменьшенный кадр для монитора программы
   std::atomic<bool> feed{true};  // экраны ведёт движок; false — кадры даёт программа (старый путь), движок выход не трогает
   ms::ScreenRun scr;
@@ -739,7 +741,24 @@ void engineLoop() {
           else if (o.k == 3) ES.comp.maskBegin();
           else if (o.k == 4) ES.comp.maskEnd(o.m);
         }
-        ES.comp.end(ES.dark);
+        {  // эффекты на всю композицию: после всех слоёв, до затемнения
+          std::vector<ms::FxItem> cfx; bool ov;
+          { std::lock_guard<std::mutex> ol(ES.om); cfx = ES.cfx; ov = ES.ov; }
+          if (!cfx.empty() && ES.fxOk) {
+            const double beats = ES.beat0 + (t - ES.beatT) * ES.bpm / 60.0;
+            ID3D11ShaderResourceView* res = ES.fx.run(ES.comp.base(), ES.W, ES.H, cfx, t, beats, true);
+            if (res) ES.comp.replaceBase(res);
+          }
+          ID3D11ShaderResourceView* ovs = nullptr;
+          if (ov) {
+            { std::lock_guard<std::mutex> pl(ES.pm);
+              auto it = ES.pend.find(-1);
+              if (it != ES.pend.end()) { if (ES.comp.setPixels(ES.cl[-1], it->second.w, it->second.h, it->second.px.data())) ES.shownVer[-1] = it->second.ver; ES.pend.erase(it); } }
+            auto c = ES.cl.find(-1);
+            if (c != ES.cl.end() && c->second.has) ovs = c->second.color.srv.Get();
+          }
+          ES.comp.end(ES.dark, ovs);
+        }
         std::map<std::string, ID3D11Texture2D*> byKey;
         if (ES.scrOk) {
           std::vector<ms::ScrDesc> scs;
@@ -768,7 +787,7 @@ void engineLoop() {
     }
     // текстуры удалённых слоёв — долой
     if (ES.cl.size() > draws.size()) {
-      std::set<int> live; for (auto& d : draws) live.insert(d.L->cfg.id);
+      std::set<int> live = {-1}; for (auto& d : draws) live.insert(d.L->cfg.id);  // -1 — надписи поверх
       ES.core->each([&](ms::ELayer& L) { live.insert(L.cfg.id); });
       std::lock_guard<std::recursive_mutex> cx(CTX);
       for (auto it = ES.cl.begin(); it != ES.cl.end();) it = live.count(it->first) ? std::next(it) : ES.cl.erase(it);
@@ -917,6 +936,11 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       list.push_back(c);
       EngOp e; e.id = c.id; ops.push_back(e);
     }
+  }
+  {  // эффекты композиции и надписи поверх
+    std::vector<ms::FxItem> cfx = fxList(o.Get("cfx"));
+    const bool ov = o.Get("ov").ToBoolean().Value();
+    std::lock_guard<std::mutex> ol(ES.om); ES.cfx = std::move(cfx); ES.ov = ov;
   }
   if (o.Get("screens").IsArray()) {
     std::vector<ms::ScrDesc> scs;

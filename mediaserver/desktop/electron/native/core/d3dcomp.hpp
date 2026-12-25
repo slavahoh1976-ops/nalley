@@ -284,9 +284,30 @@ class Comp {
     draw(s.b, psLay_.Get(), cbLay_.Get(), srv, 2);
     std::swap(s.a, s.b);
   }
-  /** Конец кадра: затемнение; результат — текстура out() (её покажут выходы). */
-  void end(float dark) {
+  /** Кадр композиции после всех слоёв (группы и маски закрываются) — вход для эффектов на всю композицию. */
+  ID3D11ShaderResourceView* base() { while (depth_ > 0) groupEnd(1.f, 0); return stk_[0].a.srv.Get(); }
+  /** Заменить кадр композиции готовым (результат эффектов композиции): на чёрный непрозрачный фон, как в программе. */
+  void replaceBase(ID3D11ShaderResourceView* src) {
+    if (!src) return;
+    while (depth_ > 0) groupEnd(1.f, 0);
+    const float k[4] = {0, 0, 0, 1};
+    ctx_->ClearRenderTargetView(stk_[0].a.rtv.Get(), k);
+    const float id[6] = {1, 0, 0, 1, 0, 0}, q[4] = {0, 0, float(W_), float(H_)};
+    layerSrv(src, id, q, 1.f, 0);
+  }
+  /** Конец кадра: затемнение; ov — надписи поверх (тест, FPS…) кладутся уже ПОСЛЕ затемнения; результат — текстура out(). */
+  void end(float dark, ID3D11ShaderResourceView* ov = nullptr) {
     while (depth_ > 0) groupEnd(1.f, 0);  // незакрытые группы/маски — как есть
+    if (ov) {
+      d3dc::CbOut c0 = {}; c0.D = dark;
+      ctx_->UpdateSubresource(cbOut_.Get(), 0, nullptr, &c0, 0, 0);
+      ID3D11ShaderResourceView* s0[1] = {stk_[0].a.srv.Get()};
+      draw(stk_[0].b, psOut_.Get(), cbOut_.Get(), s0, 1);
+      std::swap(stk_[0].a, stk_[0].b);
+      const float id[6] = {1, 0, 0, 1, 0, 0}, q[4] = {0, 0, float(W_), float(H_)};
+      layerSrv(ov, id, q, 1.f, 0);
+      dark = 0;
+    }
     d3dc::CbOut c = {}; c.D = dark;
     ctx_->UpdateSubresource(cbOut_.Get(), 0, nullptr, &c, 0, 0);
     ID3D11ShaderResourceView* srv[1] = {stk_[0].a.srv.Get()};
