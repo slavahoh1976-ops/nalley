@@ -326,6 +326,19 @@ class Comp {
     if (keepPrev && target(prev_, W_, H_)) ctx_->CopyResource(prev_.t.Get(), out_.t.Get());  // прошлый кадр — источник маршрутизатора
   }
   bool keepPrev = false;
+  /** Кадр out() целиком для записи: копия в очередь чтения, отдаёт кадр прошлого вызова (видеокарта не ждёт). */
+  bool grab(std::vector<uint8_t>& px) {
+    if (!out_.t) return false;
+    if (grW_ != W_ || grH_ != H_) { gr_[0].Reset(); gr_[1].Reset(); grHave_[0] = grHave_[1] = false; grW_ = W_; grH_ = H_; }
+    for (auto& st : gr_) if (!st) { D3D11_TEXTURE2D_DESC d = {}; d.Width = W_; d.Height = H_; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; if (FAILED(dev_->CreateTexture2D(&d, nullptr, &st))) return false; }
+    const int cur = grI_, old = grI_ ^ 1; grI_ = old;
+    ctx_->CopyResource(gr_[cur].Get(), out_.t.Get()); grHave_[cur] = true;
+    if (!grHave_[old]) return false;
+    D3D11_MAPPED_SUBRESOURCE m; if (FAILED(ctx_->Map(gr_[old].Get(), 0, D3D11_MAP_READ, 0, &m))) return false;
+    px.resize(size_t(W_) * H_ * 4);
+    for (int y = 0; y < H_; y++) memcpy(px.data() + size_t(y) * W_ * 4, (const uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(W_) * 4);
+    ctx_->Unmap(gr_[old].Get(), 0); return true;
+  }
   ID3D11ShaderResourceView* prevSrv() { return prev_.t ? prev_.srv.Get() : nullptr; }
   ID3D11Texture2D* out() const { return out_.t.Get(); }
   ID3D11ShaderResourceView* outSrv() const { return out_.srv.Get(); }
@@ -387,7 +400,8 @@ class Comp {
   struct Surf { d3dc::Rt a, b; };
   std::vector<Surf> stk_;  // [0] — композиция, выше — группы и маски
   std::map<int, d3dc::Rt> caps_;
-  d3dc::Rt prev_;  // снимки слоёв/групп (источники слайсов)
+  d3dc::Rt prev_;
+  ComPtr<ID3D11Texture2D> gr_[2]; int grI_ = 0, grW_ = 0, grH_ = 0; bool grHave_[2] = {false, false};  // снимки слоёв/групп (источники слайсов)
   size_t depth_ = 0;
   d3dc::Rt out_, fxin_, z_;
   bool zClear_ = false;

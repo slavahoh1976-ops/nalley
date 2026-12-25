@@ -19,8 +19,9 @@ inline double animShape(double ph, int dir) {
 }
 struct ParAnim { int set = 0, key = 0, mode = 0; double lo = 0, hi = 0; int dir = 0, once = 0; double T0 = 0, dur = 1, beats = 4; std::vector<float> env; int esrc = 0; };  // режимы: 1 таймлайн, 2 BPM, 3 позиция клипа, 5 таймкод, 6 огибающая
 /** Значение анимации 0..1 в момент t (часы движка), beat — удары, tc — таймкод, с; pos — позиция клипа 0..1 (<0 — нет). */
-inline double animEval(const ParAnim& p, double t, double beat, double tc, double pos) {
+inline double animEval(const ParAnim& p, double t, double beat, double tc, double pos, const float* fft = nullptr) {
   double pv = 0;
+  if (p.mode == 4) { const int b = int(p.beats); pv = fft && b >= 0 && b < 4 ? std::min(1.0, double(fft[b]) * p.dur) : 0; }  // FFT звукового входа: полоса × усиление
   if (p.mode == 1) { const double ph = (t - p.T0) / std::max(0.05, p.dur); pv = p.once && ph >= (p.dir == 2 ? 2 : 1) ? (p.dir == 2 || p.dir == 1 ? 0 : 1) : 0; if (!(p.once && ph >= (p.dir == 2 ? 2 : 1))) pv = animShape(ph, p.dir); }
   else if (p.mode == 2) pv = animShape(std::max(0.0, beat) / std::max(0.01, p.beats), p.dir);
   else if (p.mode == 3) pv = pos < 0 ? 0 : pos;

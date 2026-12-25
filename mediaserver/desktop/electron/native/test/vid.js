@@ -41,6 +41,14 @@ app.whenReady().then(async () => {
       await sleep(3000); const st = N.engine.stats(0.4), l = st.layers && st.layers.find((x) => x.id === 71), sn = N.engine.snapshot();
       let lit = 0; if (sn) for (let i = 0; i < sn.px.length; i += 400) lit += sn.px[i] + sn.px[i + 1] + sn.px[i + 2] > 60 ? 1 : 0;
       rep.живой = { распаковано: l && l.vdecoded, err: l && l.err, светлых: lit }; }
+    // запись выхода: 2 с H.264 → файл с видео и звуком (звук сводит движок сам, звуковой карты нет)
+    { N.engine.set({ w: W, h: H, dark: 0, layers: L({ pos: 0 }) }); await sleep(500);
+      const out = path.join(require('os').tmpdir(), 'ms-rec-test.mp4'); try { fs.unlinkSync(out); } catch (e) {}
+      const r1 = N.engine.record({ on: true, path: out, codec: 'h264', ffmpeg: ff }); await sleep(2000); const r2 = N.engine.record({ on: false });
+      let probe = ''; try { probe = cp.spawnSync(ff, ['-hide_banner', '-i', out]).stderr.toString(); } catch (e) {}
+      let nfr = 0; try { const pr = cp.spawnSync(ff.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1'), ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', out]); nfr = +String(pr.stdout).trim() || 0; } catch (e) {}
+      if (!nfr) { const m = /frame=\s*(\d+)/.exec(cp.spawnSync(ff, ['-hide_banner', '-i', out, '-f', 'null', '-']).stderr.toString()); nfr = m ? +m[1] : 0; }
+      rep.запись = { старт: r1 && r1.ok, err: (r1 && r1.err) || (r2 && r2.err), файл: fs.existsSync(out) ? fs.statSync(out).size : 0, кадров: nfr, звук: /Audio:/.test(probe), видео: /Video: h264/.test(probe), пропущено: r2 && r2.dropped }; }
     rep.set4 = N.engine.set({ layers: L({ pos: 5.0, rate: -1 }) });  // назад (H.264): отрезками через ffmpeg
     await check('назад');
     // как у пользователя: видео со звуком (AAC стерео) и обложкой первой дорожкой — движок должен показать тот же кадр
@@ -83,7 +91,7 @@ app.whenReady().then(async () => {
     { const st = N.engine.stats(0.4), l = st.layers && st.layers.find((x) => x.id === 2) || (st.layers && st.layers[0]); rep['битый'] = { err: l && l.err }; }
     N.engine.stop(); N.close('v');
     const ok1 = (x) => x && x.по_цвету >= 0 && Math.abs(x.по_цвету - x.движок_показал) <= 1;
-    rep.ok = !!(rep['живой'] && rep['живой'].распаковано > 30 && !rep['живой'].err && rep['живой'].светлых > 50) && ok1(rep['назад']) && rep['назад'].не_тот_кадр <= rep['назад'].из * 0.3 && !rep['назад'].err && ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err) && ok1(rep['со_звуком']) && !rep['со_звуком'].err && rep['много_видео'].худшая_смена_мс < 3000 && rep['монитор'].кадров_за_2с >= 20;
+    rep.ok = !!(rep['запись'] && rep['запись'].кадров > 30 && rep['запись'].видео && rep['запись'].звук) && !!(rep['живой'] && rep['живой'].распаковано > 30 && !rep['живой'].err && rep['живой'].светлых > 50) && ok1(rep['назад']) && rep['назад'].не_тот_кадр <= rep['назад'].из * 0.3 && !rep['назад'].err && ok1(rep['ход']) && ok1(rep['перемотка']) && ok1(rep['x2']) && rep['ход_ошибка_цвета'] < 20 && rep['ход'].не_тот_кадр <= rep['ход'].из * 0.15 && rep['ход'].перезапусков <= 3 && !!(rep['битый'] && rep['битый'].err) && ok1(rep['со_звуком']) && !rep['со_звуком'].err && rep['много_видео'].худшая_смена_мс < 3000 && rep['монитор'].кадров_за_2с >= 20;
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });

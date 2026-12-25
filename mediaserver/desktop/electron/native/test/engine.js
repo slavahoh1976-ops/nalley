@@ -108,6 +108,17 @@ app.whenReady().then(async () => {
       rep.scrScr = r && r.px ? { центр: [r.px[(30 * r.w + 50) * 4], r.px[(30 * r.w + 50) * 4 + 1], r.px[(30 * r.w + 50) * 4 + 2]], w: r.w } : null;
       N.engine.preview({ slot: 1, w: 0, h: 0 });
       rep.scrScrOk = !!(rep.scrScr && rep.scrScr.центр[0] > 200 && rep.scrScr.центр[1] < 40 && rep.scrScr.w === 100); }
+    // декодер LTC движка: тест кодирует 2 с LTC (25 к/с) с 01:02:03:04 — движок должен прочитать кадры подряд
+    { const sr = 48000, fps = 25, spb = sr / (fps * 80), sig = []; let lvl = 0.5;
+      const SY = [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1];
+      for (let k = 0; k < 50; k++) { let fr = 4 + k, sc = 3, mi = 2, hr = 1; sc += Math.floor(fr / fps); fr %= fps;
+        const b = new Array(80).fill(0), put = (i, v, n) => { for (let j = 0; j < n; j++) b[i + j] = (v >> j) & 1; };
+        put(0, fr % 10, 4); put(8, Math.floor(fr / 10), 2); put(16, sc % 10, 4); put(24, Math.floor(sc / 10), 3); put(32, mi % 10, 4); put(40, Math.floor(mi / 10), 3); put(48, hr % 10, 4); put(56, Math.floor(hr / 10), 2);
+        for (let i = 0; i < 16; i++) b[64 + i] = SY[i];
+        for (let i = 0; i < 80; i++) { lvl = -lvl; const n = Math.round(spb * (k * 80 + i + 1)) - Math.round(spb * (k * 80 + i)); for (let j = 0; j < n; j++) { if (b[i] && j === Math.floor(n / 2)) lvl = -lvl; sig.push(lvl); } } }
+      const fr = N.engine.ltcTest(new Float32Array(sig), sr);
+      rep.ltc = { кадров: fr.length, первый: fr[0], шаг: fr.length > 2 ? +(fr[2][0] - fr[1][0]).toFixed(4) : 0 };
+      rep.ltcOk = fr.length > 40 && fr[0][1] === 25 && Math.abs(fr[1][0] - fr[0][0] - 0.04) < 1e-6 && fr[0][0] > 3723 && fr[0][0] < 3725; }
     // звук движка: WAV-рампа (значение = позиция в клипе) — микшер играет по часам слоя; проверка без звуковой карты (audioMix)
     { const sr = 48000, dur = 1.2, nS = Math.round(sr * dur), buf = Buffer.alloc(44 + nS * 2);
       buf.write('RIFF', 0); buf.writeUInt32LE(36 + nS * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
@@ -137,7 +148,7 @@ app.whenReady().then(async () => {
     rep.fadeOk = !!(f1 && f2 && f1[0] > 50 && f1[0] < 210 && f1[2] > 50 && f1[2] < 210 && f2[0] < 20 && f2[2] > 235);
     const ax = (k, want, tol) => { const v = rep.anim && rep.anim[k]; if (!v || v[0] < 0) return false; const tt = v[2] / 1000; const exp = 100 + Math.max(-100, Math.min(100, -100 + 100 * tt)) / 2; return Math.abs(v[0] - exp) < tol; };
     rep.animOk = !!(ax('в_0_5с', 0, 6) && ax('в_1_5с', 0, 6) && rep.anim.в_2_5с && Math.abs(rep.anim.в_2_5с[0] - 150) < 3);
-    rep.ok = !!(rep.scrScrOk && rep.routerOk && rep.anim2Ok && rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
+    rep.ok = !!(rep.ltcOk && rep.scrScrOk && rep.routerOk && rep.anim2Ok && rep.audioOk && rep.animOk && rep.fadeOk && rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });

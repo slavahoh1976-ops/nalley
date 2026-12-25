@@ -195,6 +195,10 @@ class AudioOut {
   void stop() { run_ = false; if (ev_) SetEvent(ev_); if (th_.joinable()) th_.join(); }
   bool running() const { return ok_ && run_; }
 
+ public:
+  static std::wstring idOfs(IMMDevice* d) { return idOf(d); }
+  static std::wstring nameOfs(IMMDevice* d) { return nameOf(d); }
+  static std::string u8s(const std::wstring& w) { return u8(w); }
  private:
   static std::wstring idOf(IMMDevice* d) { LPWSTR s = nullptr; std::wstring r; if (SUCCEEDED(d->GetId(&s)) && s) { r = s; CoTaskMemFree(s); } return r; }
   static std::wstring nameOf(IMMDevice* d) {
@@ -244,6 +248,113 @@ class AudioOut {
     ok_ = false; done();
   }
   std::thread th_; std::atomic<bool> run_{false}, ok_{false}, ready_{false}; HANDLE ev_ = nullptr;
+};
+#endif
+
+/** Декодер LTC — тот же алгоритм, что у программы (ltcDecoder): переходы через порог, длинный интервал — 0, два коротких — 1, синхрослово, BCD. */
+class LtcDec {
+ public:
+  explicit LtcDec(double sr) : sr_(sr), T_(sr / 2000) {}
+  std::function<void(double v, double fps, double t)> onFrame;  // v — время ПОСЛЕ кадра (как xtcSet программы), t — момент (часы движка)
+  int bad = 0;
+  void feed(const float* x, int n, double t0) {
+    for (int i = 0; i < n; i++) {
+      const float v = x[i], a = std::fabs(v); pk_ = std::max(pk_ * 0.99995f, a); const float th = pk_ * 0.25f; cnt_++;
+      const int nl = v > th ? 1 : v < -th ? -1 : lvl_;
+      if (nl != lvl_ && nl != 0) {
+        const double iv = double(cnt_ - last_); last_ = cnt_; lvl_ = nl; tNow_ = t0 + i / sr_;
+        if (iv > T_ * 1.6 || iv < T_ * 0.25) { half_ = false; continue; }
+        if (iv > T_ * 0.75) { T_ = T_ * 0.9 + iv * 0.1; half_ = false; bit(0); } else if (half_) { half_ = false; bit(1); } else half_ = true;
+      }
+    }
+  }
+ private:
+  double sr_, T_, tNow_ = 0; float pk_ = 0.05f; int lvl_ = 0; bool half_ = false; long long cnt_ = 0, last_ = 0;
+  std::vector<int> B_; double lastV_ = -1, candV_ = -1;
+  int bcd(int i, int k) const { int v = 0; for (int j = 0; j < k; j++) v |= B_[i + j] << j; return v; }
+  void bit(int b) {
+    static const int SY[16] = {0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1};
+    B_.push_back(b); if (B_.size() > 80) B_.erase(B_.begin()); if (B_.size() < 80) return;
+    for (int i = 0; i < 16; i++) if (B_[64 + i] != SY[i]) return;
+    const int f = bcd(0, 4) + 10 * bcd(8, 2), s = bcd(16, 4) + 10 * bcd(24, 3), m = bcd(32, 4) + 10 * bcd(40, 3), h = bcd(48, 4) + 10 * bcd(56, 2), df = B_[10];
+    const double est = sr_ / (T_ * 80); const double fps = est < 24.5 ? 24 : est < 27.5 ? 25 : df ? 29.97 : 30; const int rf = int(std::lround(fps));
+    if (!(f < rf && s < 60 && m < 60 && h < 24)) { bad++; return; }
+    const double v = h * 3600.0 + m * 60 + s + double(f) / rf, fl = 1.0 / rf;
+    const bool ok = lastV_ >= 0 && std::fabs(v - (lastV_ + fl)) < fl * 0.5, conf = candV_ >= 0 && std::fabs(v - (candV_ + fl)) < fl * 0.5;
+    if (ok || conf) { lastV_ = v; candV_ = -1; if (onFrame) onFrame(v + fl, fps, tNow_); }
+    else { if (lastV_ >= 0) bad++; candV_ = v; }
+  }
+};
+
+#ifdef _WIN32
+/** Звуковой вход (WASAPI): LTC и/или полосы FFT (бас, середина, верх, всё) — для таймкода и FFT-анимации. */
+class LineIn {
+ public:
+  std::function<double()> now;
+  std::string err, dev;
+  bool wantLtc = false, wantFft = false;
+  float gain = 1;
+  std::mutex m; double ltcV = 0, ltcFps = 25, ltcT = 0; uint64_t ltcSeq = 0; int ltcBad = 0; float fft[4] = {0, 0, 0, 0};
+  ~LineIn() { stop(); }
+  static std::vector<std::pair<std::string, std::string>> devices() {
+    std::vector<std::pair<std::string, std::string>> r; HRESULT hc = CoInitializeEx(nullptr, COINIT_MULTITHREADED); IMMDeviceEnumerator* en = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en)) && en) {
+      IMMDeviceCollection* col = nullptr;
+      if (SUCCEEDED(en->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &col)) && col) { UINT n = 0; col->GetCount(&n); for (UINT i = 0; i < n; i++) { IMMDevice* d = nullptr; if (FAILED(col->Item(i, &d)) || !d) continue; r.push_back({AudioOut::u8s(AudioOut::idOfs(d)), AudioOut::u8s(AudioOut::nameOfs(d))}); d->Release(); } col->Release(); }
+      en->Release(); }
+    if (SUCCEEDED(hc)) CoUninitialize(); return r;
+  }
+  bool start(const std::string& devId) { stop(); err.clear(); run_ = true; ok_ = false; ready_ = false; th_ = std::thread([this, devId] { loop(devId); }); for (int i = 0; i < 300 && !ready_; i++) Sleep(10); return ok_; }
+  void stop() { run_ = false; if (th_.joinable()) th_.join(); }
+  bool running() const { return ok_ && run_; }
+ private:
+  std::thread th_; std::atomic<bool> run_{false}, ok_{false}, ready_{false};
+  void loop(const std::string& devId) {
+    const HRESULT hc = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IMMDeviceEnumerator* en = nullptr; IMMDevice* d = nullptr; IAudioClient* ac = nullptr; IAudioCaptureClient* cc = nullptr; WAVEFORMATEX* mf = nullptr; HANDLE ev = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    auto done = [&] { if (cc) cc->Release(); if (ac) { ac->Stop(); ac->Release(); } if (mf) CoTaskMemFree(mf); if (d) d->Release(); if (en) en->Release(); CloseHandle(ev); if (SUCCEEDED(hc)) CoUninitialize(); ok_ = false; ready_ = true; };
+    auto fail = [&](const char* e) { err = e; done(); };
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void**)&en)) || !en) return fail("нет службы звука Windows");
+    if (!devId.empty()) { int n = MultiByteToWideChar(CP_UTF8, 0, devId.c_str(), -1, nullptr, 0); std::wstring w(n, 0); MultiByteToWideChar(CP_UTF8, 0, devId.c_str(), -1, &w[0], n); en->GetDevice(w.c_str(), &d); }
+    if (!d && FAILED(en->GetDefaultAudioEndpoint(eCapture, eConsole, &d))) return fail("нет звукового входа");
+    dev = AudioOut::u8s(AudioOut::nameOfs(d));
+    if (FAILED(d->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&ac)) || !ac || FAILED(ac->GetMixFormat(&mf)) || !mf) return fail("вход не открылся");
+    const bool isF = mf->wFormatTag == WAVE_FORMAT_IEEE_FLOAT || (mf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && IsEqualGUID(((WAVEFORMATEXTENSIBLE*)mf)->SubFormat, audk::kFloat));
+    const int chs = mf->nChannels, sr = int(mf->nSamplesPerSec), bits = mf->wBitsPerSample;
+    if (!isF && bits != 16) return fail("формат входа не поддержан");
+    if (FAILED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 200000, 0, mf, nullptr))) return fail("вход занят");
+    ac->SetEventHandle(ev);
+    if (FAILED(ac->GetService(__uuidof(IAudioCaptureClient), (void**)&cc)) || !cc) return fail("вход: нет захвата");
+    LtcDec dec(sr);
+    dec.onFrame = [&](double v, double fps, double t) { std::lock_guard<std::mutex> l(m); ltcV = v; ltcFps = fps; ltcT = t; ltcSeq++; ltcBad = dec.bad; };
+    LARGE_INTEGER qf; QueryPerformanceFrequency(&qf);
+    const float aL = 1 - std::exp(-2 * 3.14159265f * 250.f / sr), aH = 1 - std::exp(-2 * 3.14159265f * 4000.f / sr); float lp1 = 0, lp2 = 0;
+    std::vector<float> mono;
+    ac->Start(); ok_ = true; ready_ = true;
+    while (run_) {
+      WaitForSingleObject(ev, 100);
+      UINT32 pk = 0;
+      while (run_ && SUCCEEDED(cc->GetNextPacketSize(&pk)) && pk) {
+        BYTE* p = nullptr; UINT32 n = 0; DWORD fl = 0; UINT64 qpc = 0;
+        if (FAILED(cc->GetBuffer(&p, &n, &fl, nullptr, &qpc))) break;
+        mono.resize(n);
+        for (UINT32 i = 0; i < n; i++) mono[i] = (fl & AUDCLNT_BUFFERFLAGS_SILENT) ? 0.f : isF ? ((const float*)p)[i * chs] : ((const int16_t*)p)[i * chs] / 32768.f;
+        cc->ReleaseBuffer(n);
+        // время первого сэмпла по часам движка: qpc пакета (100 нс) → сколько назад от «сейчас»
+        LARGE_INTEGER c; QueryPerformanceCounter(&c); const double ago = double(c.QuadPart) / qf.QuadPart - double(qpc) / 1e7;
+        const double t0 = (now ? now() : 0) - (ago > 0 && ago < 1 ? ago : 0);
+        if (wantLtc) dec.feed(mono.data(), int(n), t0);
+        if (wantFft && n) {
+          double e0 = 0, e1 = 0, e2 = 0, e3 = 0;
+          for (UINT32 i = 0; i < n; i++) { const float x = mono[i] * gain; lp1 += aL * (x - lp1); lp2 += aH * (x - lp2); e0 += lp1 * lp1; e1 += (lp2 - lp1) * (lp2 - lp1); e2 += (x - lp2) * (x - lp2); e3 += x * x; }
+          const double k = 1.0 / n; auto sm = [](float o, float v) { return v > o ? v : o * 0.8f + v * 0.2f; };
+          std::lock_guard<std::mutex> l(m);
+          fft[0] = sm(fft[0], std::min(1.f, float(std::sqrt(e0 * k)) * 3)); fft[1] = sm(fft[1], std::min(1.f, float(std::sqrt(e1 * k)) * 4)); fft[2] = sm(fft[2], std::min(1.f, float(std::sqrt(e2 * k)) * 6)); fft[3] = sm(fft[3], std::min(1.f, float(std::sqrt(e3 * k)) * 3));
+        }
+      }
+    }
+    done();
+  }
 };
 #endif
 }  // namespace ms
