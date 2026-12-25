@@ -228,6 +228,17 @@ class Comp {
     const float id[6] = {1, 0, 0, 1, 0, 0}, q[4] = {0, 0, float(W_), float(H_)};
     layerSrv(g.srv.Get(), id, q, alpha, bm);
   }
+  /** Снимок слоя/группы для источника слайса: то же, что группа, но кадр не ложится в композицию, а сохраняется как текстура № n. */
+  bool capBegin() { depth_++; return push(false); }
+  void capEnd(int n) {
+    if (depth_ == 0 || n < 0 || n > 63) return;
+    d3dc::Rt& g = stk_[depth_].a;
+    depth_--;
+    d3dc::Rt& c = caps_[n];
+    if (!target(c, W_, H_)) return;
+    ctx_->CopyResource(c.t.Get(), g.t.Get());
+  }
+  ID3D11ShaderResourceView* capSrv(int n) { auto it = caps_.find(n); return it == caps_.end() ? nullptr : it->second.srv.Get(); }
   /** Маска: слои между maskBegin и maskEnd рисуются в отдельный кадр; он вырезает кадр ниже (1 альфа, 2 яркость, 3 яркость инверсия). */
   bool maskBegin() { depth_++; return push(false); }
   void maskEnd(int mode) {
@@ -319,7 +330,7 @@ class Comp {
   int height() const { return H_; }
 
   /** Уменьшенный кадр out() для монитора программы: w×h RGBA8. Отдаёт кадр прошлого вызова — видеокарта не ждёт чтения. */
-  bool preview(int w, int h, std::vector<uint8_t>& px) {
+  bool preview(int w, int h, std::vector<uint8_t>& px, ID3D11ShaderResourceView* src = nullptr) {
     if (w < 16 || h < 16 || !out_.t) return false;
     if (!target(prv_, w, h)) return false;
     if (prvW_ != w || prvH_ != h) { prvSt_[0].Reset(); prvSt_[1].Reset(); prvHave_[0] = prvHave_[1] = false; prvW_ = w; prvH_ = h; }
@@ -330,7 +341,7 @@ class Comp {
     }
     const float cb[4] = {1.f / w, 1.f / h, float(W_) / w / 4.f / W_, float(H_) / h / 4.f / H_};
     ctx_->UpdateSubresource(cbPrv_.Get(), 0, nullptr, cb, 0, 0);
-    ID3D11ShaderResourceView* srv[1] = {out_.srv.Get()};
+    ID3D11ShaderResourceView* srv[1] = {src ? src : out_.srv.Get()};
     draw(prv_, psPrv_.Get(), cbPrv_.Get(), srv, 1);
     const int cur = prvI_, old = prvI_ ^ 1; prvI_ = old;
     ctx_->CopyResource(prvSt_[cur].Get(), prv_.t.Get()); prvHave_[cur] = true;
@@ -373,6 +384,7 @@ class Comp {
   ComPtr<ID3D11BlendState> bs_;
   struct Surf { d3dc::Rt a, b; };
   std::vector<Surf> stk_;  // [0] — композиция, выше — группы и маски
+  std::map<int, d3dc::Rt> caps_;  // снимки слоёв/групп (источники слайсов)
   size_t depth_ = 0;
   d3dc::Rt out_, fxin_, z_;
   bool zClear_ = false;

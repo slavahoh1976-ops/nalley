@@ -414,7 +414,7 @@ ms::ScrDesc scrDesc(const Napi::Object& x) {
   if (x.Get("slices").IsArray()) { auto a = x.Get("slices").As<Napi::Array>(); for (uint32_t j = 0; j < a.Length(); j++) { if (!a.Get(j).IsObject()) continue; Napi::Object l = a.Get(j).As<Napi::Object>(); ms::ScrSlice s;
     arr(l.Get("in"), s.in, 5); arr(l.Get("out"), s.out, 5);
     if (l.Get("pts").IsArray()) { s.pts.resize(8); arr(l.Get("pts"), s.pts.data(), 8); }
-    s.flip = int(num(l, "flip", 0)); s.soft = arr(l.Get("soft"), s.sf, 5); s.bbg = l.Get("bbg").ToBoolean().Value(); s.fast = l.Get("fast").ToBoolean().Value();
+    s.flip = int(num(l, "flip", 0)); s.soft = arr(l.Get("soft"), s.sf, 5); s.bbg = l.Get("bbg").ToBoolean().Value(); s.fast = l.Get("fast").ToBoolean().Value(); if (l.Get("src").IsNumber()) s.src = l.Get("src").ToNumber().Int32Value();
     s.br = num(l, "br", 0); s.ct = num(l, "ct", 0); arr(l.Get("rgb"), s.rgb, 3);
     d.slices.push_back(s); } }
   if (x.Get("masks").IsArray()) { auto a = x.Get("masks").As<Napi::Array>(); for (uint32_t j = 0; j < a.Length(); j++) { if (!a.Get(j).IsObject()) continue; Napi::Object m = a.Get(j).As<Napi::Object>(); ms::ScrMask k;
@@ -592,6 +592,7 @@ struct EngOp { int k = 0; int id = 0; float a = 1; int bm = 0; int m = 0; };  //
 /** Готовые точки для слоя: картинка с диска (загружена в своём потоке) или генератор с текстом (прислала программа). */
 struct EngPend { std::vector<uint8_t> px; int w = 0, h = 0; uint64_t ver = 0; };
 struct EngineState {
+  std::atomic<int> prvCap{-1};  // проверки: превью показывает снимок слоя № n вместо композиции
   std::vector<ms::FxItem> cfx;  // эффекты на всю композицию (под om)
   bool ov = false;              // надписи поверх: точки — в pend[-1] (под om)
   std::mutex vm; std::vector<uint8_t> prvPx; std::atomic<int> prvW{0}, prvH{0}, prvEvery{2}; int prvOutW = 0, prvOutH = 0; uint64_t prvSeq = 0;  // уменьшенный кадр для монитора программы
@@ -704,6 +705,7 @@ void engineLoop() {
       if (ES.comp.begin(ES.W, ES.H)) {
         std::vector<EngOp> ops;
         { std::lock_guard<std::mutex> ol(ES.om); ops = ES.ops; }
+        int capUsed = 0;
         std::map<int, const ms::EngineCore::Draw*> byId;
         for (auto& d : draws) byId[d.L->cfg.id] = &d;
         for (const auto& o : ops) {
@@ -740,6 +742,8 @@ void engineLoop() {
           else if (o.k == 2) ES.comp.groupEnd(o.a, o.bm);
           else if (o.k == 3) ES.comp.maskBegin();
           else if (o.k == 4) ES.comp.maskEnd(o.m);
+          else if (o.k == 5) ES.comp.capBegin();
+          else if (o.k == 6) { ES.comp.capEnd(o.m); if (o.m >= 0 && o.m < 64) capUsed = std::max(capUsed, o.m + 1); }
         }
         {  // эффекты на всю композицию: после всех слоёв, до затемнения
           std::vector<ms::FxItem> cfx; bool ov;
@@ -759,12 +763,14 @@ void engineLoop() {
           }
           ES.comp.end(ES.dark, ovs);
         }
+        std::vector<ID3D11ShaderResourceView*> caps(capUsed, nullptr);
+        for (int k = 0; k < capUsed; k++) caps[k] = ES.comp.capSrv(k);
         std::map<std::string, ID3D11Texture2D*> byKey;
         if (ES.scrOk) {
           std::vector<ms::ScrDesc> scs;
           { std::lock_guard<std::mutex> ol(ES.om); scs = ES.screens; }
           for (size_t i = 0; i < scs.size(); i++) {
-            ID3D11Texture2D* tx = ES.scr.render(scs[i], ES.comp.outSrv(), ES.W, ES.H, i);
+            ID3D11Texture2D* tx = ES.scr.render(scs[i], ES.comp.outSrv(), ES.W, ES.H, i, &caps);
             for (auto& k : scs[i].keys) byKey[k] = tx;
           }
         }
@@ -772,7 +778,7 @@ void engineLoop() {
         if (ES.prvW > 0 && ES.ticks % std::max(1, ES.prvEvery.load()) == 0) {  // монитор программы — уменьшенный кадр движка
           static std::vector<uint8_t> tmp;
           const int pw = ES.prvW, ph = ES.prvH;
-          if (ES.comp.preview(pw, ph, tmp)) { std::lock_guard<std::mutex> vl(ES.vm); ES.prvPx.swap(tmp); ES.prvOutW = pw; ES.prvOutH = ph; ES.prvSeq++; }
+          if (ES.comp.preview(pw, ph, tmp, ES.prvCap >= 0 ? ES.comp.capSrv(ES.prvCap) : nullptr)) { std::lock_guard<std::mutex> vl(ES.vm); ES.prvPx.swap(tmp); ES.prvOutW = pw; ES.prvOutH = ph; ES.prvSeq++; }
         }
         std::unique_lock<std::mutex> sl(ES.sm);
         if (ES.wantSnap) {
@@ -902,8 +908,10 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       if (x.Get("op").IsString()) {  // метка группы или маски
         const std::string k = x.Get("op").ToString().Utf8Value();
         EngOp e;
-        e.k = k == "gb" ? 1 : k == "ge" ? 2 : k == "mb" ? 3 : k == "me" ? 4 : -1;
+        e.k = k == "gb" ? 1 : k == "ge" ? 2 : k == "mb" ? 3 : k == "me" ? 4 : k == "cb" ? 5 : k == "ce" ? 6 : k == "d" ? 0 : -1;  // cb/ce — снимок слоя для слайса, d — слой ещё раз (в снимок)
         if (e.k < 0) continue;
+        if (e.k == 0) { e.id = x.Get("id").ToNumber().Int32Value(); ops.push_back(e); continue; }
+        if (e.k == 6) e.m = x.Get("cap").ToNumber().Int32Value();
         if (x.Get("a").IsNumber()) e.a = x.Get("a").ToNumber().FloatValue();
         if (x.Get("bm").IsNumber()) e.bm = x.Get("bm").ToNumber().Int32Value();
         if (x.Get("m").IsNumber()) e.m = x.Get("m").ToNumber().Int32Value();
@@ -1056,6 +1064,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
       auto o = info[0].As<Napi::Object>();
       const int w = o.Get("w").ToNumber().Int32Value(), h = o.Get("h").ToNumber().Int32Value();
       ES.prvW = std::max(0, std::min(1920, w)) & ~1; ES.prvH = std::max(0, std::min(1080, h)) & ~1;
+      ES.prvCap = o.Has("cap") ? o.Get("cap").ToNumber().Int32Value() : -1;
       if (o.Has("every")) ES.prvEvery = std::max(1, o.Get("every").ToNumber().Int32Value());
       const uint64_t since = o.Has("since") ? (uint64_t)o.Get("since").ToNumber().Int64Value() : 0;
       Napi::Array wait = Napi::Array::New(env);  // слои-видео, ждущие первый кадр: программа держит их звук

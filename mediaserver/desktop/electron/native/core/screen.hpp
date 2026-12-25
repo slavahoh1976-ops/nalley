@@ -22,6 +22,7 @@ struct ScrSlice {
   int flip = 0;          // 1 — по горизонтали, 2 — по вертикали, 3 — оба
   bool soft = false; float sf[5] = {0, 0, 0, 0, 1};  // мягкие края: слева, справа, сверху, снизу (%), гамма
   bool bbg = false, fast = true;
+  int src = -1;          // откуда берёт картинку: -1 — композиция, n — снимок слоя/группы № n (движок)
   float br = 0, ct = 0, rgb[3] = {0, 0, 0};
 };
 struct ScrMask { bool keep = false; int shape = 0; float c[5] = {0}; };
@@ -137,7 +138,7 @@ class ScreenRun {
   }
 
   /** Экран из кадра композиции comp (W×H, цвет умножен на альфу) → своя текстура sc.w×sc.h. */
-  ID3D11Texture2D* render(const ScrDesc& sc, ID3D11ShaderResourceView* comp, int W, int H, size_t slot) {
+  ID3D11Texture2D* render(const ScrDesc& sc, ID3D11ShaderResourceView* comp0, int W, int H, size_t slot, const std::vector<ID3D11ShaderResourceView*>* caps = nullptr) {
     using namespace scrc;
     if (sc.w <= 0 || sc.h <= 0) return nullptr;
     if (rt_.size() <= slot) rt_.resize(slot + 1);
@@ -148,6 +149,7 @@ class ScreenRun {
     if (!sc.on) return r.t.Get();
     setup(r);
     for (const auto& sl : sc.slices) {
+      ID3D11ShaderResourceView* comp = (sl.src >= 0 && caps && size_t(sl.src) < caps->size() && (*caps)[sl.src]) ? (*caps)[sl.src] : comp0;
       std::vector<V> v;
       if (sl.pts.size() >= 8) {  // трапеция: сетка 8×8, в каждой клетке два треугольника (как warp)
         auto bl = [&](float u, float w) { const float* P = sl.pts.data();
