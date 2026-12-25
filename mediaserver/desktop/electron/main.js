@@ -322,6 +322,17 @@ ipcMain.handle("ms-diag", async (e, d, vids) => {
 // звук клипа DXV/HAP: дорожка — в WAV (один раз на файл, в папке временных файлов); играет программа рядом с картинкой
 const AWAV = new Map();
 ipcMain.handle("ms-audio-wav", (e, file) => audioWavFor(file));
+// камеры и карты захвата (DirectShow) для движка: имена видеоустройств по ffmpeg
+ipcMain.handle("ms-cams", () => new Promise((res) => {
+  const ff = ffmpegPath(app); if (!ff) return res([]);
+  try {
+    const p = require("child_process").spawn(ff, ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"], { windowsHide: true });
+    let err = ""; p.stderr.on("data", (b) => { if (err.length < 20000) err += b; });
+    const t = setTimeout(() => { try { p.kill(); } catch (er) {} }, 5000);
+    p.on("close", () => { clearTimeout(t); const out = []; for (const ln of err.split(/\r?\n/)) { const m = /"([^"]+)"\s*\(video\)/.exec(ln); if (m) out.push(m[1]); } res(out); });
+    p.on("error", () => res([]));
+  } catch (er) { res([]); }
+}));
 function audioWavFor(file) {
   const fs = require("fs"), crypto = require("crypto");
   let st; try { st = fs.statSync(String(file)); } catch (er) { return { err: "нет файла" }; }

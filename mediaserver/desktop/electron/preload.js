@@ -25,6 +25,7 @@ window.PS_NATIVE = {
   engSet: (m) => ipcRenderer.send("ms-eng-set", m),
   wave: (file) => ipcRenderer.invoke("ms-wave", file),
   diag: (d, vids) => ipcRenderer.invoke("ms-diag", d, vids),
+  cams: () => ipcRenderer.invoke("ms-cams"),  // камеры DirectShow для движка
   audioWav: (file) => ipcRenderer.invoke("ms-audio-wav", file),  // звук клипа DXV/HAP → WAV  // диагностика файлом в «Загрузки»  // огибающая звука клипа (или null)
   engPix: (id, w, h, px) => ipcRenderer.send("ms-eng-pix", id, w, h, px),  // картинка генератора (RGBA без умножения на альфу)
   onEngErr: (fn) => { ipcRenderer.removeAllListeners("ms-eng-err"); ipcRenderer.on("ms-eng-err", (e, v) => fn(String(v || ""))); },

@@ -1506,6 +1506,8 @@ vec4 ovr(vec4 d,vec4 s){float a=s.a+d.a*(1.-s.a);return vec4(a>0.?(s.rgb*s.a+d.r
 function genU(name,p){const X=ENGGEN[name],U={P:new Float32Array(8),C0:new Float32Array(4),C1:new Float32Array(4)};const h4=h=>[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255,1];
   U.P.set(X.P(p).slice(0,8));if(X.C0)U.C0.set(h4(X.C0(p)));if(X.C1)U.C1.set(h4(X.C1(p)));return U}
 const ENGGEN={
+ 'Шум':{gl:`vec2 q=floor(e_cx(u)/max(1.,P[0]));float f=floor(t*60.);float v=fract(sin(dot(q+vec2(f*13.17,f*7.31),vec2(12.9898,78.233)))*43758.5453);o=vec4(vec3(v),1.);`,P:p=>[p.sc]},
+ 'Красное поле':{gl:`o=vec4(C0.rgb,1.);`,P:p=>[],C0:p=>p.col},
  'Цветные полосы':{gl:`vec2 Q=floor(e_cx(u));vec3 k[7]=vec3[7](vec3(.753,.753,.753),vec3(.753,.753,0),vec3(0,.753,.753),vec3(0,.753,0),vec3(.753,0,.753),vec3(.753,0,0),vec3(0,0,.753));
    int i=0;for(int j=0;j<7;j++)if(floor(float(j)*R.x/7.)<=Q.x)i=j;int g=0;for(int j=0;j<8;j++)if(floor(float(j)*R.x/8.)<=Q.x)g=j;float v=floor(float(g)*255./7.+.5)/255.;
    float top=clamp(R.y*.75-Q.y,0.,1.);o=vec4(mix(vec3(v),k[i],top),1.);`,P:p=>[]},
@@ -2035,8 +2037,9 @@ function engFrame(gpu,over,w,h,dark){
   ENG.whyShown=ENG.why;if(ENG.why){engOff();ENG.rec=null;return}
   if(!ENG.started){const t=performance.now();if(!ENG.pend&&t>ENG.retry){ENG.pend=true;window.PS_NATIVE.eng('start',{w,h,cacheMB:P.ramMB||512}).then(r=>{ENG.pend=false;if(r&&r.ok){ENG.started=true;ENG.runN=(ENG.runN||0)+1;ENG.adapter=r.adapter}else{ENG.err=r&&r.err;ENG.retry=performance.now()+(r&&r.wait?500:5000)}})}
     ENG.why=ENG.err&&!ENG.pend?'не запустился: '+ENG.err:'запускается';ENG.rec=null;return}
-  const layers=ENG.rec.map(r=>{if(r.op)return r;const s=r.s,v=s.el;let id=ENG.ids.get(r.mk?(s._mkKey||(s._mkKey={})):s);if(!id){id=ENG.nid++;ENG.ids.set(r.mk?s._mkKey:s,id)}ENG.idPath.set(id,s.m.path||s.m.name);
+  const layers=ENG.rec.map(r=>{if(r.op)return r;const s=r.s,v=s.el;const ik=r.mk?(s._mkKey||(s._mkKey={})):r.alt?(s._altKey||(s._altKey={})):s;let id=ENG.ids.get(ik);if(!id){id=ENG.nid++;ENG.ids.set(ik,id)}ENG.idPath.set(id,s.m.path||s.m.name);
     if(r.src&&r.src.kind){const c=r.src,o={id,kind:c.kind,inv:r.inv,q:r.q,a:r.a,bm:r.bm,sw:c.sw,sh:c.sh};if(r.fx)o.fx=r.fx;
+      if(c.kind===5)o.cap=c.cap;if(c.kind===6){o.path=c.vpath;o.vfps=30;o.vcount=1;o.loop=0;o.play=true;o.rate=1;return o}
       if(c.kind===1)o.path=c.img;if(c.kind===2){o.gen=c.gen;o.gP=c.gP;o.gC0=c.gC0;o.gC1=c.gC1}if(c.kind===3){engPix(r,id,w,h);if(c.scroll)o.scroll=c.scroll}
       if(c.kind===4){/* видео: часы ведёт движок; позицию — при запуске, перемотке и если разошлось с плеером больше 0,1 с */
         o.path=c.vpath;o.vfps=c.vfps;o.vcount=c.vcount;o.valpha=c.valpha;o.loop=v.loop?0:1;const now=performance.now();
@@ -2062,6 +2065,7 @@ function engFrame(gpu,over,w,h,dark){
   {const n0=layers.length;caps.forEach((k,n)=>{const r=k[0]==='L'?ENG.lrng[+k.slice(1)]:ENG.grng.get(+k.slice(1));layers.push({op:'cb'});
     if(r)for(let i=r[0];i<r[1]&&i<n0;i++){const o=layers[i];layers.push(o.op?{...o}:{op:'d',id:o.id})}layers.push({op:'ce',cap:n})})}
   if(ENG.needTc){ENG.needTc=0;const tn=performance.now(),tc=tcNow(),run=tcRunning()?1:0,R=ENG.tcRef;if(!R||R.run!==run||Math.abs(R.tc+(tn-R.jsT)/1000*R.run-tc)>.04)ENG.tcRef={jsT:tn,tc,run}}
+  if(layers.some(o=>o.op==='rp')){const out=[];layers.forEach(o=>{if(o.op!=='rp'){out.push(o);return}const r=ENG.lrng[o.li];if(r)for(let k=r[0];k<r[1];k++){const q=layers[k];if(!q||q.op==='rp')continue;out.push(q.op?{...q}:{op:'d',id:q.id})}});layers.length=0;layers.push(...out)}
   const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(ENG.tcRef)msg.tc=[ENG.tcRef.tc,ENG.tcRef.jsT,ENG.tcRef.run];if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=(performance.now()-(S.bOff||0))/60000*S.bpm;msg.jsT=performance.now();if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
   engAudStart();if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
@@ -4030,7 +4034,20 @@ function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,v
   a*=cl.noV?0:anCl?1:cl.op;if(a<=.001)return;if(s.m.gen&&!s.m.gen.par.length&&s.m.gen.name==='Пусто')return;
   /* источник: клип DXV/HAP — распаковывает движок; генератор — шейдером в движке или готовой картинкой (текст); картинка — файлом */
   let src=null;const G=s.m.gen;
-  if(s.m.kind==='gen'&&G&&ENGGEN[G.name]){const U=genU(G.name,cl.p);src={kind:2,gen:G.name,gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}}
+  /* маршрутизатор: источник — снимок движка (слой, ячейка) или прошлый кадр композиции; снимок делается прямо перед ним */
+  if(G===ROUTER){const p=cl.p;
+    if(p.src==='comp')src={kind:5,sw:w,sh:h,cap:-2};
+    else{const li=+String(p.ly).slice(1),Ls=layers[li],n=32+(ENG.rcapN++);if(n>63)return engNo('слишком много маршрутизаторов');
+      if(p.src==='cell'){const di=+String(p.dk).slice(1),ci=Math.round(p.col)-1,c2=decks[di]?.grid[li]?.[ci];if(!c2||byId(c2.mid)?.gen===ROUTER)return;
+        let sub;if(Ls&&Ls.cur&&Ls.cur.clip===c2)sub=Ls.cur;else{let st=RST.get(p);const now=performance.now();if(!st||st.clip!==c2){if(st)stop(st.s);st={clip:c2,s:make(c2),last:now};RST.set(p,st)}if(S.lite){tick(st.s,now-st.last,null,-1);st.last=now}sub=st.s}
+        engOp({op:'cb'});ENG.alt=(ENG.alt||0)+1;engSrc(sub,1,null,w,h,0);ENG.alt--;engOp({op:'ce',cap:n})}
+      else{engOp({op:'cb'});engOp({op:'rp',li});engOp({op:'ce',cap:n})}
+      src={kind:5,sw:w,sh:h,cap:n}}}
+  /* камера: живой вход ffmpeg (DirectShow, первая камера) */
+  else if(G&&G.name==='Камера (захват)'){if(ENG.camIn===undefined){ENG.camIn=null;(window.PS_NATIVE.cams?window.PS_NATIVE.cams():Promise.resolve([])).then(l=>{ENG.camIn=l&&l.length?`-f dshow -rtbufsize 100M -i video="${l[0]}"`:0}).catch(()=>{ENG.camIn=0})}
+    if(!ENG.camIn)return engNo(ENG.camIn===0?'камера не найдена для движка':'камера: поиск устройства');src={kind:6,sw:w,sh:h,vpath:'live:'+ENG.camIn}}
+  if(src);
+  else if(s.m.kind==='gen'&&G&&ENGGEN[G.name]){const U=genU(G.name,cl.p);src={kind:2,gen:G.name,gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}}
   else if(s.m.kind==='gen'&&G&&G.strip){const m=G.strip(cl.p,w,h);src={kind:3,sw:m.per,sh:m.bh,pix:1,scroll:[(cl.p.dir==='r'?1:-1)*cl.p.sp,m.per],sy:m.y}}
   else if(s.m.kind==='gen'&&G&&GENPX.has(G.name))src={kind:3,sw:w,sh:h,pix:1};
   else if(s.m.kind==='image'&&s.m.path&&s.el&&s.el.naturalWidth)src={kind:1,img:s.m.path,sw:s.el.naturalWidth,sh:s.el.naturalHeight};
@@ -4051,7 +4068,7 @@ function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,v
     const tf=[comp?pk(S,0,0):null,pk(Lx,1,0),pk(cl,2,1)];
     if(mv){o.tf=tf;delete o.inv}if(an.length)o.an=an}
   if(chain.length){const bad=chain.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)return engNo('эффект «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет: '+s.m.name);o.fx=GLX.eng(chain);engFxAnim(chain,o.fx,s,vid)}
-  if(fd)o.fd=fd;o.Lr=L;ENG.rec.push(o);
+  if(fd)o.fd=fd;o.Lr=L;if(ENG.alt)o.alt=1;ENG.rec.push(o);
   /* у тестовой сетки бегущий маркер рисует движок: сама сетка — картинкой только при смене настроек */
   if(G&&G.name==='Тестовая сетка'&&!o.fx){const U=genU('_marker',cl.p);ENG.rec.push({...o,mk:1,src:{kind:2,gen:'_marker',gP:Array.from(U.P),gC0:Array.from(U.C0),gC1:Array.from(U.C1),sw:w,sh:h}})}}
 /* генераторы, которые движок получает картинкой (в них текст): ключ — когда картинку надо прислать заново */
@@ -4094,7 +4111,7 @@ function liteOk(now){if(!(ENG.on&&ENG.pvCv&&performance.now()-ENG.pvT<400)||BENC
   if(EXM.some(m=>m.cv&&m.cv.isConnected&&!PEL[m.id].hidden&&jsSrc(m.src)))return false;
   return true}
 function composeLayers(now,dt,w,h){
-  ENG.lrng=[];ENG.grng=new Map();
+  ENG.lrng=[];ENG.grng=new Map();ENG.rcapN=0;
   const solo=layers.some(L=>L.solo),gsolo=S.groups.some(g=>g.solo);let act=0,gcur=null,gx=null;
   const flush=()=>{if(!gcur)return;const g=gcur;if(ENG.rec)ENG.grng.set(g.id,[g._r0,ENG.rec.length+1]);engOp({op:'ge',a:Math.min(1,g.op*(g.mst??1)*S.op),bm:EBM[g.blend||'source-over']??0});if(S.lite){gcur=null;return}x.save();x.setTransform(1,0,0,1,0,0);x.filter='none';x.globalAlpha=g.op*(g.mst??1)*S.op;x.globalCompositeOperation=g.blend||'source-over';x.drawImage(GBUF.c,0,0);x.restore();gcur=null};
   layers.forEach((L,li)=>{

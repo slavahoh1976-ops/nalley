@@ -323,7 +323,10 @@ class Comp {
     ctx_->UpdateSubresource(cbOut_.Get(), 0, nullptr, &c, 0, 0);
     ID3D11ShaderResourceView* srv[1] = {stk_[0].a.srv.Get()};
     draw(out_, psOut_.Get(), cbOut_.Get(), srv, 1);
+    if (keepPrev && target(prev_, W_, H_)) ctx_->CopyResource(prev_.t.Get(), out_.t.Get());  // прошлый кадр — источник маршрутизатора
   }
+  bool keepPrev = false;
+  ID3D11ShaderResourceView* prevSrv() { return prev_.t ? prev_.srv.Get() : nullptr; }
   ID3D11Texture2D* out() const { return out_.t.Get(); }
   ID3D11ShaderResourceView* outSrv() const { return out_.srv.Get(); }
   int width() const { return W_; }
@@ -384,7 +387,8 @@ class Comp {
   ComPtr<ID3D11BlendState> bs_;
   struct Surf { d3dc::Rt a, b; };
   std::vector<Surf> stk_;  // [0] — композиция, выше — группы и маски
-  std::map<int, d3dc::Rt> caps_;  // снимки слоёв/групп (источники слайсов)
+  std::map<int, d3dc::Rt> caps_;
+  d3dc::Rt prev_;  // снимки слоёв/групп (источники слайсов)
   size_t depth_ = 0;
   d3dc::Rt out_, fxin_, z_;
   bool zClear_ = false;
