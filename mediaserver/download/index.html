@@ -117,7 +117,6 @@ footer a { color: var(--mute); }
 {
   const REPO = 'slavahoh1976-ops/nalley', TAGP = 'mediaserver-v';
   // выпуски на момент выкладки страницы — ссылки работают и без GitHub API; затем подменяются свежими
-  const BAKED = [];
   const ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
   const os = /Mac/i.test(plat) || /Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua) ? 'mac' : /Win/i.test(plat) || /Windows/.test(ua) ? 'win' : 'web';
   const mb = (n) => (n / 1048576).toFixed(n > 1e8 ? 0 : 1).replace('.', ',') + ' МБ';
@@ -139,7 +138,7 @@ footer a { color: var(--mute); }
       }
       return null;
     };
-    const tail = (a) => mb(a.size) + (a.ver !== ver ? ' · ' + a.ver : '');
+    const tail = (a) => (a.size ? mb(a.size) : '') + (a.ver !== ver ? ' · ' + a.ver : '');
     document.querySelectorAll('.file[data-f]').forEach(el => {
       const a = find(el.dataset.f, el.dataset.ext), b = el.querySelector('b');
       if (a) { el.href = a.url; b.textContent = tail(a); el.hidden = false; } else el.hidden = true;
@@ -159,13 +158,16 @@ footer a { color: var(--mute); }
   const latestPage = 'https://github.com/' + REPO + '/releases?q=' + TAGP + '&expanded=true';
   const toLatest = () => { document.getElementById('ver').textContent = ''; document.querySelectorAll('.file[data-f]').forEach(el => { el.href = latestPage; el.querySelector('b').textContent = ''; }); document.getElementById('main-btn').href = latestPage; };
   toLatest();
-  fetch('../VERSION?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : Promise.reject()).then(v => { if (BAKED.length && BAKED[0].tag.replace(/^v/, '') === v.trim() && !window.__fresh) render(BAKED); }).catch(() => {});
-  fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=60', { headers: { Accept: 'application/vnd.github+json' } })
-    .then(r => r.ok ? r.json() : Promise.reject(r.status))
-    .then(j => { window.__fresh = 1; return j; })
-    .then(j => render(j.filter(r => !r.draft && String(r.tag_name).startsWith(TAGP)).map(r => ({ tag: r.tag_name.replace(TAGP, 'v'), date: String(r.published_at || '').slice(0, 10), url: r.html_url,
-      assets: (r.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url })) }))))
-    .catch(() => {});
+  // номер текущей версии — из файла VERSION на этом же сайте (список выпусков GitHub для посетителей без входа бывает устаревшим)
+  const curRel = (v, j) => ({ tag: 'v' + v, date: j ? String(j.published_at || '').slice(0, 10) : '', url: 'https://github.com/' + REPO + '/releases/tag/' + TAGP + v,
+    assets: j && j.assets && j.assets.length ? j.assets.map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }))
+      : ['Setup', 'Portable'].map(f => ({ name: 'Mediaserver-' + f + '-' + v + '.exe', size: 0, url: 'https://github.com/' + REPO + '/releases/download/' + TAGP + v + '/Mediaserver-' + f + '-' + v + '.exe' })) });
+  fetch('../VERSION?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : Promise.reject()).then(t => {
+    const v = t.trim(); if (!/^\d+\.\d+\.\d+$/.test(v)) return;
+    render([curRel(v)]);  // сразу — прямые ссылки на файлы этой версии
+    return fetch('https://api.github.com/repos/' + REPO + '/releases/tags/' + TAGP + v + '?t=' + Date.now(), { headers: { Accept: 'application/vnd.github+json' } })
+      .then(r => r.ok ? r.json() : Promise.reject()).then(j => render([curRel(v, j)]));  // размеры файлов
+  }).catch(() => {});
 }
 </script>
 </body>
