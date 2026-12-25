@@ -46,6 +46,13 @@ jobs:
           $exe = Get-ChildItem fftmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           Copy-Item $exe.FullName out/ffmpeg/; Get-ChildItem $exe.DirectoryName -Filter *.dll | Copy-Item -Destination out/ffmpeg/
           "::notice::Mediaserver2.exe: $([math]::Round((Get-Item out/Mediaserver2.exe).Length/1KB,1)) КБ"
+      - name: NDI® рядом с программой (копия в служебном выпуске ndi-win, как у 1.0.x)
+        shell: pwsh
+        run: |
+          curl.exe -fsL --retry 3 -o ndi.zip "https://github.com/$env:GITHUB_REPOSITORY/releases/download/ndi-win/ndi-win.zip"
+          if ($LASTEXITCODE -eq 0) { 7z x ndi.zip -ondi -y | Out-Null }
+          $src = Get-ChildItem ndi -Recurse -Filter Processing.NDI.Lib.x64.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($src) { Copy-Item $src.FullName out/; "::notice::NDI: $([math]::Round($src.Length/1MB,1)) МБ" } else { "::warning::NDI не скачался — сборка без NDI" }
       - name: Самопроверка (HAP — свой декодер, H.264 со звуком — ffmpeg)
         shell: pwsh
         timeout-minutes: 6
@@ -61,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           Remove-Item out/*.obj -ErrorAction SilentlyContinue
-          7z a "Mediaserver2-Windows.zip" ./out/Mediaserver2.exe ./out/ffmpeg | Out-Null
+          $f = @("./out/Mediaserver2.exe", "./out/ffmpeg"); if (Test-Path out/Processing.NDI.Lib.x64.dll) { $f += "./out/Processing.NDI.Lib.x64.dll" }; 7z a "Mediaserver2-Windows.zip" @f | Out-Null
           "::notice::архив: $([math]::Round((Get-Item Mediaserver2-Windows.zip).Length/1MB,1)) МБ"
       - uses: actions/upload-artifact@v4
         with:
