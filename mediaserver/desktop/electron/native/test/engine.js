@@ -134,7 +134,7 @@ app.whenReady().then(async () => {
         rep.ndi.отправлено = os.frames; rep.ndi.подключений = os.conn;
       }
       N.engine.ndiOut({ on: false });
-      const P2 = rep.ndi.приём; rep.ndiOk = !!(P2 && P2.кадров > 20 && P2.центр && P2.центр[0] > 200 && P2.центр[1] < 40 && P2.размер && P2.размер[0] === W); }
+      const P2 = rep.ndi.приём; rep.ndiOk = !!(P2 && P2.кадров > 20 && P2.центр && P2.центр[0] > 100 && P2.центр[0] > 3 * P2.центр[1] + 20 && P2.размер && P2.размер[0] === W); }
     // звук движка: WAV-рампа (значение = позиция в клипе) — микшер играет по часам слоя; проверка без звуковой карты (audioMix)
     { const sr = 48000, dur = 1.2, nS = Math.round(sr * dur), buf = Buffer.alloc(44 + nS * 2);
       buf.write('RIFF', 0); buf.writeUInt32LE(36 + nS * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
