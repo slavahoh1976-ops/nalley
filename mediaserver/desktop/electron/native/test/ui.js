@@ -25,7 +25,7 @@ app.whenReady().then(async () => {
     await js(`window.PS_NATIVE.outEngine('native')`);
     // без выхода: движок должен работать сам, а монитор — получать его уменьшенный кадр
     await sleep(5000);
-    rep.noOut = await js('__ms.engState()');
+    { const a = await js('__ms.engState()'); await sleep(2000); const b = await js('__ms.engState()'); rep.noOut = Object.assign(b, { кадров_монитора_за_2с: b.pvSeq - a.pvSeq, кадров_программы_за_2с: b.fn - a.fn }); }
     rep.noOutStats = await js(`window.PS_NATIVE.eng('stats').then(s=>s&&{fps:s.fps,fpsWant:s.fpsWant,ticks:s.ticks,active:s.active})`);
     await js(`(async()=>{const d=await window.PS_NATIVE.displays();__ms.outOpen(d[0].id,null,true);return d.length})()`);
     await sleep(6000);
@@ -62,6 +62,11 @@ app.whenReady().then(async () => {
       src3[nm] = { mid: m3, active: st4 && st4.active, layers: st4 && (st4.layers || []).length, why };
     }
     rep.sources = src3;
+    // бегущая строка: движок крутит полосу сам (не старый путь), картинка на выходе меняется
+    { const mt = await js(`__ms.mediaId('Бегущая строка')`);
+      await js(`__ms.putClip(2,1,${mt});__ms.col(1);1`); await sleep(3000);
+      const e1 = await js('__ms.engState()'); await sleep(700); const e2 = await js('__ms.engState()');
+      rep.ticker = { id: mt, on: e1.on, why: e1.why, px1: e1.pvPx, px2: e2.pvPx }; }
     // видео H.264 со звуком (как у пользователя): должно идти движком (kind 4), а не старым путём
     { const ff = path.join(__dirname, '..', '..', 'ffmpeg', 'ffmpeg.exe'), mp4 = path.join(require('os').tmpdir(), 'ms-ui-av.mp4');
       require('child_process').execFileSync(ff, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25:d=8', '-f', 'lavfi', '-i', 'sine=f=440:d=8', '-ac', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', mp4]);
@@ -100,7 +105,7 @@ app.whenReady().then(async () => {
       const os5 = await js(`window.PS_NATIVE.outStats()`); rep.mp4.out = os5 && Object.values(os5.outs || {}).map((v) => ({ frames: v.frames, presents: v.presents }));
     }
     const L = (rep.stats && rep.stats.layers) || [];
-    rep.ok = !!(rep.noOut && rep.noOut.on && rep.noOut.pvSeq > 0 && rep.noOut.pvAge >= 0 && rep.noOut.pvAge < 1000 && rep.eng && rep.eng.pvSeq > 0 && rep.dxvAudio && Object.keys(rep.dxvAudio).filter((k) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).length >= 1 && Object.entries(rep.dxvAudio).filter(([k]) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).every(([, v]) => v.идёт) && rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === true && rep.withFxLayers === 2 && rep.back && rep.back.active && rep.back.layers === 2 && rep.withGroup.active && Object.values(rep.sources).every((x) => x.active && x.layers >= 3) && rep.withShaderFx.active && rep.withShaderFx.layers === 2 && rep.withGroup.layers === 2 && rep.withMask.active && rep.withMask.layers === 2 &&
+    rep.ok = !!(rep.ticker && rep.ticker.on && !rep.ticker.why && rep.noOut && rep.noOut.on && rep.noOut.pvSeq > 0 && rep.noOut.кадров_монитора_за_2с > 0 && rep.eng && rep.eng.pvSeq > 0 && rep.dxvAudio && Object.keys(rep.dxvAudio).filter((k) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).length >= 1 && Object.entries(rep.dxvAudio).filter(([k]) => /^dxv3/.test(k) && !/_дорожки$/.test(k)).every(([, v]) => v.идёт) && rep.eng && rep.eng.on && rep.stats && rep.stats.active && L.length === 2 && L.every((l) => l.wrong <= 2 && !l.err) && rep.withFxActive === true && rep.withFxLayers === 2 && rep.back && rep.back.active && rep.back.layers === 2 && rep.withGroup.active && Object.values(rep.sources).every((x) => x.active && x.layers >= 3) && rep.withShaderFx.active && rep.withShaderFx.layers === 2 && rep.withGroup.layers === 2 && rep.withMask.active && rep.withMask.layers === 2 &&
       rep.out && Object.values(rep.out.outs).some((o) => o.frames > 0));
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   rep.consoleErr = errs.slice(0, 6);

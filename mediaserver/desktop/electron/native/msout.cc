@@ -716,6 +716,13 @@ void engineLoop() {
               if (!gsrc) continue;
             }
             if (c.fx.empty() || !ES.fxOk) {
+              if (c.kind == 3 && c.scrPer > 1) {  // бегущая строка: полоса повторяется по ширине и едет по часам движка
+                const double per = c.scrPer, sh = std::fmod(it->second->L->posAt(t) * c.scrSp, per);
+                float q[4] = {c.q[0], c.q[1], c.q[2], c.q[3]};
+                double x = c.q[0] - per + (sh < 0 ? sh + per : sh);  // c.q[0] — левый край кадра
+                for (int k = 0; k < 64 && x < ES.W / 2.0 + per; k++, x += per) { q[0] = float(x); ES.comp.layer(ES.cl[o.id], c.inv, q, c.alpha, c.bm); }
+                continue;
+              }
               if (gsrc) ES.comp.layerSrv(gsrc, c.inv, c.q, c.alpha, c.bm); else ES.comp.layer(ES.cl[o.id], c.inv, c.q, c.alpha, c.bm);
               continue;
             }
@@ -905,6 +912,7 @@ Napi::Value EngSet(const Napi::CallbackInfo& info) {
       c.valpha = x.Get("valpha").ToBoolean().Value();
       auto farr = [&](const char* k, float* d, int n) { Napi::Value z = x.Get(k); if (!z.IsArray()) return; auto a = z.As<Napi::Array>(); for (uint32_t j = 0; j < (uint32_t)n && j < a.Length(); j++) d[j] = a.Get(j).ToNumber().FloatValue(); };
       farr("gP", c.gP, 8); farr("gC0", c.gC0, 4); farr("gC1", c.gC1, 4);
+      if (x.Has("scroll") && x.Get("scroll").IsArray()) { auto a = x.Get("scroll").As<Napi::Array>(); if (a.Length() >= 2) { c.scrSp = a.Get(0u).ToNumber().FloatValue(); c.scrPer = a.Get(1u).ToNumber().FloatValue(); } }
       if (c.kind == 1) engLoadImage(c.id, c.path);
       list.push_back(c);
       EngOp e; e.id = c.id; ops.push_back(e);
