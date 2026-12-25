@@ -2001,8 +2001,8 @@ function simpleScreen(sc){if(!sc||!sc.on||Math.abs((sc.op??1)-1)>.001||sc.br||sc
   const L=sc.slices.filter(x=>x.on);if(L.length!==1)return false;const l=L[0],i=l.in,o=l.out,W=S.comp.w,H=S.comp.h,n=(a,b)=>Math.abs(a-b)<.5;
   return l.src==='comp'&&!l.pts&&!l.key&&(l.flip||'none')==='none'&&!(l.soft&&l.soft.on)&&!l.br&&!l.ct&&!l.r&&!l.g&&!l.b&&!i.rot&&!o.rot&&n(i.cx,W/2)&&n(i.cy,H/2)&&n(i.w,W)&&n(i.h,H)&&n(o.cx,sc.w/2)&&n(o.cy,sc.h/2)&&n(o.w,sc.w)&&n(o.h,sc.h)}
 /* экран для движка: всё, что рисует renderScreen, — числами */
-function scrDesc(sc){const n=v=>+v||0;return{keys:[],w:sc.w,h:sc.h,on:sc.on!==false,op:sc.op??1,
-  slices:sc.slices.filter(l=>l.on).map(l=>({in:[l.in.cx,l.in.cy,l.in.w,l.in.h,n(l.in.rot)],out:[l.out.cx,l.out.cy,l.out.w,l.out.h,n(l.out.rot)],pts:l.pts?l.pts.flat():null,
+function scrDesc(sc,capOf){const n=v=>+v||0;return{keys:[],w:sc.w,h:sc.h,on:sc.on!==false,op:sc.op??1,
+  slices:sc.slices.filter(l=>l.on).map(l=>({src:capOf?capOf(l.src):-1,in:[l.in.cx,l.in.cy,l.in.w,l.in.h,n(l.in.rot)],out:[l.out.cx,l.out.cy,l.out.w,l.out.h,n(l.out.rot)],pts:l.pts?l.pts.flat():null,
     flip:l.flip==='h'?1:l.flip==='v'?2:l.flip==='b'?3:0,soft:l.soft&&l.soft.on?[n(l.soft.l),n(l.soft.r),n(l.soft.t),n(l.soft.b),l.soft.gm||1]:null,bbg:!!l.bbg,
     br:n(l.br)+n(sc.br),ct:n(l.ct)+n(sc.ct),rgb:[n(l.r)+n(sc.r),n(l.g)+n(sc.g),n(l.b)+n(sc.b)],fast:!l.pts&&!n(l.in.rot)&&!/^[hvb]$/.test(l.flip||'')&&!(l.soft&&l.soft.on)})),
   masks:sc.masks.filter(m=>m.on).map(m=>({keep:m.mode==='keep',shape:m.shape==='ellipse'?1:m.shape==='tri'?2:m.shape==='hex'?3:0,c:[m.cx,m.cy,m.w,m.h,n(m.rot)]}))}}
@@ -2016,9 +2016,10 @@ function engFrame(gpu,over,w,h,dark){
   const cpl=posts(S.fx);let cfx=null;if(cpl.length){const bad=cpl.find(e=>!(EFX[e.t]?.gl||ENGFX[e.t]));if(bad)engNo('эффект композиции «'+(EFX[bad.t]?.n||bad.t)+'» движок пока не умеет');else cfx=GLX.eng(cpl)}
   const ovOn=S.outOff||S.showTest||S.showFps||S.showInfo||S.ident>performance.now();
   /* экраны: слайсы, маски и цвет строит движок; источник слайса пока только композиция */
+  const caps=[],capOf=k=>{if(k==='comp')return -1;let n=caps.indexOf(k);if(n<0){n=caps.length;caps.push(k)}return n};
   const scr=new Map();OW.forEach((o,key)=>{const sc=(o.sc!=null&&S.out.screens.find(x=>x.id===o.sc))||outScreen();if(!sc||simpleScreen(sc))return;
-    const bad=sc.slices.find(l=>l.on&&l.src!=='comp');if(bad)return engNo('экран «'+sc.name+'»: источник слайса «'+bad.name+'» — не композиция');
-    const d=scr.get(sc)||scrDesc(sc);d.keys.push(String(key));scr.set(sc,d)});
+    const bad=sc.slices.find(l=>l.on&&!/^(comp|L\d+|G\d+)$/.test(l.src));if(bad)return engNo('экран «'+sc.name+'»: источник слайса «'+bad.name+'» — '+(bad.src==='prev'?'превью':'другой экран'));
+    const d=scr.get(sc)||scrDesc(sc,capOf);d.keys.push(String(key));scr.set(sc,d)});
   ENG.whyShown=ENG.why;if(ENG.why){engOff();ENG.rec=null;return}
   if(!ENG.started){const t=performance.now();if(!ENG.pend&&t>ENG.retry){ENG.pend=true;window.PS_NATIVE.eng('start',{w,h,cacheMB:P.ramMB||512}).then(r=>{ENG.pend=false;if(r&&r.ok){ENG.started=true;ENG.runN=(ENG.runN||0)+1;ENG.adapter=r.adapter}else{ENG.err=r&&r.err;ENG.retry=performance.now()+(r&&r.wait?500:5000)}})}
     ENG.why=ENG.err&&!ENG.pend?'не запустился: '+ENG.err:'запускается';ENG.rec=null;return}
@@ -2043,6 +2044,9 @@ function engFrame(gpu,over,w,h,dark){
     const o={id,path:s.m.path,play:!v.paused,rate:Math.max(.01,v.playbackRate||1)*(v.reverse?-1:1),loop:v.loop?0:1,inv:r.inv,q:r.q,a:r.a,bm:r.bm};if(r.fx)o.fx=r.fx;
     const k=v.gen+'|'+v.paused+'|'+ENG.epoch;if(s._ek!==k){s._ek=k;o.pos=v.currentTime}return o});
   if(ovOn)engOverlay(w,h);else ENG.ovK='';
+  /* снимки слоёв/групп для слайсов: те же слои ещё раз — на отдельный кадр движка (в композицию не идёт) */
+  {const n0=layers.length;caps.forEach((k,n)=>{const r=k[0]==='L'?ENG.lrng[+k.slice(1)]:ENG.grng.get(+k.slice(1));layers.push({op:'cb'});
+    if(r)for(let i=r[0];i<r[1]&&i<n0;i++){const o=layers[i];layers.push(o.op?{...o}:{op:'d',id:o.id})}layers.push({op:'ce',cap:n})})}
   const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]};if(cfx)msg.cfx=cfx;if(ovOn)msg.ov=1;const sig=JSON.stringify(msg);msg.beat=performance.now()/60000*S.bpm;if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
   if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
@@ -4060,11 +4064,13 @@ function liteOk(now){if(!(ENG.on&&ENG.pvCv&&performance.now()-ENG.pvT<400)||BENC
   if(EXM.some(m=>m.cv&&m.cv.isConnected&&!PEL[m.id].hidden&&jsSrc(m.src)))return false;
   return true}
 function composeLayers(now,dt,w,h){
+  ENG.lrng=[];ENG.grng=new Map();
   const solo=layers.some(L=>L.solo),gsolo=S.groups.some(g=>g.solo);let act=0,gcur=null,gx=null;
-  const flush=()=>{if(!gcur)return;const g=gcur;engOp({op:'ge',a:Math.min(1,g.op*(g.mst??1)*S.op),bm:EBM[g.blend||'source-over']??0});if(S.lite){gcur=null;return}x.save();x.setTransform(1,0,0,1,0,0);x.filter='none';x.globalAlpha=g.op*(g.mst??1)*S.op;x.globalCompositeOperation=g.blend||'source-over';x.drawImage(GBUF.c,0,0);x.restore();gcur=null};
+  const flush=()=>{if(!gcur)return;const g=gcur;if(ENG.rec)ENG.grng.set(g.id,[g._r0,ENG.rec.length+1]);engOp({op:'ge',a:Math.min(1,g.op*(g.mst??1)*S.op),bm:EBM[g.blend||'source-over']??0});if(S.lite){gcur=null;return}x.save();x.setTransform(1,0,0,1,0,0);x.filter='none';x.globalAlpha=g.op*(g.mst??1)*S.op;x.globalCompositeOperation=g.blend||'source-over';x.drawImage(GBUF.c,0,0);x.restore();gcur=null};
   layers.forEach((L,li)=>{
     if(L.prev)tick(L.prev,dt,null,li);if(L.cur){tick(L.cur,dt,L,li);beatLoop(L)}
-    const g=grpOf(L);if(g!==gcur){flush();if(g){gcur=g;gx=S.lite?x:bufOf(GBUF,w,h);engOp({op:'gb'})}}
+    const g=grpOf(L);if(g!==gcur){flush();if(g){gcur=g;gx=S.lite?x:bufOf(GBUF,w,h);g._r0=ENG.rec?ENG.rec.length:0;engOp({op:'gb'})}}
+    if(ENG.rec){if(li>0)ENG.lrng[li-1][1]=ENG.rec.length;ENG.lrng[li]=[ENG.rec.length,ENG.rec.length]}
     const tg=g?gx:x,gvis=!g||(!g.byp&&(!gsolo||g.solo));
     const tr=L.ov||L,td=tr.trans==='cut'?0:tr.tdur,k=td?Math.min(1,(now-L.t0)/td):1;
     const vis=gvis&&!L.byp&&!L.vmute&&(!solo||L.solo),a=L.op*(L.mst??1)*(g?1:S.op)*abMul(L)*fftMul(L);
@@ -4074,7 +4080,7 @@ function composeLayers(now,dt,w,h){
       if(L.prev&&k>=1){stop(L.prev);L.prev=null}return}
     if(L.prev){if(vis){(DRAWF||draw)(tg,L.prev,a*(1-k),L,w,h,1);engSrc(L.prev,a*(1-k),L,w,h,1)}if(k>=1){stop(L.prev);L.prev=null}}
     if(L.cur&&vis){(DRAWF||draw)(tg,L.cur,a*k,L,w,h,1);engSrc(L.cur,a*k,L,w,h,1)}
-  });flush();
+  });if(ENG.rec&&layers.length)ENG.lrng[layers.length-1][1]=ENG.rec.length;flush();
   return act}
 
 /* ---------- Beat Looper ---------- */

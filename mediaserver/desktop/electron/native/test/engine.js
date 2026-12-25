@@ -37,13 +37,26 @@ app.whenReady().then(async () => {
     await sleep(2000);
     rep.run2 = brief(N.engine.stats(0.4));
     rep.out = N.stats('e');
+    // снимок слоя для слайса экрана: слой 12 ещё раз — на отдельный кадр (в композицию не идёт), превью показывает его по cap
+    { const sq = (r, g, b) => { const a = new Uint8Array(64); for (let i = 0; i < 64; i += 4) { a[i] = r; a[i + 1] = g; a[i + 2] = b; a[i + 3] = 255; } return a; };
+      const L11 = { id: 11, kind: 3, sw: 4, sh: 4, q: [-2, -2, 4, 4], inv: R.layerInv(W, H, 0, 0, 0, W / 4, H / 4), a: 1, bm: 0 };
+      const L12 = { id: 12, kind: 3, sw: 4, sh: 4, q: [-2, -2, 4, 4], inv: R.layerInv(W, H, -W / 2 + 40, -H / 2 + 40, 0, 10, 10), a: 1, bm: 0 };
+      rep.capSet = N.engine.set({ w: W, h: H, dark: 0, layers: [L11, L12, { op: 'cb' }, { op: 'd', id: 12 }, { op: 'ce', cap: 0 }] });
+      N.engine.pix(11, 4, 4, sq(255, 0, 0)); N.engine.pix(12, 4, 4, sq(0, 0, 255));
+      const grab = async (cap) => { const o = { w: 200, h: 120, every: 1, since: 0 }; if (cap != null) o.cap = cap; N.engine.preview(o); await sleep(500); N.engine.preview(o); await sleep(300); const r = N.engine.preview(o); if (!r || !r.px) return null;
+        const at = (x, y) => { const i = (y * r.w + x) * 4; return [r.px[i], r.px[i + 1], r.px[i + 2], r.px[i + 3]]; }; return { центр: at(100, 60), угол: at(20, 20) }; };
+      await sleep(600);
+      rep.cap = { снимок: await grab(0), композиция: await grab(null) };
+      N.engine.preview(0); }
     // 1080p на этом устройстве (на GitHub — программный Direct3D, на видеокарте в разы быстрее)
     N.engine.set({ w: 1920, h: 1080, layers: layers().map((l) => Object.assign(l, { inv: R.layerInv(1920, 1080, 0, 0, l.id * 7, 4, 4) })) });
     await sleep(2000);
     const s3 = N.engine.stats(0.4); rep.hd = { отрисовка_мс: +s3.renderMs.toFixed(2), не_успел: s3.overrun };
     N.engine.stop(); N.close('e');
     const lay = [...rep.run1.слои, ...rep.run2.слои];
-    rep.ok = !!(rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
+    const cs = rep.cap && rep.cap.снимок, cc = rep.cap && rep.cap.композиция;
+    rep.capOk = !!(cs && cc && cs.центр[0] < 30 && cs.угол[2] > 200 && cs.угол[0] < 60 && cc.центр[0] > 200 && cc.угол[2] > 200);
+    rep.ok = !!(rep.capOk && rep.start.ok && lay.length === 6 && lay.every((l) => l.не_тот_кадр <= 2 && !l.err) && rep.snapshot.bad === 0 && rep.out && rep.out.frames > 0 && rep.out.presents > 0);
   } catch (e) { rep.err = String(e && e.stack || e); rep.ok = false; }
   fs.writeFileSync(out, JSON.stringify(rep, null, 2)); console.log(JSON.stringify(rep)); app.exit(0);
 });
