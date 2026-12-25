@@ -68,9 +68,9 @@ app.whenReady().then(async () => {
       const e1 = await js('__ms.engState()'); await sleep(700); const e2 = await js('__ms.engState()');
       rep.ticker = { id: mt, on: e1.on, why: e1.why, px1: e1.pvPx, px2: e2.pvPx }; }
     // эффект на всю композицию (инверсия) и надпись FPS поверх: движок C++ остаётся включён, картинка инвертирована
-    { await js(`__ms.compFx('inv');__ms.showFps(1);1`); await sleep(2500);
+    { await js(`__ms.compFx('pix');__ms.showFps(1);1`); await sleep(2500);
       const e1 = await js('__ms.engState()'); const st = await js(`window.PS_NATIVE.eng('stats')`);
-      await js(`__ms.compFx('inv',false);__ms.showFps(0);1`); await sleep(1500);
+      await js(`__ms.compFx('pix',false);__ms.showFps(0);1`); await sleep(1500);
       const e0 = await js('__ms.engState()');
       rep.compFx = { on: e1.on, why: e1.why, active: st && st.active, pxInv: e1.pvPx, pxNorm: e0.pvPx, whyAfter: e0.why }; }
     // видео H.264 со звуком (как у пользователя): должно идти движком (kind 4), а не старым путём
