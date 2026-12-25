@@ -786,7 +786,7 @@ void selftestStep() {
   if (A.stPhase == 6 && A.stFrame >= 10) {
     center(inv); A.cmp.fx.clear();
     // цепочка из нескольких эффектов на клипе (Notch-стиль в том числе) — кадр не должен пропасть
-    for (const char* k : {"blur", "kal", "n_neon"}) { const int d = fxByKey(k); if (d >= 0) addFx(A.layers[0].cells[0].fx, d, -1); }
+    for (const char* k : {"blur", "kal", "hue", "posterize"}) { const int d = fxByKey(k); if (d >= 0) addFx(A.layers[0].cells[0].fx, d, -1); }
     A.stPhase = 7; A.stFrame = 0; return;
   }
   if (A.stPhase == 7 && A.stFrame >= 15) {
