@@ -3,11 +3,19 @@ name: Медиасервер 2 (нативная программа, Windows)
 # Нативный Медиасервер: интерфейс Dear ImGui + движок C++ в одном процессе. Сборка и самопроверка; выпуск — только по команде.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Выложить пробную сборку (выпуск mediaserver2-v<версия>, предварительный)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - "mediaserver/native2/**"
       - ".github/workflows/mediaserver2.yml"
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -60,3 +68,13 @@ jobs:
           name: Mediaserver2-Windows
           path: mediaserver/native2/Mediaserver2-Windows.zip
           retention-days: 14
+      - name: Пробный выпуск (только по команде)
+        if: github.event_name == 'workflow_dispatch' && inputs.release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim(); $tag = "mediaserver2-v$v"; $zip = "Mediaserver2-$v-Windows.zip"
+          Move-Item Mediaserver2-Windows.zip $zip
+          gh release delete $tag -R $env:GITHUB_REPOSITORY --yes --cleanup-tag 2>$null
+          gh release create $tag $zip out/selftest.json -R $env:GITHUB_REPOSITORY --prerelease --latest=false --target $env:GITHUB_SHA --title "Медиасервер 2 — $v (пробная сборка)" --notes "Нативная программа: интерфейс Dear ImGui и движок C++ в одном процессе (Direct3D 11). Этап 1: окно, сетка клипов, запуск клипов и колонок, монитор композиции, файлы (добавить / перетащить), звук клипов (WASAPI). Распакуйте архив и запустите Mediaserver2.exe (ffmpeg — в папке рядом). Пока без свойств клипа, эффектов, выхода на экраны и сохранения — это следующие этапы. Основная версия — Медиасервер 1.0.x."
