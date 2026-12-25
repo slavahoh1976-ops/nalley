@@ -81,7 +81,7 @@ app.whenReady().then(async () => {
       let waitSeen = 0; for (let i = 0; i < 50; i++) { const w = await js('__ms.engState().wait.length'); if (w > waitSeen) waitSeen = w; await sleep(40); }
       await sleep(2000);
       const st5 = await js(`window.PS_NATIVE.eng('stats')`), es = await js('__ms.engState()');
-      rep.mp4 = { mid: mv, engOn: es.on, why: es.why, active: st5 && st5.active, waitSeen, layers: st5 && (st5.layers || []).map((l) => ({ id: l.id, err: l.err, shown: l.shown, vdecoded: l.vdecoded, vrestarts: l.vrestarts, late: l.late, wrong: l.wrong, ticks: l.ticks })),
+      rep.mp4 = { mid: mv, engOn: es.on, why: es.why, lite: es.lite, work: es.work, active: st5 && st5.active, waitSeen, layers: st5 && (st5.layers || []).map((l) => ({ id: l.id, err: l.err, shown: l.shown, vdecoded: l.vdecoded, vrestarts: l.vrestarts, late: l.late, wrong: l.wrong, ticks: l.ticks })),
         media: await js(`(()=>{const s=__ms.stateOf?__ms.stateOf():null;return JSON.stringify(s&&s.names||null).slice(0,300)})()`),
         footer: await js(`[document.querySelector('#stCpp').textContent,document.querySelector('#stCppT').title]`) };
       rep.decoders = require('child_process').spawnSync(ff, ['-hide_banner', '-decoders']).stdout.toString().split('\n').filter((x) => /\b(aac|mp3|mp3float|opus|vorbis|ac3|eac3|pcm_s16le|flac|h264|hevc|vp9|av1|libdav1d|prores|mpeg4|mjpeg|png)\b/.test(x)).map((x) => x.trim().slice(0, 40));
