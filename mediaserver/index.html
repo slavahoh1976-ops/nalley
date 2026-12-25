@@ -1855,6 +1855,7 @@ function engFrame(gpu,over,w,h,dark){
   const msg={w,h,dark,layers,bpm:S.bpm,screens:[...scr.values()]},sig=JSON.stringify(msg);msg.beat=performance.now()/60000*S.bpm;if(sig!==ENG.last){ENG.last=sig;window.PS_NATIVE.engSet(msg)}
   if(!ENG.on){ENG.on=true;window.PS_NATIVE.eng('active',true)}ENG.rec=null}
 function engTick(){const sp=$('#stCppT');if(!sp)return;const want=NATIVE&&P.playEng==='cpp';sp.hidden=!want;if(!want)return;const e=$('#stCpp');
+  if(!ENG.on&&!OW.size&&P.outEng==='native'&&!NOUT.failed){e.textContent='ждёт выход';e.style.color='';sp.title='Движок C++ готов и включится, как только откроется выход на экран (F). Пока выхода нет, мониторы рисует программа.';return}
   if(!ENG.on){e.textContent='старый путь';e.style.color='';sp.title='Экраны сейчас ведёт программа. Почему: '+(OW.size?(ENG.whyShown||'—'):'выход на экран не открыт')+(P.outEng!=='native'?'\nНужен «Вывод на экраны: Движок C++» в Настройках':'');return}
   window.PS_NATIVE.eng('stats').then(r=>{ENG.st=r;if(!r||!r.layers)return;const late=r.layers.reduce((a,x)=>a+(x.late||0),0),bad=r.layers.filter(x=>x.err);bad.forEach(x=>{const p=ENG.idPath.get(x.id);if(p&&!ENG.bad.has(p)){ENG.bad.add(p);(ENG.badWhy||(ENG.badWhy={}))[p]=String(x.err);toast('Клип «'+p.split(/[\\/]/).pop()+'» идёт старым путём: '+String(x.err).slice(0,140))}});
     e.textContent=r.layers.length+' сл. · '+(r.renderMs||0).toFixed(1)+' мс'+(late>(ENG.late0||0)?' · опоздания':'');e.style.color=late>(ENG.late0||0)?'var(--live)':'var(--ok)';ENG.late0=late;
