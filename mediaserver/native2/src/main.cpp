@@ -36,6 +36,8 @@
 #include "core/d3dcomp.hpp"
 #include "core/engine_core.hpp"
 #include "core/fxrun.hpp"
+#include "core/screen.hpp"
+#include <functional>
 #include "fxmeta.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -384,7 +386,7 @@ std::vector<Mon> listMonitors() {
   std::sort(v.begin(), v.end(), [](const Mon& a, const Mon& b) { return a.r.left != b.r.left ? a.r.left < b.r.left : a.r.top < b.r.top; });
   return v;
 }
-struct OutWin { HWND h = nullptr; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv; RECT r = {}; std::string name; };
+struct OutWin { HWND h = nullptr; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv; RECT r = {}; std::string name; int screen = -1; /* −1 — вся композиция */ };
 struct Outputs {
   std::vector<OutWin> wins; ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11PixelShader> ps; ComPtr<ID3D11SamplerState> smp; bool ok = false; std::string err;
   bool init() {
@@ -402,10 +404,11 @@ float4 psm(O i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb,
   }
   int find(const RECT& r) const { for (size_t i = 0; i < wins.size(); i++) if (EqualRect(&wins[i].r, &r)) return int(i); return -1; }
   static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l);
-  bool open(const Mon& mon) {
-    if (!ok || find(mon.r) >= 0) return false;
+  bool open(const Mon& mon, int screen = -1) {
+    if (!ok) return false;
+    if (const int k = find(mon.r); k >= 0) { wins[k].screen = screen; return true; }
     static bool reg = false; if (!reg) { WNDCLASSEXW wc = {sizeof wc, 0, proc, 0, 0, GetModuleHandleW(nullptr), nullptr, LoadCursorW(nullptr, IDC_ARROW), (HBRUSH)GetStockObject(BLACK_BRUSH), nullptr, L"Mediaserver2Out", nullptr}; RegisterClassExW(&wc); reg = true; }
-    OutWin o; o.r = mon.r; o.name = mon.name;
+    OutWin o; o.r = mon.r; o.name = mon.name; o.screen = screen;
     o.h = CreateWindowExW(WS_EX_TOOLWINDOW, L"Mediaserver2Out", L"Медиасервер 2 — выход", WS_POPUP, mon.r.left, mon.r.top, mon.r.right - mon.r.left, mon.r.bottom - mon.r.top, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!o.h) return false;
     ComPtr<IDXGIDevice> dd; ComPtr<IDXGIAdapter> ad; ComPtr<IDXGIFactory2> f; A.dev.As(&dd); dd->GetAdapter(&ad); ad->GetParent(IID_PPV_ARGS(&f));
@@ -421,10 +424,13 @@ float4 psm(O i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb,
   void closeHwnd(HWND h) { for (size_t i = 0; i < wins.size(); i++) if (wins[i].h == h) { close(int(i)); return; } }
   void closeAll() { while (!wins.empty()) close(int(wins.size()) - 1); }
   /** Кадр композиции на все выходы; vsync — только в главном окне, здесь Present(0). */
-  void draw(ID3D11ShaderResourceView* src, int W, int H) {
-    if (!ok || wins.empty() || !src) return;
+  /** Кадр на все выходы: src(screen, W, H) — композиция или экран; vsync — только в главном окне, здесь Present(0). */
+  void draw(const std::function<ID3D11ShaderResourceView*(int, int&, int&)>& srcOf) {
+    if (!ok || wins.empty()) return;
     ID3D11DeviceContext* c = A.ctx.Get(); const float blk[4] = {0, 0, 0, 1};
     for (auto& o : wins) {
+      int W = 0, H = 0; ID3D11ShaderResourceView* src = srcOf(o.screen, W, H);
+      if (!src || W <= 0 || H <= 0) { ID3D11RenderTargetView* rt = o.rtv.Get(); c->ClearRenderTargetView(rt, blk); o.sc->Present(0, 0); continue; }
       const float ow = float(o.r.right - o.r.left), oh = float(o.r.bottom - o.r.top), k = std::min(ow / W, oh / H);
       ID3D11RenderTargetView* rt = o.rtv.Get(); c->OMSetRenderTargets(1, &rt, nullptr); c->ClearRenderTargetView(rt, blk);
       D3D11_VIEWPORT vp = {(ow - W * k) / 2, (oh - H * k) / 2, W * k, H * k, 0, 1}; c->RSSetViewports(1, &vp);
@@ -444,8 +450,37 @@ LRESULT CALLBACK Outputs::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcW(h, m, w, l);
 }
 /** F — выход на экран: первый не основной монитор (если он один — основной); повторно — закрыть все выходы. */
+// ───────── экраны и слайсы (как «Экраны» программы 1.0.x / Advanced Output в Resolume) ─────────
+struct Slice { std::string name = "Слайс"; bool on = true; float in[5] = {960, 540, 1920, 1080, 0}, out[5] = {960, 540, 1920, 1080, 0}; int flip = 0; bool soft = false; float sf[5] = {0, 0, 0, 0, 1}; float br = 0, ct = 0, rgb[3] = {0, 0, 0}; bool bbg = false; };
+struct SMask { bool on = true, keep = true; int shape = 1; float c[5] = {960, 540, 1920, 1080, 0}; };
+struct Screen { std::string name = "Экран"; int w = 1920, h = 1080; bool on = true; float op = 1; bool hasMon = false; RECT mon = {}; std::vector<Slice> sl; std::vector<SMask> mk; };
+std::vector<Screen> SCR; int selS = 0, selSl = 0; bool scrPanelVis = false; ms::ScreenRun SRUN; bool srunOk = false; bool scrDirty = true;
+ms::ScrDesc scrDesc(const Screen& S) {
+  ms::ScrDesc d; d.w = S.w; d.h = S.h; d.on = S.on; d.op = S.op;
+  for (auto& l : S.sl) { if (!l.on) continue; ms::ScrSlice x; for (int i = 0; i < 5; i++) { x.in[i] = l.in[i]; x.out[i] = l.out[i]; } x.flip = l.flip; x.soft = l.soft; for (int i = 0; i < 5; i++) x.sf[i] = l.sf[i];
+    x.bbg = l.bbg; x.br = l.br; x.ct = l.ct; for (int i = 0; i < 3; i++) x.rgb[i] = l.rgb[i]; x.fast = l.in[4] == 0 && !l.flip && !l.soft; d.slices.push_back(x); }
+  for (auto& m : S.mk) { if (!m.on) continue; ms::ScrMask x; x.keep = m.keep; x.shape = m.shape; for (int i = 0; i < 5; i++) x.c[i] = m.c[i]; d.masks.push_back(x); }
+  return d;
+}
+Screen newScreen(int n) { Screen S; S.name = "Экран " + std::to_string(n); S.w = A.cmp.W; S.h = A.cmp.H; Slice l; l.name = "Слайс 1";
+  l.in[0] = A.cmp.W / 2.f; l.in[1] = A.cmp.H / 2.f; l.in[2] = float(A.cmp.W); l.in[3] = float(A.cmp.H); for (int i = 0; i < 4; i++) l.out[i] = l.in[i]; S.sl.push_back(l); return S; }
+/** Мониторы, назначенные экранам, показывают свои экраны; выходы экранов без монитора закрываются. */
+void syncScreenOutputs() {
+  if (!scrDirty) return; scrDirty = false; auto ms = listMonitors();
+  for (int i = (int)OUTS.wins.size() - 1; i >= 0; i--) { const int s = OUTS.wins[i].screen; if (s < 0) continue;
+    if (s >= (int)SCR.size() || !SCR[s].hasMon || !SCR[s].on || !EqualRect(&SCR[s].mon, &OUTS.wins[i].r)) OUTS.close(i); }
+  for (int i = 0; i < (int)SCR.size(); i++) { if (!SCR[i].hasMon || !SCR[i].on) continue; for (auto& m : ms) if (EqualRect(&m.r, &SCR[i].mon)) OUTS.open(m, i); }
+}
+/** Экраны, которые сейчас нужны (на выходе или открыт в панели), — из кадра композиции. */
+void renderScreens(bool panelOpen) {
+  if (!srunOk || SCR.empty()) return;
+  for (int i = 0; i < (int)SCR.size(); i++) {
+    bool need = panelOpen && i == selS; for (auto& w : OUTS.wins) need |= w.screen == i;
+    if (need) SRUN.render(scrDesc(SCR[i]), A.comp.outSrv(), A.cmp.W, A.cmp.H, size_t(i));
+  }
+}
 void toggleOutput() {
-  if (!OUTS.wins.empty()) { OUTS.closeAll(); A.status = "Выход закрыт"; return; }
+  if (!OUTS.wins.empty()) { OUTS.closeAll(); for (auto& S : SCR) S.hasMon = false; A.status = "Выход закрыт"; return; }
   auto ms = listMonitors(); if (ms.empty()) return;
   const Mon* pick = &ms[0]; for (auto& m : ms) if (!m.primary) { pick = &m; break; }
   A.status = OUTS.open(*pick) ? "Выход: " + pick->name + (pick->primary ? " (основной — Esc закрывает)" : "") : "Выход не открылся";
@@ -454,7 +489,11 @@ void toggleOutput() {
 std::string audioDevId;
 void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
-  for (auto& w : OUTS.wins) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
+  for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
+  auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
+  for (auto& S : SCR) { o << "scr|" << nm(S.name) << "|" << S.w << " " << S.h << " " << S.on << " " << S.op << " " << S.hasMon << " " << S.mon.left << " " << S.mon.top << " " << S.mon.right << " " << S.mon.bottom << "\n";
+    for (auto& l : S.sl) { o << "sl|" << nm(l.name) << "|" << l.on; for (float v : l.in) o << " " << v; for (float v : l.out) o << " " << v; o << " " << l.flip << " " << l.soft; for (float v : l.sf) o << " " << v; o << " " << l.br << " " << l.ct << " " << l.rgb[0] << " " << l.rgb[1] << " " << l.rgb[2] << " " << l.bbg << "\n"; }
+    for (auto& m : S.mk) { o << "mk|" << m.on << " " << m.keep << " " << m.shape; for (float v : m.c) o << " " << v; o << "\n"; } }
   const std::string s = o.str(); FILE* f = _wfopen((dataDir() + L"settings.txt").c_str(), L"wb"); if (f) { fwrite(s.data(), 1, s.size(), f); fclose(f); }
 }
 void loadSettings(bool openOuts) {
@@ -462,6 +501,12 @@ void loadSettings(bool openOuts) {
   std::istringstream in(s); std::string line; auto ms = listMonitors();
   while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
+    else if (line.rfind("scr|", 0) == 0) { const size_t a = line.find('|', 4); if (a == std::string::npos) continue; Screen S; S.name = line.substr(4, a - 4); int on = 1, hm = 0;
+      sscanf(line.c_str() + a + 1, "%d %d %d %f %d %ld %ld %ld %ld", &S.w, &S.h, &on, &S.op, &hm, &S.mon.left, &S.mon.top, &S.mon.right, &S.mon.bottom); S.on = on; S.hasMon = hm && openOuts;
+      S.w = std::max(16, std::min(16384, S.w)); S.h = std::max(16, std::min(16384, S.h)); SCR.push_back(S); }
+    else if (line.rfind("sl|", 0) == 0 && !SCR.empty()) { const size_t a = line.find('|', 3); if (a == std::string::npos) continue; Slice l; l.name = line.substr(3, a - 3); std::istringstream v(line.substr(a + 1)); int on = 1, so = 0, bb = 0;
+      v >> on; for (float& x : l.in) v >> x; for (float& x : l.out) v >> x; v >> l.flip >> so; for (float& x : l.sf) v >> x; v >> l.br >> l.ct >> l.rgb[0] >> l.rgb[1] >> l.rgb[2] >> bb; l.on = on; l.soft = so; l.bbg = bb; SCR.back().sl.push_back(l); }
+    else if (line.rfind("mk|", 0) == 0 && !SCR.empty()) { SMask m; std::istringstream v(line.substr(3)); int on = 1, kp = 1; v >> on >> kp >> m.shape; for (float& x : m.c) v >> x; m.on = on; m.keep = kp; SCR.back().mk.push_back(m); }
     else if (openOuts && line.rfind("out|", 0) == 0) { RECT r; if (sscanf(line.c_str() + 4, "%ld %ld %ld %ld", &r.left, &r.top, &r.right, &r.bottom) == 4) for (auto& m : ms) if (EqualRect(&m.r, &r) && !m.primary) OUTS.open(m); } }
 }
 
@@ -516,7 +561,7 @@ void layoutOnce(ImGuiID ds) {
   ImGuiID top, bottom; ImGui::DockBuilderSplitNode(ds, ImGuiDir_Up, 0.5f, &top, &bottom);
   ImGuiID right, left; ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.4f, &right, &left);
   ImGuiID lprop, lfiles; ImGui::DockBuilderSplitNode(left, ImGuiDir_Left, 0.55f, &lprop, &lfiles);
-  ImGui::DockBuilderDockWindow("Сетка клипов", top); ImGui::DockBuilderDockWindow("Монитор композиции", right);
+  ImGui::DockBuilderDockWindow("Сетка клипов", top); ImGui::DockBuilderDockWindow("Монитор композиции", right); ImGui::DockBuilderDockWindow("Экраны", top);
   ImGui::DockBuilderDockWindow("Клип", lprop); ImGui::DockBuilderDockWindow("Слой", lprop); ImGui::DockBuilderDockWindow("Композиция", lprop);
   ImGui::DockBuilderDockWindow("Файлы", lfiles); ImGui::DockBuilderDockWindow("Эффекты", lfiles); ImGui::DockBuilderDockWindow("Источники", lfiles);
   ImGui::DockBuilderFinish(ds);
@@ -831,6 +876,124 @@ void uiSources() {
   ImGui::TextDisabled("Камера, NDI и маршрутизатор — на следующем этапе");
   ImGui::End();
 }
+/** Рамка (центр, размер, поворот) на поле предпросмотра: тянуть — переместить, угол — размер. Возвращает true при выборе. */
+bool rectEdit(ImDrawList* dl, ImVec2 p0, float k, float* r, ImU32 col, const char* id, bool sel, const char* label, float maxW, float maxH) {
+  const float a = r[4] * 3.14159265f / 180, cs = std::cos(a), sn = std::sin(a);
+  auto P = [&](float x, float y) { return ImVec2(p0.x + (r[0] + cs * x - sn * y) * k, p0.y + (r[1] + sn * x + cs * y) * k); };
+  const float w = r[2] / 2, h = r[3] / 2; ImVec2 q[4] = {P(-w, -h), P(w, -h), P(w, h), P(-w, h)};
+  if (sel) dl->AddQuadFilled(q[0], q[1], q[2], q[3], (col & 0x00ffffff) | 0x30000000);
+  dl->AddQuad(q[0], q[1], q[2], q[3], col, sel ? 2.5f : 1.5f);
+  if (label) dl->AddText(ImVec2(q[0].x + 4, q[0].y + 2), col, label);
+  bool picked = false; ImGuiIO& io = ImGui::GetIO();
+  // ручка размера — правый нижний угол
+  ImGui::SetCursorScreenPos(ImVec2(q[2].x - 6, q[2].y - 6)); ImGui::PushID(id);
+  ImGui::InvisibleButton("rs", ImVec2(12, 12)); const bool rsA = ImGui::IsItemActive(); if (ImGui::IsItemHovered() || rsA) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+  if (ImGui::IsItemClicked()) picked = true;
+  if (sel) dl->AddRectFilled(ImVec2(q[2].x - 4, q[2].y - 4), ImVec2(q[2].x + 4, q[2].y + 4), col);
+  if (rsA && k > 0) { const float dx = io.MouseDelta.x / k, dy = io.MouseDelta.y / k; const float lx = cs * dx + sn * dy, ly = -sn * dx + cs * dy;
+    r[2] = std::max(1.f, r[2] + lx); r[3] = std::max(1.f, r[3] + ly); r[0] += (cs * lx - sn * ly) / 2; r[1] += (sn * lx + cs * ly) / 2;
+    if (io.KeyShift) { r[0] = std::round(r[0]); r[1] = std::round(r[1]); r[2] = std::round(r[2]); r[3] = std::round(r[3]); } }
+  // тело рамки — переместить
+  float x0 = std::min({q[0].x, q[1].x, q[2].x, q[3].x}), x1 = std::max({q[0].x, q[1].x, q[2].x, q[3].x}), y0 = std::min({q[0].y, q[1].y, q[2].y, q[3].y}), y1 = std::max({q[0].y, q[1].y, q[2].y, q[3].y});
+  ImGui::SetCursorScreenPos(ImVec2(x0, y0)); ImGui::InvisibleButton("mv", ImVec2(std::max(4.f, x1 - x0), std::max(4.f, y1 - y0)));
+  if (ImGui::IsItemClicked()) picked = true;
+  if (ImGui::IsItemActive() && k > 0 && !rsA) { r[0] = std::round(r[0] + io.MouseDelta.x / k); r[1] = std::round(r[1] + io.MouseDelta.y / k); ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll); }
+  ImGui::PopID(); (void)maxW; (void)maxH;
+  return picked;
+}
+/** Поле предпросмотра: картинка W×H вписана в область; возвращает левый верхний угол и масштаб. */
+void previewBox(const char* title, ImTextureID tex, int W, int H, ImVec2 sz, ImVec2& p0, float& k) {
+  ImGui::BeginGroup(); ImGui::TextDisabled("%s — %d×%d", title, W, H);
+  const ImVec2 c = ImGui::GetCursorScreenPos(); k = std::min(sz.x / W, (sz.y - ImGui::GetTextLineHeightWithSpacing()) / H); if (k <= 0) k = 0.01f;
+  p0 = ImVec2(c.x + (sz.x - W * k) / 2, c.y); ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(c, ImVec2(c.x + sz.x, c.y + H * k), IM_COL32(12, 13, 15, 255));
+  if (tex) dl->AddImage(tex, p0, ImVec2(p0.x + W * k, p0.y + H * k)); else dl->AddRectFilled(p0, ImVec2(p0.x + W * k, p0.y + H * k), IM_COL32(0, 0, 0, 255));
+  dl->AddRect(p0, ImVec2(p0.x + W * k, p0.y + H * k), IM_COL32(70, 80, 95, 255));
+  ImGui::Dummy(ImVec2(sz.x, H * k)); ImGui::EndGroup();
+}
+const char* kShape[] = {"Прямоугольник", "Эллипс", "Треугольник", "Шестиугольник"};
+const char* kFlip[] = {"Нет", "По горизонтали", "По вертикали", "Оба"};
+bool rect5(const char* lab, float* r) {
+  bool ch = false; ImGui::PushID(lab); ImGui::TextDisabled("%s", lab);
+  const float w = (ImGui::GetContentRegionAvail().x - 16) / 5; const char* nm[5] = {"X", "Y", "Ш", "В", "°"};
+  for (int i = 0; i < 5; i++) { if (i) ImGui::SameLine(0, 4); ImGui::SetNextItemWidth(w); char id[8]; snprintf(id, sizeof id, "##%d", i);
+    ch |= num(id, &r[i], i == 4 ? 0.5f : 1.f, i == 2 || i == 3 ? 1.f : -16384.f, 16384.f, i == 4 ? "%.1f°" : (std::string(nm[i]) + " %.0f").c_str(), i == 4 ? 1.f : 1.f);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(i == 0 ? "Центр X" : i == 1 ? "Центр Y" : i == 2 ? "Ширина" : i == 3 ? "Высота" : "Поворот"); }
+  ImGui::PopID(); return ch;
+}
+void uiScreens(bool& vis) {
+  vis = ImGui::Begin("Экраны");
+  if (!vis) { ImGui::End(); return; }
+  if (!srunOk) { ImGui::TextColored(ImVec4(1, .5f, .4f, 1), "Экраны недоступны: %s", SRUN.err.c_str()); ImGui::End(); return; }
+  if (ImGui::Button("+ Экран")) { SCR.push_back(newScreen((int)SCR.size() + 1)); selS = (int)SCR.size() - 1; selSl = 0; scrDirty = true; }
+  if (SCR.empty()) { ImGui::SameLine(); ImGui::TextDisabled("Экранов нет — F выводит всю композицию. Экран: свой размер, слайсы из композиции, свой монитор."); ImGui::End(); return; }
+  selS = std::max(0, std::min((int)SCR.size() - 1, selS)); Screen& S = SCR[selS];
+  ImGui::SameLine(); ImGui::SetNextItemWidth(220);
+  if (ImGui::BeginCombo("##scr", S.name.c_str())) { for (int i = 0; i < (int)SCR.size(); i++) { ImGui::PushID(i); if (ImGui::Selectable(SCR[i].name.c_str(), i == selS)) { selS = i; selSl = 0; } ImGui::PopID(); } ImGui::EndCombo(); }
+  ImGui::SameLine(); if (ImGui::Button("Копия")) { Screen c = S; c.name += " копия"; c.hasMon = false; SCR.push_back(c); selS = (int)SCR.size() - 1; ImGui::End(); return; }
+  ImGui::SameLine(); if (ImGui::Button("Удалить экран")) { SCR.erase(SCR.begin() + selS); selS = std::max(0, selS - 1); scrDirty = true; ImGui::End(); return; }
+  // экран: имя, размер, монитор
+  char nm[96]; snprintf(nm, sizeof nm, "%s", S.name.c_str()); ImGui::SetNextItemWidth(200); if (ImGui::InputText("Имя##s", nm, sizeof nm)) S.name = nm;
+  ImGui::SameLine(); int wh[2] = {S.w, S.h}; ImGui::SetNextItemWidth(150); if (ImGui::InputInt2("Размер", wh)) { S.w = std::max(16, std::min(16384, wh[0])); S.h = std::max(16, std::min(16384, wh[1])); }
+  ImGui::SameLine(); auto ms = listMonitors(); std::string cur = "нет"; for (size_t i = 0; i < ms.size(); i++) if (S.hasMon && EqualRect(&ms[i].r, &S.mon)) cur = "Экран " + std::to_string(i + 1) + ": " + ms[i].name;
+  ImGui::SetNextItemWidth(260);
+  if (ImGui::BeginCombo("Монитор", cur.c_str())) {
+    if (ImGui::Selectable("нет", !S.hasMon)) { S.hasMon = false; scrDirty = true; }
+    for (size_t i = 0; i < ms.size(); i++) { char b[256]; snprintf(b, sizeof b, "Экран %d: %s — %ldx%ld%s", int(i + 1), ms[i].name.c_str(), ms[i].r.right - ms[i].r.left, ms[i].r.bottom - ms[i].r.top, ms[i].primary ? " (основной)" : "");
+      if (ImGui::Selectable(b, S.hasMon && EqualRect(&ms[i].r, &S.mon))) { for (auto& o : SCR) if (&o != &S && o.hasMon && EqualRect(&o.mon, &ms[i].r)) o.hasMon = false; S.hasMon = true; S.mon = ms[i].r; scrDirty = true; } }
+    ImGui::EndCombo(); }
+  if (S.hasMon) { ImGui::SameLine(); if (ImGui::SmallButton("Размер монитора")) { S.w = S.mon.right - S.mon.left; S.h = S.mon.bottom - S.mon.top; } }
+  ImGui::SameLine(); if (ImGui::Checkbox("Вкл", &S.on)) scrDirty = true; ImGui::SameLine(); ImGui::SetNextItemWidth(110); pct("Прозрачность##s", &S.op);
+  // два поля: вход (композиция) и выход (экран)
+  const ImVec2 av = ImGui::GetContentRegionAvail(); const ImVec2 box((av.x - 12) / 2, std::max(160.f, av.y * 0.55f));
+  ImVec2 pi, po; float ki, ko;
+  ImGui::BeginGroup(); previewBox("Вход: композиция", (ImTextureID)(intptr_t)A.comp.outSrv(), A.cmp.W, A.cmp.H, box, pi, ki); ImGui::EndGroup();
+  ImGui::SameLine(0, 12);
+  ImGui::BeginGroup(); previewBox("Выход: экран", (ImTextureID)(intptr_t)SRUN.srvAt(size_t(selS)), S.w, S.h, box, po, ko); ImGui::EndGroup();
+  const ImVec2 after = ImGui::GetCursorScreenPos();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  for (int pass = 0; pass < 2; pass++) for (int i = 0; i < (int)S.sl.size(); i++) { const bool sel = i == selSl; if ((pass == 1) != sel) continue; Slice& l = S.sl[i];  // выбранный — последним, сверху
+    const ImU32 col = sel ? IM_COL32(64, 160, 255, 255) : IM_COL32(150, 160, 175, 200); char id[32];
+    snprintf(id, sizeof id, "in%d", i); dl->PushClipRect(pi, ImVec2(pi.x + A.cmp.W * ki, pi.y + A.cmp.H * ki), true); if (rectEdit(dl, pi, ki, l.in, col, id, sel, l.name.c_str(), float(A.cmp.W), float(A.cmp.H))) selSl = i; dl->PopClipRect();
+    snprintf(id, sizeof id, "out%d", i); dl->PushClipRect(po, ImVec2(po.x + S.w * ko, po.y + S.h * ko), true); if (rectEdit(dl, po, ko, l.out, col, id, sel, l.name.c_str(), float(S.w), float(S.h))) selSl = i; dl->PopClipRect(); }
+  for (int i = 0; i < (int)S.mk.size(); i++) { char id[32]; snprintf(id, sizeof id, "mk%d", i); dl->PushClipRect(po, ImVec2(po.x + S.w * ko, po.y + S.h * ko), true); rectEdit(dl, po, ko, S.mk[i].c, IM_COL32(255, 176, 46, 220), id, false, S.mk[i].keep ? "маска: оставить" : "маска: вырезать", float(S.w), float(S.h)); dl->PopClipRect(); }
+  ImGui::SetCursorScreenPos(after);
+  ImGui::TextDisabled("Рамку тянуть мышью, правый нижний угол — размер (Shift — целые пиксели)");
+  // слайсы и маски
+  ImGui::BeginChild("slp", ImVec2(0, 0), ImGuiChildFlags_Borders);
+  if (ImGui::BeginTable("sll", 2, ImGuiTableFlags_Resizable)) {
+    ImGui::TableSetupColumn("список", ImGuiTableColumnFlags_WidthFixed, 200); ImGui::TableSetupColumn("свойства"); ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    if (ImGui::SmallButton("+ Слайс")) { Slice l; l.name = "Слайс " + std::to_string(S.sl.size() + 1); l.in[0] = A.cmp.W / 4.f; l.in[1] = A.cmp.H / 4.f; l.in[2] = A.cmp.W / 2.f; l.in[3] = A.cmp.H / 2.f;
+      l.out[0] = S.w / 4.f; l.out[1] = S.h / 4.f; l.out[2] = S.w / 2.f; l.out[3] = S.h / 2.f; S.sl.push_back(l); selSl = (int)S.sl.size() - 1; }
+    ImGui::SameLine(); if (ImGui::SmallButton("+ Маска")) { SMask m; m.c[0] = S.w / 2.f; m.c[1] = S.h / 2.f; m.c[2] = float(S.w); m.c[3] = float(S.h); S.mk.push_back(m); }
+    int del = -1, delM = -1;
+    for (int i = 0; i < (int)S.sl.size(); i++) { ImGui::PushID(i); ImGui::Checkbox("##on", &S.sl[i].on); ImGui::SameLine(); if (ImGui::Selectable(S.sl[i].name.c_str(), i == selSl)) selSl = i;
+      if (ImGui::BeginPopupContextItem()) { if (ImGui::MenuItem("Копия")) { Slice c = S.sl[i]; c.name += " копия"; S.sl.push_back(c); } if (ImGui::MenuItem("Удалить")) del = i; ImGui::EndPopup(); } ImGui::PopID(); }
+    for (int i = 0; i < (int)S.mk.size(); i++) { ImGui::PushID(1000 + i); ImGui::Checkbox("##on", &S.mk[i].on); ImGui::SameLine(); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "Маска %d", i + 1);
+      ImGui::SameLine(); if (ImGui::SmallButton("✕")) delM = i; ImGui::PopID(); }
+    if (del >= 0) { S.sl.erase(S.sl.begin() + del); selSl = std::max(0, selSl - 1); }
+    if (delM >= 0) S.mk.erase(S.mk.begin() + delM);
+    ImGui::TableSetColumnIndex(1);
+    if (selSl >= 0 && selSl < (int)S.sl.size()) { Slice& l = S.sl[selSl];
+      char sn[96]; snprintf(sn, sizeof sn, "%s", l.name.c_str()); if (ImGui::InputText("Имя##sl", sn, sizeof sn)) l.name = sn;
+      rect5("Вход (из композиции)", l.in); rect5("Выход (на экране)", l.out);
+      if (ImGui::SmallButton("Вход = вся композиция")) { l.in[0] = A.cmp.W / 2.f; l.in[1] = A.cmp.H / 2.f; l.in[2] = float(A.cmp.W); l.in[3] = float(A.cmp.H); l.in[4] = 0; }
+      ImGui::SameLine(); if (ImGui::SmallButton("Выход = весь экран")) { l.out[0] = S.w / 2.f; l.out[1] = S.h / 2.f; l.out[2] = float(S.w); l.out[3] = float(S.h); l.out[4] = 0; }
+      ImGui::SameLine(); if (ImGui::SmallButton("Выход = размер входа")) { l.out[2] = l.in[2]; l.out[3] = l.in[3]; }
+      ImGui::SetNextItemWidth(160); ImGui::Combo("Отражение", &l.flip, kFlip, 4); ImGui::SameLine(); ImGui::Checkbox("Чёрная подложка", &l.bbg);
+      ImGui::Checkbox("Мягкие края", &l.soft);
+      if (l.soft) { const char* sl[5] = {"Слева %%", "Справа %%", "Сверху %%", "Снизу %%", "Гамма"}; for (int i = 0; i < 5; i++) { ImGui::SetNextItemWidth(160); num(sl[i], &l.sf[i], i == 4 ? 0.01f : 0.2f, i == 4 ? 0.1f : 0.f, i == 4 ? 4.f : 50.f, i == 4 ? "%.2f" : "%.1f", i == 4 ? 0.05f : 1.f); } }
+      ImGui::SetNextItemWidth(160); num("Яркость", &l.br, 0.5f, -100, 100, "%.0f", 1); ImGui::SameLine(); ImGui::SetNextItemWidth(160); num("Контраст", &l.ct, 0.5f, -100, 100, "%.0f", 1);
+      const char* rgbN[3] = {"R", "G", "B"}; for (int i = 0; i < 3; i++) { if (i) ImGui::SameLine(); ImGui::SetNextItemWidth(110); num(rgbN[i], &l.rgb[i], 0.5f, -100, 100, "%.0f", 1); }
+    }
+    for (int i = 0; i < (int)S.mk.size(); i++) { SMask& m = S.mk[i]; ImGui::PushID(2000 + i); ImGui::Separator(); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "Маска %d", i + 1);
+      ImGui::SameLine(); ImGui::SetNextItemWidth(150); ImGui::Combo("##sh", &m.shape, kShape, 4); ImGui::SameLine(); int kp = m.keep ? 0 : 1; const char* kk[2] = {"Оставить внутри", "Вырезать"}; ImGui::SetNextItemWidth(150); if (ImGui::Combo("##kp", &kp, kk, 2)) m.keep = kp == 0;
+      rect5("Маска на экране", m.c); ImGui::PopID(); }
+    ImGui::EndTable(); }
+  ImGui::EndChild();
+  ImGui::End();
+}
 void uiStatus() {
   ImGuiViewport* vp = ImGui::GetMainViewport(); const float h = ImGui::GetFrameHeight();
   ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + vp->WorkSize.y - h)); ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x, h));
@@ -843,7 +1006,7 @@ void uiStatus() {
 }
 
 // ───────── самопроверка: клипы, колонка, наплыв, свойства, сохранение ─────────
-int stMons = 0;
+int stMons = 0, scrC[3] = {-1, -1, -1}, scrCorner = -1;
 void selftestStep() {
   if (!A.selftest) return;
   A.stFrame++;
@@ -879,9 +1042,14 @@ void selftestStep() {
     A.newComp(); const int g = genByName("Сплошной цвет"); if (g >= 0) { Clip& C = A.layers[0].cells[0]; C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = 1; C.gv[i * 4 + 1] = 0; C.gv[i * 4 + 2] = 0; } A.layers[0].trans = 0; A.trigger(0, 0); }
     A.stPhase = 5; A.stFrame = 0; return;
   }
-  if (A.stPhase == 5 && A.stFrame >= 20) { center(red); const int d = fxByKey("inv"); if (d >= 0) addFx(A.cmp.fx, d, -1); A.stPhase = 6; A.stFrame = 0; return; }  // инверсия на композиции → бирюзовый
+  if (A.stPhase == 5 && A.stFrame >= 20) { center(red);
+    { Screen S; S.name = "проверка"; S.w = 960; S.h = 540; Slice l; l.in[0] = W / 4.f; l.in[1] = H / 2.f; l.in[2] = W / 2.f; l.in[3] = float(H); l.out[0] = 480; l.out[1] = 270; l.out[2] = 960; l.out[3] = 540; S.sl.push_back(l);
+      SMask m; m.shape = 1; m.keep = true; m.c[0] = 480; m.c[1] = 270; m.c[2] = 960; m.c[3] = 540; S.mk.push_back(m); SCR.clear(); SCR.push_back(S); selS = 0; } const int d = fxByKey("inv"); if (d >= 0) addFx(A.cmp.fx, d, -1); A.stPhase = 6; A.stFrame = 0; return; }  // инверсия на композиции → бирюзовый
   if (A.stPhase == 6 && A.stFrame >= 10) {
-    center(inv); A.cmp.fx.clear();
+    center(inv);
+    { std::vector<uint8_t> sp; ComPtr<ID3D11Resource> rs; ComPtr<ID3D11Texture2D> tx; if (auto v = SRUN.srvAt(0)) { v->GetResource(&rs); rs.As(&tx); }
+      if (tx && A.comp.readback(tx.Get(), sp) && sp.size() >= size_t(960 * 540 * 4)) { const uint8_t* c = &sp[(size_t(270) * 960 + 480) * 4]; scrC[0] = c[0]; scrC[1] = c[1]; scrC[2] = c[2]; scrCorner = sp[(size_t(3) * 960 + 3) * 4] + sp[(size_t(3) * 960 + 3) * 4 + 1] + sp[(size_t(3) * 960 + 3) * 4 + 2]; } }
+    A.cmp.fx.clear();
     // цепочка из нескольких эффектов на клипе (Notch-стиль в том числе) — кадр не должен пропасть
     for (const char* k : {"blur", "kal", "hue", "posterize"}) { const int d = fxByKey(k); if (d >= 0) addFx(A.layers[0].cells[0].fx, d, -1); }
     { auto ms = listMonitors(); stMons = (int)ms.size(); if (!ms.empty()) OUTS.open(ms[0]); }  // выход на экран
@@ -895,10 +1063,10 @@ void selftestStep() {
     if (!files.empty()) files.pop_back();
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
-    const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1);
-    char b[1400]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+    const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30;
+    char b[3000]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -920,7 +1088,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
 
   IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImGuiIO& io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
-  static std::string ini = u8(dataDir()) + "layout2.ini"; io.IniFilename = A.selftest ? nullptr : ini.c_str();
+  static std::string ini = u8(dataDir()) + "layout3.ini"; io.IniFilename = A.selftest ? nullptr : ini.c_str();
   { const float dpi = ImGui_ImplWin32_GetDpiScaleForHwnd(A.hwnd); ImFont* f = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16.f * dpi);
     if (f) { static ImFontConfig c; c.MergeMode = true; io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisym.ttf", 16.f * dpi, &c); }
     ImGui::GetStyle().ScaleAllSizes(dpi); }
@@ -934,7 +1102,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
   A.aout.fill = [](float* o, int n, int sr, double t0) { A.amix.mix(o, n, sr, t0); };
   A.aout.now = [] { return A.core.now(); };
-  OUTS.init();
+  OUTS.init(); srunOk = SRUN.init(A.dev.Get(), A.ctx.Get());
   if (!A.selftest) loadSettings(true);
   if (!A.aout.start(audioDevId) && !audioDevId.empty()) { audioDevId.clear(); A.aout.start(""); }
   if (A.selftest || !A.load(dataDir() + L"last.ms2")) A.newComp();
@@ -943,7 +1111,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    A.syncEngine(); A.renderEngine();
+    A.syncEngine(); A.renderEngine(); syncScreenOutputs(); renderScreens(scrPanelVis || A.selftest);
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
     if (ImGui::BeginMainMenuBar()) {
       if (ImGui::BeginMenu("Файл")) {
@@ -960,7 +1128,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
         auto ms = listMonitors();
         for (size_t i = 0; i < ms.size(); i++) { const Mon& m = ms[i]; char b[256]; snprintf(b, sizeof b, "Экран %d: %s — %ldx%ld%s", int(i + 1), m.name.c_str(), m.r.right - m.r.left, m.r.bottom - m.r.top, m.primary ? " (основной)" : "");
           const int k = OUTS.find(m.r); if (ImGui::MenuItem(b, nullptr, k >= 0)) { if (k >= 0) OUTS.close(k); else OUTS.open(m); saveSettings(); } }
-        ImGui::Separator(); if (ImGui::MenuItem("Закрыть все выходы", nullptr, false, !OUTS.wins.empty())) { OUTS.closeAll(); saveSettings(); }
+        ImGui::Separator(); if (ImGui::MenuItem("Экраны и слайсы…")) ImGui::SetWindowFocus("Экраны");
+        if (ImGui::MenuItem("Закрыть все выходы", nullptr, false, !OUTS.wins.empty())) { OUTS.closeAll(); for (auto& S : SCR) S.hasMon = false; saveSettings(); }
         ImGui::TextDisabled("Esc в окне выхода — закрыть его");
         ImGui::EndMenu(); }
       if (ImGui::BeginMenu("Звук")) {
@@ -971,7 +1140,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     }
     const ImGuiID ds = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport()); layoutOnce(ds);
     if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F, false) && !ImGui::GetIO().KeyCtrl) toggleOutput();
-    uiGrid(); uiClip(); uiLayer(); uiComp(); uiMonitor(); uiFiles(); uiEffects(); uiSources(); uiStatus();
+    uiGrid(); uiClip(); uiLayer(); uiComp(); uiMonitor(); uiFiles(); uiEffects(); uiSources(); uiScreens(scrPanelVis); uiStatus();
     selftestStep();
     ImGui::Render();
     const float clr[4] = {0.05f, 0.05f, 0.06f, 1};
@@ -979,7 +1148,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     RECT r; GetClientRect(A.hwnd, &r); D3D11_VIEWPORT vp = {0, 0, float(r.right), float(r.bottom), 0, 1}; A.ctx->RSSetViewports(1, &vp);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     A.sc->Present(1, 0);
-    OUTS.draw(A.comp.outSrv(), A.cmp.W, A.cmp.H);
+    OUTS.draw([](int sc, int& W, int& H) -> ID3D11ShaderResourceView* {
+      if (sc >= 0 && sc < (int)SCR.size()) { W = SCR[sc].w; H = SCR[sc].h; return SRUN.srvAt(size_t(sc)); }
+      W = A.cmp.W; H = A.cmp.H; return A.comp.outSrv(); });
   }
   A.aout.stop();
   ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
