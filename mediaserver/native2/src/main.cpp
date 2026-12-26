@@ -1264,6 +1264,46 @@ void openFiles() {
   if (fileTo[0] >= 0 && fileTo[0] < (int)A.layers.size()) { int col = fileTo[1]; for (size_t i = 0; i < ids.size(); i++) { Layer& L = A.layers[size_t(fileTo[0])]; while (i > 0 && col < COLS && !L.cell(col).empty()) col++; if (col >= COLS) A.insCol(COLS); Clip& K = L.cell(col); K = Clip(); K.media = ids[i]; A.selL = fileTo[0]; A.selC = col; col++; } }
   fileTo[0] = -1;
 }
+/** Импорт композиции Resolume (.avc — XML), как importAvc 1.0.x: размер, слои с именами, деки, клипы с видео и картинками. Слой 1 Resolume — нижний. */
+bool importAvc(const std::wstring& path, std::string& msg) {
+  std::string t; { FILE* f = _wfopen(path.c_str(), L"rb"); if (!f) { msg = "файл не открывается"; return false; } char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) t.append(b, n); fclose(f); }
+  if (t.find('<') == std::string::npos) { msg = "файл не похож на композицию Resolume (.avc)"; return false; }
+  auto unesc = [](std::string v) { const std::pair<const char*, const char*> e[] = {{"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}}; for (auto& p : e) { size_t q; while ((q = v.find(p.first)) != std::string::npos) v.replace(q, strlen(p.first), p.second); } return v; };
+  auto low = [](std::string v) { for (auto& ch : v) ch = char(tolower((unsigned char)ch)); return v; };
+  auto isMedia = [&](const std::string& v) { const size_t d = v.find_last_of('.'); if (d == std::string::npos) return false; const std::string e = low(v.substr(d + 1));
+    for (const char* x : {"mov", "mp4", "m4v", "webm", "mkv", "avi", "dxv", "hap", "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp"}) if (e == x) return true; return false; };
+  struct Cl { int li, col; std::string path, nm; }; struct Dk { std::string name; std::vector<Cl> clips; }; std::vector<Dk> decks; std::vector<std::string> lnames; int W = 0, H = 0; std::string compName;
+  std::vector<std::string> stack; Cl cur{-1, -1, "", ""}; bool inClip = false; int clipDepth = 0, layerDepth = -1; bool layerNamed = false, clipNamed = false, deckNamed = false; int deckDepth = -1;
+  for (size_t i = 0; i < t.size();) { const size_t a = t.find('<', i); if (a == std::string::npos) break; const size_t b = t.find('>', a); if (b == std::string::npos) break; i = b + 1;
+    std::string tag = t.substr(a + 1, b - a - 1); if (tag.empty() || tag[0] == '?' || tag[0] == '!') continue;
+    if (tag[0] == '/') { const std::string nm = tag.substr(1); if (inClip && (int)stack.size() == clipDepth && nm == "Clip") { if (cur.li >= 0 && cur.col >= 0 && !cur.path.empty()) { if (decks.empty()) decks.push_back({"Дека 1", {}}); decks.back().clips.push_back(cur); } inClip = false; }
+      if ((int)stack.size() - 1 == layerDepth && nm == "Layer") layerDepth = -1; if (!stack.empty()) stack.pop_back(); continue; }
+    const bool self = tag.back() == '/'; if (self) tag.pop_back(); const size_t sp = tag.find_first_of(" \t\r\n"); const std::string name = tag.substr(0, sp);
+    std::vector<std::pair<std::string, std::string>> at; for (size_t k = sp == std::string::npos ? tag.size() : sp; k < tag.size();) { const size_t eq = tag.find('=', k); if (eq == std::string::npos) break; size_t ks = tag.find_last_of(" \t\r\n", eq); ks = ks == std::string::npos ? k : ks + 1;
+      const size_t q1 = tag.find_first_of("\"'", eq); if (q1 == std::string::npos) break; const size_t q2 = tag.find(tag[q1], q1 + 1); if (q2 == std::string::npos) break; std::string key = tag.substr(ks, eq - ks); while (!key.empty() && isspace((unsigned char)key.back())) key.pop_back(); at.push_back({low(key), unesc(tag.substr(q1 + 1, q2 - q1 - 1))}); k = q2 + 1; }
+    auto A_ = [&](std::initializer_list<const char*> ks) -> const std::string* { for (auto k : ks) for (auto& p : at) if (p.first == k) return &p.second; return nullptr; };
+    if (name == "CompositionInfo" || (name == "Composition" && !W)) { if (auto w = A_({"width"})) W = atoi(w->c_str()); if (auto h = A_({"height"})) H = atoi(h->c_str()); if (auto n = A_({"name"})) if (compName.empty()) compName = *n; }
+    if (name == "Deck") { decks.push_back({A_({"name"}) && *A_({"name"}) != "Deck" ? *A_({"name"}) : "Дека " + std::to_string(decks.size() + 1), {}}); deckDepth = (int)stack.size(); deckNamed = false; }
+    if (name == "Param" && !inClip && layerDepth < 0 && deckDepth >= 0 && !deckNamed && !decks.empty()) { auto n = A_({"name"}); auto v = A_({"value"}); if (n && v && *n == "Name" && !v->empty()) { decks.back().name = *v; deckNamed = true; } }
+    if (name == "Layer" && !inClip) { lnames.push_back(A_({"name"}) && *A_({"name"}) != "Layer" ? *A_({"name"}) : ""); layerNamed = false; if (!self) layerDepth = (int)stack.size(); }  // имя — из <Param name="Name">, атрибут — запасной
+    if (name == "Param" && layerDepth >= 0 && !inClip && !layerNamed) { auto n = A_({"name"}); auto v = A_({"value"}); if (n && v && *n == "Name" && !lnames.empty()) { lnames.back() = *v; layerNamed = true; } }
+    if (name == "Clip" && !inClip) { clipNamed = false; cur = Cl{A_({"layerindex", "layer"}) ? atoi(A_({"layerindex", "layer"})->c_str()) : -1, A_({"columnindex", "column"}) ? atoi(A_({"columnindex", "column"})->c_str()) : -1, "", A_({"name"}) && *A_({"name"}) != "Clip" ? *A_({"name"}) : ""};
+      if (!self) { inClip = true; clipDepth = (int)stack.size(); } }
+    if (inClip) { for (auto& p : at) if (cur.path.empty() && isMedia(p.second)) cur.path = p.second; if (name == "Param" && !clipNamed) { auto n = A_({"name"}); auto v = A_({"value"}); if (n && v && *n == "Name" && !v->empty()) { cur.nm = *v; clipNamed = true; } } }
+    if (!self) stack.push_back(name); }
+  int nL = std::max(1, (int)lnames.size()), nC = 1; size_t nclips = 0; for (auto& d : decks) for (auto& c : d.clips) { nL = std::max(nL, c.li + 1); nC = std::max(nC, c.col + 1); nclips++; }
+  if (!nclips) { msg = "в файле не нашлось клипов с видео или картинками"; return false; }
+  decks.erase(std::remove_if(decks.begin(), decks.end(), [&](const Dk& d) { return d.clips.empty() && decks.size() > 1; }), decks.end());
+  A.newComp(); A.layers.clear(); COLS = std::max(nC, 4); COLM.assign(size_t(COLS), ColM()); DECKS.clear(); for (auto& d : decks) DECKS.push_back(d.name); if (DECKS.empty()) DECKS = {"Дека 1"};
+  if (W >= 16 && H >= 16) { A.cmp.W = W; A.cmp.H = H; }
+  for (int i = 0; i < nL; i++) { Layer L; const int ri = nL - 1 - i; L.name = ri < (int)lnames.size() && !lnames[size_t(ri)].empty() ? lnames[size_t(ri)] : "Слой " + std::to_string(ri + 1); L.fit(); A.layers.push_back(L); }
+  std::set<std::string> files; const std::wstring base = path.substr(0, path.find_last_of(L"\\/") + 1);
+  for (size_t d = 0; d < decks.size(); d++) for (auto& c : decks[d].clips) { std::wstring p = wd(c.path); if (p.size() > 1 && p[1] != L':' && p[0] != L'\\' && p[0] != L'/') p = base + p; for (auto& ch : p) if (ch == L'/') ch = L'\\';
+    const int id = A.addFile(p); files.insert(c.path); Clip& K = A.layers[size_t(nL - 1 - c.li)].at(int(d), c.col); K = Clip(); K.media = id; K.name = c.nm; }
+  A.selL = 0; A.selC = -1; VDECK = 0; A.compPath.clear(); A.undoReset();
+  msg = "Импортировано из Resolume: " + std::to_string(nL) + " сл., " + std::to_string(files.size()) + " файл."; return true; }
+void avcDialog() { wchar_t buf[MAX_PATH * 2] = {0}; OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH * 2; of.lpstrFilter = L"Композиция Resolume\0*.avc;*.xml\0"; of.Flags = OFN_FILEMUSTEXIST;
+  if (GetOpenFileNameW(&of)) { std::string m; if (importAvc(buf, m)) A.status = m; else MessageBoxW(A.hwnd, wd(m).c_str(), L"Импорт из Resolume", MB_OK | MB_ICONWARNING); } }
 void compDialog(bool saveAs) {
   wchar_t buf[MAX_PATH * 2] = {0}; if (!A.compPath.empty()) wcsncpy(buf, A.compPath.c_str(), MAX_PATH * 2 - 1);
   OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH * 2; of.lpstrFilter = L"Композиция Медиасервера 2\0*.ms2\0"; of.lpstrDefExt = L"ms2";
@@ -2506,7 +2546,7 @@ void menuItems(int i) {
       mItem("Редактор фикстур…", nullptr, false, NS);
       ImGui::Separator();
       if (mItem("О программе")) A.status = "Медиасервер 2 · v" MS2_VERSION " — для LED-экранов VIDEO LAND";
-      if (mItem("Сохранить диагностику")) saveDiag(); if (mItem("Проверить обновления…")) ShellExecuteW(nullptr, L"open", L"https://github.com/slavahoh1976-ops/nalley/releases", nullptr, nullptr, SW_SHOWNORMAL); mItem("Руководство", nullptr, false, NS); mItem("Импорт из Resolume…", nullptr, false, NS);
+      if (mItem("Сохранить диагностику")) saveDiag(); if (mItem("Проверить обновления…")) ShellExecuteW(nullptr, L"open", L"https://github.com/slavahoh1976-ops/nalley/releases", nullptr, nullptr, SW_SHOWNORMAL); mItem("Руководство", nullptr, false, NS); if (mItem("Импорт из Resolume…")) avcDialog();
       ImGui::Separator(); if (mItem("Скрыть", "Ctrl+H")) ShowWindow(A.hwnd, SW_MINIMIZE);
       if (mItem("Выйти", "Alt+F4")) SendMessageW(A.hwnd, WM_CLOSE, 0, 0);
       break;
@@ -2803,6 +2843,19 @@ void utBuild() {
   // смещение старта клипа при запуске с пульта (MIDI): клип начинается на 300 мс дальше
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); prefCso = 300; Bind b; b.in = 1; b.tg = 0; b.li = 2; b.col = 4; A.layers[2].trans = 0; A.layers[2].cell(4).speed = 0.0001f; bindFire(b, 1, true); prefCso = 0; }, 20);
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double s = m ? A.posOf(A.layers[2].curId) * m->dur : -1; char b[64]; snprintf(b, sizeof b, "позиция %.3f с", s); utCheck("смещение_старта", s > 0.25 && s < 0.4, b); A.layers[2].cell(4).speed = 1; A.stopLayer(2); });
+  // импорт из Resolume (.avc): слои с именами из Param Name, деки, клипы с файлами; слой 1 Resolume — нижний
+  utDo([] { wchar_t tp[MAX_PATH]; GetTempPathW(MAX_PATH, tp); const std::string hap = u8(A.stDir + L"\\a_hap.mov"), png = u8(std::wstring(tp) + L"ms2-uitest.png");
+    const std::string x = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Composition name=\"Composition\"><CompositionInfo name=\"Шоу\" width=\"1280\" height=\"720\"/>"
+      "<Layer name=\"Layer\"><Params name=\"Params\"><Param name=\"Name\" T=\"STRING\" value=\"Фон\"/></Params></Layer><Layer name=\"Layer\"><Params><Param name=\"Name\" value=\"Логотип\"/></Params></Layer>"
+      "<Deck name=\"Deck\"><Params><Param name=\"Name\" value=\"Начало\"/></Params><Clip name=\"Clip\" layerIndex=\"0\" columnIndex=\"1\"><Params><Param name=\"Name\" value=\"Заставка\"/></Params><PrimarySource><VideoSource><VideoFormatReaderSource fileName=\"" + hap + "\"/></VideoSource></PrimarySource></Clip>"
+      "<Clip name=\"Clip\" layerIndex=\"1\" columnIndex=\"0\"><PrimarySource><VideoSource><VideoFormatReaderSource fileName=\"" + png + "\"/></VideoSource></PrimarySource></Clip></Deck>"
+      "<Deck name=\"Deck\"><Params><Param name=\"Name\" value=\"Финал\"/></Params><Clip name=\"Clip\" layerIndex=\"0\" columnIndex=\"5\"><VideoFormatReaderSource fileName=\"" + hap + "\"/></Clip></Deck></Composition>";
+    const std::wstring f = std::wstring(tp) + L"ms2-uitest.avc"; FILE* o = _wfopen(f.c_str(), L"wb"); if (o) { fwrite(x.data(), 1, x.size(), o); fclose(o); }
+    std::string m; const bool ok = importAvc(f, m); char b[256];
+    snprintf(b, sizeof b, "%s · слои %s/%s · деки %s/%s · %dx%d · колонок %d · клип «%s»", m.c_str(), A.layers.size() > 0 ? A.layers[0].name.c_str() : "-", A.layers.size() > 1 ? A.layers[1].name.c_str() : "-", DECKS.size() > 0 ? DECKS[0].c_str() : "-", DECKS.size() > 1 ? DECKS[1].c_str() : "-", A.cmp.W, A.cmp.H, COLS, A.layers.size() > 1 ? A.layers[1].at(0, 1).name.c_str() : "-");
+    const bool good = ok && A.layers.size() == 2 && A.layers[1].name == "Фон" && A.layers[0].name == "Логотип" && DECKS.size() == 2 && DECKS[0] == "Начало" && DECKS[1] == "Финал" && A.cmp.W == 1280 && A.cmp.H == 720
+      && A.layers[1].at(0, 1).media >= 0 && A.layers[1].at(0, 1).name == "Заставка" && A.layers[0].at(0, 0).media >= 0 && A.layers[1].at(1, 5).media >= 0;
+    utCheck("импорт_resolume_avc", good, b); }, 30);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
