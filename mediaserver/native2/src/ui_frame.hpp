@@ -117,7 +117,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c; const ImVec2 b(a.x + CW, a.y + ROWS);
     ImGui::SetCursorScreenPos(a); ImGui::PushID(c); ImGui::InvisibleButton("cc", ImVec2(CW, ROWS));
     if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
-    else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.trigger(li, c); }
+    else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }
     if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);
     if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::EndDragDropSource(); }
     cellDrops(L, li, c);
@@ -129,6 +129,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     if (has) text(a, b, clipName(K).c_str(), F.f11, C(on ? 0xffffff : INK), 0, 6, 6);
     if (sel) DL()->AddRect(a, b, C(SELG), 5, 0, 2.f); else if (on) DL()->AddRect(a, b, C(LIVE), 5, 0, 2.f);
     if (on) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(ImVec2(a.x + 2, b.y - 3), ImVec2(a.x + 2 + float((CW - 4) * ps), b.y - 1), C(0xffffff)); }
+    if (A.pending(li, c)) DL()->AddRect(a, b, IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
     if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? 0xff9a3d : 0x6a4a20), 5, 0, lt ? 3.f : 1.f); }
     return; }
   { const ImVec2 cm = DL()->GetClipRectMin(), cx = DL()->GetClipRectMax(); const ImVec2 ra(std::max(a.x, cm.x), std::max(a.y, cm.y)), rb(std::min(a.x + CW, cx.x), std::min(a.y + CH, cx.y));
@@ -140,7 +141,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   ImGui::SetCursorScreenPos(ta); ImGui::PushID(c);
   ImGui::InvisibleButton("th", ImVec2(tb.x - ta.x, tb.y - ta.y)); const bool hovT = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
-  else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.trigger(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
+  else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }
   cellDrops(L, li, c);
@@ -161,6 +162,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
       const ImVec2 ce(tb.x - 14, ta.y + 14); DL()->AddCircleFilled(ce, 11, IM_COL32(0, 0, 0, 150)); DL()->AddCircle(ce, 11, C(ACC), 0, 1.5f);
       if (fr > 0.001f) { DL()->PathLineTo(ce); DL()->PathArcTo(ce, 8, -IM_PI / 2, -IM_PI / 2 + fr * 2 * IM_PI, 24); DL()->PathFillConvex(C(ACC)); }
       if (ImGui::IsMouseHoveringRect(ImVec2(ce.x - 11, ce.y - 11), ImVec2(ce.x + 11, ce.y + 11))) ImGui::SetTooltip("Автопилот: этот клип запустится следующим"); } }
+  if (A.pending(li, c)) DL()->AddRect(a, b, IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 6, 0, 2.5f);  // ждёт доли (Beat Snap)
   if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? 0xff9a3d : 0x6a4a20), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) text(ImVec2(a.x + 4, a.y + 2), ImVec2(b.x - 4, a.y + 18), bk, F.f10b, C(0xffb15a), 0); }
   const uint32_t bd = on ? LIVE : sel ? ACC : (hovT || hovN) && has ? HOVB : LINE;
   DL()->AddRect(ImVec2(a.x + bw / 2, a.y + bw / 2), ImVec2(b.x - bw / 2, b.y - bw / 2), C(bd), 6, 0, bw);
@@ -437,8 +439,9 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     DL()->PushClipRect(ImVec2(clipL, ga.y), ImVec2(gb.x, gb.y), true);
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
       BtnStyle ch = bs(F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
-      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); else A.triggerColumn(c); }
+      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); else A.triggerColumnQ(c); }
         if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
+        if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
         if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);
         BtnStyle cp = bs(F.f10, PAN, MUTE); cp.onBg = 0x1d2a44; cp.onFg = 0xffffff; snprintf(id, sizeof id, "colp%d", c); const bool ctc = c < (int)COLM.size() && COLM[size_t(c)].tc;
         if (button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), ctc ? "" : "⚙ свойства", cp, colPropOpen && colSel == c)) { colSel = c; colPropOpen = true; }

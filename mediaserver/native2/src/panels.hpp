@@ -214,7 +214,7 @@ inline void clip() {
     { ImVec2 a, b; pp::rowRect(31, a, b); DL()->AddRectFilled(a, b, C(pp::RROW));
       const ImVec2 ta(a.x + 12, a.y + 16), tb(b.x - 12, a.y + 26); DL()->AddRectFilled(ta, tb, C(0x3a3a3a)); DL()->AddRectFilled(ta, tb, C(0x4a4a4a));
       DL()->AddTriangleFilled(ImVec2(ta.x - 5, tb.y + 4), ImVec2(ta.x + 5, tb.y + 4), ImVec2(ta.x, ta.y + 1), C(0x4a90e8)); DL()->AddTriangleFilled(ImVec2(tb.x - 5, tb.y + 4), ImVec2(tb.x + 5, tb.y + 4), ImVec2(tb.x, ta.y + 1), C(0x4a90e8));
-      const double ps = live ? A.posOf(L.curId) : 0; const double dur = m ? m->dur : K.len; const float px = ta.x + float((tb.x - ta.x) * std::max(0.0, ps));
+      const double ps = live ? A.posOf(L.curId) : 0; const double dur = m && !m->img ? m->dur : K.len; const float px = ta.x + float((tb.x - ta.x) * std::max(0.0, ps));
       DL()->AddRectFilled(ImVec2(px - 7, a.y), ImVec2(px + 7, a.y + 10), C(pp::RGR), 2); DL()->AddTriangleFilled(ImVec2(px - 7, a.y + 10), ImVec2(px + 7, a.y + 10), ImVec2(px, a.y + 16), C(pp::RGR));
       const double t = std::max(0.0, ps) * dur; char tl[16]; snprintf(tl, sizeof tl, "%02d.%02d", int(t), int((t - int(t)) * 100)); text(ImVec2(b.x - 60, a.y), ImVec2(b.x - 10, a.y + 15), tl, F.f11, C(0xaaaaaa), 2); }
     { ImVec2 a, b; pp::rowRect(32, a, b); rowBgT(a, b);
@@ -230,14 +230,14 @@ inline void clip() {
       ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
     if (K.tmode == 0) {  // таймлайн: скорость и длительность прохода
       pp::slider("Скорость", &K.speed, 0, 4);
-      { const double dur = m ? m->dur : K.len; float d = float(dur / std::max(0.01f, K.speed)); int ex = -1;
+      { const double dur = m && !m->img ? m->dur : K.len; float d = float(dur / std::max(0.01f, K.speed)); int ex = -1;
         if (pp::number("Длительность", &d, 0.1f, 0.05f, 36000, "%.2f с", false, {"/2", "×2"}, &ex)) K.speed = float(dur / std::max(0.05f, d));
         if (ex == 0) K.speed *= 2; else if (ex == 1) K.speed /= 2; } }
     else if (K.tmode == 1) {  // BPM-синхро: клип растягивается на N ударов
       float bt = float(K.beats); int ex = -1; if (pp::number("Удары", &bt, 1, 1, 4096, "%.0f", false, {"/2", "×2"}, &ex)) K.beats = std::max(1, int(bt + .5f));
       if (ex == 0) K.beats = std::max(1, (K.beats + 1) / 2); else if (ex == 1) K.beats = std::min(4096, K.beats * 2);
       char nt[96]; snprintf(nt, sizeof nt, "Клип растягивается на %d ударов при %.0f BPM.", K.beats, A.cmp.bpm); pp::note(nt); }
-    if (isGen) pp::number("Цикл, с", &K.len, 1, 0.1f, 3600, "%g");
+    if (isGen || (m && m->img)) pp::number("Цикл, с", &K.len, 1, 0.1f, 3600, "%g");
   }
   if (K.tmode == 2 && !isNdi && pp::section("tco", "Ведёт таймкод")) {  // кадр клипа идёт за таймкодом
     ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Начало клипа");
@@ -270,7 +270,7 @@ inline void clip() {
     const ImVec2 th(a.x + 32, a.y + 8), th2(th.x + 52, th.y + 29); DL()->AddRectFilled(th, th2, C(0x000000));
     ID3D11ShaderResourceView* t = isGen ? genThumbSrv(K) : (m ? A.thumbTex(*m) : nullptr); if (t) DL()->AddImage((ImTextureID)(intptr_t)t, th, th2);
     text(ImVec2(th2.x + 8, a.y + 6), ImVec2(b.x - 110, a.y + 24), (K.gen >= 0 ? std::string(m2::kGen[K.gen].n) : K.cgen >= 0 ? std::string(cg::kG[K.cgen].n) : ui::clipName(K)).c_str(), F.f12, C(0xe9e9e9), 0);
-    std::string kindS = isGen ? "генератор" : isNdi ? "приём NDI" : m ? m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + " · " + fmtTime(m->dur) : "";
+    std::string kindS = isGen ? "генератор" : isNdi ? "приём NDI" : m ? (m->img ? "картинка " + m->codec : m->codec) + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)) : "";
     text(ImVec2(th2.x + 8, a.y + 23), ImVec2(b.x - 110, a.y + 40), kindS.c_str(), F.f11, C(0xb8c9e4), 0);
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
     if (button("fit", ImVec2(b.x - 66, a.y + 3), ImVec2(26, 20), "⤢", x)) ImGui::OpenPopup("fitm");
