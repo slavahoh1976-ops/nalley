@@ -1781,6 +1781,154 @@ void shortcutsTick() {
 bool bindKeyUsed(ImGuiKey k) { for (auto& b : BINDS) if (b.in == 0 && b.code == k) return true; return false; }
 #include "ui_frame.hpp"
 #include "panels.hpp"
+
+// ───────── «Расширенный выход» — как в 1.0.x: весь экран, слева дерево экранов, в центре поле (вход / выход), справа свойства ─────────
+namespace ao {
+int tab = 0, selT = 1 /*0 экран, 1 срез, 2 маска*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
+using namespace sk;
+BtnStyle bs0() { BtnStyle b; b.bg = 0x1b1f26; b.bd = 0x2a2f38; b.fg = 0xdddddd; b.f = F.f12; b.r = 4; return b; }
+/** Строка свойства: подпись, поле, «−» «+» (как .ao-pr 1.0.x). */
+bool num(const char* l, float* v, float step, float mn, float mx, const char* fmt = "%.0f") {
+  ImGui::PushID(l); const ImVec2 a = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x; bool ch = false;
+  text(a, ImVec2(a.x + 96, a.y + 28), l, F.f13, C(0xe6e6e6), 0);
+  ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 2)); ImGui::SetNextItemWidth(W - 98 - 62);
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x1b1f26)); ImGui::PushStyleColor(ImGuiCol_Border, V(0x2a2f38)); ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1); ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 4));
+  ImGui::PushFont(F.f13, F.f13->LegacySize); if (ImGui::InputFloat("##v", v, 0, 0, fmt)) { *v = std::max(mn, std::min(mx, *v)); ch = true; } ImGui::PopFont(); ImGui::PopStyleVar(3); ImGui::PopStyleColor(2);
+  BtnStyle b = bs0(); if (button("m", ImVec2(a.x + W - 58, a.y + 3), ImVec2(26, 22), "−", b)) { *v = std::max(mn, *v - step); ch = true; } if (button("p", ImVec2(a.x + W - 29, a.y + 3), ImVec2(26, 22), "+", b)) { *v = std::min(mx, *v + step); ch = true; }
+  ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 32)); ImGui::Dummy(ImVec2(W, 0)); ImGui::PopID(); return ch; }
+void head(const char* t) { const ImVec2 a = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x; DL()->AddRectFilled(a, ImVec2(a.x + W, a.y + 26), C(0x1b2028), 3); text(ImVec2(a.x + 8, a.y), ImVec2(a.x + W, a.y + 26), t, F.f13b, C(0xffffff), 0); ImGui::Dummy(ImVec2(W, 32)); }
+bool btns(std::initializer_list<const char*> ls, int* hit) { const ImVec2 a = ImGui::GetCursorScreenPos(); float x = a.x; int k = 0; *hit = -1; for (const char* l : ls) { const float w = textSize(F.f13, l).x + 18; BtnStyle b = bs0(); b.f = F.f13; char id[8]; snprintf(id, sizeof id, "b%d", k); if (button(id, ImVec2(x, a.y), ImVec2(w, 28), l, b)) *hit = k; x += w + 4; k++; } ImGui::Dummy(ImVec2(x - a.x, 34)); return *hit >= 0; }
+void close(bool keep) { if (!keep && opened) { SCR = undo0; scrDirty = true; } pnl::advOpen = false; opened = false; saveSettings(); }
+}  // namespace ao
+void uiAdvOut() {
+  using namespace sk; namespace o = ao;
+  if (!pnl::advOpen) { o::opened = false; return; }
+  if (!o::opened) { o::opened = true; o::undo0 = SCR; o::zoom = 0; o::pan = ImVec2(0, 0); }
+  if (SCR.empty()) { SCR.push_back(newScreen(1)); selS = 0; selSl = 0; scrDirty = true; }
+  selS = std::max(0, std::min((int)SCR.size() - 1, selS)); Screen& S = SCR[size_t(selS)];
+  ImGuiViewport* vp = ImGui::GetMainViewport(); ImGui::SetNextWindowPos(vp->Pos); ImGui::SetNextWindowSize(vp->Size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0); ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0x0b0c0f));
+  ImGui::Begin("##ao", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus * 0);
+  ImGui::PopStyleColor(); ImGui::PopStyleVar(2);
+  const ImVec2 P = vp->Pos, Z = vp->Size; ImDrawList* dl = ImGui::GetWindowDrawList();
+  text(P, ImVec2(P.x + Z.x, P.y + 29), "Расширенный выход", F.f12, C(0xcfd5de), 1);
+  const float top = P.y + 36, bot = P.y + Z.y - 56, lw = 268, rw = 330;
+  const ImVec2 L0(P.x + 6, top), L1(P.x + 6 + lw, bot), C0(L1.x + 8, top), C1(P.x + Z.x - rw - 14, bot), R0(C1.x + 8, top), R1(P.x + Z.x - 6, bot);
+  for (auto pr : {std::make_pair(L0, L1), std::make_pair(C0, C1), std::make_pair(R0, R1)}) { dl->AddRectFilled(pr.first, pr.second, C(0x111317), 6); dl->AddRect(pr.first, pr.second, C(0x2a2f38), 6); }
+  // ── слева: пресет, «+», дерево экранов ──
+  ImGui::SetCursorScreenPos(ImVec2(L0.x + 7, L0.y + 7)); ImGui::BeginChild("aol", ImVec2(lw - 14, bot - top - 14), 0, ImGuiWindowFlags_NoBackground);
+  { const ImVec2 a = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x;
+    dl = ImGui::GetWindowDrawList(); dl->AddRectFilled(a, ImVec2(a.x + W, a.y + 30), C(0x2b4b3e), 4); text(ImVec2(a.x + 10, a.y), ImVec2(a.x + W - 20, a.y + 30), "Без пресета", F.f13, C(0xffffff), 0); text(ImVec2(a.x + W - 18, a.y), ImVec2(a.x + W - 6, a.y + 30), "▾", F.f11, C(0xffffff), 1);
+    ImGui::Dummy(ImVec2(W, 36)); const ImVec2 b = ImGui::GetCursorScreenPos(); BtnStyle pl = o::bs0(); pl.f = F.f15; if (button("add", b, ImVec2(W, 28), "+ ▾", pl)) ImGui::OpenPopup("aoadd");
+    if (ImGui::BeginPopup("aoadd")) { if (ImGui::MenuItem("Экран")) { SCR.push_back(newScreen((int)SCR.size() + 1)); selS = (int)SCR.size() - 1; selSl = 0; o::selT = 0; scrDirty = true; }
+      if (ImGui::MenuItem("Срез")) { Screen& T = SCR[size_t(selS)]; Slice l; l.name = "Срез " + std::to_string(T.sl.size() + 1); l.in[0] = A.cmp.W / 2.f; l.in[1] = A.cmp.H / 2.f; l.in[2] = A.cmp.W / 2.f; l.in[3] = A.cmp.H / 2.f; for (int i = 0; i < 4; i++) l.out[i] = l.in[i]; T.sl.push_back(l); selSl = (int)T.sl.size() - 1; o::selT = 1; }
+      if (ImGui::MenuItem("Маска")) { Screen& T = SCR[size_t(selS)]; SMask m; m.c[0] = T.w / 2.f; m.c[1] = T.h / 2.f; m.c[2] = T.w / 2.f; m.c[3] = T.h / 2.f; T.mk.push_back(m); o::selM = (int)T.mk.size() - 1; o::selT = 2; o::tab = 1; }
+      ImGui::EndPopup(); }
+    ImGui::Dummy(ImVec2(W, 34));
+    auto mons = listMonitors();
+    for (int si = 0; si < (int)SCR.size(); si++) { Screen& T = SCR[size_t(si)]; ImGui::PushID(si); const ImVec2 r = ImGui::GetCursorScreenPos(); const bool sel = si == selS && o::selT == 0;
+      if (sel) dl->AddRectFilled(r, ImVec2(r.x + W, r.y + 38), C(0x3ad29f), 5);
+      if (checkbox("on", ImVec2(r.x + 8, r.y + 4), &T.on, 18)) scrDirty = true;
+      std::string sub = "без дисплея"; for (size_t m = 0; m < mons.size(); m++) if (T.hasMon && EqualRect(&mons[m].r, &T.mon)) sub = "Дисплей " + std::to_string(m + 1) + " (" + std::to_string(mons[m].r.right - mons[m].r.left) + "×" + std::to_string(mons[m].r.bottom - mons[m].r.top) + ")"; if (T.ndi) sub += " · NDI";
+      text(ImVec2(r.x + 34, r.y + 1), ImVec2(r.x + W, r.y + 20), T.name.c_str(), F.f13b, C(sel ? 0x05140e : 0xffffff), 0); text(ImVec2(r.x + 34, r.y + 19), ImVec2(r.x + W, r.y + 36), sub.c_str(), F.f11, C(sel ? 0x0b2a1e : 0xaeb4bd), 0);
+      ImGui::SetCursorScreenPos(ImVec2(r.x + 30, r.y)); if (ImGui::InvisibleButton("s", ImVec2(W - 30, 38))) { selS = si; o::selT = 0; }
+      ImGui::SetCursorScreenPos(ImVec2(r.x, r.y + 40));
+      for (int i = 0; i < (int)T.sl.size(); i++) { ImGui::PushID(i); const ImVec2 q = ImGui::GetCursorScreenPos(); const bool ss = si == selS && o::selT == 1 && i == selSl;
+        if (ss) dl->AddRectFilled(q, ImVec2(q.x + W, q.y + 30), C(0x3ad29f), 4);
+        checkbox("on", ImVec2(q.x + 28, q.y + 6), &T.sl[size_t(i)].on, 18); text(ImVec2(q.x + 54, q.y), ImVec2(q.x + W, q.y + 30), T.sl[size_t(i)].name.c_str(), F.f13, C(ss ? 0x05140e : 0xe6e6e6), 0);
+        ImGui::SetCursorScreenPos(ImVec2(q.x + 50, q.y)); if (ImGui::InvisibleButton("l", ImVec2(W - 50, 30))) { selS = si; selSl = i; o::selT = 1; }
+        ImGui::SetCursorScreenPos(ImVec2(q.x, q.y + 32)); ImGui::PopID(); }
+      for (int i = 0; i < (int)T.mk.size(); i++) { ImGui::PushID(1000 + i); const ImVec2 q = ImGui::GetCursorScreenPos(); const bool ss = si == selS && o::selT == 2 && i == o::selM;
+        if (ss) dl->AddRectFilled(q, ImVec2(q.x + W, q.y + 30), C(0xffb02e), 4);
+        checkbox("on", ImVec2(q.x + 28, q.y + 6), &T.mk[size_t(i)].on, 18); text(ImVec2(q.x + 54, q.y), ImVec2(q.x + W, q.y + 30), ("Маска " + std::to_string(i + 1)).c_str(), F.f13, C(ss ? 0x1a1000 : 0xffb02e), 0);
+        ImGui::SetCursorScreenPos(ImVec2(q.x + 50, q.y)); if (ImGui::InvisibleButton("m", ImVec2(W - 50, 30))) { selS = si; o::selM = i; o::selT = 2; o::tab = 1; }
+        ImGui::SetCursorScreenPos(ImVec2(q.x, q.y + 32)); ImGui::PopID(); }
+      ImGui::Dummy(ImVec2(W, 4)); ImGui::PopID(); }
+  }
+  ImGui::EndChild();
+  { const ImVec2 a(L0.x + 7, L1.y - 128), b(L1.x - 7, L1.y - 7); DL()->AddRectFilled(a, b, C(0x171a1f), 5);
+    text(ImVec2(a.x + 8, a.y + 6), ImVec2(b.x, a.y + 24), o::tab == 0 ? "Выбор входа" : "Трансформация выхода", F.f12b, C(0xffffff), 0);
+    ImGui::SetCursorScreenPos(ImVec2(a.x + 8, a.y + 26)); ImGui::PushTextWrapPos(b.x - 8); ImGui::PushFont(F.f12, F.f12->LegacySize);
+    ImGui::TextColored(ImVec4(.72f, .75f, .8f, 1), "%s", o::tab == 0 ? "Выбери, какой кусок композиции берёт каждый срез. Тяни рамку мышью, размер — за правый нижний угол (Shift — целые пиксели)." : "Расставь срезы на экране: позиция, размер, поворот. Маски вырезают или оставляют часть экрана.");
+    ImGui::PopFont(); ImGui::PopTextWrapPos(); }
+  // ── в центре: вкладки, инструменты, поле ──
+  { const float tx = C0.x + 2; const char* tn[2] = {"Выбор входа", "Трансформация выхода"}; float x = tx;
+    for (int i = 0; i < 2; i++) { const float w = textSize(F.f13, tn[i]).x + 44; const ImVec2 a(x, C0.y + 1), b(x + w, C0.y + 36); if (i == o::tab) { DL()->AddRectFilled(a, b, C(0x1b1f26)); DL()->AddRectFilled(ImVec2(a.x, b.y - 2), b, C(0x3ad29f)); }
+      text(a, b, tn[i], F.f13, C(i == o::tab ? 0xffffff : 0xaeb4bd), 1); ImGui::SetCursorScreenPos(a); char id[8]; snprintf(id, sizeof id, "t%d", i); if (ImGui::InvisibleButton(id, ImVec2(w, 35))) { o::tab = i; o::zoom = 0; o::pan = ImVec2(0, 0); } x += w; }
+    char inf[64]; if (o::tab == 0) snprintf(inf, sizeof inf, "Композиция %d×%d", A.cmp.W, A.cmp.H); else snprintf(inf, sizeof inf, "%s %d×%d", S.name.c_str(), S.w, S.h);
+    text(ImVec2(C1.x - 300, C0.y), ImVec2(C1.x - 12, C0.y + 36), inf, F.f12, C(0xaeb4bd), 2);
+    DL()->AddLine(ImVec2(C0.x, C0.y + 36), ImVec2(C1.x, C0.y + 36), C(0x2a2f38));
+    const float ty = C0.y + 44; BtnStyle b = o::bs0(); b.f = F.f13;
+    static const char* zn[] = {"Вписать", "25%", "50%", "75%", "100%", "150%", "200%"}; static const float zv[] = {0, .25f, .5f, .75f, 1, 1.5f, 2}; int zk = 0; for (int i = 0; i < 7; i++) if (std::fabs(zv[i] - o::zoom) < 1e-3f) zk = i;
+    if (selectBox("zm", ImVec2(C0.x + 8, ty), ImVec2(84, 28), zn[zk], F.f13, 0x1b1f26, 0x2a2f38)) ImGui::OpenPopup("zmp");
+    if (ImGui::BeginPopup("zmp")) { for (int i = 0; i < 7; i++) if (ImGui::MenuItem(zn[i], nullptr, zk == i)) { o::zoom = zv[i]; o::pan = ImVec2(0, 0); } ImGui::EndPopup(); }
+    if (button("un", ImVec2(C0.x + 98, ty), ImVec2(28, 28), "↶", b)) { SCR = o::undo0; scrDirty = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Вернуть как было при открытии");
+    BtnStyle hb = b; hb.onBg = 0x3ad29f; hb.onFg = 0x05140e; if (button("hd", ImVec2(C0.x + 132, ty), ImVec2(28, 28), "✋", hb, o::hand)) o::hand = !o::hand;
+    if (button("gr", ImVec2(C0.x + 164, ty), ImVec2(28, 28), "▦", hb, o::grid)) o::grid = !o::grid;
+    // поле
+    const ImVec2 f0(C0.x + 1, ty + 36), f1(C1.x - 1, C1.y - 1); DL()->AddRectFilled(f0, f1, C(0x2b2f36));
+    const float cw = o::tab == 0 ? float(A.cmp.W) : float(S.w), chh = o::tab == 0 ? float(A.cmp.H) : float(S.h);
+    const float fit = std::min((f1.x - f0.x - 60) / cw, (f1.y - f0.y - 50) / chh), k = o::zoom > 0 ? o::zoom : fit;
+    const ImVec2 p0((f0.x + f1.x) / 2 - cw * k / 2 + o::pan.x, (f0.y + f1.y) / 2 - chh * k / 2 + o::pan.y);
+    dl = ImGui::GetWindowDrawList(); dl->PushClipRect(f0, f1, true);
+    ID3D11ShaderResourceView* tex = o::tab == 0 ? A.comp.outSrv() : SRUN.srvAt(size_t(selS));
+    dl->AddRectFilled(p0, ImVec2(p0.x + cw * k, p0.y + chh * k), C(0x000000)); if (tex) dl->AddImage((ImTextureID)(intptr_t)tex, p0, ImVec2(p0.x + cw * k, p0.y + chh * k));
+    if (o::grid) for (int g = 1; g < 10; g++) { dl->AddLine(ImVec2(p0.x + cw * k * g / 10, p0.y), ImVec2(p0.x + cw * k * g / 10, p0.y + chh * k), IM_COL32(255, 255, 255, 40)); dl->AddLine(ImVec2(p0.x, p0.y + chh * k * g / 10), ImVec2(p0.x + cw * k, p0.y + chh * k * g / 10), IM_COL32(255, 255, 255, 40)); }
+    dl->AddRect(p0, ImVec2(p0.x + cw * k, p0.y + chh * k), C(0x4a5060));
+    if (o::hand || ImGui::IsMouseDown(2)) { ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("panb", ImVec2(f1.x - f0.x, f1.y - f0.y), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
+      if (ImGui::IsItemActive()) { o::pan.x += ImGui::GetIO().MouseDelta.x; o::pan.y += ImGui::GetIO().MouseDelta.y; } }
+    else { for (int pass = 0; pass < 2; pass++) for (int i = 0; i < (int)S.sl.size(); i++) { const bool sel = o::selT == 1 && i == selSl; if ((pass == 1) != sel) continue; Slice& l = S.sl[size_t(i)]; if (!l.on) continue;
+          const ImU32 col = sel ? C(0x3ad29f) : IM_COL32(150, 160, 175, 200); char id[24]; snprintf(id, sizeof id, "r%d_%d", o::tab, i);
+          if (rectEdit(dl, p0, k, o::tab == 0 ? l.in : l.out, col, id, sel, l.name.c_str(), cw, chh)) { selSl = i; o::selT = 1; } }
+      if (o::tab == 1) for (int i = 0; i < (int)S.mk.size(); i++) { if (!S.mk[size_t(i)].on) continue; char id[24]; snprintf(id, sizeof id, "m%d", i); if (rectEdit(dl, p0, k, S.mk[size_t(i)].c, IM_COL32(255, 176, 46, 220), id, o::selT == 2 && i == o::selM, ("Маска " + std::to_string(i + 1)).c_str(), cw, chh)) { o::selM = i; o::selT = 2; } } }
+    if (ImGui::IsMouseHoveringRect(f0, f1) && ImGui::GetIO().MouseWheel != 0 && ImGui::GetIO().KeyCtrl) o::zoom = std::max(0.1f, std::min(4.f, (o::zoom > 0 ? o::zoom : fit) * (ImGui::GetIO().MouseWheel > 0 ? 1.1f : 1 / 1.1f)));
+    dl->PopClipRect(); char zt[16]; snprintf(zt, sizeof zt, "%.0f%%", k * 100); text(ImVec2(f0.x + 8, f1.y - 22), ImVec2(f0.x + 80, f1.y - 4), zt, F.f11, C(0x8a919c), 0); }
+  // ── справа: свойства выбранного ──
+  ImGui::SetCursorScreenPos(ImVec2(R0.x + 8, R0.y + 8)); ImGui::BeginChild("aor", ImVec2(rw - 16, bot - top - 16), 0, ImGuiWindowFlags_NoBackground);
+  { int hit; auto nameRow = [&](std::string& n) { const ImVec2 a = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x; text(a, ImVec2(a.x + 96, a.y + 28), "Имя", F.f13, C(0xe6e6e6), 0);
+      char b[96]; snprintf(b, sizeof b, "%s", n.c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 2)); ImGui::SetNextItemWidth(W - 98); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x1b1f26)); ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 4)); ImGui::PushFont(F.f13, F.f13->LegacySize);
+      if (ImGui::InputText("##nm", b, sizeof b)) n = b; ImGui::PopFont(); ImGui::PopStyleVar(2); ImGui::PopStyleColor(); ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 32)); ImGui::Dummy(ImVec2(W, 0)); };
+    if (o::selT == 1 && selSl >= 0 && selSl < (int)S.sl.size()) { Slice& l = S.sl[size_t(selSl)]; float* r = o::tab == 0 ? l.in : l.out; const float W = o::tab == 0 ? float(A.cmp.W) : float(S.w), H = o::tab == 0 ? float(A.cmp.H) : float(S.h);
+      o::head(l.name.c_str()); nameRow(l.name);
+      o::head(o::tab == 0 ? "Область входа" : "Область выхода");
+      o::num("X (центр)", &r[0], 1, -16384, 16384); o::num("Y (центр)", &r[1], 1, -16384, 16384);
+      { float lft = r[0] - r[2] / 2, tp = r[1] - r[3] / 2; if (o::num("Слева", &lft, 1, -16384, 16384)) r[0] = lft + r[2] / 2; if (o::num("Сверху", &tp, 1, -16384, 16384)) r[1] = tp + r[3] / 2; }
+      o::num("Ширина", &r[2], 1, 1, 16384); o::num("Высота", &r[3], 1, 1, 16384); o::num("Поворот", &r[4], 1, -360, 360);
+      if (o::btns({o::tab == 0 ? "На всю композицию" : "На весь экран", o::tab == 0 ? "Как на выходе" : "Как на входе"}, &hit)) { if (hit == 0) { r[0] = W / 2; r[1] = H / 2; r[2] = W; r[3] = H; r[4] = 0; } else { float* q = o::tab == 0 ? l.out : l.in; r[2] = q[2]; r[3] = q[3]; } }
+      if (o::tab == 1) { o::head("Отражение и цвет"); { static const char* fl[] = {"Нет", "По горизонтали", "По вертикали", "Оба"}; const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Отражение", F.f13, C(0xe6e6e6), 0); if (selectBox("fl", ImVec2(a.x + 98, a.y + 2), ImVec2(ImGui::GetContentRegionAvail().x - 98, 26), fl[std::max(0, std::min(3, l.flip))], F.f13, 0x1b1f26, 0x2a2f38)) ImGui::OpenPopup("flp");
+          if (ImGui::BeginPopup("flp")) { for (int i = 0; i < 4; i++) if (ImGui::MenuItem(fl[i], nullptr, l.flip == i)) l.flip = i; ImGui::EndPopup(); } ImGui::Dummy(ImVec2(10, 32)); }
+        o::num("Яркость", &l.br, 1, -100, 100); o::num("Контраст", &l.ct, 1, -100, 100); o::num("Красный", &l.rgb[0], 1, -100, 100); o::num("Зелёный", &l.rgb[1], 1, -100, 100); o::num("Синий", &l.rgb[2], 1, -100, 100);
+        { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Подложка", F.f13, C(0xe6e6e6), 0); checkbox("bbg", ImVec2(a.x + 100, a.y + 5), &l.bbg, 18); text(ImVec2(a.x + 124, a.y), ImVec2(a.x + 300, a.y + 28), "чёрная", F.f12, C(0xaeb4bd), 0); ImGui::Dummy(ImVec2(10, 32)); } }
+      o::head("Мягкий край"); { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Включить", F.f13, C(0xe6e6e6), 0); checkbox("soft", ImVec2(a.x + 100, a.y + 5), &l.soft, 18); ImGui::Dummy(ImVec2(10, 32)); }
+      if (l.soft) { const char* sn[5] = {"Слева, %", "Справа, %", "Сверху, %", "Снизу, %", "Гамма"}; for (int i = 0; i < 5; i++) o::num(sn[i], &l.sf[i], i == 4 ? 0.05f : 1, 0, i == 4 ? 4 : 50, i == 4 ? "%.2f" : "%.1f"); }
+      if (o::btns({"Дублировать", "Удалить"}, &hit)) { if (hit == 0) { Slice c = l; c.name += " копия"; S.sl.push_back(c); selSl = (int)S.sl.size() - 1; } else { S.sl.erase(S.sl.begin() + selSl); selSl = std::max(0, selSl - 1); if (S.sl.empty()) o::selT = 0; } } }
+    else if (o::selT == 2 && o::selM >= 0 && o::selM < (int)S.mk.size()) { SMask& m = S.mk[size_t(o::selM)]; o::head(("Маска " + std::to_string(o::selM + 1)).c_str());
+      { static const char* sh[] = {"Прямоугольник", "Эллипс", "Треугольник", "Шестиугольник"}; const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Форма", F.f13, C(0xe6e6e6), 0); if (selectBox("sh", ImVec2(a.x + 98, a.y + 2), ImVec2(ImGui::GetContentRegionAvail().x - 98, 26), sh[std::max(0, std::min(3, m.shape))], F.f13, 0x1b1f26, 0x2a2f38)) ImGui::OpenPopup("shp");
+        if (ImGui::BeginPopup("shp")) { for (int i = 0; i < 4; i++) if (ImGui::MenuItem(sh[i], nullptr, m.shape == i)) m.shape = i; ImGui::EndPopup(); } ImGui::Dummy(ImVec2(10, 32)); }
+      { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Режим", F.f13, C(0xe6e6e6), 0); const char* kp = m.keep ? "Оставить внутри" : "Вырезать"; if (selectBox("kp", ImVec2(a.x + 98, a.y + 2), ImVec2(ImGui::GetContentRegionAvail().x - 98, 26), kp, F.f13, 0x1b1f26, 0x2a2f38)) m.keep = !m.keep; ImGui::Dummy(ImVec2(10, 32)); }
+      o::head("Область на экране"); o::num("X (центр)", &m.c[0], 1, -16384, 16384); o::num("Y (центр)", &m.c[1], 1, -16384, 16384); o::num("Ширина", &m.c[2], 1, 1, 16384); o::num("Высота", &m.c[3], 1, 1, 16384); o::num("Поворот", &m.c[4], 1, -360, 360);
+      if (o::btns({"На весь экран", "Удалить"}, &hit)) { if (hit == 0) { m.c[0] = S.w / 2.f; m.c[1] = S.h / 2.f; m.c[2] = float(S.w); m.c[3] = float(S.h); m.c[4] = 0; } else { S.mk.erase(S.mk.begin() + o::selM); o::selM = -1; o::selT = 0; } } }
+    else { o::head(S.name.c_str()); nameRow(S.name);
+      float w = float(S.w), h = float(S.h); if (o::num("Ширина", &w, 1, 16, 16384)) S.w = int(w); if (o::num("Высота", &h, 1, 16, 16384)) S.h = int(h);
+      { auto ms = listMonitors(); std::string cur = "нет"; for (size_t i = 0; i < ms.size(); i++) if (S.hasMon && EqualRect(&ms[i].r, &S.mon)) cur = "Дисплей " + std::to_string(i + 1);
+        const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Устройство", F.f13, C(0xe6e6e6), 0); if (selectBox("dv", ImVec2(a.x + 98, a.y + 2), ImVec2(ImGui::GetContentRegionAvail().x - 98, 26), cur.c_str(), F.f13, 0x1b1f26, 0x2a2f38)) ImGui::OpenPopup("dvp");
+        if (ImGui::BeginPopup("dvp")) { if (ImGui::MenuItem("Нет (виртуальный выход)", nullptr, !S.hasMon)) { S.hasMon = false; scrDirty = true; }
+          for (size_t i = 0; i < ms.size(); i++) { char b[200]; snprintf(b, sizeof b, "Дисплей %d: %s — %ld×%ld%s", int(i + 1), ms[i].name.c_str(), ms[i].r.right - ms[i].r.left, ms[i].r.bottom - ms[i].r.top, ms[i].primary ? " (основной)" : "");
+            if (ImGui::MenuItem(b, nullptr, S.hasMon && EqualRect(&ms[i].r, &S.mon))) { for (auto& x : SCR) if (&x != &S && x.hasMon && EqualRect(&x.mon, &ms[i].r)) x.hasMon = false; S.hasMon = true; S.mon = ms[i].r; S.w = ms[i].r.right - ms[i].r.left; S.h = ms[i].r.bottom - ms[i].r.top; scrDirty = true; } }
+          ImGui::EndPopup(); } ImGui::Dummy(ImVec2(10, 32)); }
+      { float op = S.op * 100; if (o::num("Прозрачность", &op, 1, 0, 100)) S.op = op / 100; }
+      { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "NDI-выход", F.f13, C(0xe6e6e6), 0); const bool lib = ms::ndi::Lib::get().ok(); if (lib) checkbox("ndi", ImVec2(a.x + 100, a.y + 5), &S.ndi, 18);
+        text(ImVec2(a.x + 124, a.y), ImVec2(a.x + 330, a.y + 28), !lib ? "нет библиотеки NDI" : (selS < (int)SNDI.size() && SNDI[size_t(selS)]) ? ("● " + scrNdiName(S)).c_str() : scrNdiName(S).c_str(), F.f12, C(0xaeb4bd), 0); ImGui::Dummy(ImVec2(10, 32)); }
+      if (o::btns({"Дублировать", "Удалить"}, &hit)) { if (hit == 0) { Screen c = S; c.name += " копия"; c.hasMon = false; c.ndi = false; SCR.push_back(c); selS = (int)SCR.size() - 1; } else if (SCR.size() > 1) { SCR.erase(SCR.begin() + selS); selS = 0; scrDirty = true; } } }
+  }
+  ImGui::EndChild();
+  // ── низ: «Отменить правки», «Готово» ──
+  { BtnStyle c = o::bs0(); c.f = F.f13; c.bg = 0x1b1f26; BtnStyle d = c; d.bg = 0x3ad29f; d.bd = 0x3ad29f; d.fg = 0x05140e; d.f = F.f13b;
+    if (button("cancel", ImVec2(P.x + Z.x - 314, P.y + Z.y - 44), ImVec2(150, 36), "Отменить правки", c)) o::close(false);
+    if (button("done", ImVec2(P.x + Z.x - 156, P.y + Z.y - 44), ImVec2(150, 36), "Готово", d) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) o::close(true); }
+  ImGui::End();
+}
 /** Вкладка «Запись» — как .rc 1.0.x: большая кнопка, таймер, формат, строка состояния; ниже — NDI-выход. */
 void uiRecord() {
   using namespace sk; pnl::begin("Запись");
@@ -2225,7 +2373,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     ui::frame(); ui::askNameFrame(); ui::uiPrefs(); ui::uiBinds(); if (!A.selftest) A.undoWatch();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
     scrPanelVis = pnl::advOpen;
-    if (pnl::advOpen) { ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImVec2(120, 90), ImGuiCond_FirstUseEver);
+    uiAdvOut();
+    if (false) { ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImVec2(120, 90), ImGuiCond_FirstUseEver);
       ImGui::PushStyleColor(ImGuiCol_WindowBg, sk::V(sk::PAN)); ImGui::PushStyleColor(ImGuiCol_TitleBg, sk::V(sk::TITLE)); ImGui::PushStyleColor(ImGuiCol_TitleBgActive, sk::V(sk::TITLE)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
       if (ImGui::Begin("Расширенный выход", &pnl::advOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) { bool v = true; uiScreens(v); }
       ImGui::End(); ImGui::PopStyleVar(2); ImGui::PopStyleColor(3); }
