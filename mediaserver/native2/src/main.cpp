@@ -163,9 +163,10 @@ void genUni(int g, const PVals& v, float P[8], float C0[4], float C1[4]) {
     if (q.t == 'c') { float* C = ci == 0 ? C0 : ci == 1 ? C1 : nullptr; if (C) { C[0] = x[0]; C[1] = x[1]; C[2] = x[2]; C[3] = 1; } ci++; } else if (pi < 8) P[pi++] = x[0]; }
 }
 
-int gDefTmode = 0, gDefTrig = 0;  // «По умолчанию»: транспорт и стиль запуска новых клипов
+int gDefTmode = 0, gDefTrig = 0, gDefTgt = 0;
+constexpr int EXTC = 99999, EXTP = 99998;  // «чужой» клип в слое (цель «Выбранный слой») и он же в уходящем переходе  // «По умолчанию»: транспорт и стиль запуска новых клипов
 struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор с текстом (cgen.hpp) */ std::string ndi, cam /* камера DirectShow */; int rtr = -1 /* маршрутизатор: 0 слой, 1 ячейка, 2 композиция */, rtL = 0, rtC = 0; PVals gv; AnMap an; std::vector<std::string> gtx; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = -1 /*−1 — авторазмер слоя*/, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
-  std::string name, tcv = "00:00:00:00"; bool tcOn = false; uint32_t color = 0; bool igncol = false, pers = false; int trig = gDefTrig /*0 обычный, 1 пианино, 2 переключатель*/; int ap = 0, aploops = 1, apt = -1 /*«Выбрать клип»: колонка*/, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = gDefTmode /*0 таймлайн, 1 BPM-синхро, 2 таймкод*/, beats = 16 /*BPM-синхро: клип растягивается на столько ударов*/, snap = 0 /*Beat Snap: 0 решает композиция, 1 нет, 2 удар, 3 такт*/; std::string tco = "00:00:00:00" /*таймкод начала клипа (режим «Таймкод»)*/; float len = 10; bool chm[4] = {true, true, true, true};
+  std::string name, tcv = "00:00:00:00"; bool tcOn = false; uint32_t color = 0; bool igncol = false, pers = false; int trig = gDefTrig /*0 обычный, 1 пианино, 2 переключатель*/; int ap = 0, aploops = 1, apt = -1 /*«Выбрать клип»: колонка*/, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = gDefTmode /*0 таймлайн, 1 BPM-синхро, 2 таймкод*/, beats = 16 /*BPM-синхро: клип растягивается на столько ударов*/, snap = 0 /*Beat Snap: 0 решает композиция, 1 нет, 2 удар, 3 такт*/, tgt = gDefTgt /*цель: 0 свой слой, 1 выбранный слой*/; std::string tco = "00:00:00:00" /*таймкод начала клипа (режим «Таймкод»)*/; float len = 10; bool chm[4] = {true, true, true, true};
   bool empty() const { return media < 0 && gen < 0 && cgen < 0 && ndi.empty() && cam.empty() && rtr < 0; } };
 // настройки «По умолчанию», «Общие», «Видео» (окно «Настройки»)
 int prefZoom = 0 /*масштаб интерфейса, %; 0 — как в Windows*/, evDone = 0; float uiScale = 1;
@@ -202,7 +203,8 @@ struct Layer {
   AnMap an; uint32_t color = 0; bool lock = false, first = false, fstart = false; float fsPrev = 1; int active = -1, deck = 0, prevDeck = 0, grp = 0; bool igncol = false; int apLp = 0; double blA = -1, blW = 0, seekPos = -1; std::vector<FxInst> fx;
   Layer() { fit(); }
   void fit() { dk.resize(std::max<size_t>(1, DECKS.size())); for (auto& r : dk) r.resize(size_t(COLS)); }
-  Clip& at(int d, int c) { if (d < 0 || d >= (int)dk.size() || c < 0 || c >= (int)dk[size_t(d)].size()) fit(); static Clip none; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= COLS) { none = Clip(); return none; } return dk[size_t(d)][size_t(c)]; }
+  Clip ext, extPrev;  // клип другого слоя, запущенный сюда (цель «Выбранный слой»)
+  Clip& at(int d, int c) { if (c == EXTC) return ext; if (c == EXTP) return extPrev; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= (int)dk[size_t(d)].size()) fit(); static Clip none; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= COLS) { none = Clip(); return none; } return dk[size_t(d)][size_t(c)]; }
   Clip& cell(int c) { return at(VDECK, c); }            // ячейка видимой деки
   Clip& live() { return at(deck, active); }             // клип в эфире (его дека)
   bool isLive(int c) const { return active == c && deck == VDECK; }
@@ -381,20 +383,30 @@ struct App {
   }
 
   // ── запуск ──
-  void trigger(int li, int col) {
+  /** Клип играет в другом слое (цель «Выбранный слой», playOnLayer 1.0.x): копия клипа в слое, ячейки сетки не горят. */
+  void playOnLayer(int ti, const Clip& K) { if (ti < 0 || ti >= (int)layers.size()) return; Layer& T = layers[size_t(ti)]; if (T.lock) return; const double t = core.now();
+    const bool fade = K.trans == 1 || (K.trans == 0 && T.trans == 1);
+    if (T.active == EXTC) { T.extPrev = T.ext; }
+    if (fade && T.tdur > 0.01f && T.active >= 0) { T.ftd = T.tdur; T.prevId = T.curId; T.prevCol = T.active == EXTC ? EXTP : T.active; T.prevDeck = T.deck; T.curId = nextId++; T.tStart = t; }
+    else { T.curId = nextId++; T.prevId = 0; T.tStart = -1; }
+    T.ext = K; T.ext.tgt = 0; T.active = EXTC; T.deck = VDECK; T.needPos = true; T.apLp = 0; T.blA = -1; }
+  void trigger(int li, int col, bool own = false) {
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
     if (col < 0 || L.cell(col).empty()) { stopLayer(li); return; }
+    if (!own && L.cell(col).tgt == 1 && selL >= 0 && selL < (int)layers.size() && selL != li) { playOnLayer(selL, L.cell(col)); return; }  // цель «Выбранный слой»
     const double t = core.now();
     const int ct = ovTrans >= 0 ? ovTrans : L.cell(col).trans; const bool fade = ct == 1 || (ct == 0 && L.trans == 1); const float dur = ovTrans == 1 ? ovTdur : L.tdur;  // длительность колонки не затирает длительность слоя
     const bool same = L.active == col && L.deck == VDECK && L.curId;
-    if (fade && dur > 0.01f && !same) { L.ftd = dur; if (L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; } else L.prevId = 0; L.curId = nextId++; L.tStart = t; }  // плавно: старый гаснет, новый проявляется (и из пустого слоя — из чёрного)
+    if (L.active == EXTC) L.extPrev = L.ext;
+    if (fade && dur > 0.01f && !same) { L.ftd = dur; if (L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active == EXTC ? EXTP : L.active; L.prevDeck = L.deck; } else L.prevId = 0; L.curId = nextId++; L.tStart = t; }  // плавно: старый гаснет, новый проявляется (и из пустого слоя — из чёрного)
     else { if (!same) L.curId = nextId++; L.prevId = 0; L.tStart = -1; }  // резко: новый клип — новый плеер, тот же — с начала
     if (startOff > 0) L.seekPos = startOff;  // запуск по MIDI/OSC: клип начинается чуть дальше (Настройки → Общие)
     L.active = col; L.deck = VDECK; L.needPos = true; L.apLp = 0; L.blA = -1;  // выбор (превью, панель) не меняется — как в 1.0.x
   }
   void stopLayer(int li) {
     Layer& L = layers[li]; if (L.active < 0) return;
-    if (L.trans == 1 && L.tdur > 0.01f) { L.ftd = L.tdur; L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; L.curId = 0; L.tStart = core.now(); }
+    if (L.active == EXTC) L.extPrev = L.ext;
+    if (L.trans == 1 && L.tdur > 0.01f) { L.ftd = L.tdur; L.prevId = L.curId; L.prevCol = L.active == EXTC ? EXTP : L.active; L.prevDeck = L.deck; L.curId = 0; L.tStart = core.now(); }
     L.active = -1;
   }
   /** Beat Snap (snapWait 1.0.x): сколько ждать до ближайшей доли или такта по BPM; 0 — сразу. */
@@ -417,11 +429,12 @@ struct App {
       if (L.igncol || (g && g->igncol) || (!cl.empty() && cl.igncol)) continue;
       if (L.active >= 0 && L.deck == VDECK && L.active != col && L.live().pers) continue;
       if (cl.empty() && !M.clearEmpty) continue;
-      trigger(i, col); }
+      trigger(i, col, true); }
     ovTrans = -1; csync.col = -1; if (M.sync && prefColSync) { csync.col = col; csync.deck = VDECK; csync.t0 = core.now() - startOff; }
     if (M.autoS > 0 && col + 1 < COLS) { capAt = core.now() + M.autoS; capCol = col + 1; } }
   /** Колонка группы: запуск только в слоях этой группы. */
-  void grpColumn(int gid, int col) { for (int i = 0; i < (int)layers.size(); i++) if (layers[i].grp == gid && !layers[i].cell(col).empty()) trigger(i, col); }
+  void grpColumn(int gid, int col) { for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[size_t(i)]; if (L.grp != gid) continue; const Clip& cl = L.cell(col);  // как grpColumn 1.0.x
+      if (L.igncol || cl.empty() || cl.igncol) continue; if (L.active >= 0 && L.deck == VDECK && L.active != col && L.live().pers) continue; trigger(i, col, true); } }
   // ── деки (как в 1.0.x: у каждой своя сетка; клипы в эфире играют дальше при смене деки) ──
   void fitAll() { for (auto& L : layers) L.fit(); if ((int)COLM.size() != COLS) COLM.resize(size_t(COLS)); }
   void insDeck(int at, const std::string& name = "") { at = std::max(0, std::min((int)DECKS.size(), at)); DECKS.insert(DECKS.begin() + at, name.empty() ? nextName("Дека 1", DECKS) : name);
@@ -673,7 +686,7 @@ struct App {
     o << "decks|"; for (auto& d : DECKS) o << nm(d) << "\x1e"; o << "\n";
     for (auto& g : GROUPS) o << "group|" << g.id << "|" << nm(g.name) << "|" << g.op << " " << g.mst << " " << g.blend << " " << g.byp << " " << g.solo << " " << g.cl << " " << g.igncol << " " << g.lock << " " << g.color << "\n";
     for (auto& kv : DECKC) if (kv.second) o << "deckc|" << kv.first << "|" << kv.second << "\n";
-    o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << " " << cmp.snap << " " << cmp.deftrig << "|" << xfStr(cmp.xf) << "\n";
+    o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << " " << cmp.snap << " " << cmp.deftrig << " " << cmp.deftgt << "|" << xfStr(cmp.xf) << "\n";
     fxSave(o, "s", -1, cmp.fx); o << anSave("s", -1, cmp.an); for (size_t i = 0; i < cmp.fx.size(); i++) o << anSave(("sf" + std::to_string(i)).c_str(), -1, cmp.fx[i].an);
     for (auto& L : layers) {
       o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << " " << L.grp << " " << L.igncol << " " << L.color << " " << L.lock << " " << L.first << " " << L.fstart << " " << L.cmpct << "|" << xfStr(L.xf) << "\n";
@@ -681,7 +694,7 @@ struct App {
       Layer& LL = const_cast<Layer&>(L);
       for (int dI = 0; dI < (int)DECKS.size(); dI++) for (int c0 = 0; c0 < COLS; c0++) { const Clip& C = LL.at(dI, c0); const int c = dI * 1000 + c0; std::string src;
         if (!C.cam.empty()) src = "cam:" + C.cam; else if (C.rtr >= 0) src = "rtr:" + std::to_string(C.rtr) + "," + std::to_string(C.rtL) + "," + std::to_string(C.rtC); else if (C.cgen >= 0) src = std::string("cgen:") + cg::kG[C.cgen].n; else if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
-        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << " " << C.color << " " << C.igncol << " " << C.pers << " " << C.trig << " " << C.beats << " " << C.snap << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "|" << C.tco << "\n";
+        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << " " << C.color << " " << C.igncol << " " << C.pers << " " << C.trig << " " << C.beats << " " << C.snap << " " << C.tgt << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "|" << C.tco << "\n";
         fxSave(o, "c", c, C.fx); o << anSave("c", c, C.an); for (size_t i = 0; i < C.fx.size(); i++) o << anSave(("cf" + std::to_string(i)).c_str(), c, C.fx[i].an); }
     }
     return o.str();
@@ -709,10 +722,10 @@ struct App {
       else if (v[0] == "colname" && v.size() >= 3) { const int c = atoi(v[1].c_str()); if (c >= 0 && c < (int)COLM.size()) COLM[size_t(c)].name = v[2]; }
       else if (v[0] == "decks" && v.size() >= 2) { std::vector<std::string> dd; size_t p0 = 0, q0; while ((q0 = v[1].find('\x1e', p0)) != std::string::npos) { dd.push_back(v[1].substr(p0, q0 - p0)); p0 = q0 + 1; } if (!dd.empty()) DECKS = dd; }
       else if (v[0] == "group" && v.size() >= 4) { Group g; g.id = atoi(v[1].c_str()); g.name = v[2]; int by = 0, so = 0, cl = 0, ig = 0, lk = 0; unsigned gc = 0; sscanf(v[3].c_str(), "%f %f %d %d %d %d %d %d %u", &g.op, &g.mst, &g.blend, &by, &so, &cl, &ig, &lk, &gc); g.byp = by; g.solo = so; g.cl = cl; g.igncol = ig; g.lock = lk; g.color = gc; if (g.id > 0) GROUPS.push_back(g); }
-      else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d %d %d", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al, &c2.snap, &c2.deftrig); c2.apLoop = al; c2.snap = std::max(0, std::min(2, c2.snap)); c2.deftrig = std::max(0, std::min(2, c2.deftrig)); } xfRead(v[2], c2.xf); }
+      else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d %d %d %d", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al, &c2.snap, &c2.deftrig, &c2.deftgt); c2.deftgt = c2.deftgt ? 1 : 0; c2.apLoop = al; c2.snap = std::max(0, std::min(2, c2.snap)); c2.deftrig = std::max(0, std::min(2, c2.deftrig)); } xfRead(v[2], c2.xf); }
       else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0, ig = 0, lk = 0, fi = 0, fs = 0, cp = 0; unsigned lc = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d %d %d %u %d %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so, &L.grp, &ig, &lc, &lk, &fi, &fs, &cp); L.cmpct = cp; L.igncol = ig; L.color = lc; L.lock = lk; L.first = fi; L.fstart = fs; L.fit(); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
       else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int cv = atoi(v[1].c_str()), dI = cv / 1000, col = cv % 1000; if (col < 0 || col >= COLS || dI < 0 || dI >= (int)DECKS.size()) continue; Clip C; int na = 0, nv = 0;
-        int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1, cig = 0, cpe = 0; unsigned cc = 0; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d %d %u %d %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3, &C.apt, &cc, &cig, &cpe, &C.trig, &C.beats, &C.snap); C.snap = std::max(0, std::min(3, C.snap)); C.beats = std::max(1, std::min(4096, C.beats)); C.tmode = std::max(0, std::min(2, C.tmode)); C.color = cc; C.igncol = cig; C.pers = cpe;
+        int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1, cig = 0, cpe = 0; unsigned cc = 0; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d %d %u %d %d %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3, &C.apt, &cc, &cig, &cpe, &C.trig, &C.beats, &C.snap, &C.tgt); C.tgt = C.tgt ? 1 : 0; C.snap = std::max(0, std::min(3, C.snap)); C.beats = std::max(1, std::min(4096, C.beats)); C.tmode = std::max(0, std::min(2, C.tmode)); C.color = cc; C.igncol = cig; C.pers = cpe;
         C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7]; if (v.size() >= 10 && !v[9].empty()) C.tco = v[9];
         if (v[2].rfind("cam:", 0) == 0) C.cam = v[2].substr(4);
         else if (v[2].rfind("rtr:", 0) == 0) { sscanf(v[2].c_str() + 4, "%d,%d,%d", &C.rtr, &C.rtL, &C.rtC); C.rtr = std::max(0, std::min(2, C.rtr)); }
@@ -736,7 +749,7 @@ struct App {
     if (ls.empty()) { COLS = oCols; COLM = oColm; DECKS = oDecks; GROUPS = oGroups; return false; }
     for (auto& L : ls) { L.fit(); if (L.grp && !grpById(L.grp)) L.grp = 0; }
     c2.W = std::max(16, std::min(8192, c2.W)); c2.H = std::max(16, std::min(8192, c2.H));
-    if (keep) { for (size_t i = 0; i < ls.size() && i < layers.size(); i++) { Layer& o = layers[i]; Layer& n = ls[i]; n.active = o.active; n.deck = std::min(o.deck, (int)DECKS.size() - 1); n.prevDeck = o.prevDeck; n.curId = o.curId; n.prevId = o.prevId; n.prevCol = o.prevCol; n.tStart = o.tStart; n.apLp = o.apLp; if (n.active >= COLS || n.at(n.deck, std::max(0, n.active)).empty()) { n.active = -1; n.curId = 0; } }
+    if (keep) { for (size_t i = 0; i < ls.size() && i < layers.size(); i++) { Layer& o = layers[i]; Layer& n = ls[i]; n.active = o.active; n.ext = o.ext; n.extPrev = o.extPrev; n.deck = std::min(o.deck, (int)DECKS.size() - 1); n.prevDeck = o.prevDeck; n.curId = o.curId; n.prevId = o.prevId; n.prevCol = o.prevCol; n.tStart = o.tStart; n.apLp = o.apLp; if (n.active >= COLS || n.at(n.deck, std::max(0, n.active)).empty()) { n.active = -1; n.curId = 0; } }
       const int sl = selL, sc = selC; layers = ls; cmp = c2; selL = std::min(sl, (int)layers.size() - 1); selC = std::min(sc, COLS - 1); VDECK = std::min(VDECK, (int)DECKS.size() - 1); return true; }
     layers = ls; cmp = c2; selL = 0; selC = -1; VDECK = 0; curCol = -1;
     for (int i = 0; i < (int)layers.size(); i++) if (layers[size_t(i)].first) for (int c = 0; c < COLS; c++) if (!layers[size_t(i)].cell(c).empty()) { trigger(i, c); break; }  // «Запускать первый клип при загрузке»
@@ -2165,7 +2178,7 @@ void clipMenu() {
   mHead(K ? (K->name.empty() ? ui::clipName(*K) : K->name) : "Клип не выбран");
   if (ImGui::BeginMenu("Beat Snap", has)) { const char* n[] = {"Решает композиция", "Нет", "1 удар", "1 такт"}; for (int i = 0; i < 4; i++) if (mItem(n[i], nullptr, K->snap == i)) K->snap = i; ImGui::EndMenu(); }
   if (ImGui::BeginMenu("Транспорт", has && K->ndi.empty() && K->cam.empty())) { const char* n[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"}; for (int i = 0; i < 3; i++) if (mItem(n[i], nullptr, K->tmode == i)) K->tmode = i; ImGui::EndMenu(); }
-  if (ImGui::BeginMenu("Цель", has)) { mItem("Свой слой", nullptr, true); mItem("Выбранный слой", nullptr, false, NS); ImGui::EndMenu(); }
+  if (ImGui::BeginMenu("Цель", has)) { if (mItem("Свой слой", nullptr, K->tgt == 0)) K->tgt = 0; if (mItem("Выбранный слой", nullptr, K->tgt == 1)) K->tgt = 1; ImGui::EndMenu(); }
   if (ImGui::BeginMenu("Стиль запуска", has)) { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; for (int i = 0; i < 3; i++) if (mItem(n[i], nullptr, K->trig == i)) K->trig = i; ImGui::EndMenu(); }
   mItem("Fader Start", nullptr, false, "включается у слоя");
   if (mItem("Игнорировать запуск колонкой", nullptr, K && K->igncol, need)) K->igncol = !K->igncol;
@@ -2477,7 +2490,7 @@ void menuItems(int i) {
       ImGui::Separator(); mItem("Медиаменеджер…", nullptr, false, NS);
       ImGui::Separator();
       if (ImGui::BeginMenu("Beat Snap")) { const char* n[] = {"Нет", "1 удар", "1 такт (4 удара)"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.snap == k)) A.cmp.snap = k; ImGui::EndMenu(); }
-      if (ImGui::BeginMenu("Цель клипа")) { if (mItem("Свой слой", nullptr, A.cmp.deftgt == 0)) A.cmp.deftgt = 0; mItem("Выбранный слой", nullptr, A.cmp.deftgt == 1, NS); ImGui::EndMenu(); }
+      if (ImGui::BeginMenu("Цель клипа")) { if (mItem("Свой слой", nullptr, A.cmp.deftgt == 0)) A.cmp.deftgt = 0; if (mItem("Выбранный слой", nullptr, A.cmp.deftgt == 1)) A.cmp.deftgt = 1; ImGui::EndMenu(); }
       if (ImGui::BeginMenu("Стиль запуска клипов")) { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.deftrig == k)) A.cmp.deftrig = k; ImGui::EndMenu(); }
       ImGui::Separator(); if (mItem("Настройки…", "Ctrl+Shift+C")) tabRB = 0;
       break; }
@@ -2726,6 +2739,15 @@ void utBuild() {
   utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int r = -1, g = -1, b = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; b = q[2]; }
     auto m = A.byId(imgId); char t[96]; snprintf(t, sizeof t, "центр %d,%d,%d · картинка %d×%d", r, g, b, m ? m->w : 0, m ? m->h : 0); utCheck("картинка_png_на_выходе", r > 200 && g < 60 && b > 170, t);
     const size_t n0 = A.media.size(); snapshot(); utCheck("снимок_в_медиатеку", A.media.size() == n0 + 1, A.status); A.stopLayer(0); }, 2);
+  // цель «Выбранный слой»: клип слоя 3 играет в выбранном слое 1, его ячейка не горит
+  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); Clip& K = A.layers[2].cell(4); K.tgt = 1; A.selL = 0; A.selC = -1; }, 2); utClick([] { return utCell(2, 4); });
+  utDo([] { char b[64]; snprintf(b, sizeof b, "слой1 %d, слой3 %d", A.layers[0].active, A.layers[2].active); utCheck("цель_выбранный_слой", A.layers[0].active == EXTC && A.layers[0].live().media == A.layers[2].cell(4).media && A.layers[2].active < 0, b);
+    A.layers[2].cell(4).tgt = 0; A.stopLayer(0); }, 4);
+  // Beat Snap «1 удар» при 60 BPM: щелчок ждёт следующей доли (не позже 1 с), запуск — на доле
+  static double bsT = 0;
+  utDo([] { A.cmp.bpm = 60; A.cmp.snap = 1; metroOff = A.core.now() - 0.3; A.stopLayer(2); bsT = A.core.now(); A.triggerQ(2, 4); utCheck("beat_snap_ждёт", A.layers[2].active < 0 && A.pending(2, 4), std::to_string(A.pend.size())); }, 0);
+  for (int i = 0; i < 30; i++) utDo([] { if (A.layers[2].active == 4 && bsT > 0) { const double w = A.core.now() - bsT; char b[64]; snprintf(b, sizeof b, "запуск через %.3f с (доля через 0.700)", w); utCheck("beat_snap_на_доле", w > 0.6 && w < 0.9, b); bsT = 0; } }, 0);
+  utDo([] { if (bsT > 0) utCheck("beat_snap_на_доле", false, "не запустился"); A.cmp.snap = 0; A.cmp.bpm = 120; A.stopLayer(2); }, 2);
   // синхронизация колонки: один клип «убежал» — его подтягивают к общему времени
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const int md = A.layers[2].cell(4).media; for (int i = 0; i < 2; i++) { Clip& K = A.layers[size_t(i)].cell(5); K = Clip(); K.media = md; A.layers[size_t(i)].trans = 0; } prefColSync = true; COLM[5].sync = true; A.triggerColumn(5); }, 40);
   utDo([] { Layer& L = A.layers[0]; auto m = A.byId(L.cell(5).media); L.seekPos = m ? m->dur * 0.5 : 1; L.needPos = true; }, 30);
@@ -2830,7 +2852,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { ImGuiIO& io = ImGui::GetIO(); const float s = uiS(); uiScale = s;  // масштаб интерфейса: всё окно — в логических точках, мышь делим, кадр рисуется в полном разрешении
       if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(evDone, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }
