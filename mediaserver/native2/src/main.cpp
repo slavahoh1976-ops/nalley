@@ -2616,7 +2616,7 @@ void shortcutsPanel() {
     BtnStyle dn = bs(F.f12); if (button("scdone", ImVec2(b.x - 112, a.y + 4), ImVec2(106, 26), "Готово (Esc)", dn)) setLearn(0); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   pp::note(learnHas ? ("Цель: " + bindTgName(learnT) + (learnMode == 1 ? " — нажми клавишу" : learnMode == 2 ? " — нажми ноту или двинь фейдер" : learnMode == 3 ? " — пришли OSC (или правый щелчок — адрес сам)" : " — сдвинь фейдер на пульте (или правый щелчок — следующий канал)")).c_str()
     : (learnMode >= 3 ? "Щёлкни элемент и пошли сигнал — или правый щелчок по элементу: ярлык сразу" : "Щёлкни подсвеченный элемент, потом нажми кнопку на пульте"));
-  { ImVec2 a, b; pp::rowRect(30, a, b); pnl::rowBgT(a, b); float x = a.x + 6; const char* qn[] = {"Затемнение", "Выход", "След. колонка", "Пред. колонка", "Стоп всё"}; const int qt[] = {4, 5, 6, 7, 8};
+  { ImVec2 a, b; pp::rowRect(30, a, b); pnl::rowBgT(a, b); float x = a.x + 6; const char* qn[] = {"Затемнение", "Выход", "След. колонка", "Пред. колонка", "Погасить всё"}; const int qt[] = {4, 5, 6, 7, 8};
     for (int i = 0; i < 5; i++) { const float w = textSize(F.f11, qn[i]).x + 14; char id[8]; snprintf(id, sizeof id, "q%d", i); if (button(id, ImVec2(x, a.y + 4), ImVec2(w, 22), qn[i], bs(F.f11), learnHas && learnT.tg == qt[i])) { learnPick(qt[i], 0, 0); if (ImGui::GetIO().KeyShift || learnMode >= 3) {} } x += w + 4; }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   // список
@@ -2661,7 +2661,7 @@ void uiBinds() {
     for (int i = 0; i < 5; i++) { if (i) ImGui::SameLine(); if (ImGui::RadioButton(lm[i], learnMode == i)) { learnMode = i; learnHas = false; pp::learnKey.clear(); if (i == 2) midiScanT = -100; } }
     if (learnMode) ImGui::TextColored(ImVec4(1, .65f, .3f, 1), "%s", learnHas ? ("Цель: " + bindTgName(learnT) + " — теперь " + (learnMode == 1 ? "нажми клавишу" : learnMode == 2 ? "нота или фейдер на пульте" : learnMode == 4 ? "сдвинь канал на DMX-пульте" : "пришли OSC")).c_str() : "Щёлкни клип, колонку или ползунок (Esc — выход)");
     ImGui::Separator();
-    ImGui::TextDisabled("Быстрые цели:"); ImGui::SameLine(); const char* qn[] = {"Затемнение", "Выход", "След. колонка", "Пред. колонка", "Стоп всё"}; const int qt[] = {4, 5, 6, 7, 8};
+    ImGui::TextDisabled("Быстрые цели:"); ImGui::SameLine(); const char* qn[] = {"Затемнение", "Выход", "След. колонка", "Пред. колонка", "Погасить всё"}; const int qt[] = {4, 5, 6, 7, 8};
     for (int i = 0; i < 5; i++) { ImGui::SameLine(); if (ImGui::SmallButton(qn[i])) { if (!learnMode) learnMode = 1; learnPick(qt[i], 0, 0); } }
     if (A.selL >= 0) { ImGui::SameLine(); if (ImGui::SmallButton("Очистить выбранный слой")) { if (!learnMode) learnMode = 1; learnPick(3, A.selL, 0); } }
     ImGui::Separator();
@@ -2737,7 +2737,6 @@ void menuItems(int i) {
       if (mItem("Назначить OSC", "Shift+Ctrl+O", learnMode == 3)) setLearn(learnMode == 3 ? 0 : 3);
       if (mItem("Назначить DMX", "Shift+Ctrl+X", learnMode == 4)) setLearn(learnMode == 4 ? 0 : 4);
       if (mItem("Закончить назначение", "Esc", false, learnMode ? nullptr : "режим назначения выключен")) setLearn(0);
-      ImGui::Separator(); if (mItem("Стоп — погасить всё")) for (int k = 0; k < (int)A.layers.size(); k++) A.stopLayer(k);
       break; }
     case 9: {  // Вид
       for (const char* t : {"Ableton Link", "Автопилот", "Beat Looper", "Метки", "Denon StageLinQ", "Панель (Dashboard)", "Усиление FFT", "Справка (панель)", "Руководство…", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
