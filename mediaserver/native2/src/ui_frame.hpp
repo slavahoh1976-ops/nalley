@@ -639,7 +639,7 @@ inline const int kOrdRB[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 7, 10};  // вкладк
 inline void bodyRBd(int d, ImVec2 a, ImVec2 b) { bodyRB(kOrdRB[d], a, b); }
 // ───────── перетаскиваемые панели (как Resolume): вкладку тянут в любую из пяти областей или меняют порядок ─────────
 enum { P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 };  // P_RB0 + i — панель i правого нижнего блока (kTabsRB)
-inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; return p < P_RB0 ? n[p] : kTabsRB[p - P_RB0]; }
+inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; if (p < P_RB0) return n[p]; for (int d = 0; d < 11; d++) if (kOrdRB[d] == p - P_RB0) return kTabsRB[d]; return "?"; }  // kTabsRB — по порядку показа, панель — по номеру
 inline bool panelVisible(int p) { return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
 struct Dock { std::vector<int> p; int cur = 0; };
 inline Dock DK[5];  // 0 — слева сверху, 1 и 2 — слева снизу, 3 — справа сверху, 4 — справа снизу
