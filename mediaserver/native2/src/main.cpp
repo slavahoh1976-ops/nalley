@@ -217,6 +217,8 @@ struct App {
     if (d.MipLevels != 1) ctx->CopySubresourceRegion(S.t.Get(), 0, 0, 0, 0, t.Get(), 0, nullptr); else ctx->CopyResource(S.t.Get(), t.Get());
     S.has = true; return true;
   }
+  float mL = 0, mR = 0, afft[4] = {0, 0, 0, 0}; std::map<int, std::pair<float, float>> lay;  // уровни звука: общий и по клипам
+  std::pair<float, float> layLv(const Layer& L) const { auto it = lay.find(L.curId); return it == lay.end() ? std::pair<float, float>(0, 0) : it->second; }
   ms::EngineCore core; ms::Comp comp; ms::FxRun fx; bool fxOk = false; std::vector<ms::FxItem> cfx; std::vector<std::string> fxBad; std::map<int, ms::CompLayer> cl; ms::AudioMix amix; ms::AudioOut aout;
   double renderMs = 0; std::string ffmpeg;
   std::mutex mm; std::vector<std::shared_ptr<Media>> media; int nextMedia = 1;
@@ -485,7 +487,7 @@ struct App {
         if (setPos) sig += "P";
         sig += ";";
         list.push_back(c);
-        if (m && !m->wav.empty()) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.tdur; auds.push_back(a); }
+        if (m && !m->wav.empty()) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.tdur; a.pan = std::max(-1.f, std::min(1.f, L.pan)); auds.push_back(a); }
       };
       if (L.prevId) add(L.prevId, L.prevDeck, L.prevCol, -1, false);
       if (L.active >= 0) add(L.curId, L.deck, L.active, L.prevId || (L.tStart >= 0 && L.curId) ? 1 : 0, L.needPos);
@@ -850,6 +852,17 @@ void tcTick() {
   }
   tcLast = t;
 }
+// ───────── общий выход звука: панорама композиции и метроном (щелчок на каждую долю по часам движка, как в 1.0.x) ─────────
+std::atomic<bool> metroOn{false}; std::atomic<float> metroBpm{120}, masterPan{0}; std::atomic<double> metroOff{0}; double metroPh = -1; float metroAcc = 0; int metroLeft = 0;
+void masterAudio(float* o, int n, int sr, double t0) {
+  const float p = masterPan; if (std::fabs(p) > 1e-3f) { const float gl = p > 0 ? 1 - p : 1, gr = p < 0 ? 1 + p : 1; for (int i = 0; i < n; i++) { o[2 * i] *= gl; o[2 * i + 1] *= gr; } }
+  if (!metroOn) { metroLeft = 0; return; }
+  const double bps = std::max(1.f, metroBpm.load()) / 60.0, off = metroOff;
+  for (int i = 0; i < n; i++) { const double t = t0 + double(i) / sr, b = (t - off) * bps; const long long bi = (long long)std::floor(b);
+    if (metroPh >= 0 && bi != (long long)std::floor(metroPh)) { metroLeft = int(0.06 * sr); metroAcc = (bi % 4 == 0) ? 1500.f : 1000.f; }
+    metroPh = b;
+    if (metroLeft > 0) { const int k = int(0.06 * sr) - metroLeft; const float env = 0.35f * std::exp(-float(k) / (0.012f * sr)); const float v = env * std::sin(2 * 3.14159265f * metroAcc * k / sr); o[2 * i] += v; o[2 * i + 1] += v; metroLeft--; } }
+}
 // ───────── режимы параметров (⚙): каждый кадр — значение из формулы движка в поле объекта ─────────
 float* xfField(Xf& x, const std::string& l) {
   static const char* n[] = {"Позиция X", "Позиция Y", "Масштаб", "Масштаб Ш", "Масштаб В", "Поворот X", "Поворот Y", "Поворот Z", "Привязка X", "Привязка Y"};
@@ -946,7 +959,7 @@ void feedOutputs() {
   if (A.comp.grab(px)) { if (REC.on) REC.frame(px.data(), A.cmp.W, A.cmp.H, t - 1.0 / 60); if (NOUT.on) NOUT.video(px.data(), A.cmp.W, A.cmp.H); }
   if (!A.aout.running()) {  // нет звуковой карты — звук для записи и NDI сводим сами
     if (mixT < 0) mixT = t; const int n = int((t - mixT) * 48000);
-    if (n > 0) { std::vector<float> ab(size_t(n) * 2); A.amix.mix(ab.data(), n, 48000, mixT); if (REC.on) REC.audio(ab.data(), n, 48000, mixT); if (NOUT.on) NOUT.audio(ab.data(), n, 48000); if (sn) scrNdiAudio(ab.data(), n, 48000); mixT += n / 48000.0; }
+    if (n > 0) { std::vector<float> ab(size_t(n) * 2); A.amix.mix(ab.data(), n, 48000, mixT); masterAudio(ab.data(), n, 48000, mixT); if (REC.on) REC.audio(ab.data(), n, 48000, mixT); if (NOUT.on) NOUT.audio(ab.data(), n, 48000); if (sn) scrNdiAudio(ab.data(), n, 48000); mixT += n / 48000.0; }
   } else mixT = -1;
 }
 // ───────── окно ─────────
@@ -1528,11 +1541,14 @@ void selftestStep() {
     A.stPhase = 3; A.stFrame = 0; return;
   }
   if (A.stPhase == 3 && A.stFrame >= 30) { A.comp.readback(A.comp.out(), px); x1 = meanX(px, W, H); A.triggerColumn(1); A.stPhase = 4; A.stFrame = 0; return; }  // и наплыв на колонку 2
-  static bool undoOk = false;
+  static bool undoOk = false, panOk = false; static float metroPeak = 0; static int metroClicks = 0;
   static double litAfter = 0; static int red[3] = {0}, inv[3] = {0}, fxFail = -1, chainLit = 0;
   auto center = [&](int* o) { A.comp.readback(A.comp.out(), px); if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; o[0] = q[0]; o[1] = q[1]; o[2] = q[2]; } };
   if (A.stPhase == 4 && A.stFrame >= 60) {
     const std::wstring p = dataDir() + L"selftest.ms2"; saved = A.save(p); const size_t nl = A.layers.size(); A.newComp(); loaded = A.load(p) && A.layers.size() == nl && A.layers[0].cell(0).xf.tx == 400;
+    { std::vector<float> ab(48000 * 2, 0.f); metroOn = true; metroBpm = 120; masterPan = 0; metroPh = -1; masterAudio(ab.data(), 48000, 48000, 10.0); metroOn = false;
+      float pk = 0; int clicks = 0; bool was = false; for (int i = 0; i < 48000; i++) { const float a = std::fabs(ab[2 * i]); pk = std::max(pk, a); const bool on = a > 0.05f; if (on && !was) clicks++; was = on || (was && a > 0.001f); }
+      std::vector<float> pb(200, 0.5f); masterPan = 1; masterAudio(pb.data(), 100, 48000, 0); masterPan = 0; metroPeak = pk; metroClicks = clicks; panOk = pb[0] == 0 && pb[1] > 0.4f; }
     { const std::string n0 = A.layers[0].name; A.undoReset(); A.layers[0].name = "ПРОВЕРКА"; A.undo(); const bool u1 = A.layers[0].name == n0; A.redo(); undoOk = u1 && A.layers[0].name == "ПРОВЕРКА"; A.layers[0].name = n0; }
     long lit = 0, tot = 0; A.comp.readback(A.comp.out(), px); for (size_t i = 0; i < px.size(); i += 4 * 97) { tot++; if (px[i] + px[i + 1] + px[i + 2] > 30) lit++; } litAfter = tot ? double(lit) / tot : 0;
     // генератор «Сплошной цвет» красным на весь кадр
@@ -1621,10 +1637,10 @@ void selftestStep() {
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
     const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30
-      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && oscCol && oscStop && artPolls > 0 && anSaved && anA >= 0 && anA <= 1 && anB >= 0 && anB <= 1 && std::fabs(anA - anB) > 0.01f && artCol && artLive && artPk > 10 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
+      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && oscCol && oscStop && artPolls > 0 && panOk && metroPeak > 0.2f && metroClicks >= 1 && anSaved && anA >= 0 && anA <= 1 && anB >= 0 && anB <= 1 && std::fabs(anA - anB) > 0.01f && artCol && artLive && artPk > 10 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
     char b[4200]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"режим_параметра\":[%.3f,%.3f],\"osc_колонка\":%s,\"osc_ярлык\":%s,\"osc_принято\":%lld,\"режим_сохранён\":%s,\"artnet_опросов\":%lld,\"artnet_тк_пакетов\":%lld,\"artnet_сигнал\":%s,\"artnet_колонка\":%s,\"artnet_тк\":\"%s\",\"artnet_ошибка\":\"%s\",\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", anA, anB, oscCol ? "true" : "false", oscStop ? "true" : "false", oscRx, anSaved ? "true" : "false", artPolls, artPk, artLive ? "true" : "false", artCol ? "true" : "false", artTcv.c_str(), artErr.c_str(), recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"метроном\":[%.2f,%d],\"панорама\":%s,\"режим_параметра\":[%.3f,%.3f],\"osc_колонка\":%s,\"osc_ярлык\":%s,\"osc_принято\":%lld,\"режим_сохранён\":%s,\"artnet_опросов\":%lld,\"artnet_тк_пакетов\":%lld,\"artnet_сигнал\":%s,\"artnet_колонка\":%s,\"artnet_тк\":\"%s\",\"artnet_ошибка\":\"%s\",\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", metroPeak, metroClicks, panOk ? "true" : "false", anA, anB, oscCol ? "true" : "false", oscStop ? "true" : "false", oscRx, anSaved ? "true" : "false", artPolls, artPk, artLive ? "true" : "false", artCol ? "true" : "false", artTcv.c_str(), artErr.c_str(), recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -2120,7 +2136,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   A.cgrOk = A.cgr.init(A.dev.Get()); if (!A.cgrOk) A.lastErr = "рисование текста: " + A.cgr.err;
   A.fxOk = A.fx.init(A.dev.Get(), A.ctx.Get()); if (!A.fxOk) A.lastErr = "эффекты: " + A.fx.err;
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
-  A.aout.fill = [](float* o, int n, int sr, double t0) { A.amix.mix(o, n, sr, t0); if (REC.on) REC.audio(o, n, sr, t0); if (NOUT.on) NOUT.audio(o, n, sr); scrNdiAudio(o, n, sr); };
+  A.aout.fill = [](float* o, int n, int sr, double t0) { A.amix.mix(o, n, sr, t0); masterAudio(o, n, sr, t0); if (REC.on) REC.audio(o, n, sr, t0); if (NOUT.on) NOUT.audio(o, n, sr); scrNdiAudio(o, n, sr); };
   A.aout.now = [] { return A.core.now(); };
   OUTS.init(); srunOk = SRUN.init(A.dev.Get(), A.ctx.Get());
   if (!A.selftest) loadSettings(true);
@@ -2132,7 +2148,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.stepBlackout(); A.stepAuto(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; A.stepBlackout(); A.stepAuto(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
     if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl && !learnMode) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false) && !bindKeyUsed(ImGuiKey_F)) toggleOutput();

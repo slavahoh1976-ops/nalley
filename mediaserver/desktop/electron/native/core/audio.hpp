@@ -62,7 +62,7 @@ struct Wav {
 
 class AudioMix {
  public:
-  struct In { int id = 0; std::string path; float vol = 1; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; };
+  struct In { int id = 0; std::string path; float vol = 1; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; float pan = 0; };  // pan: −1 левый … 1 правый
   std::function<bool(int, LayerClock&)> clockOf;  // часы слоя движка
 
   void set(const std::vector<In>& list) {
@@ -74,7 +74,7 @@ class AudioMix {
       if (it != tr_.end() && it->second.path == x.path) t = it->second;
       else { t.path = x.path; t.wav = std::make_shared<Slot>(); auto sl = t.wav; std::string p = x.path;
         std::thread([sl, p] { auto w = std::make_shared<Wav>(); std::string e; if (w->load(p, e)) { std::lock_guard<std::mutex> g(sl->m); sl->w = w; } else { std::lock_guard<std::mutex> g(sl->m); sl->err = e; } sl->done = true; }).detach(); }
-      t.vol = x.vol; t.fadeDir = x.fadeDir; t.fadeT0 = x.fadeT0; t.fadeDur = x.fadeDur; t.gone = false;
+      t.vol = x.vol; t.pan = x.pan; t.fadeDir = x.fadeDir; t.fadeT0 = x.fadeT0; t.fadeDur = x.fadeDur; t.gone = false;
       next[x.id] = t;
     }
     for (auto& kv : tr_) if (!next.count(kv.first) && kv.second.cur > 1e-4f) { Track t = kv.second; t.gone = true; next[kv.first] = t; }  // ушедший — мягко гасим
@@ -95,7 +95,7 @@ class AudioMix {
       LayerClock c;
       const bool hc = clockOf && clockOf(it->first, c);
       const float v0 = T.cur, v1 = target; T.cur = target;
-      float tl = 0, trr = 0;
+      float tl = 0, trr = 0; const float pgL = T.pan > 0 ? 1 - T.pan : 1, pgR = T.pan < 0 ? 1 + T.pan : 1;
       if (hc && c.play && c.armed && (v0 > 1e-5f || v1 > 1e-5f)) {
         const double dur = c.dur > 0 ? c.dur : w->frames() / double(w->sr);
         const int ch = w->ch; const size_t nf = w->frames(); const int16_t* S = w->s.data();
@@ -115,7 +115,7 @@ class AudioMix {
           const int16_t* a = S + i0 * ch; const int16_t* b = a + ch;
           float L = (a[0] + (b[0] - a[0]) * fr) / 32768.f, R = ch > 1 ? (a[1] + (b[1] - a[1]) * fr) / 32768.f : L;
           const float g = v0 + (v1 - v0) * (float(i) / n);
-          L *= g; R *= g; out[2 * i] += L; out[2 * i + 1] += R;
+          L *= g * pgL; R *= g * pgR; out[2 * i] += L; out[2 * i + 1] += R;
           tl = std::max(tl, std::fabs(L)); trr = std::max(trr, std::fabs(R));
         }
       }
@@ -150,7 +150,7 @@ class AudioMix {
 
  private:
   struct Slot { std::mutex m; std::shared_ptr<Wav> w; std::string err; std::atomic<bool> done{false}; };
-  struct Track { std::string path; std::shared_ptr<Slot> wav; float vol = 1, cur = 0; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; bool gone = false; };
+  struct Track { std::string path; std::shared_ptr<Slot> wav; float vol = 1, cur = 0, pan = 0; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; bool gone = false; };
   static float fadeK(const Track& t, double tt) { if (!t.fadeDir || t.fadeDur <= 0) return 1; double k = (tt - t.fadeT0) / t.fadeDur; k = k < 0 ? 0 : k > 1 ? 1 : k; return float(t.fadeDir > 0 ? k : 1 - k); }
   std::mutex m_, lm_;
   std::map<int, Track> tr_;

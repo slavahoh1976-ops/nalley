@@ -146,8 +146,8 @@ inline void layerHead(Layer& L, int li, ImVec2 a) {
   if (selectBox("bl", ImVec2(a.x + 47, a.y + 37), ImVec2(126, 26), kBlend[std::max(0, std::min(5, L.blend))], F.f12)) ImGui::OpenPopup("blend");
   blendMenu(L.blend, false);
   vfader("m", ImVec2(a.x + 176, a.y), L.mst, "M", CHIPM, 0xcfd5de);
-  float lv = 0; { float lvs[64] = {0}; (void)lvs; }
-  if (vfader("a", ImVec2(a.x + 205, a.y), L.vol, "A", CHIPA, 0xffffff, true, lv, lv, L.mute)) L.mute = !L.mute;
+  const auto lv = A.layLv(L);
+  if (vfader("a", ImVec2(a.x + 205, a.y), L.vol, "A", CHIPA, 0xffffff, true, lv.first, lv.second, L.mute)) L.mute = !L.mute;
   if (vfader("v", ImVec2(a.x + 234, a.y), L.op, "V", CHIPV, 0xffffff, false, 0, 0, L.bypass)) L.bypass = !L.bypass;
   const ImVec2 n0(a.x, a.y + 66), n1(a.x + 173, a.y + 88);
   ImGui::SetCursorScreenPos(n0); ImGui::InvisibleButton("ln", ImVec2(173 - 24, 22));
@@ -325,7 +325,14 @@ void toolBar(ImVec2 a, ImVec2 b) {
   { bool h = false; BtnStyle s = bs(F.f12); if (button("metro", ImVec2(x, y), ImVec2(98, 28), "", s, metro, &h)) metro = !metro;
     DL()->AddTriangleFilled(ImVec2(x + 17, y + 6), ImVec2(x + 12, y + 21), ImVec2(x + 22, y + 21), 0); DL()->AddTriangle(ImVec2(x + 17.5f, y + 6.5f), ImVec2(x + 12.5f, y + 21), ImVec2(x + 22.5f, y + 21), C(metro ? 0xffffff : INK), 1.4f);
     DL()->AddLine(ImVec2(x + 17.5f, y + 18), ImVec2(x + 22, y + 9), C(metro ? 0xffffff : INK), 1.4f);
-    text(ImVec2(x + 30, y), ImVec2(x + 98, y + 28), "Метроном", F.f12, C(metro ? 0xffffff : INK), 0); }
+    text(ImVec2(x + 30, y), ImVec2(x + 98, y + 28), "Метроном", F.f12, C(metro ? 0xffffff : INK), 0);
+    { const double b = (A.core.now() - metroOff) * A.cmp.bpm / 60.0, fr = b - std::floor(b); if (fr < 0.15) DL()->AddCircleFilled(ImVec2(x + 91, y + 6), 3, C((long long)std::floor(b) % 4 == 0 ? 0xffe14a : 0x3ad29f)); }
+    if (h && ImGui::IsMouseClicked(1)) ImGui::OpenPopup("metm");
+    if (ImGui::BeginPopup("metm")) { ImGui::SetNextItemWidth(90); ImGui::InputFloat("BPM", &A.cmp.bpm, 0, 0, "%.1f"); A.cmp.bpm = std::max(20.f, std::min(300.f, A.cmp.bpm));
+      if (ImGui::Button("TAP")) { static double tp[8]; static int tn = 0; const double now = A.core.now(); if (tn && now - tp[(tn - 1) % 8] > 2) tn = 0; tp[tn % 8] = now; tn++; if (tn >= 2) { const int k = std::min(tn, 8); double d = (tp[(tn - 1) % 8] - tp[(tn - k) % 8]) / (k - 1); if (d > 0.2) A.cmp.bpm = float(std::round(600 / d) / 10); } }
+      ImGui::SameLine(); if (ImGui::Button("RESYNC")) metroOff = A.core.now(); ImGui::SameLine(); if (ImGui::Button("/2")) A.cmp.bpm = std::max(20.f, A.cmp.bpm / 2); ImGui::SameLine(); if (ImGui::Button("×2")) A.cmp.bpm = std::min(300.f, A.cmp.bpm * 2);
+      ImGui::EndPopup(); }
+    if (h) ImGui::SetTooltip("Метроном — щелчок на каждую долю · %.1f BPM · правый клик — BPM, TAP, RESYNC", A.cmp.bpm); }
   x += 102; BtnStyle s13 = bs(F.f13);
   if (button("play", ImVec2(x, y), ImVec2(32, 28), "▶", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 1;
   x += 36; if (button("pause", ImVec2(x, y), ImVec2(36, 28), "❚❚", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 0;
