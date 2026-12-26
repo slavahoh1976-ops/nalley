@@ -164,7 +164,7 @@ inline void column(int c) {
   if (pp::section("kmain", "Клипы колонки")) for (int i = (int)A.layers.size() - 1; i >= 0; i--) { const Clip& K = A.layers[size_t(i)].cell(c); std::string t = A.layers[size_t(i)].name + ":  " + (K.empty() ? std::string("— пусто") : ui::clipName(K)); pp::note(t.c_str()); }
   if (pp::section("ktc", "Запуск по таймкоду")) { pp::check("Включить", &M.tc); pp::textField("Таймкод", M.tcv); if (pp::buttons("tcn", {"текущий"}) == 0) M.tcv = tcStr(tcNow());
     std::string n = std::string("Формат ЧЧ:ММ:СС:КК. Источник — ") + kTcSrc[TCS.src] + ", " + std::to_string(int(tcFpsV())) + " к/с."; pp::note(n.c_str()); }
-  if (pp::section("ksync", "Синхронизация по кадрам")) { pp::check("Синхронно", &M.sync); pp::note("Все клипы колонки идут от общего времени запуска."); }
+  if (pp::section("ksync", "Синхронизация по кадрам")) { if (!prefColSync) pp::note("Выключена для всех колонок в Настройках."); pp::check("Синхронно", &M.sync); pp::note("Все клипы колонки на разных слоях идут от общего времени запуска. Если клип уходит больше чем на 2 кадра, его подтягивают обратно."); if (A.csync.col == c) pp::note("● Синхронизация сейчас работает"); }
   if (pp::section("ktr", "Переход колонки")) { static const char* tn[] = {"Решает слой", "Плавный", "Резкий"}; pp::select("Тип", &M.trans, tn, 3); if (M.trans == 1) pp::number("Время, с", &M.tdur, 0.1f, 0, 10, "%g"); }
   if (pp::section("kmore", "Запуск")) { pp::check("Пустая ячейка гасит слой", &M.clearEmpty); pp::number("BPM колонки", &M.bpm, 1, 0, 300, "%g"); pp::note("0 — темп не менять."); pp::number("Дальше через, с", &M.autoS, 1, 0, 3600, "%g"); pp::note("Через столько секунд запустится следующая колонка. 0 — выключено."); }
   end();
