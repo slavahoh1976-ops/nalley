@@ -77,6 +77,22 @@ class ArtRx {
  private:
   SOCKET sock_ = INVALID_SOCKET; std::thread th_; std::atomic<bool> run_{false}; bool wsa_ = false; std::string from_; int port_ = 6454;
   void setErr(const std::string& e) { std::lock_guard<std::mutex> l(m); err = e; }
+ public:
+  std::atomic<uint64_t> polls{0};
+ private:
+  /** ArtPollReply (как в 1.0.19): тип «медиасервер», имя компьютера; ответ спросившему и широковещательно в его подсеть. */
+  void pollReply(const std::string& from) {
+    const auto L = nics(); const bool loop = from.rfind("127.", 0) == 0; auto pre3 = [](const std::string& x) { const size_t k = x.rfind('.'); return k == std::string::npos ? x : x.substr(0, k); };
+    const Nic* own = nullptr; const Nic* same = nullptr; for (auto& c : L) { if (c.ip == from) own = &c; if (pre3(c.ip) == pre3(from)) same = &c; }
+    const std::string me = loop ? "127.0.0.1" : own ? own->ip : same ? same->ip : !L.empty() ? L[0].ip : "127.0.0.1";
+    unsigned char r[239] = {0}; memcpy(r, "Art-Net", 8); r[8] = 0x00; r[9] = 0x21; in_addr ia; inet_pton(AF_INET, me.c_str(), &ia); memcpy(r + 10, &ia, 4); memcpy(r + 207, &ia, 4);
+    r[14] = 6454 & 255; r[15] = 6454 >> 8; r[16] = 2; r[17] = 0;
+    char host[64] = {0}; DWORD hl = sizeof host; GetComputerNameA(host, &hl); std::string ln = std::string("VIDEO LAND Mediaserver 2") + (host[0] ? std::string(" - ") + host : "");
+    memcpy(r + 26, "VL Mediaserver 2", 16); memcpy(r + 44, ln.c_str(), std::min<size_t>(63, ln.size())); memcpy(r + 108, "#0001 [0000] OK", 15);
+    r[173] = 1; r[174] = 0x80; r[182] = 0x80; r[200] = 0x02; r[211] = 1;
+    auto send = [&](const std::string& to) { sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons(6454); if (inet_pton(AF_INET, to.c_str(), &a.sin_addr) == 1) sendto(sock_, (const char*)r, sizeof r, 0, (sockaddr*)&a, sizeof a); };
+    send(from); if (!loop) { const Nic* n = own ? own : same; if (n && !n->bcast.empty()) send(n->bcast); } polls++;
+  }
   void loop() {
     unsigned char b[1500];
     while (run_) {
@@ -86,6 +102,7 @@ class ArtRx {
       if (n < 12 || memcmp(b, "Art-Net", 7) != 0) continue; art++;
       if (!from_.empty() && from_ != ip) { skipped++; continue; }
       const int op = b[8] | (b[9] << 8);
+      if (op == 0x2000) { pollReply(ip); continue; }  // ArtPoll — отвечаем, чтобы нас находили пульты и «Генератор таймкода»
       if (op != 0x9700 || n < 19) continue;
       const int fr = b[14], s = b[15], mi = b[16], h = b[17], ty = b[18] & 3; const double fps = kFps[ty];
       if (fr >= int(std::lround(fps)) || s > 59 || mi > 59 || h > 23) continue;
