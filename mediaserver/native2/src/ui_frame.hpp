@@ -124,6 +124,10 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (has) text(na, nb, clipName(K).c_str(), F.f11, C(on ? 0xffffff : INK), 0, 6, 6);
   if (!K.fx.empty()) { const ImVec2 p(tb.x - 16, ta.y + 3); text(p, ImVec2(p.x + 13, p.y + 14), "ƒ", F.f12b, C(0xb9a2ff)); }
   if (on) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(ImVec2(ta.x, tb.y - 3), ImVec2(ta.x + float((tb.x - ta.x) * ps), tb.y), C(ACC)); }
+  { int nc; float fr; if (has && A.apPie(li, nc, fr) && nc == c) {  // круг автопилота (.appie): следующая ячейка и сколько прошло
+      const ImVec2 ce(tb.x - 14, ta.y + 14); DL()->AddCircleFilled(ce, 11, IM_COL32(0, 0, 0, 150)); DL()->AddCircle(ce, 11, C(ACC), 0, 1.5f);
+      if (fr > 0.001f) { DL()->PathLineTo(ce); DL()->PathArcTo(ce, 8, -IM_PI / 2, -IM_PI / 2 + fr * 2 * IM_PI, 24); DL()->PathFillConvex(C(ACC)); }
+      if (ImGui::IsMouseHoveringRect(ImVec2(ce.x - 11, ce.y - 11), ImVec2(ce.x + 11, ce.y + 11))) ImGui::SetTooltip("Автопилот: этот клип запустится следующим"); } }
   const uint32_t bd = on ? LIVE : sel ? ACC : (hovT || hovN) && has ? HOVB : LINE;
   DL()->AddRect(ImVec2(a.x + bw / 2, a.y + bw / 2), ImVec2(b.x - bw / 2, b.y - bw / 2), C(bd), 6, 0, bw);
   if (has && hovT) { if (auto m = K.media >= 0 ? A.byId(K.media) : nullptr) ImGui::SetTooltip("%s\n%s · %dx%d · %.2f к/с · %s", m->name.c_str(), m->codec.c_str(), m->w, m->h, m->fps, fmtTime(m->dur).c_str()); }

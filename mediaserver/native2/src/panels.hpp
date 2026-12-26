@@ -201,7 +201,10 @@ inline void clip() {
     if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const double fps = ui::tcFps == 0 ? 24 : ui::tcFps == 1 ? 25 : 30; double tt = ui::tcBase + (ui::tcRun ? ImGui::GetTime() - ui::tcT0 : 0);
       char v[32]; snprintf(v, sizeof v, "%02d:%02d:%02d:%02d", int(tt / 3600), int(tt / 60) % 60, int(tt) % 60, int(std::fmod(tt, 1.0) * fps)); K.tcv = v; }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
-  if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 6); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n); }
+  if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 6); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n);
+    if (K.ap == 5) { std::vector<std::string> nm{"— выбери —"}; std::vector<int> ci{-1}; for (int c = 0; c < COLS; c++) { const Clip& o = L.cell(c); if (o.empty() || c == A.selC) continue; nm.push_back(std::to_string(c + 1) + ". " + ui::clipName(o)); ci.push_back(c); }
+      std::vector<const char*> op; for (auto& x : nm) op.push_back(x.c_str()); int k = int(std::find(ci.begin(), ci.end(), K.apt) - ci.begin()); if (k >= (int)ci.size()) k = 0;
+      if (pp::select("Клип", &k, op.data(), (int)op.size())) K.apt = ci[size_t(k)]; } }
   if (pp::section("trs", "Переход")) pp::select("Тип", &K.trans, kTrN, 3);
   // источник (.srcb): синий заголовок с картинкой, имя, тип; ⤢ ✕ и RGBA
   { ImVec2 a, b; pp::rowRect(46, a, b); DL()->AddRectFilled(a, b, C(pp::RGR)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
