@@ -173,6 +173,11 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
 }
 /** Шапка слоя (.lh2 260×88): ✕ 44×63, B и S 62×34, наложение 126×26, фейдеры M/A/V, имя 173×22. */
 /** Слой «в строку» (.lh2.cmp): имя, ✕, B, S, фейдер прозрачности — всё в 26 px. */
+/** Приём перетаскиваемого эффекта на прямоугольник (заголовок слоя, «Композиция»): рамка-подсветка, по отпусканию — в цепочку. */
+inline void fxDropOn(ImRect r, std::vector<FxInst>& ch, int li) { const ImGuiPayload* dp = ImGui::GetDragDropPayload(); if (!dp || !dp->IsDataType("FX")) return;
+  if (ImGui::IsMouseHoveringRect(r.Min, r.Max)) ImGui::GetForegroundDrawList()->AddRect(r.Min, r.Max, IM_COL32(150, 110, 255, 230), 5, 0, 2.5f);
+  if (ImGui::BeginDragDropTargetCustom(r, ImGui::GetID(&ch))) { if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FX", ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) { const FxDrag* d = (const FxDrag*)p->Data; addFx(ch, d->def, d->preset);
+      if (li >= 0) { A.selL = li; A.selC = -1; tabRB = 1; } else { A.selL = -1; A.selC = -1; tabRB = 0; } } ImGui::EndDragDropTarget(); } }
 inline void layerHeadC(Layer& L, int li, ImVec2 a) {
   ImGui::PushID(li); const bool sel = A.selL == li; const ImVec2 b(a.x + COL0, a.y + ROWS);
   DL()->AddRectFilled(a, b, C(PAN)); const float nx1 = b.x - 64 - 3 * 27 - 6; const ImVec2 n0(a.x, a.y), n1(nx1, b.y);
@@ -196,6 +201,7 @@ inline void layerHeadC(Layer& L, int li, ImVec2 a) {
 }
 inline void layerHead(Layer& L, int li, ImVec2 a) {
   if (L.cmpct) { layerHeadC(L, li, a); return; }
+  fxDropOn(ImRect(a, ImVec2(a.x + COL0, a.y + ROWL)), L.fx, li);  // эффект на заголовок слоя — на весь слой (как Resolume)
   ImGui::PushID(li); const bool sel = A.selL == li;
   DL()->AddRectFilled(a, ImVec2(a.x + COL0, a.y + ROWL), C(PAN));
   if (button("lx", a, ImVec2(44, 63), "✕", bs(F.f18))) A.stopLayer(li);
@@ -397,7 +403,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
   const float tlH = tclShown() ? 76.f : 0.f, barH = VW.bar ? 34.f : 0.f, toolH = 44 + tlH + barH, splitH = 8;  // таймлайн TC — над панелью транспорта, как в 1.0.x
   const float areaH = (gridH > 0 ? std::min(gridH, b.y - a.y - toolH - splitH) : b.y - a.y - toolH - splitH);
   const ImVec2 ga(a.x, a.y), gb(b.x, a.y + areaH);
-  cellRects.clear();
+  cellRects.clear(); colRects.clear();
   const int nl = (int)A.layers.size();
   struct Row { int kind, idx; float y, h; }; std::vector<Row> rows;  // 0 — слой, 1 — группа
   { float y = 0; for (int li = 0; li < nl; li++) { const int g = A.layers[size_t(li)].grp; Group* G = grpById(g);
@@ -418,6 +424,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     // строка композиции (.ch2 260×52) и управление колонками (.ctr 124×52)
     const ImVec2 c0(fx + GX, y); DL()->AddRectFilled(c0, ImVec2(c0.x + COL0, y + ROWC), C(PAN2), 5);
     text(ImVec2(c0.x + 5, y), ImVec2(c0.x + 60, y + ROWC), "Композиция", F.f12b, C(INK), 0);
+    fxDropOn(ImRect(c0, ImVec2(c0.x + COL0, y + ROWC)), A.cmp.fx, -1);  // эффект на «Композицию» — на всю композицию
     ImGui::SetCursorScreenPos(c0); ImGui::InvisibleButton("cmpn", ImVec2(60, ROWC)); if (ImGui::IsItemClicked(0)) { A.selL = -1; A.selC = -1; tabRB = 0; } if (ImGui::IsItemClicked(1)) ImGui::OpenPopup("cmpctx");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Свойства композиции · правый клик — меню «Композиция»");
     if (MenuSt ms; ImGui::BeginPopup("cmpctx")) { menuItems(1); ImGui::EndPopup(); }
@@ -445,6 +452,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     DL()->PushClipRect(ImVec2(clipL, ga.y), ImVec2(gb.x, gb.y), true);
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
       BtnStyle ch = bs(VW.bigcol ? F.f16 : F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
+      if (p.x + CW > clipL) colRects.push_back({p, ImVec2(p.x + CW, p.y + 30), c});
       if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); A.triggerColumnQ(c); if (A.selL >= 0) A.selC = c; }  // превью идёт за колонкой: пустая ячейка — пустое превью
         if (ImGui::IsItemClicked(1)) { colSel = c; if (learnMode >= 3) { learnPick(1, 0, c); createBindHere(); } else ImGui::OpenPopup("colctx"); }
         if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
@@ -661,6 +669,8 @@ inline void dockLoad(const std::string& s) { size_t a = 0; for (int i = 0; i < 5
     if (e == std::string::npos) { for (int j = i + 1; j < 5; j++) DK[j] = {}; break; } a = e + 1; }
   if (!dockOk()) dockDefault(); }
 inline void showPanel(int p) { for (auto& d : DK) for (size_t k = 0; k < d.p.size(); k++) if (d.p[k] == p) d.cur = int(k); }
+inline int focusP = -1; inline bool dockReset = false, panelWasVis[P_RB0 + 11] = {};
+inline std::string panelWin(int p) { return std::string(panelName(p)) + "###p" + std::to_string(p); }  // окно панели: подпись + постоянный id
 inline int lastTabRB = -1; inline bool dockDirty = false; inline ImRect tabRc[P_RB0 + 11], slotRc[5];  // где вкладки и области (для проверок)
 void drawPanel(int p, ImVec2 a, ImVec2 b);
 inline void dockSlot(int s, ImVec2 a, ImVec2 b) {
@@ -718,21 +728,28 @@ inline void frame() {
   const float x0 = o.x + 6, x1 = o.x + W - 6, y0 = top, y1 = bot - 6;
   const float lw = std::floor((x1 - x0 - 6) * LY.colL), lx1 = x0 + lw, rx0 = lx1 + 6;
   const float lth = std::floor((y1 - y0 - 6) * LY.topL), rth = std::floor((y1 - y0 - 6) * LY.topR);
-  // панели по областям (перетаскиваются за вкладку)
-  { static bool once = false; if (!once) { once = true; if (!gDock.empty()) dockLoad(gDock); else dockDefault(); } }
-  if (dockDirty) { dockDirty = false; gDock = dockSave(); saveSettings(); }
+  // панели — стыкуемые окна (как Resolume): вкладку тянут во вкладки другой области или к её краю — область делится; можно и отдельным окном
   if (!learnMode && tabRB == 10) tabRB = 0;
-  if (tabRB != lastTabRB) { showPanel(P_RB0 + tabRB); lastTabRB = tabRB; }  // кто-то сменил вкладку (щёлкнул слой, «Показать в браузере» …)
-  const float mw = std::floor((lw - 6) * LY.monL), my0 = y0 + lth + 6;
-  dockSlot(0, ImVec2(x0, y0), ImVec2(lx1, y0 + lth));
-  dockSlot(1, ImVec2(x0, my0), ImVec2(x0 + mw, y1));
-  dockSlot(2, ImVec2(x0 + mw + 6, my0), ImVec2(lx1, y1));
-  splitter("spm", ImVec2(x0 + mw, my0), ImVec2(6, y1 - my0), true, LY.monL, lw - 6);
-  dockSlot(3, ImVec2(rx0, y0), ImVec2(x1, y0 + rth));
-  dockSlot(4, ImVec2(rx0, y0 + rth + 6), ImVec2(x1, y1));
-  splitter("spc", ImVec2(lx1, y0), ImVec2(6, y1 - y0), true, LY.colL, x1 - x0 - 6);
-  splitter("spl", ImVec2(x0, y0 + lth), ImVec2(lw, 6), false, LY.topL, y1 - y0 - 6);
-  splitter("spr", ImVec2(rx0, y0 + rth), ImVec2(x1 - rx0, 6), false, LY.topR, y1 - y0 - 6);
+  if (tabRB != lastTabRB) { focusP = P_RB0 + tabRB; lastTabRB = tabRB; }  // кто-то сменил вкладку (щёлкнул слой, «Показать в браузере» …)
+  ImGui::SetCursorScreenPos(ImVec2(x0, y0)); const ImGuiID ds = ImGui::GetID("ms2dock");
+  if (dockReset || !ImGui::DockBuilderGetNode(ds) || ImGui::DockBuilderGetNode(ds)->IsLeafNode() && !ImGui::DockBuilderGetNode(ds)->Windows.Size) {  // раскладка по умолчанию — как была
+    dockReset = false; ImGui::DockBuilderRemoveNode(ds); ImGui::DockBuilderAddNode(ds, ImGuiDockNodeFlags_DockSpace); ImGui::DockBuilderSetNodeSize(ds, ImVec2(x1 - x0, y1 - y0));
+    ImGuiID L, R, LT, LB, LBl, LBr, RT, RB; ImGui::DockBuilderSplitNode(ds, ImGuiDir_Left, LY.colL, &L, &R);
+    ImGui::DockBuilderSplitNode(L, ImGuiDir_Up, LY.topL, &LT, &LB); ImGui::DockBuilderSplitNode(LB, ImGuiDir_Left, LY.monL, &LBl, &LBr); ImGui::DockBuilderSplitNode(R, ImGuiDir_Up, LY.topR, &RT, &RB);
+    ImGui::DockBuilderDockWindow(panelWin(P_GRID).c_str(), LT); ImGui::DockBuilderDockWindow(panelWin(P_MONC).c_str(), LBl); ImGui::DockBuilderDockWindow(panelWin(P_MONP).c_str(), LBr); ImGui::DockBuilderDockWindow(panelWin(P_CLIP).c_str(), RT);
+    for (int k : kOrdRB) ImGui::DockBuilderDockWindow(panelWin(P_RB0 + k).c_str(), RB); ImGui::DockBuilderFinish(ds); focusP = P_RB0 + tabRB; }
+  ImGui::DockSpace(ds, ImVec2(x1 - x0, y1 - y0), ImGuiDockNodeFlags_NoWindowMenuButton);
+  static const int order[] = {P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 + 0, P_RB0 + 1, P_RB0 + 2, P_RB0 + 3, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 8, P_RB0 + 9, P_RB0 + 7, P_RB0 + 10};
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleColor(ImGuiCol_WindowBg, V(PAN));
+  for (int p : order) { if (!panelVisible(p)) continue;
+    ImGui::SetNextWindowDockID(ds, ImGuiCond_FirstUseEver); ImGui::SetNextWindowSize(ImVec2(480, 360), ImGuiCond_FirstUseEver);
+    const bool vis = ImGui::Begin(panelWin(p).c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGuiWindow* w = ImGui::GetCurrentWindow(); tabRc[p] = w->DockIsActive ? w->DC.DockTabItemRect : ImRect(w->Pos, ImVec2(w->Pos.x + w->Size.x, w->Pos.y + 26)); slotRc[p < 5 ? p : 4] = w->Rect();
+    if (focusP == p) { if (w->DockNode && w->DockNode->TabBar) w->DockNode->TabBar->NextSelectedTabId = w->TabId; focusP = -1; }
+    if (vis) { if (p >= P_RB0 && !panelWasVis[p]) { tabRB = p - P_RB0; lastTabRB = tabRB; } const ImVec2 a = ImGui::GetCursorScreenPos(), av = ImGui::GetContentRegionAvail();
+      ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0, 0)); drawPanel(p, a, ImVec2(a.x + av.x, a.y + av.y)); ImGui::PopStyleColor(); }
+    panelWasVis[p] = vis; ImGui::End(); }
+  ImGui::PopStyleColor(); ImGui::PopStyleVar();
   footer(ImVec2(o.x, bot), W);
   menuBar(ImVec2(o.x, o.y + 29), W);  // последним — выпадающие меню поверх всего
   ImGui::End();

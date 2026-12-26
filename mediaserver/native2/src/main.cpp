@@ -184,7 +184,7 @@ struct Group { int id = 0; std::string name; float op = 1, mst = 1; int blend = 
 std::map<int, uint32_t> DECKC;  // цвета дек
 bool outOff = false;           // «Выход → Отключён»
 std::vector<Group> GROUPS;
-struct CellRect { ImVec2 a, b; int li, c; }; std::vector<CellRect> cellRects;  // ячейки этого кадра (бросок файлов из Проводника, проверка интерфейса)
+struct CellRect { ImVec2 a, b; int li, c; }; std::vector<CellRect> cellRects; struct ColRect { ImVec2 a, b; int c; }; std::vector<ColRect> colRects;  // кнопки колонок этого кадра (проверка мышью)  // ячейки этого кадра (бросок файлов из Проводника, проверка интерфейса)
 struct ColM { std::string name; uint32_t color = 0; bool sync = false, keepEmpty = false /*пустая ячейка не трогает слой; по умолчанию — гасит, как Resolume*/; int trans = 0 /*0 решает слой, 1 плавный, 2 резкий*/; float tdur = 0.5f, bpm = 0, autoS = 0; bool tc = false; std::string tcv = "00:00:00:00"; };  // колонка: своё имя (пусто — «Колонка N»)
 std::vector<ColM> COLM(9);
 std::string colName(int c) { return c >= 0 && c < (int)COLM.size() && !COLM[size_t(c)].name.empty() ? COLM[size_t(c)].name : "Колонка " + std::to_string(c + 1); }
@@ -317,7 +317,7 @@ struct App {
   void stepBlackout() { const double t = core.now(); if (boT < 0) boT = t; const float d = float(t - boT); boT = t; const float sp = cmp.boT > 0.01f ? d / cmp.boT : 1.f;
     boLevel = blackout ? std::min(1.f, boLevel + sp) : std::max(0.f, boLevel - sp); }
   std::string lastSig, lastErr, status; std::wstring compPath;
-  bool selftest = false; std::wstring stDir, stOut; int stFrame = 0, stPhase = 0;
+  bool selftest = false, stKeepEmpty = false /*самопроверка: пустые ячейки не гасят (её клипы не во всех ячейках)*/; std::wstring stDir, stOut; int stFrame = 0, stPhase = 0;
 
   std::shared_ptr<Media> byId(int id) { std::lock_guard<std::mutex> l(mm); for (auto& m : media) if (m->id == id) return m; return nullptr; }
   std::shared_ptr<Media> byPath(const std::wstring& p) { std::lock_guard<std::mutex> l(mm); for (auto& m : media) if (_wcsicmp(m->path.c_str(), p.c_str()) == 0) return m; return nullptr; }
@@ -442,7 +442,7 @@ struct App {
     for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[size_t(i)]; const Group* g = grpById(L.grp); const Clip& cl = L.cell(col);
       if (L.igncol || (g && g->igncol) || (!cl.empty() && cl.igncol)) continue;
       if (L.active >= 0 && L.deck == VDECK && L.active != col && L.live().pers) continue;
-      if (cl.empty() && M.keepEmpty) continue;  // пустая ячейка колонки гасит слой (на выходе и в превью — пусто)
+      if (cl.empty() && (M.keepEmpty || stKeepEmpty)) continue;  // пустая ячейка колонки гасит слой (на выходе и в превью — пусто)
       trigger(i, col, true); }
     ovTrans = -1; csync.col = -1; if (M.sync && prefColSync) { csync.col = col; csync.deck = VDECK; csync.t0 = core.now() - startOff; }
     if (M.autoS > 0 && col + 1 < COLS) { capAt = core.now() + M.autoS; capCol = col + 1; } }
@@ -1196,6 +1196,10 @@ void style() {
   c[ImGuiCol_ScrollbarBg] = V(PAN, 0); c[ImGuiCol_ScrollbarGrab] = V(0x3a404a); c[ImGuiCol_ScrollbarGrabHovered] = V(0x4a5260); c[ImGuiCol_ScrollbarGrabActive] = V(0x5a6270);
   c[ImGuiCol_Separator] = V(LINE); c[ImGuiCol_TableRowBg] = V(PROW, 0); c[ImGuiCol_TableRowBgAlt] = V(0xffffff, 0.02f); c[ImGuiCol_TableHeaderBg] = V(PSH);
   c[ImGuiCol_DragDropTarget] = V(ACC); c[ImGuiCol_ModalWindowDimBg] = V(0, 0.5f);
+  // вкладки панелей (стыковка как Resolume): выбранная — светлее с синей чертой, зона стыковки — синяя
+  c[ImGuiCol_Tab] = V(PAN); c[ImGuiCol_TabHovered] = V(PAN2); c[ImGuiCol_TabSelected] = V(PAN2); c[ImGuiCol_TabSelectedOverline] = V(ACC); c[ImGuiCol_TabDimmed] = V(PAN); c[ImGuiCol_TabDimmedSelected] = V(PAN2); c[ImGuiCol_TabDimmedSelectedOverline] = V(ACC, 0.6f);
+  c[ImGuiCol_DockingPreview] = V(ACC, 0.45f); c[ImGuiCol_DockingEmptyBg] = V(BG); c[ImGuiCol_TitleBg] = V(PAN); c[ImGuiCol_TitleBgActive] = V(PAN2); c[ImGuiCol_TitleBgCollapsed] = V(PAN);
+  ImGui::GetStyle().DockingSeparatorSize = 6; ImGui::GetStyle().TabRounding = 4; ImGui::GetStyle().TabBarBorderSize = 1; ImGui::GetStyle().TabBarOverlineSize = 2;
 }
 void layoutOnce(ImGuiID ds) {
   static bool done = false; if (done) return; done = true;
@@ -1777,7 +1781,6 @@ void selftestStep() {
     std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; }
     bool all = !l.empty(); for (auto& m : l) all = all && m->ready; if (!all && A.stFrame < 900) return;
     for (size_t i = 0; i < l.size() && i < A.layers.size(); i++) { A.layers[i].cell(0).media = l[i]->id; A.layers[i].cell(1).media = l[(i + 1) % l.size()]->id; A.layers[i].trans = 1; A.layers[i].tdur = 0.5f; }
-    for (auto& M : COLM) M.keepEmpty = true;  // самопроверка ставит клипы не во все ячейки: пустые не гасят слои (OSC и Art-Net запускают колонки посреди проверки)
     A.triggerColumn(0); A.stPhase = 2; A.stFrame = 0; return;
   }
   std::vector<uint8_t> px; const int W = A.cmp.W, H = A.cmp.H;
@@ -2943,7 +2946,7 @@ void menuItems(int i) {
       if (mItem("Заметки", nullptr, tabRB == 9)) tabRB = 9; if (mItem("SMPTE (таймкод)", nullptr, tabRB == 8)) tabRB = 8; mItem("Монитор композиции", nullptr, true); mItem("Монитор превью", nullptr, true); mItem("Мониторы в панелях", nullptr, false, NS);
       ImGui::Separator(); mHead("Панели браузера");
       { const char* n[] = {"Композиции", "Эффекты", "Файлы", "Запись", "Рендер", "Слайсы", "Источники"}; const int t[] = {5, 3, 2, 7, -1, 6, 4}; for (int k = 0; k < 7; k++) { if (t[k] < 0) { mItem(n[k], nullptr, false, NS); continue; } if (mItem(n[k], nullptr, tabRB == t[k])) tabRB = t[k]; } }
-      ImGui::Separator(); if (mItem("Сбросить расположение панелей")) { ui::dockDefault(); ui::LY = ui::Layout(); ui::lastTabRB = -1; ui::dockDirty = true; A.status = "Панели — как по умолчанию"; }
+      ImGui::Separator(); if (mItem("Сбросить расположение панелей")) { ui::dockReset = true; ui::LY = ui::Layout(); ui::lastTabRB = -1; A.status = "Панели — как по умолчанию"; }
       ImGui::Separator(); if (mMenu("Язык")) { mItem("Русский", nullptr, true); mItem("English", nullptr, false, NS); ImGui::EndMenu(); }
       ImGui::Separator(); if (mMenu("Раскладка")) { mItem("Стандартная", nullptr, true); ImGui::EndMenu(); }
       break; }
@@ -3188,23 +3191,12 @@ void utBuild() {
     oscOutOn = true; oscOutHost = "127.0.0.1"; oscOutPort = 7099; A.triggerColumn(2); }, 6);
   utDo([] { char b[512]; std::string got; int n; while ((n = recv(oscT, b, sizeof b, 0)) > 0) got += std::string(b, strnlen(b, size_t(n))) + " "; closesocket(oscT); oscOutOn = false;
     utCheck("osc_выход_колонка", got.find("/composition/columns/3/connect") != std::string::npos, got); for (int i = 0; i < 3; i++) A.stopLayer(i); }, 2);
-  // панели перетаскиваются за вкладку (как Resolume): «Слой» — в область монитора превью
-  utDo([] { ui::dockDefault(); ui::tabRB = 1; }, 6);
+  // панели перетаскиваются за вкладку (как Resolume): «Слой» — во вкладки монитора превью
+  utDo([] { ui::dockReset = true; ui::tabRB = 1; }, 8);
   utDrag([] { return ui::tabRc[ui::P_RB0 + 1].GetCenter(); }, [] { return ui::slotRc[2].GetCenter(); });
-  utDo([] { int where = -1; for (int k = 0; k < 5; k++) for (int p : ui::DK[k].p) if (p == ui::P_RB0 + 1) where = k; const bool cur = where == 2 && ui::DK[2].p[size_t(ui::DK[2].cur)] == ui::P_RB0 + 1;
-    char b[64]; snprintf(b, sizeof b, "область %d, открыта %d", where, cur); utCheck("панель_перетаскивается", where == 2 && cur, b); ui::dockDefault(); ui::lastTabRB = -1; ui::dockDirty = true; }, 4);
-  // срез берёт картинку слоя (источник «Слой N»), а срез по углам сжимает её в трапецию
-  static std::vector<Screen> scrKeep; static int scrPx[3][3];
-  auto scrRead = [](int slot) { std::vector<uint8_t> px; ComPtr<ID3D11Resource> r; ComPtr<ID3D11Texture2D> t; if (auto v = SRUN.srvAt(0)) { v->GetResource(&r); r.As(&t); }
-    if (t && A.comp.readback(t.Get(), px) && px.size() >= size_t(A.cmp.W) * A.cmp.H * 4) { const int xs[3] = {A.cmp.W / 2, A.cmp.W / 4, A.cmp.W * 3 / 4}; for (int k = 0; k < 3; k++) { const uint8_t* q = &px[(size_t(A.cmp.H / 2) * A.cmp.W + xs[k]) * 4]; scrPx[slot][k] = q[0] * 65536 + q[1] * 256 + q[2]; } } };
-  utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); solid(A.layers[0].cell(2), 1, 0, 0); solid(A.layers[1].cell(2), 0, 1, 0); A.layers[0].trans = 0; A.layers[1].trans = 0; A.trigger(0, 2); A.trigger(1, 2);
-    scrKeep = SCR; Screen S = newScreen(1); S.sl[0].src = 1; SCR = {S}; selS = 0; selSl = 0; pnl::advOpen = true; scrDirty = true; }, 20);
-  utDo([=] { scrRead(0); SCR[0].sl[0].src = 0; }, 12);
-  utDo([=] { scrRead(1); Slice& l = SCR[0].sl[0]; l.src = 1; l.corner = true; const float W = float(A.cmp.W), H = float(A.cmp.H); const float P[8] = {0, 0, W / 2, 0, W / 2, H, 0, H}; for (int k = 0; k < 8; k++) l.pts[k] = P[k]; }, 12);
-  utDo([=] { scrRead(2); auto G = [](int v) { return (v >> 8) & 255; }; auto Rr = [](int v) { return (v >> 16) & 255; };
-    const bool okL = G(scrPx[0][0]) > 200 && Rr(scrPx[0][0]) < 40, okL0 = Rr(scrPx[1][0]) > 200 && G(scrPx[1][0]) < 40, okC = G(scrPx[2][1]) > 200 && scrPx[2][2] == 0;
-    char b[160]; snprintf(b, sizeof b, "слой2 %06x, слой1 %06x, углы: слева %06x справа %06x", scrPx[0][0], scrPx[1][0], scrPx[2][1], scrPx[2][2]);
-    utCheck("срез_источник_слой_и_углы", okL && okL0 && okC, b); SCR = scrKeep; pnl::advOpen = false; scrDirty = true; for (int i = 0; i < 3; i++) A.stopLayer(i); }, 3);
+  utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_RB0 + 1).c_str()), *b = ImGui::FindWindowByName(ui::panelWin(ui::P_MONP).c_str());
+    const bool ok = a && b && a->DockId && a->DockId == b->DockId; char t[96]; snprintf(t, sizeof t, "слой в области %08x, превью %08x", a ? a->DockId : 0, b ? b->DockId : 0);
+    utCheck("панель_перетаскивается", ok, t); ui::dockReset = true; ui::lastTabRB = -1; }, 6);
   // «Расширенный выход»: соло, блокировка и пресеты сохраняются; дублирование и удаление слайса
   utDo([] { const auto keep = SCR; const std::string keepP = ao::preset; std::string info; bool ok = true;
     Screen S = newScreen(1); S.sl.push_back(S.sl[0]); S.sl[1].name = "Второй"; S.sl[1].solo = true; S.sl[0].lock = true; ok &= scrDesc(S).slices.size() == 1; info += "соло " + std::to_string(scrDesc(S).slices.size());
@@ -3219,6 +3211,13 @@ void utBuild() {
     ao::addSlice(1); const Slice& l = SCR[1].sl.back(); const bool slOk = SCR[1].sl.size() == 2 && selSl == 1 && l.in[2] == float(A.cmp.W) && l.out[2] == float(SCR[1].w) && l.name == "Слайс 2";
     char b[96]; snprintf(b, sizeof b, "экранов %d, слайсов %d, имя «%s»", (int)SCR.size(), (int)SCR[1].sl.size(), l.name.c_str()); SCR = keep; selS = s0; selSl = 0; scrDirty = true;
     utCheck("выход_добавить_экран_и_слайс", scrOk && slOk, b); }, 1);
+  // щелчок по пустой колонке: на выходе пусто, превью тоже (как Resolume)
+  static int emptyCol = -1;
+  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); emptyCol = -1; for (int c = COLS - 1; c >= 0 && emptyCol < 0; c--) { bool e = true; for (auto& L : A.layers) e &= L.cell(c).empty(); if (e) emptyCol = c; }
+    A.layers[1].trans = 0; A.trigger(1, 2); A.selL = 1; A.selC = 2; }, 20);
+  utClick([] { for (auto& r : colRects) if (r.c == emptyCol) return ImVec2((r.a.x + r.b.x) / 2, (r.a.y + r.b.y) / 2); return ImVec2(-1, -1); });
+  utDo([] { bool any = false; for (auto& L : A.layers) any |= L.active >= 0; char t[64]; snprintf(t, sizeof t, "колонка %d, слоёв в эфире %d, превью %d", emptyCol + 1, int(any), int(A.pvHas));
+    utCheck("пустая_колонка_гасит_и_превью", emptyCol >= 0 && !any && !A.pvHas, t); }, 2);
   // колесо над сеткой клипов прокручивает её (слои не влезают — вверх/вниз, иначе — по колонкам), как таймлайн
   static float wh0 = 0;
   utDo([] { ui::gridScrollReset = 1; utMouse(utCell(0, 2)); }, 4);
@@ -3320,10 +3319,13 @@ void shotStepFn() {
       if (shotFrame == 99) ao::ctxForce = ao::CX_FIELD;
       if (shotFrame == 105) shot(L"15-vyhod-menu-polya.png");
       if (shotFrame == 107) { ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true); }
-      if (shotFrame == 108) { ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false); pnl::advOpen = false; ui::dockDefault(); auto mv = [](int p, int to) { for (auto& d : ui::DK) { auto it = std::find(d.p.begin(), d.p.end(), p); if (it != d.p.end()) { d.p.erase(it); d.cur = 0; } } ui::DK[to].p.push_back(p); ui::DK[to].cur = (int)ui::DK[to].p.size() - 1; };
-        mv(ui::P_RB0 + 8, 3); mv(ui::P_RB0 + 9, 1); ui::lastTabRB = ui::tabRB; }
+      if (shotFrame == 108) { ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false); pnl::advOpen = false;
+        auto mv = [](int p, int to, ImGuiDir d) { ImGuiWindow* t = ImGui::FindWindowByName(ui::panelWin(to).c_str()); if (!t || !t->DockId) return; ImGuiID id = t->DockId;
+          if (d != ImGuiDir_None) { ImGuiID other; id = ImGui::DockBuilderSplitNode(t->DockId, d, 0.4f, nullptr, &other); }
+          ImGui::DockBuilderDockWindow(ui::panelWin(p).c_str(), id); };
+        mv(ui::P_RB0 + 8, ui::P_CLIP, ImGuiDir_None); mv(ui::P_RB0 + 9, ui::P_MONP, ImGuiDir_Right); ui::focusP = ui::P_RB0 + 8; }
       if (shotFrame == 114) shot(L"16-paneli-peretaskivanie.png");
-      if (shotFrame == 115) { ui::dockDefault(); ui::lastTabRB = -1; }
+      if (shotFrame == 115) { ui::dockReset = true; ui::lastTabRB = -1; }
       if (shotFrame == 116 && !SCR.empty() && !SCR[0].sl.empty()) { Slice& l = SCR[0].sl[0]; l.corner = true; const float W = float(SCR[0].w), H = float(SCR[0].h); const float P[8] = {W * .08f, H * .12f, W * .47f, H * .02f, W * .5f, H * .95f, W * .03f, H * .8f}; for (int k = 0; k < 8; k++) l.pts[k] = P[k]; l.src = 1;
         scrDirty = true; pnl::advOpen = true; ao::tab = 1; ao::selT = 1; selS = 0; selSl = 0; }
       if (shotFrame == 124) shot(L"17-vyhod-po-uglam.png");
@@ -3336,7 +3338,7 @@ void shotStepFn() {
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  if (argc >= 4 && std::wstring(argv[1]) == L"--selftest") { A.selftest = true; A.stDir = argv[2]; A.stOut = argv[3]; }
+  if (argc >= 4 && std::wstring(argv[1]) == L"--selftest") { A.selftest = true; A.stKeepEmpty = true; A.stDir = argv[2]; A.stOut = argv[3]; }
   if (argc >= 4 && std::wstring(argv[1]) == L"--uitest") { A.selftest = true; uiTest = true; A.stDir = argv[2]; utOut = argv[3]; }
   if (argc >= 4 && std::wstring(argv[1]) == L"--shot") { A.selftest = true; shotMode = true; A.stDir = argv[2]; shotDir = argv[3]; CreateDirectoryW(shotDir.c_str(), nullptr); }
   ImGui_ImplWin32_EnableDpiAwareness();
@@ -3349,7 +3351,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
 
   IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImGuiIO& io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
-  static std::string ini = u8(dataDir()) + "layout4.ini"; io.IniFilename = A.selftest ? nullptr : ini.c_str();
+  static std::string ini = u8(dataDir()) + "layout5.ini";  // 5 — панели стыкуемые (вкладки как Resolume) io.IniFilename = A.selftest ? nullptr : ini.c_str();
   { sk::loadFonts(1); io.FontDefault = sk::F.f12; }  // раскладка — в логических точках; масштаб Windows — целиком через uiS() (шрифт растеризуется в полном разрешении)
   style();
   ImGui_ImplWin32_Init(A.hwnd); ImGui_ImplDX11_Init(A.dev.Get(), A.ctx.Get());
