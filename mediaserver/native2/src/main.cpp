@@ -569,7 +569,7 @@ struct App {
   static PVals valRead(const std::string& s) { PVals v; std::istringstream in(s); float x; while (in >> x) v.push_back(x); return v; }
   static void fxSave(std::ostringstream& o, const char* who, int col, const std::vector<FxInst>& ch) {
     for (auto& f : ch) o << "fx|" << who << "|" << col << "|" << m2::kFx[f.def].k << "|" << f.on << "|" << valStr(f.v) << "\n"; }
-  bool save(const std::wstring& p) {
+  std::string serialize() {
     std::ostringstream o; o << "MS2 1\n";
     auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r' || ch == '\x1e') ch = ' '; return x; };
     o << "cols|" << COLS << "\n"; for (int c = 0; c < (int)COLM.size(); c++) if (!COLM[size_t(c)].name.empty()) o << "colname|" << c << "|" << nm(COLM[size_t(c)].name) << "\n";
@@ -586,10 +586,15 @@ struct App {
         o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "\n";
         fxSave(o, "c", c, C.fx); }
     }
-    const std::string s = o.str(); FILE* f = _wfopen(p.c_str(), L"wb"); if (!f) return false; fwrite(s.data(), 1, s.size(), f); fclose(f); return true;
+    return o.str();
   }
+  bool save(const std::wstring& p) { const std::string s = serialize(); FILE* f = _wfopen(p.c_str(), L"wb"); if (!f) return false; fwrite(s.data(), 1, s.size(), f); fclose(f); return true; }
   bool load(const std::wstring& p) {
     FILE* f = _wfopen(p.c_str(), L"rb"); if (!f) return false; std::string s; char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f);
+    if (!deserialize(s, false)) return false; compPath = p; undoReset(); return true;
+  }
+  /** Из текста (файл или снимок отмены); keep — оставить в эфире то, что играет (отмена/повтор). */
+  bool deserialize(const std::string& s, bool keep) {
     if (s.rfind("MS2", 0) != 0) return false;
     const int oCols = COLS; const auto oDecks = DECKS; const auto oGroups = GROUPS;
     const auto oColm = COLM; COLS = 9; COLM.assign(9, ColM()); DECKS = {"Дека 1"}; GROUPS.clear();
@@ -623,9 +628,23 @@ struct App {
     if (ls.empty()) { COLS = oCols; COLM = oColm; DECKS = oDecks; GROUPS = oGroups; return false; }
     for (auto& L : ls) { L.fit(); if (L.grp && !grpById(L.grp)) L.grp = 0; }
     c2.W = std::max(16, std::min(8192, c2.W)); c2.H = std::max(16, std::min(8192, c2.H));
-    layers = ls; cmp = c2; selL = 0; selC = -1; VDECK = 0; curCol = -1; compPath = p; return true;
+    if (keep) { for (size_t i = 0; i < ls.size() && i < layers.size(); i++) { Layer& o = layers[i]; Layer& n = ls[i]; n.active = o.active; n.deck = std::min(o.deck, (int)DECKS.size() - 1); n.prevDeck = o.prevDeck; n.curId = o.curId; n.prevId = o.prevId; n.prevCol = o.prevCol; n.tStart = o.tStart; n.apLp = o.apLp; if (n.active >= COLS || n.at(n.deck, std::max(0, n.active)).empty()) { n.active = -1; n.curId = 0; } }
+      const int sl = selL, sc = selC; layers = ls; cmp = c2; selL = std::min(sl, (int)layers.size() - 1); selC = std::min(sc, COLS - 1); VDECK = std::min(VDECK, (int)DECKS.size() - 1); return true; }
+    layers = ls; cmp = c2; selL = 0; selC = -1; VDECK = 0; curCol = -1; return true;
   }
-  void newComp() { COLM.assign(9, ColM()); COLS = 9; DECKS = {"Дека 1"}; GROUPS.clear(); VDECK = 0; curCol = -1; layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); }
+  // ── отмена и повтор: снимки состояния (тот же текст, что в файле); снимок — когда мышь отпущена и что-то поменялось ──
+  std::vector<std::string> undoSt; int undoI = -1; int undoTick = 0;
+  void undoReset() { undoSt.clear(); undoSt.push_back(serialize()); undoI = 0; }
+  void undoWatch() {
+    if (++undoTick % 10) return; if (ImGui::IsAnyMouseDown() || ImGui::GetIO().WantTextInput) return;
+    std::string s = serialize(); if (undoI >= 0 && undoI < (int)undoSt.size() && undoSt[size_t(undoI)] == s) return;
+    undoSt.resize(size_t(undoI + 1)); undoSt.push_back(std::move(s)); if (undoSt.size() > 100) undoSt.erase(undoSt.begin()); undoI = (int)undoSt.size() - 1;
+  }
+  bool canUndo() const { return undoI > 0; } bool canRedo() const { return undoI + 1 < (int)undoSt.size(); }
+  void undo() { undoWatch0(); if (!canUndo()) return; undoI--; deserialize(undoSt[size_t(undoI)], true); status = "Отменено"; }
+  void redo() { if (!canRedo()) return; undoI++; deserialize(undoSt[size_t(undoI)], true); status = "Повторено"; }
+  void undoWatch0() { std::string s = serialize(); if (undoI >= 0 && undoSt[size_t(undoI)] != s) { undoSt.resize(size_t(undoI + 1)); undoSt.push_back(s); undoI++; } }
+  void newComp() { COLM.assign(9, ColM()); COLS = 9; DECKS = {"Дека 1"}; GROUPS.clear(); VDECK = 0; curCol = -1; layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); undoReset(); }
 };
 App A;
 
@@ -1402,10 +1421,12 @@ void selftestStep() {
     A.stPhase = 3; A.stFrame = 0; return;
   }
   if (A.stPhase == 3 && A.stFrame >= 30) { A.comp.readback(A.comp.out(), px); x1 = meanX(px, W, H); A.triggerColumn(1); A.stPhase = 4; A.stFrame = 0; return; }  // и наплыв на колонку 2
+  static bool undoOk = false;
   static double litAfter = 0; static int red[3] = {0}, inv[3] = {0}, fxFail = -1, chainLit = 0;
   auto center = [&](int* o) { A.comp.readback(A.comp.out(), px); if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; o[0] = q[0]; o[1] = q[1]; o[2] = q[2]; } };
   if (A.stPhase == 4 && A.stFrame >= 60) {
     const std::wstring p = dataDir() + L"selftest.ms2"; saved = A.save(p); const size_t nl = A.layers.size(); A.newComp(); loaded = A.load(p) && A.layers.size() == nl && A.layers[0].cell(0).xf.tx == 400;
+    { const std::string n0 = A.layers[0].name; A.undoReset(); A.layers[0].name = "ПРОВЕРКА"; A.undo(); const bool u1 = A.layers[0].name == n0; A.redo(); undoOk = u1 && A.layers[0].name == "ПРОВЕРКА"; A.layers[0].name = n0; }
     long lit = 0, tot = 0; A.comp.readback(A.comp.out(), px); for (size_t i = 0; i < px.size(); i += 4 * 97) { tot++; if (px[i] + px[i + 1] + px[i + 2] > 30) lit++; } litAfter = tot ? double(lit) / tot : 0;
     // генератор «Сплошной цвет» красным на весь кадр
     A.newComp(); const int g = genByName("Сплошной цвет"); if (g >= 0) { Clip& C = A.layers[0].cell(0); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = 1; C.gv[i * 4 + 1] = 0; C.gv[i * 4 + 2] = 0; } A.layers[0].trans = 0; A.trigger(0, 0); }
@@ -1468,10 +1489,10 @@ void selftestStep() {
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
     const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30
-      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
+      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
     char b[3600]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -1656,6 +1677,9 @@ void menuItems(int i) {
       ImGui::Separator(); if (ImGui::MenuItem("Выход из программы", "Alt+F4")) SendMessageW(A.hwnd, WM_CLOSE, 0, 0);
       break;
     case 1:  // Композиция
+      if (ImGui::MenuItem("Отменить", "Ctrl+Z", false, A.canUndo())) A.undo();
+      if (ImGui::MenuItem("Повторить", "Ctrl+Shift+Z", false, A.canRedo())) A.redo();
+      ImGui::Separator();
       if (ImGui::MenuItem("Новая", "Ctrl+N")) A.newComp();
       if (ImGui::MenuItem("Открыть…", "Ctrl+O")) compDialog(false);
       if (ImGui::MenuItem("Сохранить как…", "Ctrl+Shift+S")) compDialog(true);
@@ -1810,6 +1834,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ui::selValid()) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); }
     }
     if (!ImGui::GetIO().WantTextInput) {
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) A.undo();
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z) || ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) A.redo();
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) A.insDeck((int)DECKS.size());
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_L)) A.insLayer(0);
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_T)) A.insCol(COLS);
@@ -1818,7 +1844,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X)) ui::clipCopy(true);
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) ui::clipPaste();
     }
-    ui::frame(); ui::askNameFrame();
+    ui::frame(); ui::askNameFrame(); if (!A.selftest) A.undoWatch();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
     scrPanelVis = pnl::advOpen;
     if (pnl::advOpen) { ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImVec2(120, 90), ImGuiCond_FirstUseEver);
