@@ -62,6 +62,22 @@ function sacnDmx(m) {  // E1.31 → {u, data}; только пакеты дан�
   const u = m.readUInt16BE(113), n = Math.min(512, m.readUInt16BE(123) - 1, m.length - 126);
   return { u, data: m.subarray(126, 126 + Math.max(0, n)) };
 }
+// ArtPollReply: «Медиасервер» отвечает на опрос Art-Net (ArtPoll) — его находят пульты, узлы и «Генератор таймкода» (кнопка «Найти в сети»)
+function artPollReply(ip, ver) {
+  const b = Buffer.alloc(239), q = String(ip).split(".").map((x) => x & 255);
+  b.write("Art-Net\0", 0, "latin1"); b.writeUInt16LE(0x2100, 8);
+  q.forEach((v, i) => { b[10 + i] = v; b[207 + i] = v; });   // IP и BindIp
+  b.writeUInt16LE(6454, 14);
+  const [vh, vl] = String(ver || "1.0").split(".").map((x) => x | 0); b[16] = vh & 255; b[17] = vl & 255;
+  const host = String(os.hostname() || "").replace(/[^\x20-\x7e]/g, "").slice(0, 30);
+  b.write("VL Mediaserver", 26, 17, "latin1");                                     // ShortName (18)
+  b.write(("VIDEO LAND Mediaserver" + (host ? " - " + host : "")).slice(0, 63), 44, 63, "latin1");   // LongName (64)
+  b.write("#0001 [0000] OK", 108, 63, "latin1");                                    // NodeReport
+  b[173] = 1; b[174] = 0x80; b[182] = 0x80;   // один порт: принимает из сети Art-Net
+  b[200] = 0x02;                              // Style: StMedia — медиасервер
+  b[211] = 1;
+  return b;
+}
 const sacnGroup = (u) => `239.255.${(u >> 8) & 255}.${u & 255}`;
 
 class NetIO {
@@ -121,6 +137,20 @@ class NetIO {
     const p2 = this._sacn(Array.isArray(c.sacn) ? c.sacn.map((u) => u | 0).filter((u) => u >= 1 && u <= 63999) : []);
     return Promise.all([p1, p2]).then(() => this.info());
   }
+  // ответ на ArtPoll: тому, кто спросил (порт 6454), и широковещательно в его подсеть —
+  // если генератор на этом же компьютере, Windows отдаёт прямой пакет только одной из программ на порту 6454
+  _pollReply(sk, from) {
+    try {
+      const L = this.ips(), loop = /^127\./.test(from), own = L.find((x) => x.ip === from);
+      const same = L.find((x) => x.ip.split(".").slice(0, 3).join(".") === String(from).split(".").slice(0, 3).join("."));
+      const me = loop ? "127.0.0.1" : (own || same || L.find((x) => x.ip === this.art.ip) || L[0] || { ip: "127.0.0.1" }).ip;
+      const pk = artPollReply(me, this.version);
+      sk.send(pk, 6454, from, () => {});
+      const bc = loop ? null : (own || same || {}).bcast;
+      if (bc) sk.send(pk, 6454, bc, () => {});
+      this.art.polls = (this.art.polls || 0) + 1;
+    } catch (e) { /* ответ не критичен */ }
+  }
   _artClose() { const a = this.art; if (a.sock) { try { a.sock.close(); } catch (e) { /* */ } a.sock = null; } return Promise.resolve(); }
   _artOpen() {
     const a = this.art;
@@ -131,6 +161,7 @@ class NetIO {
         if (m.length < 12 || m.toString("latin1", 0, 7) !== "Art-Net") return;
         a.pk++;
         const op = m.readUInt16LE(8);
+        if (op === 0x2000 && ri) { this._pollReply(sk, ri.address); return; }
         if (op === 0x9700 && a.from && ri && ri.address !== a.from) { a.skipped++; return; }
         if (op === 0x9700 && a.tc && m.length >= 19) { a.tcN++; a.lastFrom = ri ? ri.address : ""; a.lastT = Date.now(); const p2 = (x) => String(x).padStart(2, "0"); a.lastTc = p2(m[17]) + ":" + p2(m[16]) + ":" + p2(m[15]) + ":" + p2(m[14]);
           this.emit("ms-artc-tc", { f: m[14], s: m[15], m: m[16], h: m[17], ty: m[18] & 3 }); }
@@ -139,7 +170,7 @@ class NetIO {
       sk.on("error", (err) => { const c = String(err.code || err.message);
         a.err = c === "EADDRINUSE" || c === "EACCES" ? "порт " + a.port + " занят другой программой (закройте её или выберите карту)" : c === "EADDRNOTAVAIL" ? "адреса " + a.ip + " нет на этом компьютере" : c;
         try { sk.close(); } catch (e) { /* */ } if (a.sock === sk) a.sock = null; a.bound = ""; res(); });
-      sk.bind(a.port, a.ip || undefined, () => { a.sock = sk; a.err = ""; a.bound = (a.ip || "все карты") + ":" + a.port; a.pk = a.tcN = a.skipped = 0; try { sk.setRecvBufferSize(1 << 20); } catch (e) { /* */ } res(); });
+      sk.bind(a.port, a.ip || undefined, () => { a.sock = sk; a.err = ""; a.bound = (a.ip || "все карты") + ":" + a.port; a.pk = a.tcN = a.skipped = 0; try { sk.setRecvBufferSize(1 << 20); } catch (e) { /* */ } try { sk.setBroadcast(true); } catch (e) { /* */ } res(); });
     });
   }
   _sacn(unis) {

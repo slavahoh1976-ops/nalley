@@ -224,6 +224,7 @@ ipcMain.handle("ms-displays-info", () => displaysInfo());
 // сеть: OSC, DMX (Art-Net, sACN) и Art-Net таймкод — модуль netio.js; Art-Net слушается одним сокетом
 const { NetIO } = require("./netio");
 const NET = new NetIO((ch, d) => { if (main && !main.isDestroyed()) main.webContents.send(ch, d); });
+NET.version = app.getVersion();   // версия в ответе на ArtPoll
 const NETCFG = { artnet: false, tc: false, sacn: [], tcIp: "", tcPort: 6454, tcFrom: "" };
 ipcMain.handle("ms-artc-cfg", (e, c) => { c = c || {}; NETCFG.tcIp = String(c.ip || ""); NETCFG.tcPort = c.port | 0 || 6454; NETCFG.tcFrom = String(c.from || ""); return NET.dmxConfig(NETCFG); });
 // брандмауэр Windows: правило на приём UDP порта Art-Net (спросит права администратора)
