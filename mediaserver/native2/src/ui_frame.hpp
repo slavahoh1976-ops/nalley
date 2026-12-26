@@ -76,6 +76,7 @@ inline void blendMenu(int& v, bool clip) {
 inline ImU32 C_(uint32_t c) { return C(c); }
 /** Миниатюра клипа в прямоугольнике (видео — кадр, генератор — его цвет и имя, NDI — значок). */
 inline void clipThumb(Clip& K, ImVec2 a, ImVec2 b) {
+  if (!K.thumbF.empty()) if (auto t = customThumb(K.thumbF)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; }  // своя миниатюра
   if (K.media >= 0) { if (auto m = A.byId(K.media)) if (auto t = A.thumbTex(*m)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } }
   else if (K.gen >= 0 || K.cgen >= 0) { if (auto t = genThumbSrv(K)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } DL()->AddRectFilled(a, b, C(SLOTF)); }
   else if (!K.ndi.empty()) { DL()->AddRectFilledMultiColor(a, b, C_(0x3c1846), C_(0x5a1e64), C_(0x281232), C_(0x1e0e26)); text(a, b, "NDI", F.f13b, C(0xe696ff)); }
