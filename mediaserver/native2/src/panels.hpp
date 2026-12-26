@@ -284,9 +284,10 @@ inline void clip() {
     ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Начало клипа");
     char buf[32]; snprintf(buf, sizeof buf, "%s", K.tco.c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + pp::LW, a.y + 1)); ImGui::SetNextItemWidth(104);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3)); ImGui::PushFont(F.mono11, F.mono11->LegacySize);
-    if (ImGui::InputText("##tco", buf, sizeof buf)) K.tco = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
+    { const bool same = K.tco == K.tcv; if (ImGui::InputText("##tco", buf, sizeof buf)) { K.tco = buf; if (same) K.tcv = K.tco; } } ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();  // одинаковые — меняются вместе
     BtnStyle t; t.bg = 0xFFFFFFFF; t.bd = 0xFFFFFFFF; t.fg = pp::RLAB; t.f = F.f13;
-    if (button("curo", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) K.tco = tcStr(tcNow());
+    if (button("curo", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const bool same = K.tco == K.tcv; K.tco = tcStr(tcNow()); if (same) K.tcv = K.tco; }
+    if (button("fromv", ImVec2(a.x + pp::LW + 178, a.y + 1), ImVec2(86, 22), "из запуска", t)) K.tco = K.tcv; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Взять таймкод из «Запуск по таймкоду» (%s)", K.tcv.c_str());
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
     pp::note("Кадр клипа идёт за таймкодом: на этом времени — начало клипа."); pp::note("Перемотали таймкод — клип перемотался, стоит таймкод — стоит кадр."); }
   if (pp::section("tcs", "Запуск по таймкоду")) {
@@ -294,9 +295,10 @@ inline void clip() {
     ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Таймкод");
     char buf[32]; snprintf(buf, sizeof buf, "%s", K.tcv.c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + pp::LW, a.y + 1)); ImGui::SetNextItemWidth(104);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3)); ImGui::PushFont(F.mono11, F.mono11->LegacySize);
-    if (ImGui::InputText("##tc", buf, sizeof buf)) K.tcv = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
+    { const bool same = K.tmode == 2 && K.tco == K.tcv; if (ImGui::InputText("##tc", buf, sizeof buf)) { K.tcv = buf; if (same) K.tco = K.tcv; } } ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
     BtnStyle t; t.bg = 0xFFFFFFFF; t.bd = 0xFFFFFFFF; t.fg = pp::RLAB; t.f = F.f13;
-    if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) K.tcv = tcStr(tcNow());
+    if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const bool same = K.tmode == 2 && K.tco == K.tcv; K.tcv = tcStr(tcNow()); if (same) K.tco = K.tcv; }
+    if (K.tmode == 2) { if (button("fromo", ImVec2(a.x + pp::LW + 178, a.y + 1), ImVec2(86, 22), "из привязки", t)) K.tcv = K.tco; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Взять таймкод из «Ведёт таймкод → Начало клипа» (%s)", K.tco.c_str()); }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 6); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n);
     if (K.ap == 5) { std::vector<std::string> nm{"— выбери —"}; std::vector<int> ci{-1}; for (int c = 0; c < COLS; c++) { const Clip& o = L.cell(c); if (o.empty() || c == A.selC) continue; nm.push_back(std::to_string(c + 1) + ". " + ui::clipName(o)); ci.push_back(c); }

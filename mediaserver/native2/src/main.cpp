@@ -1054,13 +1054,13 @@ std::string anSave(const char* who, int code, const AnMap& m) {
 bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) return false; int on = 0; if (sscanf(v[4].c_str(), "%d %f %f %f %d %d %f %f %f %d %d", &a.mode, &a.lo, &a.hi, &a.base, &a.dir, &on, &a.dur, &a.beats, &a.gain, &a.band, &a.esrc) < 3) return false;
   a.once = on; a.mode = std::max(1, std::min(7, a.mode)); a.t0s = v[5]; std::istringstream in(v[6]); std::vector<float> e; float x; while (in >> x) e.push_back(x); if (e.size() >= 4) a.env = e; a.T0 = tcx::nowS(); return true; }
 // ───────── настройки программы: звуковое устройство, выходы ─────────
-struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false; } VW;  // «Вид» (S.V 1.0.x)
+struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false, bar = false; } VW;  // «Вид» (S.V 1.0.x)
 bool viewTcl = false;  // «Вид → Таймлайн таймкода»
 std::string audioDevId;
 void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
   { auto nm0 = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
-    o << "view|" << VW.trans << VW.ltr << VW.audio << VW.spd << VW.stats << VW.undo << VW.bigcol << viewTcl << "\n";
+    o << "view|" << VW.trans << VW.ltr << VW.audio << VW.spd << VW.stats << VW.undo << VW.bigcol << viewTcl << VW.bar << "\n";
     o << "osc|" << oscOn << " " << oscPort << " " << oscOutOn << " " << oscOutPort << "|" << nm0(oscOutHost) << "\n";
     o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
     for (auto& d : DMXI) o << "dmx|" << d.proto << " " << d.net << " " << d.sub << " " << d.uni << " " << d.off << " " << d.on << "\n";
@@ -1080,7 +1080,7 @@ void loadSettings(bool openOuts) {
   while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
     else if (line.rfind("dmx|", 0) == 0) { DmxIn d; int on = 1; sscanf(line.c_str() + 4, "%d %d %d %d %d %d", &d.proto, &d.net, &d.sub, &d.uni, &d.off, &on); d.on = on; DMXI.push_back(d); dmxApply(); }
-    else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl}; for (size_t k = 0; k < 8 && k < v.size(); k++) *f[k] = v[k] == '1'; }
+    else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl, &VW.bar}; for (size_t k = 0; k < 9 && k < v.size(); k++) *f[k] = v[k] == '1'; }
     else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
     else if (line.rfind("osc|", 0) == 0) { int on = 1, oo = 0; sscanf(line.c_str() + 4, "%d %d %d %d", &on, &oscPort, &oo, &oscOutPort); oscOutOn = oo; if (oscOutPort <= 0 || oscOutPort > 65535) oscOutPort = 7001; { const size_t q = line.find('|', 4); if (q != std::string::npos && q + 1 < line.size()) oscOutHost = line.substr(q + 1); } oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
     else if (line.rfind("bind|", 0) == 0) { std::vector<std::string> v; size_t p0 = 5, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
@@ -2175,8 +2175,19 @@ Clip clipBuf; bool clipBufHas = false;
 const char* kMaskN[] = {"Нет", "По альфе", "По яркости", "По яркости, инверсия"};
 // ── меню как в 1.0.x: серый заголовок, пункты с клавишами, подменю, строка цветов; что пока не сделано — недоступно с подсказкой ──
 const uint32_t kColors[] = {0, 0xd05a3c, 0x8ab83a, 0x1fb38a, 0x2f7dff, 0xc63aa8};
-void mHead(const std::string& t) { ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.58f, 0.62f, 1)); ImGui::TextUnformatted(t.c_str()); ImGui::PopStyleColor(); }
-bool mItem(const char* t, const char* k, bool chk, const char* dis) { const bool r = ImGui::MenuItem(t, k, chk, dis == nullptr); if (dis && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", dis); return r; }
+/** Меню как в 1.0.x: подписи с отступом 26 px, у отмеченного — синяя точка слева, сокращение — справа серым, недоступное — серым; заголовок раздела — серый. */
+constexpr float kMIndent = 26;
+void mHead(const std::string& t) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + kMIndent); ImGui::PushFont(sk::F.f12, sk::F.f12->LegacySize); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.48f, 0.53f, 1)); ImGui::TextUnformatted(t.c_str()); ImGui::PopStyleColor(); ImGui::PopFont(); }
+bool mMenu(const char* label, bool enabled) { const std::string l = std::string(7, ' ') + label; return ImGui::BeginMenu(l.c_str(), enabled); }  // подменю — с тем же отступом
+bool mItem(const char* t, const char* k, bool chk, const char* dis) {
+  const bool en = dis == nullptr; ImGui::PushID(t); const ImVec2 p = ImGui::GetCursorScreenPos(); const float fh = ImGui::GetFontSize();
+  const float lw = ImGui::CalcTextSize(t).x, kw = k ? ImGui::CalcTextSize(k).x : 0; const float need = kMIndent + lw + (k ? kw + 34 : 12);
+  const bool r = ImGui::Selectable("##mi", false, en ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled, ImVec2(std::max(need, ImGui::GetContentRegionAvail().x), fh));
+  const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled); const float w = std::max(need, ImGui::GetItemRectSize().x); ImDrawList* dl = ImGui::GetWindowDrawList();
+  if (chk) dl->AddCircleFilled(ImVec2(p.x + 10, p.y + fh * .5f), 3.5f, en ? IM_COL32(0x2f, 0x7d, 0xff, 255) : IM_COL32(0x2f, 0x7d, 0xff, 110));
+  dl->AddText(ImVec2(p.x + kMIndent, p.y), en ? IM_COL32(0xe6, 0xe9, 0xee, 255) : IM_COL32(0x5f, 0x65, 0x6e, 255), t);
+  if (k) dl->AddText(ImVec2(p.x + w - kw - 4, p.y), IM_COL32(0x80, 0x86, 0x8f, 255), k);
+  if (dis && hov) ImGui::SetTooltip("%s", dis); ImGui::PopID(); return r; }
 const char* NS = "в нативной версии — следующий шаг";
 /** Строка цветов (как .ctx .cols): первый — без цвета. */
 void colorRow(uint32_t& c) { ImGui::Separator(); for (int i = 0; i < 6; i++) { if (i) ImGui::SameLine(0, 6); ImGui::PushID(i); const ImVec2 p = ImGui::GetCursorScreenPos(); ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2223,14 +2234,14 @@ void layerMenu(int li) {
   if (mItem("Дублировать")) A.dupLayer(li);
   if (mItem("Переименовать")) askName("Имя слоя", L.name, [li](const std::string& n) { if (li < (int)A.layers.size()) A.layers[size_t(li)].name = n; });
   ImGui::Separator();
-  if (ImGui::BeginMenu("Кроссфейдер")) { const char* n[] = {"Нет", "Сторона A", "Сторона B"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, L.xab == k)) L.xab = k; ImGui::EndMenu(); }
+  if (mMenu("Кроссфейдер")) { const char* n[] = {"Нет", "Сторона A", "Сторона B"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, L.xab == k)) L.xab = k; ImGui::EndMenu(); }
   if (mItem("Свернуть в строку", nullptr, li >= 0 && li < (int)A.layers.size() && A.layers[size_t(li)].cmpct) && li >= 0 && li < (int)A.layers.size()) A.layers[size_t(li)].cmpct = !A.layers[size_t(li)].cmpct;
   if (mItem("Свернуть все слои")) for (auto& x : A.layers) x.cmpct = true; if (mItem("Развернуть все слои")) for (auto& x : A.layers) x.cmpct = false;
   ImGui::Separator();
   if (mItem("Очистить клипы", nullptr, false, L.lock ? "слой заблокирован" : nullptr)) A.clearLayerClips(li);
   if (mItem("Удалить", nullptr, false, A.layers.size() <= 1 ? "единственный слой" : nullptr)) { A.stopLayer(li); A.rmLayer(li); return; }
   ImGui::Separator();
-  if (ImGui::BeginMenu("Группа")) {
+  if (mMenu("Группа")) {
     if (mItem("Без группы", nullptr, !L.grp)) A.joinGroup(li, 0);
     for (auto& g : GROUPS) { std::string t = "В «" + g.name + "»"; if (mItem(t.c_str(), nullptr, L.grp == g.id)) A.joinGroup(li, g.id); }
     ImGui::Separator(); if (mItem("Новая группа из этого слоя")) { A.selL = li; A.grpNew(); }
@@ -2240,17 +2251,17 @@ void layerMenu(int li) {
   if (mItem("Запускать первый клип при загрузке", nullptr, L.first)) L.first = !L.first;
   if (mItem("Fader Start — запуск фейдером", nullptr, L.fstart)) L.fstart = !L.fstart;
   ImGui::Separator();
-  if (ImGui::BeginMenu("Режим маски")) { for (int k = 0; k < 4; k++) if (mItem(kMaskN[k], nullptr, L.maskMode == k)) L.maskMode = k; ImGui::EndMenu(); }
+  if (mMenu("Режим маски")) { for (int k = 0; k < 4; k++) if (mItem(kMaskN[k], nullptr, L.maskMode == k)) L.maskMode = k; ImGui::EndMenu(); }
   ImGui::Separator();
   if (mItem("Заблокировать содержимое", nullptr, L.lock)) L.lock = !L.lock;
   ImGui::Separator();
-  if (ImGui::BeginMenu("Режим наложения")) { for (int k = 0; k < 6; k++) if (mItem(kBlend[k], nullptr, L.blend == k)) L.blend = k; ImGui::EndMenu(); }
+  if (mMenu("Режим наложения")) { for (int k = 0; k < 6; k++) if (mItem(kBlend[k], nullptr, L.blend == k)) L.blend = k; ImGui::EndMenu(); }
   colorRow(L.color);
 }
 void colMenu(int c) {
   if (c < 0 || c >= COLS) c = std::max(0, A.curCol); mHead(colName(c));
   if (mItem("Свойства колонки…")) { colSel = c; colPropOpen = true; }
-  if (c < (int)COLM.size() && ImGui::BeginMenu("Запуск по таймкоду")) { ColM& M = COLM[size_t(c)];
+  if (c < (int)COLM.size() && mMenu("Запуск по таймкоду")) { ColM& M = COLM[size_t(c)];
     if (mItem(M.tc ? ("Выключить (" + M.tcv + ")").c_str() : "Включить", nullptr, M.tc)) M.tc = !M.tc;
     if (mItem(("Поставить на текущий " + tcStr(tcNow())).c_str())) { M.tc = true; M.tcv = tcStr(tcNow()); }
     if (mItem("Задать таймкод…")) askName("Таймкод колонки (ЧЧ:ММ:СС:КК)", M.tcv, [c](const std::string& v) { if (c < (int)COLM.size() && tcx::parse(v, tcFpsV()) >= 0) { COLM[size_t(c)].tc = true; COLM[size_t(c)].tcv = v; } });
@@ -2274,16 +2285,16 @@ void clipPaste() { if (!selValid() || !clipBufHas) return; A.layers[size_t(A.sel
 void clipMenu() {
   const bool has = selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty(); Clip* K = has ? &A.layers[size_t(A.selL)].cell(A.selC) : nullptr; const char* need = has ? nullptr : "сначала выбери клип";
   mHead(K ? (K->name.empty() ? ui::clipName(*K) : K->name) : "Клип не выбран");
-  if (ImGui::BeginMenu("Beat Snap", has)) { const char* n[] = {"Решает композиция", "Нет", "1 удар", "1 такт"}; for (int i = 0; i < 4; i++) if (mItem(n[i], nullptr, K->snap == i)) K->snap = i; ImGui::EndMenu(); }
-  if (ImGui::BeginMenu("Транспорт", has && K->ndi.empty() && K->cam.empty())) { const char* n[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"}; for (int i = 0; i < 3; i++) if (mItem(n[i], nullptr, K->tmode == i)) K->tmode = i; ImGui::EndMenu(); }
-  if (ImGui::BeginMenu("Цель", has)) { if (mItem("Свой слой", nullptr, K->tgt == 0)) K->tgt = 0; if (mItem("Выбранный слой", nullptr, K->tgt == 1)) K->tgt = 1; ImGui::EndMenu(); }
-  if (ImGui::BeginMenu("Стиль запуска", has)) { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; for (int i = 0; i < 3; i++) if (mItem(n[i], nullptr, K->trig == i)) K->trig = i; ImGui::EndMenu(); }
+  if (mMenu("Beat Snap", has)) { const char* n[] = {"Решает композиция", "Нет", "1 удар", "1 такт"}; for (int i = 0; i < 4; i++) if (mItem(n[i], nullptr, K->snap == i)) K->snap = i; ImGui::EndMenu(); }
+  if (mMenu("Транспорт", has && K->ndi.empty() && K->cam.empty())) { const char* n[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"}; for (int i = 0; i < 3; i++) if (mItem(n[i], nullptr, K->tmode == i)) K->tmode = i; ImGui::EndMenu(); }
+  if (mMenu("Цель", has)) { if (mItem("Свой слой", nullptr, K->tgt == 0)) K->tgt = 0; if (mItem("Выбранный слой", nullptr, K->tgt == 1)) K->tgt = 1; ImGui::EndMenu(); }
+  if (mMenu("Стиль запуска", has)) { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; for (int i = 0; i < 3; i++) if (mItem(n[i], nullptr, K->trig == i)) K->trig = i; ImGui::EndMenu(); }
   mItem("Fader Start", nullptr, false, "включается у слоя");
   if (mItem("Игнорировать запуск колонкой", nullptr, K && K->igncol, need)) K->igncol = !K->igncol;
   ImGui::Separator();
-  if (ImGui::BeginMenu("Размер", has)) { const char* n[] = {"Вписать в композицию", "Заполнить композицию", "Растянуть на композицию", "Исходный размер", "Авто (решает слой)"}; const int v[] = {0, 1, 2, 3, -1};
+  if (mMenu("Размер", has)) { const char* n[] = {"Вписать в композицию", "Заполнить композицию", "Растянуть на композицию", "Исходный размер", "Авто (решает слой)"}; const int v[] = {0, 1, 2, 3, -1};
     for (int k = 0; k < 5; k++) if (mItem(n[k], nullptr, K->fit == v[k])) { K->fit = v[k]; K->xf.scw = K->xf.sch = 1; } ImGui::EndMenu(); }
-  if (ImGui::BeginMenu("Миниатюра", has)) { if (mItem("Из текущего кадра")) thumbFromFrame(); if (mItem("Сбросить", nullptr, false, K && !K->thumbF.empty() ? nullptr : "своей миниатюры нет")) K->thumbF.clear(); ImGui::EndMenu(); }
+  if (mMenu("Миниатюра", has)) { if (mItem("Из текущего кадра")) thumbFromFrame(); if (mItem("Сбросить", nullptr, false, K && !K->thumbF.empty() ? nullptr : "своей миниатюры нет")) K->thumbF.clear(); ImGui::EndMenu(); }
   ImGui::Separator();
   if (mItem("Постоянный (Persistent)", nullptr, K && K->pers, need)) K->pers = !K->pers;
   ImGui::Separator();
@@ -2313,25 +2324,25 @@ void cellMenu(int li, int c) {
   if (li < 0 || li >= (int)A.layers.size()) return; Layer& L = A.layers[size_t(li)]; Clip& K = L.cell(c); const char* lk = L.lock ? "слой заблокирован" : nullptr;
   if (!K.empty()) {
     if (mItem("Запустить")) A.trigger(li, c);
-    if (ImGui::BeginMenu("Запуск по таймкоду")) { if (mItem(K.tcOn ? ("Выключить (" + K.tcv + ")").c_str() : "Включить", nullptr, K.tcOn)) K.tcOn = !K.tcOn;
+    if (mMenu("Запуск по таймкоду")) { if (mItem(K.tcOn ? ("Выключить (" + K.tcv + ")").c_str() : "Включить", nullptr, K.tcOn)) K.tcOn = !K.tcOn;
       if (mItem(("Поставить на текущий " + tcStr(tcNow())).c_str())) { K.tcOn = true; K.tcv = tcStr(tcNow()); }
       if (mItem("Задать таймкод…")) askName("Таймкод клипа (ЧЧ:ММ:СС:КК)", K.tcv, [li, c](const std::string& v) { if (li < (int)A.layers.size() && tcx::parse(v, tcFpsV()) >= 0) { Clip& X = A.layers[size_t(li)].cell(c); X.tcOn = true; X.tcv = v; } });
       ImGui::EndMenu(); }
     if (mItem("Остановить слой", nullptr, false, L.active < 0 ? "слой пуст" : nullptr)) A.stopLayer(li);
-    if (ImGui::BeginMenu("Повторить эту ячейку маршрутизатором")) { for (int l2 = 0; l2 < (int)A.layers.size(); l2++) { if (l2 == li) continue; std::string t = "в " + A.layers[size_t(l2)].name + ", та же колонка";
+    if (mMenu("Повторить эту ячейку маршрутизатором")) { for (int l2 = 0; l2 < (int)A.layers.size(); l2++) { if (l2 == li) continue; std::string t = "в " + A.layers[size_t(l2)].name + ", та же колонка";
         if (mItem(t.c_str(), nullptr, false, A.layers[size_t(l2)].lock ? "слой заблокирован" : nullptr)) { Clip& R = A.layers[size_t(l2)].cell(c); R = Clip(); R.rtr = 1; R.rtL = li; R.rtC = c; R.name = "→ " + ui::clipName(K); A.selL = l2; A.selC = c; } }
       ImGui::EndMenu(); }
     ImGui::Separator(); clipMenu(); return; }
   mHead(L.name + " · " + colName(c));
   if (mItem("Вставить", "Ctrl+V", false, lk ? lk : !clipBufHas ? "буфер пуст" : nullptr)) { A.selL = li; A.selC = c; clipPaste(); }
   ImGui::Separator();
-  if (ImGui::BeginMenu("Поставить источник", !L.lock)) {
+  if (mMenu("Поставить источник", !L.lock)) {
     for (int g = 0; g < m2::kGenN; g++) { if (mItem(m2::kGen[g].n)) pnl::putGenCell(li, c, g, -1); auto pr = splitOpt(m2::kGen[g].pre); for (int k = 0; k < (int)pr.size(); k++) { std::string t = std::string(m2::kGen[g].n) + " › " + pr[size_t(k)].first; if (mItem(t.c_str())) pnl::putGenCell(li, c, g, k); } }
     for (int k = 0; k < cg::N; k++) if (mItem(cg::kG[k].n)) pnl::putCgenCell(li, c, k);
     ImGui::Separator(); if (mItem("Видеомаршрутизатор")) { K = Clip(); K.rtr = 0; K.rtL = li > 0 ? li - 1 : std::min(1, (int)A.layers.size() - 1); A.selL = li; A.selC = c; }
     ImGui::EndMenu(); }
   { std::vector<std::shared_ptr<Media>> ml; { std::lock_guard<std::mutex> g(A.mm); ml = A.media; }
-    if (ImGui::BeginMenu("Поставить файл из медиатеки", !L.lock && !ml.empty())) { for (auto& m : ml) if (mItem(m->name.c_str())) { K = Clip(); K.media = m->id; A.selL = li; A.selC = c; } ImGui::EndMenu(); }
+    if (mMenu("Поставить файл из медиатеки", !L.lock && !ml.empty())) { for (auto& m : ml) if (mItem(m->name.c_str())) { K = Clip(); K.media = m->id; A.selL = li; A.selC = c; } ImGui::EndMenu(); }
     if (ml.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("медиатека пуста"); }
   if (mItem("Добавить файлы…", nullptr, false, lk)) { fileTo[0] = li; fileTo[1] = c; openFiles(); }
 }
@@ -2613,7 +2624,7 @@ void menuItems(int i) {
       ImGui::Separator();
       if (mItem("Новая", "Ctrl+N")) { if (!prefConfirmNew || MessageBoxW(A.hwnd, L"Создать новую композицию? Несохранённые изменения пропадут.", L"Медиасервер 2", MB_OKCANCEL | MB_ICONQUESTION) == IDOK) A.newComp(); }
       if (mItem("Открыть…", "Ctrl+O")) compDialog(false);
-      if (ImGui::BeginMenu("Открыть недавние")) { const std::wstring dir = dataDir(); WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + L"*.ms2").c_str(), &fd); int n = 0;
+      if (mMenu("Открыть недавние")) { const std::wstring dir = dataDir(); WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + L"*.ms2").c_str(), &fd); int n = 0;
         if (h != INVALID_HANDLE_VALUE) { do { std::wstring p = dir + fd.cFileName; std::string fn = u8(fd.cFileName); if (fn == "selftest.ms2" || fn == "last.ms2") continue; if (mItem(fn.c_str(), nullptr, p == A.compPath)) A.status = A.load(p) ? "Открыто" : "Не удалось открыть"; n++; } while (FindNextFileW(h, &fd) && n < 10); FindClose(h); }
         if (!n) mItem("нет сохранённых", nullptr, false, "сохрани композицию"); ImGui::EndMenu(); }
       if (mItem(A.compPath.empty() ? "Сохранить" : ("Сохранить «" + nm + "»").c_str(), "Ctrl+S")) { if (A.compPath.empty()) compDialog(true); else A.status = A.save(A.compPath) ? "Сохранено" : "Не сохранилось"; }
@@ -2621,9 +2632,9 @@ void menuItems(int i) {
       ImGui::Separator(); if (mItem("Сохранить в файл…")) compDialog(true); if (mItem("Открыть из файла…")) compDialog(false);
       ImGui::Separator(); if (mItem("Медиаменеджер…")) mmOpen = true;
       ImGui::Separator();
-      if (ImGui::BeginMenu("Beat Snap")) { const char* n[] = {"Нет", "1 удар", "1 такт (4 удара)"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.snap == k)) A.cmp.snap = k; ImGui::EndMenu(); }
-      if (ImGui::BeginMenu("Цель клипа")) { if (mItem("Свой слой", nullptr, A.cmp.deftgt == 0)) A.cmp.deftgt = 0; if (mItem("Выбранный слой", nullptr, A.cmp.deftgt == 1)) A.cmp.deftgt = 1; ImGui::EndMenu(); }
-      if (ImGui::BeginMenu("Стиль запуска клипов")) { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.deftrig == k)) A.cmp.deftrig = k; ImGui::EndMenu(); }
+      if (mMenu("Beat Snap")) { const char* n[] = {"Нет", "1 удар", "1 такт (4 удара)"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.snap == k)) A.cmp.snap = k; ImGui::EndMenu(); }
+      if (mMenu("Цель клипа")) { if (mItem("Свой слой", nullptr, A.cmp.deftgt == 0)) A.cmp.deftgt = 0; if (mItem("Выбранный слой", nullptr, A.cmp.deftgt == 1)) A.cmp.deftgt = 1; ImGui::EndMenu(); }
+      if (mMenu("Стиль запуска клипов")) { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.deftrig == k)) A.cmp.deftrig = k; ImGui::EndMenu(); }
       ImGui::Separator(); if (mItem("Настройки…", "Ctrl+Shift+C")) tabRB = 0;
       break; }
     case 2: deckMenu(); break;
@@ -2655,16 +2666,16 @@ void menuItems(int i) {
       ImGui::Separator(); if (mItem("Стоп — погасить всё")) for (int k = 0; k < (int)A.layers.size(); k++) A.stopLayer(k);
       break; }
     case 9: {  // Вид
-      for (const char* t : {"Ableton Link", "Автопилот", "Beat Looper", "Метки", "Кроссфейдер (A/B)", "Denon StageLinQ", "Панель (Dashboard)", "Усиление FFT", "Справка (панель)", "Руководство…", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
-      { struct T { const char* n; bool* v; }; const T ts[] = {{"Регуляторы звука", &VW.audio}, {"Крупные кнопки колонок", &VW.bigcol}, {"Ползунок скорости", &VW.spd}, {"FPS и статистика", &VW.stats}, {"Переходы слоя", &VW.trans}, {"Транспорт слоя", &VW.ltr}, {"Отмена и повтор", &VW.undo}};
+      for (const char* t : {"Ableton Link", "Автопилот", "Beat Looper", "Метки", "Denon StageLinQ", "Панель (Dashboard)", "Усиление FFT", "Справка (панель)", "Руководство…", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
+      { struct T { const char* n; bool* v; }; const T ts[] = {{"Регуляторы звука", &VW.audio}, {"Крупные кнопки колонок", &VW.bigcol}, {"Ползунок скорости", &VW.spd}, {"FPS и статистика", &VW.stats}, {"Переходы слоя", &VW.trans}, {"Транспорт слоя", &VW.ltr}, {"Отмена и повтор", &VW.undo}, {"Кроссфейдер (A/B)", &VW.bar}};
         for (auto& t : ts) if (mItem(t.n, nullptr, *t.v)) { *t.v = !*t.v; saveSettings(); } }
       if (mItem("Таймлайн таймкода", nullptr, ui::tclShown())) viewTcl = !viewTcl;
       ImGui::Separator(); mHead("Панели свойств"); mItem("Клип", nullptr, true); if (mItem("Композиция", nullptr, tabRB == 0)) tabRB = 0; mItem("Группа", nullptr, false, NS); if (mItem("Слой", nullptr, tabRB == 1)) tabRB = 1;
       if (mItem("Заметки", nullptr, tabRB == 9)) tabRB = 9; if (mItem("SMPTE (таймкод)", nullptr, tabRB == 8)) tabRB = 8; mItem("Монитор композиции", nullptr, true); mItem("Монитор превью", nullptr, true); mItem("Мониторы в панелях", nullptr, false, NS);
       ImGui::Separator(); mHead("Панели браузера");
       { const char* n[] = {"Композиции", "Эффекты", "Файлы", "Запись", "Рендер", "Слайсы", "Источники"}; const int t[] = {5, 3, 2, 7, -1, 6, 4}; for (int k = 0; k < 7; k++) { if (t[k] < 0) { mItem(n[k], nullptr, false, NS); continue; } if (mItem(n[k], nullptr, tabRB == t[k])) tabRB = t[k]; } }
-      ImGui::Separator(); if (ImGui::BeginMenu("Язык")) { mItem("Русский", nullptr, true); mItem("English", nullptr, false, NS); ImGui::EndMenu(); }
-      ImGui::Separator(); if (ImGui::BeginMenu("Раскладка")) { mItem("Стандартная", nullptr, true); ImGui::EndMenu(); }
+      ImGui::Separator(); if (mMenu("Язык")) { mItem("Русский", nullptr, true); mItem("English", nullptr, false, NS); ImGui::EndMenu(); }
+      ImGui::Separator(); if (mMenu("Раскладка")) { mItem("Стандартная", nullptr, true); ImGui::EndMenu(); }
       break; }
   }
 }
@@ -2979,7 +2990,11 @@ void shotStepFn() {
       if (shotFrame == 8) { TCS.src = 4; TCS.artIp.clear(); tcApply(); ui::prefsOpen = true; ui::prefsTab = 5; }
       if (shotFrame == 36) shot(L"7-nastroyki-taymkoda.png");
       if (shotFrame == 38) { ui::prefsOpen = false; if (COLM.size() > 1) { COLM[1].tc = true; COLM[1].tcv = "00:00:10:00"; } ui::TL.fit = true; prefZoom = 125; }
-      if (shotFrame == 52) shot(L"9-masshtab-125.png"); if (shotFrame > 54) { prefZoom = 0; PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 52) shot(L"9-masshtab-125.png"); if (shotFrame == 54) prefZoom = 0;
+      if (shotFrame == 58) ui::forceMenu = 4; if (shotFrame == 63) shot(L"10-menu-sloy.png");
+      if (shotFrame == 66) ui::forceMenu = 9; if (shotFrame == 71) shot(L"11-menu-vid.png");
+      if (shotFrame == 74) ui::forceMenu = 7; if (shotFrame == 79) shot(L"12-menu-vyhod.png");
+      if (shotFrame > 81) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 

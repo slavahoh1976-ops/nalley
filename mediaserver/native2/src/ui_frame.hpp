@@ -7,7 +7,7 @@ using namespace sk;
 
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
 struct Layout { float colL = 0.6669f, topL = 0.6303f, topR = 0.5351f, monL = 0.5f; };
-void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c); void menuItems(int i); void mHead(const std::string& t); bool mItem(const char* t, const char* k = nullptr, bool chk = false, const char* dis = nullptr);
+void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c); void menuItems(int i); void mHead(const std::string& t); bool mMenu(const char* label, bool enabled = true); bool mItem(const char* t, const char* k = nullptr, bool chk = false, const char* dis = nullptr);
 
 /** Оформление меню как .ctx 1.0.x: тёмная панель, скругление 8, рамка, отступы, шрифт 13. */
 struct MenuSt { MenuSt() { ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1b1e24)); ImGui::PushStyleColor(ImGuiCol_Border, V(0x2c313a)); ImGui::PushStyleColor(ImGuiCol_HeaderHovered, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Header, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Separator, V(0x2c313a));
@@ -118,8 +118,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     { const ImVec2 cm = DL()->GetClipRectMin(), cx = DL()->GetClipRectMax(); const ImVec2 ra(std::max(a.x, cm.x), std::max(a.y, cm.y)), rb(std::min(a.x + CW, cx.x), std::min(a.y + ROWS, cx.y)); if (rb.x - ra.x > 8 && rb.y - ra.y > 8) cellRects.push_back({ra, rb, li, c}); }
     Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c; const ImVec2 b(a.x + CW, a.y + ROWS);
     ImGui::SetCursorScreenPos(a); ImGui::PushID(c); ImGui::InvisibleButton("cc", ImVec2(CW, ROWS));
-    if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
-    else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }
+    if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);  // ярлык: выбрали цель — и мышь работает как обычно
+    if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }
     if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);
     if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::EndDragDropSource(); }
     cellDrops(L, li, c);
@@ -142,8 +142,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   const ImVec2 ta(a.x + bw, a.y + bw), tb(b.x - bw, a.y + bw + (on ? 64 : 66)), na(a.x + bw, tb.y), nb(b.x - bw, b.y - bw);
   ImGui::SetCursorScreenPos(ta); ImGui::PushID(c);
   ImGui::InvisibleButton("th", ImVec2(tb.x - ta.x, tb.y - ta.y)); const bool hovT = ImGui::IsItemHovered();
-  if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
-  else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
+  if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);  // ярлык: выбрали цель — и мышь работает как обычно
+  if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   cellDrops(L, li, c);
   if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
@@ -384,7 +384,7 @@ inline void tcLine(ImVec2 a, ImVec2 b) {
       ImGui::Separator(); if (mItem("Убрать с таймлайна")) { if (m.k == 0) COLM[size_t(m.c)].tc = false; else A.layers[size_t(m.li)].cell(m.c).tcOn = false; } }
     else { const double t = std::max(0.0, std::round(menuT * tcFpsV()) / tcFpsV()); mHead(("В " + tcStr(t)).c_str());
       if (mItem("Перемотать сюда")) tlSeek(t); ImGui::Separator();
-      if (ImGui::BeginMenu("Поставить колонку")) { for (int c = 0; c < COLS && c < (int)COLM.size(); c++) { const std::string n = colName(c) + (COLM[size_t(c)].tc ? " · " + COLM[size_t(c)].tcv : ""); if (mItem(n.c_str())) { COLM[size_t(c)].tc = true; COLM[size_t(c)].tcv = tcStr(t); } } ImGui::EndMenu(); }
+      if (mMenu("Поставить колонку")) { for (int c = 0; c < COLS && c < (int)COLM.size(); c++) { const std::string n = colName(c) + (COLM[size_t(c)].tc ? " · " + COLM[size_t(c)].tcv : ""); if (mItem(n.c_str())) { COLM[size_t(c)].tc = true; COLM[size_t(c)].tcv = tcStr(t); } } ImGui::EndMenu(); }
       const bool hc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 && !A.layers[size_t(A.selL)].cell(A.selC).empty();
       if (mItem("Поставить выбранный клип", nullptr, false, hc ? nullptr : "выбери клип")) { Clip& K = A.layers[size_t(A.selL)].cell(A.selC); K.tcOn = true; K.tcv = tcStr(t); }
       ImGui::Separator(); if (mItem("Вписать всё")) TL.fit = true; if (mItem("Скрыть таймлайн")) viewTcl = false; }
@@ -392,7 +392,7 @@ inline void tcLine(ImVec2 a, ImVec2 b) {
   ImGui::PopID();
 }
 inline void gridPanel(ImVec2 a, ImVec2 b) {
-  const float tlH = tclShown() ? 76.f : 0.f, toolH = 44 + tlH, splitH = 8;  // таймлайн TC — над панелью транспорта, как в 1.0.x
+  const float tlH = tclShown() ? 76.f : 0.f, barH = VW.bar ? 34.f : 0.f, toolH = 44 + tlH + barH, splitH = 8;  // таймлайн TC — над панелью транспорта, как в 1.0.x
   const float areaH = (gridH > 0 ? std::min(gridH, b.y - a.y - toolH - splitH) : b.y - a.y - toolH - splitH);
   const ImVec2 ga(a.x, a.y), gb(b.x, a.y + areaH);
   cellRects.clear();
@@ -443,7 +443,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     DL()->PushClipRect(ImVec2(clipL, ga.y), ImVec2(gb.x, gb.y), true);
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
       BtnStyle ch = bs(VW.bigcol ? F.f16 : F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
-      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); else A.triggerColumnQ(c); }
+      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); A.triggerColumnQ(c); }
         if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
         if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
         if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);
@@ -481,7 +481,14 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
     if (ImGui::IsItemActive()) gridH = std::max(120.f, areaH + ImGui::GetIO().MouseDelta.y);
     const float cx = (a.x + b.x) / 2; DL()->AddRectFilled(ImVec2(cx - 42, s0.y + 2), ImVec2(cx + 42, s0.y + 5), C(0x3a404a), 2); }
-  if (tlH > 0) tcLine(ImVec2(a.x, b.y - toolH + 2), ImVec2(b.x, b.y - 44));
+  if (barH > 0) {  // кроссфейдер A/B (.bar .cf 1.0.x): A — слева, B — справа; слои со стороной A/B гаснут по нему
+    const float y = b.y - toolH + 4, x = a.x + 10; text(ImVec2(x, y), ImVec2(x + 14, y + 26), "A", F.f13b, C(INK), 0);
+    const ImVec2 t0(x + 20, y + 11), t1(x + 300, y + 15); DL()->AddRectFilled(t0, t1, C(0x0d0f12), 2); ImGui::SetCursorScreenPos(ImVec2(t0.x - 8, y)); ImGui::InvisibleButton("xf", ImVec2(t1.x - t0.x + 16, 26));
+    if (ImGui::IsItemActive()) A.cmp.xpos = std::max(0.f, std::min(1.f, (ImGui::GetIO().MousePos.x - t0.x) / (t1.x - t0.x))); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) A.cmp.xpos = .5f;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Кроссфейдер: %.0f %% · правый щелчок — середина", A.cmp.xpos * 100);
+    const float kx = t0.x + A.cmp.xpos * (t1.x - t0.x); DL()->AddRectFilled(ImVec2(kx - 7, y + 3), ImVec2(kx + 7, y + 23), C(ACC), 3);
+    text(ImVec2(t1.x + 8, y), ImVec2(t1.x + 24, y + 26), "B", F.f13b, C(INK), 0); }
+  if (tlH > 0) tcLine(ImVec2(a.x, b.y - toolH + barH + 2), ImVec2(b.x, b.y - 44));
   toolBar(ImVec2(a.x, b.y - 44), ImVec2(b.x, b.y));
 }
 
@@ -564,13 +571,14 @@ inline void titleBar(ImVec2 a, float w) {
 }
 inline const char* kMenus[] = {"Медиасервер", "Композиция", "Дека", "Группа", "Слой", "Колонка", "Клип", "Выход", "Ярлыки", "Вид"};
 void menuItems(int i);  // содержимое меню — в main.cpp
+inline int forceMenu = -1;  // снимки: открыть меню
 inline void menuBar(ImVec2 a, float w) {
   const ImVec2 b(a.x + w, a.y + 33); DL()->AddRectFilled(a, b, C(PAN)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(LINE));
   static int open = -1; float x = a.x + 6;
   for (int i = 0; i < 10; i++) { const float tw = textSize(F.f13, kMenus[i]).x + 20; const ImVec2 p(x, a.y + 2), q(x + tw, a.y + 30);
     ImGui::SetCursorScreenPos(p); ImGui::PushID(i); const bool c = ImGui::InvisibleButton("##m", ImVec2(tw, 28)); const bool hov = ImGui::IsItemHovered(); ImGui::PopID();
     char pid[16]; snprintf(pid, sizeof pid, "menu%d", i);
-    if (c) { ImGui::OpenPopup(pid); open = i; }
+    if (c || forceMenu == i) { ImGui::OpenPopup(pid); open = i; if (forceMenu == i) forceMenu = -1; }
     if (hov && open >= 0 && open != i && !ImGui::IsPopupOpen(pid)) { ImGui::OpenPopup(pid); open = i; }
     const bool isOpen = ImGui::IsPopupOpen(pid);
     if (isOpen || hov) DL()->AddRectFilled(p, q, C(PAN3), 4);
