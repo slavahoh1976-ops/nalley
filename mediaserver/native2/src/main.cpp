@@ -150,6 +150,7 @@ void genUni(int g, const PVals& v, float P[8], float C0[4], float C1[4]) {
 }
 
 struct Clip { int media = -1; int gen = -1; std::string ndi; PVals gv; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = 0, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
+  std::string name, tcv = "00:00:00:00"; bool tcOn = false; int ap = 0, aploops = 1, trans = 0 /*0 — решает слой, 1 — резко, 2 — плавно*/; bool chm[4] = {true, true, true, true};
   bool empty() const { return media < 0 && gen < 0 && ndi.empty(); } };
 const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};  // как BLENDS программы 1.0.x
 const int kBMeng[] = {0, 5, 2, 1, 3, 4};  // → режим композитора (EBM программы)
@@ -162,7 +163,7 @@ struct Layer {
   Clip cells[COLS]; int active = -1; std::vector<FxInst> fx;
   int curId = 0, prevId = 0; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
-struct Comp { int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120; Xf xf; std::vector<FxInst> fx; };
+struct Comp { int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0; bool apLoop = true; };
 
 struct App {
   HWND hwnd = nullptr; ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv;
@@ -231,11 +232,11 @@ struct App {
 
   // ── запуск ──
   void trigger(int li, int col) {
-    curCol = col;
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
     if (col < 0 || L.cells[col].empty()) { stopLayer(li); return; }
     const double t = core.now();
-    if (L.trans == 1 && L.tdur > 0.01f && L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.curId = nextId++; L.tStart = t; }
+    const int ct = L.cells[col].trans; const bool fade = ct == 2 || (ct == 0 && L.trans == 1);
+    if (fade && L.tdur > 0.01f && L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.curId = nextId++; L.tStart = t; }
     else { if (!L.curId || L.active < 0) L.curId = nextId++; L.prevId = 0; L.tStart = -1; }
     L.active = col; L.needPos = true; selL = li; selC = col;
   }
@@ -476,7 +477,7 @@ ms::ScrDesc scrDesc(const Screen& S) {
   for (auto& m : S.mk) { if (!m.on) continue; ms::ScrMask x; x.keep = m.keep; x.shape = m.shape; for (int i = 0; i < 5; i++) x.c[i] = m.c[i]; d.masks.push_back(x); }
   return d;
 }
-Screen newScreen(int n) { Screen S; S.name = "Экран " + std::to_string(n); S.w = A.cmp.W; S.h = A.cmp.H; Slice l; l.name = "Слайс 1";
+Screen newScreen(int n) { Screen S; S.name = "Экран " + std::to_string(n); S.w = A.cmp.W; S.h = A.cmp.H; Slice l; l.name = "Срез 1";
   l.in[0] = A.cmp.W / 2.f; l.in[1] = A.cmp.H / 2.f; l.in[2] = float(A.cmp.W); l.in[3] = float(A.cmp.H); for (int i = 0; i < 4; i++) l.out[i] = l.in[i]; S.sl.push_back(l); return S; }
 /** Мониторы, назначенные экранам, показывают свои экраны; выходы экранов без монитора закрываются. */
 void syncScreenOutputs() {
@@ -1031,7 +1032,7 @@ void uiScreens(bool& vis) {
   if (ImGui::BeginTable("sll", 2, ImGuiTableFlags_Resizable)) {
     ImGui::TableSetupColumn("список", ImGuiTableColumnFlags_WidthFixed, 200); ImGui::TableSetupColumn("свойства"); ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
-    if (ImGui::SmallButton("+ Слайс")) { Slice l; l.name = "Слайс " + std::to_string(S.sl.size() + 1); l.in[0] = A.cmp.W / 4.f; l.in[1] = A.cmp.H / 4.f; l.in[2] = A.cmp.W / 2.f; l.in[3] = A.cmp.H / 2.f;
+    if (ImGui::SmallButton("+ Слайс")) { Slice l; l.name = "Срез " + std::to_string(S.sl.size() + 1); l.in[0] = A.cmp.W / 4.f; l.in[1] = A.cmp.H / 4.f; l.in[2] = A.cmp.W / 2.f; l.in[3] = A.cmp.H / 2.f;
       l.out[0] = S.w / 4.f; l.out[1] = S.h / 4.f; l.out[2] = S.w / 2.f; l.out[3] = S.h / 2.f; S.sl.push_back(l); selSl = (int)S.sl.size() - 1; }
     ImGui::SameLine(); if (ImGui::SmallButton("+ Маска")) { SMask m; m.c[0] = S.w / 2.f; m.c[1] = S.h / 2.f; m.c[2] = float(S.w); m.c[3] = float(S.h); S.mk.push_back(m); }
     int del = -1, delM = -1;
@@ -1223,6 +1224,8 @@ ID3D11ShaderResourceView* liveSrv(Layer& L) {
   return nullptr;
 }
 #include "ui_frame.hpp"
+#include "panels.hpp"
+namespace ui { void genDrop(int li, int c, int g, int preset) { pnl::putGenCell(li, c, g, preset); } }
 namespace ui {
 void menuItems(int i) {
   switch (i) {
@@ -1273,7 +1276,7 @@ void menuItems(int i) {
       break;
   }
 }
-void bodyRT(int, ImVec2 a, ImVec2 b) { ImGui::SetCursorScreenPos(a); ImGui::BeginChild("rt", ImVec2(b.x - a.x, b.y - a.y), 0, ImGuiWindowFlags_NoBackground); uiClip(); ImGui::EndChild(); }
+void bodyRT(int, ImVec2 a, ImVec2 b) { ImGui::SetCursorScreenPos(a); ImGui::BeginChild("rt", ImVec2(b.x - a.x, b.y - a.y), 0, ImGuiWindowFlags_NoBackground); pnl::clip(); ImGui::EndChild(); }
 void bodyLB(int, ImVec2, ImVec2) {}
 void compsList() {
   pbegin("Композиции");
@@ -1285,9 +1288,8 @@ void compsList() {
 }
 void bodyRB(int tab, ImVec2 a, ImVec2 b) {
   ImGui::SetCursorScreenPos(a); ImGui::BeginChild("rb", ImVec2(b.x - a.x, b.y - a.y), 0, ImGuiWindowFlags_NoBackground);
-  switch (tab) { case 0: uiComp(); break; case 1: uiLayer(); break; case 2: uiFiles(); break; case 3: uiEffects(); break; case 4: uiSources(); break;
-    case 5: compsList(); break; case 6: { bool v = true; uiScreens(v); scrPanelVis = true; } break; case 7: uiRecord(); break; }
-  if (tab != 6) scrPanelVis = false;
+  switch (tab) { case 0: pnl::comp(); break; case 1: pnl::layer(); break; case 2: pnl::files(); break; case 3: pnl::effects(); break; case 4: pnl::sources(); break;
+    case 5: pnl::comps(); break; case 6: pnl::slices(); break; case 7: uiRecord(); break; }
   ImGui::EndChild();
 }
 }  // namespace ui
@@ -1325,7 +1327,7 @@ void shotStepFn() {
       putGen(2, 0, "Сплошной цвет"); putGen(2, 1, "Шум"); putGen(2, 2, "Градиент"); putGen(2, 3, "Цветные полосы");
       for (size_t i = 0; i < l.size() && i < 2; i++) A.layers[2].cells[5 + i].media = l[i]->id;
       A.layers[1].blend = 2;
-      A.trigger(0, 0); A.trigger(1, 0); A.trigger(2, 2); A.selL = 1; A.selC = 0;
+      A.triggerColumn(0); A.trigger(2, 2); A.selL = 1; A.selC = 0;
       shotStep = 2; shotFrame = 0; return; }
     case 2: { if (shotFrame == 2) { ui::tabRB = 2; } static double t2 = 0; if (shotFrame == 3) t2 = ImGui::GetTime(); if (shotFrame > 3 && !shotPending.size() && ImGui::GetTime() - t2 > 3 && shotFrame < 100000) { shot(L"1-setka-i-klip.png"); shotFrame = 100000; } if (shotFrame > 100002) { shotStep = 3; shotFrame = 0; } return; }
     case 3: if (shotFrame == 2) { ui::tabRB = 3; A.selL = 0; A.selC = -1; } if (shotFrame == 4) shot(L"2-effekty-i-sloy.png"); if (shotFrame > 5) { shotStep = 4; shotFrame = 0; } return;
@@ -1335,9 +1337,9 @@ void shotStepFn() {
         Slice a; a.name = "Левая часть"; a.in[0] = 480; a.in[1] = 540; a.in[2] = 960; a.in[3] = 1080; a.out[0] = 500; a.out[1] = 540; a.out[2] = 900; a.out[3] = 1000; a.out[4] = -6;
         Slice b; b.name = "Правая часть"; b.in[0] = 1440; b.in[1] = 540; b.in[2] = 960; b.in[3] = 1080; b.out[0] = 1440; b.out[1] = 420; b.out[2] = 760; b.out[3] = 700; b.soft = true; b.sf[0] = 12;
         S.sl.push_back(a); S.sl.push_back(b); SMask m; m.shape = 1; m.keep = true; m.c[0] = 960; m.c[1] = 540; m.c[2] = 1900; m.c[3] = 1060; S.mk.push_back(m);
-        SCR.clear(); SCR.push_back(S); selS = 0; selSl = 1; ui::tabRB = 6; }
+        SCR.clear(); SCR.push_back(S); selS = 0; selSl = 1; ui::tabRB = 6; pnl::advOpen = true; }
       if (shotFrame == 6) shot(L"4-ekrany-i-slaysy.png"); if (shotFrame > 7) { shotStep = 6; shotFrame = 0; } return;
-    case 6: if (shotFrame == 2) { ui::tabRB = 7; A.selL = 2; A.selC = 1; } if (shotFrame == 5) shot(L"5-zapis-ndi-i-video-klip.png"); if (shotFrame > 6) { PostQuitMessage(0); shotStep = 9; } return;
+    case 6: if (shotFrame == 2) { ui::tabRB = 1; pnl::advOpen = false; A.selL = 1; A.selC = 0; } if (shotFrame == 5) shot(L"5-sloy.png"); if (shotFrame > 6) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
@@ -1372,6 +1374,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   A.aout.now = [] { return A.core.now(); };
   OUTS.init(); srunOk = SRUN.init(A.dev.Get(), A.ctx.Get());
   if (!A.selftest) loadSettings(true);
+  if (SCR.empty() && !A.selftest) SCR.push_back(newScreen(1));  // как в 1.0.x: «Экран 1» со «Срезом 1» (вся композиция)
   if (!A.aout.start(audioDevId) && !audioDevId.empty()) { audioDevId.clear(); A.aout.start(""); }
   if (A.selftest || !A.load(dataDir() + L"last.ms2")) A.newComp();
 
@@ -1387,6 +1390,12 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       for (int c = 0; c < 8; c++) if (ImGui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + c), false)) A.triggerColumn(c);
     }
     ui::frame();
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
+    scrPanelVis = pnl::advOpen;
+    if (pnl::advOpen) { ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImVec2(120, 90), ImGuiCond_FirstUseEver);
+      ImGui::PushStyleColor(ImGuiCol_WindowBg, sk::V(sk::PAN)); ImGui::PushStyleColor(ImGuiCol_TitleBg, sk::V(sk::TITLE)); ImGui::PushStyleColor(ImGuiCol_TitleBgActive, sk::V(sk::TITLE)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
+      if (ImGui::Begin("Расширенный выход", &pnl::advOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) { bool v = true; uiScreens(v); }
+      ImGui::End(); ImGui::PopStyleVar(2); ImGui::PopStyleColor(3); }
     if (shotMode) shotStepFn(); else selftestStep();
     ImGui::Render();
     const float clr[4] = {0.05f, 0.05f, 0.06f, 1};

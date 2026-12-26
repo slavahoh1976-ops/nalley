@@ -22,7 +22,7 @@ constexpr uint32_t BG = 0x0b0d10, PAN = 0x14171c, PAN2 = 0x1b1f26, PAN3 = 0x2328
 
 // ───────── шрифты ─────────
 struct Fonts { ImFont *f13 = nullptr, *f13m = nullptr, *f13b = nullptr, *f12 = nullptr, *f12m = nullptr, *f12b = nullptr, *f11 = nullptr, *f11b = nullptr,
-                       *f10 = nullptr, *f10b = nullptr, *f95b = nullptr, *f14b = nullptr, *f15 = nullptr, *f18 = nullptr, *mono15 = nullptr, *mono11 = nullptr; };
+                       *f10 = nullptr, *f10b = nullptr, *f95b = nullptr, *f14b = nullptr, *f15 = nullptr, *f18 = nullptr, *f18b = nullptr, *f16 = nullptr, *f125 = nullptr, *mono15 = nullptr, *mono11 = nullptr; };
 inline Fonts F;
 inline ImFont* addOnest(float px, int w, float k) {
   ImGuiIO& io = ImGui::GetIO(); ImFontConfig c; c.FontDataOwnedByAtlas = false; c.OversampleH = 2; c.OversampleV = 1; c.PixelSnapH = true;
@@ -49,7 +49,7 @@ inline void loadFonts(float k) {
   F.f13 = addOnest(13, 400, k); F.f13m = addOnest(13, 500, k); F.f13b = addOnest(13, 700, k);
   F.f12 = addOnest(12, 400, k); F.f12m = addOnest(12, 500, k); F.f12b = addOnest(12, 700, k);
   F.f11 = addOnest(11, 400, k); F.f11b = addOnest(11, 600, k); F.f10 = addOnest(10, 400, k); F.f10b = addOnest(10, 700, k); F.f95b = addOnest(9.5f, 700, k);
-  F.f14b = addOnest(14, 700, k); F.f15 = addOnest(15, 400, k); F.f18 = addOnest(18, 400, k);
+  F.f14b = addOnest(14, 700, k); F.f15 = addOnest(15, 400, k); F.f18 = addOnest(18, 400, k); F.f18b = addOnest(18, 700, k); F.f16 = addOnest(16, 400, k); F.f125 = addOnest(12.5f, 400, k);
   F.mono15 = addMono(15, true, k); F.mono11 = addMono(11, true, k);
 }
 

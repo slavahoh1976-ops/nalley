@@ -78,12 +78,13 @@ inline std::string clipName(const Clip& K) {
   if (!K.ndi.empty()) return K.ndi;
   return {};
 }
+void genDrop(int li, int c, int g, int preset);
 inline void cellDrops(Layer& L, int li, int c) {
   Clip& K = L.cells[c];
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { K = Clip(); K.media = *(const int*)p->Data; A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("NDI")) { K = Clip(); K.ndi = (const char*)p->Data; A.selL = li; A.selC = c; }
-    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GEN")) { K = Clip(); K.gen = *(const int*)p->Data; K.gv = defVals(m2::kGen[K.gen].par, m2::kGen[K.gen].np); A.selL = li; A.selC = c; }
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GENP")) { const int* d = (const int*)p->Data; genDrop(li, c, d[0], d[1]); }
     if (!K.empty()) if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FX")) { const FxDrag* d = (const FxDrag*)p->Data; addFx(K.fx, d->def, d->preset); A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CELL")) { const int* s = (const int*)p->Data; if (s[0] != li || s[1] != c) { Clip t = A.layers[s[0]].cells[s[1]]; if (ImGui::GetIO().KeyCtrl) K = t; else { A.layers[s[0]].cells[s[1]] = K; K = t; } A.selL = li; A.selC = c; } }
     ImGui::EndDragDropTarget(); }

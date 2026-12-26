@@ -3,7 +3,7 @@
 namespace m2 {
 struct PDef { const char* id; const char* l; float mn, mx, step, def; char t; const char* sdef; const char* opt; bool eng; };  // t: p — %, d — градусы, n — число, c — цвет, s — выбор, b — флажок
 struct FxDef { const char* k; const char* key; const char* n; const char* en; const char* st; bool notch, diff, sim; int np; const PDef* par; const char* pre; };  // pre: строки «имя ТАБ id=знач;…»
-struct GenDef { const char* n; const char* cat; int np; const PDef* par; };
+struct GenDef { const char* n; const char* cat; int np; const PDef* par; const char* pre; };
 static const PDef fxp0[] = {{"b","Яркость",0.f,300.f,1.f,100.f,'p',"","",false},{"c","Контраст",0.f,300.f,1.f,100.f,'p',"","",false}};
 static const PDef fxp1[] = {{"v","Насыщенность",0.f,300.f,1.f,100.f,'p',"","",false}};
 static const PDef fxp2[] = {{"v","Сдвиг",-180.f,180.f,1.f,0.f,'d',"","",false}};
@@ -281,17 +281,17 @@ static const FxDef kFx[] = {
  {"n_mirror","n_mirror","Отражение на полу","Floor Reflection","",true,false,false,10,fxp130,""}};
 constexpr int kFxN = 131;
 static const GenDef kGen[] = {
- {"Цветные полосы","Тест",0,gp2},
- {"Бегущая линия","Тест",3,gp3},
- {"Полосы","Узоры",6,gp4},
- {"Шашки","Узоры",3,gp5},
- {"Плазма","Узоры",1,gp6},
- {"Градиент","Узоры",3,gp7},
- {"Сплошной цвет","Цвет",1,gp8},
- {"Круги","",5,gp9},
- {"Точки","",5,gp10},
- {"Волны","",7,gp11},
- {"Шум","",1,gp12},
- {"Пусто","",0,gp16}};
+ {"Цветные полосы","Тест",0,gp2,""},
+ {"Бегущая линия","Тест",3,gp3,""},
+ {"Полосы","Узоры",6,gp4,"45°\t\nНеон вверх\trot=90;n=14;wd=20;col=#00f0ff;bg=#001018\nТонкие\tn=40;wd=12;col=#ffffff;bg=#000000"},
+ {"Шашки","Узоры",3,gp5,"Мелкие\tsz=32\nКрупные\tsz=192\nКрасно-белые\tsz=96;c1=#ff2020;c2=#ffffff"},
+ {"Плазма","Узоры",1,gp6,""},
+ {"Градиент","Узоры",3,gp7,"Закат\tang=90;c1=#ff8a00;c2=#6a00ff\nГолландское небо\tang=270;c1=#3b7dd8;c2=#ffffff\nНочь\tang=90;c1=#0b1a3a;c2=#000000"},
+ {"Сплошной цвет","Цвет",1,gp8,"Белый\tcol=#ffffff\nКрасный\tcol=#ff0000\nЗелёный\tcol=#00ff00\nСиний\tcol=#0000ff"},
+ {"Круги","",5,gp9,"Мишень\tsp=60;lw=30;col=#ff3b5c"},
+ {"Точки","",5,gp10,""},
+ {"Волны","",7,gp11,""},
+ {"Шум","",1,gp12,""},
+ {"Пусто","",0,gp16,""}};
 constexpr int kGenN = 12;
 }  // namespace m2
