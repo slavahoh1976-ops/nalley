@@ -1910,6 +1910,1511 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     return stage_output;
 }
 )FX"},
+  {"x4_tint", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _93_R : packoffset(c0);
+    float _93_t : packoffset(c0.z);
+    float _93_B : packoffset(c0.w);
+    float _93_Bi : packoffset(c1);
+    float _93_ri : packoffset(c1.y);
+    float _93_KC : packoffset(c1.z);
+    float _93_P[8] : packoffset(c2);
+    float4 _93_C0 : packoffset(c10);
+    float4 _93_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float3 hsv(float h)
+{
+    float3 k = abs((frac(h.xxx + float3(0.0f, 0.666666686534881591796875f, 0.3333333432674407958984375f)) * 6.0f) - 3.0f.xxx) - 1.0f.xxx;
+    return clamp(k, 0.0f.xxx, 1.0f.xxx);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float3 _68;
+    if (c.w > 0.0f)
+    {
+        _68 = c.xyz / c.w.xxx;
+    }
+    else
+    {
+        _68 = 0.0f.xxx;
+    }
+    float3 rgb = _68;
+    float l = dot(rgb, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+    float param_1 = _93_P[0] / 360.0f;
+    float3 tc = lerp(1.0f.xxx, hsv(param_1), (_93_P[1] / 100.0f).xxx) * l;
+    o = float4(lerp(rgb, tc, (_93_P[2] / 100.0f).xxx) * c.w, c.w);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_solid", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _68_R : packoffset(c0);
+    float _68_t : packoffset(c0.z);
+    float _68_B : packoffset(c0.w);
+    float _68_Bi : packoffset(c1);
+    float _68_ri : packoffset(c1.y);
+    float _68_KC : packoffset(c1.z);
+    float _68_P[8] : packoffset(c2);
+    float4 _68_C0 : packoffset(c10);
+    float4 _68_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float3 hsv(float h)
+{
+    float3 k = abs((frac(h.xxx + float3(0.0f, 0.666666686534881591796875f, 0.3333333432674407958984375f)) * 6.0f) - 3.0f.xxx) - 1.0f.xxx;
+    return clamp(k, 0.0f.xxx, 1.0f.xxx);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float param_1 = _68_P[0] / 360.0f;
+    float3 s = (lerp(1.0f.xxx, hsv(param_1), (_68_P[1] / 100.0f).xxx) * _68_P[2]) / 100.0f.xxx;
+    float a = _68_P[3] / 100.0f;
+    o = float4(lerp(c.xyz, s, a.xxx), lerp(c.w, 1.0f, a));
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_dither", "fx", R"FX(static const float _65[16] = { 0.0f, 8.0f, 2.0f, 10.0f, 12.0f, 4.0f, 14.0f, 6.0f, 3.0f, 11.0f, 1.0f, 9.0f, 15.0f, 7.0f, 13.0f, 5.0f };
+
+cbuffer UB : register(b0)
+{
+    float2 _84_R : packoffset(c0);
+    float _84_t : packoffset(c0.z);
+    float _84_B : packoffset(c0.w);
+    float _84_Bi : packoffset(c1);
+    float _84_ri : packoffset(c1.y);
+    float _84_KC : packoffset(c1.z);
+    float _84_P[8] : packoffset(c2);
+    float4 _84_C0 : packoffset(c10);
+    float4 _84_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float2 mod(float2 x, float2 y)
+{
+    return x - y * floor(x / y);
+}
+
+float3 mod(float3 x, float3 y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 mod(float4 x, float4 y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float bay(float2 p)
+{
+    int2 q = int2(mod(p, 4.0f.xx));
+    int i = q.x + (q.y * 4);
+    return _65[i] / 16.0f;
+}
+
+void frag_main()
+{
+    float2 px = floor((uv * _84_R) / max(_84_P[1], 1.0f).xx);
+    float2 param = ((px + 0.5f.xx) * max(_84_P[1], 1.0f)) / _84_R;
+    float4 c = tx(param);
+    float n = max(_84_P[0] - 1.0f, 1.0f);
+    float2 param_1 = px;
+    float d = bay(param_1) - 0.5f;
+    o = float4(clamp(floor(((c.xyz * n) + d.xxx) + 0.5f.xxx) / n.xxx, 0.0f.xxx, 1.0f.xxx) * c.w, c.w);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_polkadot", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _53_R : packoffset(c0);
+    float _53_t : packoffset(c0.z);
+    float _53_B : packoffset(c0.w);
+    float _53_Bi : packoffset(c1);
+    float _53_ri : packoffset(c1.y);
+    float _53_KC : packoffset(c1.z);
+    float _53_P[8] : packoffset(c2);
+    float4 _53_C0 : packoffset(c10);
+    float4 _53_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float2x2 rot(float a)
+{
+    float c = cos(a);
+    float s = sin(a);
+    return float2x2(float2(c, -s), float2(s, c));
+}
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float param = (_53_P[2] * 3.1415927410125732421875f) / 180.0f;
+    float2 p = mul(uv * _53_R, rot(param));
+    float s = max(_53_P[0], 2.0f);
+    float2 cell = (floor(p / s.xx) * s) + (s * 0.5f).xx;
+    float param_1 = ((-_53_P[2]) * 3.1415927410125732421875f) / 180.0f;
+    float2 cu = mul(cell, rot(param_1)) / _53_R;
+    float2 param_2 = cu;
+    float4 c = tx(param_2);
+    float l = dot(c.xyz, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+    float r = (((s * 0.5f) * _53_P[1]) / 100.0f) * sqrt(l);
+    float d = length(p - cell);
+    float m = clamp((r - d) + 0.5f, 0.0f, 1.0f);
+    o = c * m;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_hatched", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _70_R : packoffset(c0);
+    float _70_t : packoffset(c0.z);
+    float _70_B : packoffset(c0.w);
+    float _70_Bi : packoffset(c1);
+    float _70_ri : packoffset(c1.y);
+    float _70_KC : packoffset(c1.z);
+    float _70_P[8] : packoffset(c2);
+    float4 _70_C0 : packoffset(c10);
+    float4 _70_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float2x2 rot(float a)
+{
+    float c = cos(a);
+    float s = sin(a);
+    return float2x2(float2(c, -s), float2(s, c));
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float l = dot(c.xyz, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+    float2 p = uv * _70_R;
+    float w = 0.0f;
+    for (int k = 0; k < 3; k++)
+    {
+        float param_1 = ((_70_P[2] + (float(k) * 45.0f)) * 3.1415927410125732421875f) / 180.0f;
+        float2 q = mul(p, rot(param_1));
+        float f = abs(frac(q.y / _70_P[0]) - 0.5f) * _70_P[0];
+        float th = (_70_P[0] * _70_P[1]) / 200.0f;
+        if (l < (1.0f - (float(k + 1) * 0.25f)))
+        {
+            w = max(w, clamp((th - f) + 0.5f, 0.0f, 1.0f));
+        }
+    }
+    o = float4((1.0f - w).xxx * c.w, c.w);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_grid", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _38_R : packoffset(c0);
+    float _38_t : packoffset(c0.z);
+    float _38_B : packoffset(c0.w);
+    float _38_Bi : packoffset(c1);
+    float _38_ri : packoffset(c1.y);
+    float _38_KC : packoffset(c1.z);
+    float _38_P[8] : packoffset(c2);
+    float4 _38_C0 : packoffset(c10);
+    float4 _38_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float2 g = uv * float2(_38_P[0], _38_P[1]);
+    float2 f = (abs(frac(g + 0.5f.xx) - 0.5f.xx) / float2(_38_P[0], _38_P[1])) * _38_R;
+    float l = clamp(((_38_P[2] * 0.5f) - min(f.x, f.y)) + 0.5f, 0.0f, 1.0f);
+    float4 _93 = c;
+    float3 _95 = _93.xyz * (1.0f - (_38_P[3] / 100.0f));
+    c.x = _95.x;
+    c.y = _95.y;
+    c.z = _95.z;
+    o = lerp(c, 1.0f.xxxx, l.xxxx);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_crt", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _84_R : packoffset(c0);
+    float _84_t : packoffset(c0.z);
+    float _84_B : packoffset(c0.w);
+    float _84_Bi : packoffset(c1);
+    float _84_ri : packoffset(c1.y);
+    float _84_KC : packoffset(c1.z);
+    float _84_P[8] : packoffset(c2);
+    float4 _84_C0 : packoffset(c10);
+    float4 _84_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float4 txc(float2 p)
+{
+    bool _33 = p.x < 0.0f;
+    bool _41;
+    if (!_33)
+    {
+        _41 = p.y < 0.0f;
+    }
+    else
+    {
+        _41 = _33;
+    }
+    bool _49;
+    if (!_41)
+    {
+        _49 = p.x > 1.0f;
+    }
+    else
+    {
+        _49 = _41;
+    }
+    bool _56;
+    if (!_49)
+    {
+        _56 = p.y > 1.0f;
+    }
+    else
+    {
+        _56 = _49;
+    }
+    float4 _58;
+    if (_56)
+    {
+        _58 = 0.0f.xxxx;
+    }
+    else
+    {
+        float2 param = p;
+        _58 = tx(param);
+    }
+    return _58;
+}
+
+void frag_main()
+{
+    float2 p = (uv * 2.0f) - 1.0f.xx;
+    p *= (1.0f + ((dot(p, p) * _84_P[0]) / 400.0f));
+    float2 q = (p * 0.5f) + 0.5f.xx;
+    float sh = (_84_P[3] / 100.0f) * 0.0040000001899898052215576171875f;
+    float2 param = q + float2(sh, 0.0f);
+    float2 param_1 = q;
+    float2 param_2 = q - float2(sh, 0.0f);
+    float2 param_3 = q;
+    float4 c = float4(txc(param).x, txc(param_1).y, txc(param_2).z, txc(param_3).w);
+    float s = 1.0f - (((_84_P[1] / 100.0f) * 0.5f) * (1.0f - cos(((q.y * _84_R.y) * 3.1415927410125732421875f) * 0.5f)));
+    float2 v = q * (1.0f.xx - q);
+    float vg = lerp(1.0f, pow(clamp((v.x * v.y) * 16.0f, 0.0f, 1.0f), 0.4000000059604644775390625f), _84_P[2] / 100.0f);
+    bool _180 = q.x < 0.0f;
+    bool _187;
+    if (!_180)
+    {
+        _187 = q.y < 0.0f;
+    }
+    else
+    {
+        _187 = _180;
+    }
+    bool _194;
+    if (!_187)
+    {
+        _194 = q.x > 1.0f;
+    }
+    else
+    {
+        _194 = _187;
+    }
+    bool _201;
+    if (!_194)
+    {
+        _201 = q.y > 1.0f;
+    }
+    else
+    {
+        _201 = _194;
+    }
+    float m = _201 ? 0.0f : 1.0f;
+    o = ((c * s) * vg) * m;
+    o.w = c.w * m;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_snowy", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _77_R : packoffset(c0);
+    float _77_t : packoffset(c0.z);
+    float _77_B : packoffset(c0.w);
+    float _77_Bi : packoffset(c1);
+    float _77_ri : packoffset(c1.y);
+    float _77_KC : packoffset(c1.z);
+    float _77_P[8] : packoffset(c2);
+    float4 _77_C0 : packoffset(c10);
+    float4 _77_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float s = 0.0f;
+    for (int k = 0; k < 4; k++)
+    {
+        float fk = float(k);
+        float sc = 8.0f + (fk * 6.0f);
+        float2 p = (uv * float2(_77_R.x / _77_R.y, 1.0f)) * sc;
+        p.y += (((_77_t * _77_P[1]) / 100.0f) * (1.0f + (fk * 0.300000011920928955078125f)));
+        p.x += ((((_77_t * _77_P[3]) / 100.0f) * 0.5f) + (sin((p.y * 0.699999988079071044921875f) + fk) * 0.20000000298023223876953125f));
+        float2 i = floor(p);
+        float2 f = frac(p);
+        float2 param_1 = i + (fk * 17.0f).xx;
+        float h = hash(param_1);
+        if (h < (_77_P[0] / 100.0f))
+        {
+            float2 param_2 = i + 3.099999904632568359375f.xx;
+            float2 param_3 = i + 7.69999980926513671875f.xx;
+            float2 cpos = (float2(hash(param_2), hash(param_3)) * 0.60000002384185791015625f) + 0.20000000298023223876953125f.xx;
+            float r = ((_77_P[2] / 100.0f) * 0.1500000059604644775390625f) * (1.0f - (fk * 0.1500000059604644775390625f));
+            s += smoothstep(r, r * 0.300000011920928955078125f, length(f - cpos));
+        }
+    }
+    s = clamp(s, 0.0f, 1.0f);
+    o = float4(lerp(c.xyz, 1.0f.xxx, s.xxx), max(c.w, s));
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_sparkles", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _53_R : packoffset(c0);
+    float _53_t : packoffset(c0.z);
+    float _53_B : packoffset(c0.w);
+    float _53_Bi : packoffset(c1);
+    float _53_ri : packoffset(c1.y);
+    float _53_KC : packoffset(c1.z);
+    float _53_P[8] : packoffset(c2);
+    float4 _53_C0 : packoffset(c10);
+    float4 _53_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float2 p = (uv * _53_R) / 24.0f.xx;
+    float2 i = floor(p);
+    float2 f = frac(p) - 0.5f.xx;
+    float2 param_1 = i;
+    float h = hash(param_1);
+    float ph = frac((h * 13.0f) + (((_53_t * _53_P[2]) / 100.0f) * 0.699999988079071044921875f));
+    float2 param_2 = ((i + 0.5f.xx) * 24.0f) / _53_R;
+    float on = step(1.0f - (_53_P[0] / 100.0f), h) * step(_53_P[3] / 100.0f, dot(tx(param_2).xyz, 0.333000004291534423828125f.xxx));
+    float b = sin(ph * 3.1415927410125732421875f);
+    float r = (_53_P[1] / 100.0f) * 0.5f;
+    float st = max(((r * 0.07999999821186065673828125f) / max(abs(f.x), 0.001000000047497451305389404296875f)) * step(abs(f.y), 0.02999999932944774627685546875f), ((r * 0.07999999821186065673828125f) / max(abs(f.y), 0.001000000047497451305389404296875f)) * step(abs(f.x), 0.02999999932944774627685546875f));
+    float g = (clamp(st + smoothstep(r * 0.300000011920928955078125f, 0.0f, length(f)), 0.0f, 1.0f) * on) * b;
+    o = float4(c.xyz + g.xxx, max(c.w, g));
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_radar", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _38_R : packoffset(c0);
+    float _38_t : packoffset(c0.z);
+    float _38_B : packoffset(c0.w);
+    float _38_Bi : packoffset(c1);
+    float _38_ri : packoffset(c1.y);
+    float _38_KC : packoffset(c1.z);
+    float _38_P[8] : packoffset(c2);
+    float4 _38_C0 : packoffset(c10);
+    float4 _38_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float2 mod(float2 x, float2 y)
+{
+    return x - y * floor(x / y);
+}
+
+float3 mod(float3 x, float3 y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 mod(float4 x, float4 y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float2 d = (uv - (float2(_38_P[2], _38_P[3]) / 100.0f.xx)) * float2(_38_R.x / _38_R.y, 1.0f);
+    float a = atan2(d.y, d.x);
+    float sw = mod((((_38_t * _38_P[0]) / 100.0f) * 2.0f) * 3.1415927410125732421875f, 6.283185482025146484375f);
+    float df = mod((sw - a) + 12.56637096405029296875f, 6.283185482025146484375f);
+    float m = clamp(1.0f - (df / (((_38_P[1] / 100.0f) * 2.0f) * 3.1415927410125732421875f)), 0.0f, 1.0f);
+    o = c * m;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_searchlight", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _39_R : packoffset(c0);
+    float _39_t : packoffset(c0.z);
+    float _39_B : packoffset(c0.w);
+    float _39_Bi : packoffset(c1);
+    float _39_ri : packoffset(c1.y);
+    float _39_KC : packoffset(c1.z);
+    float _39_P[8] : packoffset(c2);
+    float4 _39_C0 : packoffset(c10);
+    float4 _39_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float2 cen = 0.5f.xx + ((float2(sin(((_39_t * _39_P[2]) / 100.0f) * 1.2999999523162841796875f), cos(((_39_t * _39_P[2]) / 100.0f) * 0.89999997615814208984375f)) * _39_P[3]) / 200.0f.xx);
+    float d = length((uv - cen) * float2(_39_R.x / _39_R.y, 1.0f));
+    float r = _39_P[0] / 200.0f;
+    float m = 1.0f - smoothstep(r * (1.0f - (_39_P[1] / 100.0f)), r, d);
+    o = c * m;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_warpspeed", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _74_R : packoffset(c0);
+    float _74_t : packoffset(c0.z);
+    float _74_B : packoffset(c0.w);
+    float _74_Bi : packoffset(c1);
+    float _74_ri : packoffset(c1.y);
+    float _74_KC : packoffset(c1.z);
+    float _74_P[8] : packoffset(c2);
+    float4 _74_C0 : packoffset(c10);
+    float4 _74_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float4 txc(float2 p)
+{
+    bool _33 = p.x < 0.0f;
+    bool _41;
+    if (!_33)
+    {
+        _41 = p.y < 0.0f;
+    }
+    else
+    {
+        _41 = _33;
+    }
+    bool _49;
+    if (!_41)
+    {
+        _49 = p.x > 1.0f;
+    }
+    else
+    {
+        _49 = _41;
+    }
+    bool _56;
+    if (!_49)
+    {
+        _56 = p.y > 1.0f;
+    }
+    else
+    {
+        _56 = _49;
+    }
+    float4 _58;
+    if (_56)
+    {
+        _58 = 0.0f.xxxx;
+    }
+    else
+    {
+        float2 param = p;
+        _58 = tx(param);
+    }
+    return _58;
+}
+
+void frag_main()
+{
+    float2 cen = float2(_74_P[1], _74_P[2]) / 100.0f.xx;
+    float2 d = uv - cen;
+    float4 a = 0.0f.xxxx;
+    float n = 24.0f;
+    for (int k = 0; k < 24; k++)
+    {
+        float s = 1.0f - ((((float(k) / n) * _74_P[0]) / 100.0f) * 0.60000002384185791015625f);
+        float2 param = cen + (d * s);
+        a += txc(param);
+    }
+    o = a / n.xxxx;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_triangulate", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _33_R : packoffset(c0);
+    float _33_t : packoffset(c0.z);
+    float _33_B : packoffset(c0.w);
+    float _33_Bi : packoffset(c1);
+    float _33_ri : packoffset(c1.y);
+    float _33_KC : packoffset(c1.z);
+    float _33_P[8] : packoffset(c2);
+    float4 _33_C0 : packoffset(c10);
+    float4 _33_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 p = (uv * _33_R) / _33_P[0].xx;
+    p.x *= 1.1547000408172607421875f;
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float up = step(f.x, f.y);
+    bool2 _77 = (up > 0.5f).xx;
+    float2 cc = i + float2(_77.x ? float2(0.3333333432674407958984375f, 0.666666686534881591796875f).x : float2(0.666666686534881591796875f, 0.3333333432674407958984375f).x, _77.y ? float2(0.3333333432674407958984375f, 0.666666686534881591796875f).y : float2(0.666666686534881591796875f, 0.3333333432674407958984375f).y);
+    cc.x /= 1.1547000408172607421875f;
+    float2 param = (cc * _33_P[0]) / _33_R;
+    float4 c = tx(param);
+    float e = min(min(f.x, f.y), abs(f.x - f.y));
+    o = lerp(c, float4(0.0f, 0.0f, 0.0f, c.w), ((_33_P[1] / 100.0f) * step(e, 0.039999999105930328369140625f)).xxxx);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_raster", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _69_R : packoffset(c0);
+    float _69_t : packoffset(c0.z);
+    float _69_B : packoffset(c0.w);
+    float _69_Bi : packoffset(c1);
+    float _69_ri : packoffset(c1.y);
+    float _69_KC : packoffset(c1.z);
+    float _69_P[8] : packoffset(c2);
+    float4 _69_C0 : packoffset(c10);
+    float4 _69_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float2x2 rot(float a)
+{
+    float c = cos(a);
+    float s = sin(a);
+    return float2x2(float2(c, -s), float2(s, c));
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float l = dot(c.xyz, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+    float param_1 = (_69_P[1] * 3.1415927410125732421875f) / 180.0f;
+    float2 q = mul(uv * _69_R, rot(param_1));
+    float f = abs(frac(q.y / _69_P[0]) - 0.5f) * 2.0f;
+    float w = smoothstep((l - (_69_P[2] / 200.0f)) - 0.00999999977648258209228515625f, (l + (_69_P[2] / 200.0f)) + 0.00999999977648258209228515625f, f);
+    o = float4(c.xyz * (1.0f - w), c.w);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_reveal", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _37_R : packoffset(c0);
+    float _37_t : packoffset(c0.z);
+    float _37_B : packoffset(c0.w);
+    float _37_Bi : packoffset(c1);
+    float _37_ri : packoffset(c1.y);
+    float _37_KC : packoffset(c1.z);
+    float _37_P[8] : packoffset(c2);
+    float4 _37_C0 : packoffset(c10);
+    float4 _37_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float2 dir = float2(cos((_37_P[1] * 3.1415927410125732421875f) / 180.0f), sin((_37_P[1] * 3.1415927410125732421875f) / 180.0f));
+    float x = ((dot(uv - 0.5f.xx, dir) / ((abs(dir.x) * 0.5f) + (abs(dir.y) * 0.5f))) * 0.5f) + 0.5f;
+    float s = max(_37_P[2] / 100.0f, 0.001000000047497451305389404296875f);
+    float m = 1.0f - smoothstep(((_37_P[0] / 100.0f) * (1.0f + s)) - s, (_37_P[0] / 100.0f) * (1.0f + s), x);
+    o = c * m;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_twitch", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _89_R : packoffset(c0);
+    float _89_t : packoffset(c0.z);
+    float _89_B : packoffset(c0.w);
+    float _89_Bi : packoffset(c1);
+    float _89_ri : packoffset(c1.y);
+    float _89_KC : packoffset(c1.z);
+    float _89_P[8] : packoffset(c2);
+    float4 _89_C0 : packoffset(c10);
+    float4 _89_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float4 o;
+static float2 uv;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float4 txc(float2 p)
+{
+    bool _37 = p.x < 0.0f;
+    bool _45;
+    if (!_37)
+    {
+        _45 = p.y < 0.0f;
+    }
+    else
+    {
+        _45 = _37;
+    }
+    bool _53;
+    if (!_45)
+    {
+        _53 = p.x > 1.0f;
+    }
+    else
+    {
+        _53 = _45;
+    }
+    bool _60;
+    if (!_53)
+    {
+        _60 = p.y > 1.0f;
+    }
+    else
+    {
+        _60 = _53;
+    }
+    float4 _62;
+    if (_60)
+    {
+        _62 = 0.0f.xxxx;
+    }
+    else
+    {
+        float2 param = p;
+        _62 = tx(param);
+    }
+    return _62;
+}
+
+void frag_main()
+{
+    float tk = floor(_89_t * (2.0f + (_89_P[1] / 5.0f)));
+    float2 param = float2(tk, 1.0f);
+    float on = step(0.60000002384185791015625f, hash(param));
+    float2 param_1 = float2(tk, 2.0f);
+    float2 param_2 = float2(tk, 3.0f);
+    float2 off = ((((float2(hash(param_1), hash(param_2)) - 0.5f.xx) * _89_P[0]) / 100.0f.xx) * 0.20000000298023223876953125f) * on;
+    float2 param_3 = float2(tk, 4.0f);
+    float z = 1.0f + (((((hash(param_3) - 0.5f) * _89_P[2]) / 100.0f) * 0.4000000059604644775390625f) * on);
+    float2 param_4 = (((uv - 0.5f.xx) / z.xx) + 0.5f.xx) + off;
+    o = txc(param_4);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_noisy", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _53_R : packoffset(c0);
+    float _53_t : packoffset(c0.z);
+    float _53_B : packoffset(c0.w);
+    float _53_Bi : packoffset(c1);
+    float _53_ri : packoffset(c1.y);
+    float _53_KC : packoffset(c1.z);
+    float _53_P[8] : packoffset(c2);
+    float4 _53_C0 : packoffset(c10);
+    float4 _53_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float2 p = floor((uv * _53_R) / _53_P[1].xx);
+    float tt = floor(_53_t * 30.0f);
+    float3 _84;
+    if (_53_P[2] > 0.5f)
+    {
+        float2 param_1 = p + tt.xx;
+        float2 param_2 = (p + tt.xx) + 5.30000019073486328125f.xx;
+        float2 param_3 = (p + tt.xx) + 9.1000003814697265625f.xx;
+        _84 = float3(hash(param_1), hash(param_2), hash(param_3));
+    }
+    else
+    {
+        float2 param_4 = p + tt.xx;
+        _84 = hash(param_4).xxx;
+    }
+    float3 n = _84;
+    o = float4(clamp(c.xyz + ((((n - 0.5f.xxx) * _53_P[0]) / 100.0f.xxx) * c.w), 0.0f.xxx, 1.0f.xxx), c.w);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_linclone", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _77_R : packoffset(c0);
+    float _77_t : packoffset(c0.z);
+    float _77_B : packoffset(c0.w);
+    float _77_Bi : packoffset(c1);
+    float _77_ri : packoffset(c1.y);
+    float _77_KC : packoffset(c1.z);
+    float _77_P[8] : packoffset(c2);
+    float4 _77_C0 : packoffset(c10);
+    float4 _77_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float4 txc(float2 p)
+{
+    bool _33 = p.x < 0.0f;
+    bool _41;
+    if (!_33)
+    {
+        _41 = p.y < 0.0f;
+    }
+    else
+    {
+        _41 = _33;
+    }
+    bool _49;
+    if (!_41)
+    {
+        _49 = p.x > 1.0f;
+    }
+    else
+    {
+        _49 = _41;
+    }
+    bool _56;
+    if (!_49)
+    {
+        _56 = p.y > 1.0f;
+    }
+    else
+    {
+        _56 = _49;
+    }
+    float4 _58;
+    if (_56)
+    {
+        _58 = 0.0f.xxxx;
+    }
+    else
+    {
+        float2 param = p;
+        _58 = tx(param);
+    }
+    return _58;
+}
+
+void frag_main()
+{
+    float4 a = 0.0f.xxxx;
+    int N = int(_77_P[0]);
+    float2 st = float2(_77_P[1], _77_P[2]) / 100.0f.xx;
+    float2 base = ((-st) * float(N - 1)) * 0.5f;
+    for (int k = 0; k < 16; k++)
+    {
+        if (k >= N)
+        {
+            break;
+        }
+        float2 cen = (0.5f.xx + base) + (st * float(k));
+        float2 param = ((uv - cen) / (_77_P[3] / 100.0f).xx) + 0.5f.xx;
+        float4 c = txc(param);
+        a = c + (a * (1.0f - c.w));
+    }
+    o = a;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x4_gridclone", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _74_R : packoffset(c0);
+    float _74_t : packoffset(c0.z);
+    float _74_B : packoffset(c0.w);
+    float _74_Bi : packoffset(c1);
+    float _74_ri : packoffset(c1.y);
+    float _74_KC : packoffset(c1.z);
+    float _74_P[8] : packoffset(c2);
+    float4 _74_C0 : packoffset(c10);
+    float4 _74_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float4 txc(float2 p)
+{
+    bool _33 = p.x < 0.0f;
+    bool _41;
+    if (!_33)
+    {
+        _41 = p.y < 0.0f;
+    }
+    else
+    {
+        _41 = _33;
+    }
+    bool _49;
+    if (!_41)
+    {
+        _49 = p.x > 1.0f;
+    }
+    else
+    {
+        _49 = _41;
+    }
+    bool _56;
+    if (!_49)
+    {
+        _56 = p.y > 1.0f;
+    }
+    else
+    {
+        _56 = _49;
+    }
+    float4 _58;
+    if (_56)
+    {
+        _58 = 0.0f.xxxx;
+    }
+    else
+    {
+        float2 param = p;
+        _58 = tx(param);
+    }
+    return _58;
+}
+
+void frag_main()
+{
+    float2 n = float2(_74_P[0], _74_P[1]);
+    float2 f = frac(uv * n);
+    float g = _74_P[2] / 200.0f;
+    float2 q = (f - g.xx) / (1.0f - (2.0f * g)).xx;
+    float2 param = q;
+    o = txc(param);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
   {"_mx", "post", R"FX(cbuffer UB : register(b0) { float2 R; float t; float B; float Bi; float ri; float KC; float pad0; float4 P[8]; float4 C0; float4 C1; };
 Texture2D<float4> T : register(t0); SamplerState sT : register(s0);
 Texture2D<float4> H : register(t1); SamplerState sH : register(s1);

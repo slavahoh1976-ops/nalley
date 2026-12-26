@@ -2346,11 +2346,19 @@ void uiAdvOut() {
         ui::mHead(l.name);
         if (ui::mItem("Переименовать", "F2")) { o::renT = 1; o::renS = o::ctxS; o::renI = o::ctxI; snprintf(o::renBuf, sizeof o::renBuf, "%s", l.name.c_str()); }
         if (ui::mItem("Дублировать", "Ctrl+D")) o::slDup(T, o::ctxI);
+        { static Slice slBuf; static bool slHas = false; if (ui::mItem("Копировать", "Ctrl+C")) { slBuf = l; slHas = true; } if (ui::mItem("Вырезать", "Ctrl+X")) { slBuf = l; slHas = true; o::slDel(T, o::ctxI); ImGui::EndPopup(); goto ctxDone; }
+          if (ui::mItem("Вставить", "Ctrl+V", false, slHas ? nullptr : "буфер пуст")) { Slice c = slBuf; c.lock = false; T.sl.insert(T.sl.begin() + o::ctxI + 1, c); selSl = o::ctxI + 1; scrDirty = true; ImGui::EndPopup(); goto ctxDone; } }
         if (ui::mItem("Удалить", "Delete")) { o::slDel(T, o::ctxI); ImGui::EndPopup(); goto ctxDone; }
         ImGui::Separator();
         if (ui::mItem("Выход как вход")) { for (int i = 0; i < 5; i++) l.out[i] = l.in[i]; scrDirty = true; }
         if (ui::mItem("Вход как выход")) { for (int i = 0; i < 5; i++) l.in[i] = l.out[i]; scrDirty = true; }
         if (ui::mItem(inTab ? "На всю композицию" : "На весь экран", nullptr, false, l.lock ? "заблокирован" : nullptr)) { r[0] = W / 2; r[1] = H / 2; r[2] = W; r[3] = H; r[4] = 0; scrDirty = true; }
+        if (ui::mMenu("Положение", !l.lock)) {  // как Resolume: Center X/Y, Mirror X/Y, половины, вся площадь
+          if (ui::mItem("По центру X")) { r[0] = W / 2; scrDirty = true; } if (ui::mItem("По центру Y")) { r[1] = H / 2; scrDirty = true; }
+          if (ui::mItem("Зеркально по X")) { r[0] = W - r[0]; scrDirty = true; } if (ui::mItem("Зеркально по Y")) { r[1] = H - r[1]; scrDirty = true; }
+          ImGui::Separator(); const float hv[4][4] = {{W / 4, H / 2, W / 2, H}, {W / 2, H / 4, W, H / 2}, {W * 3 / 4, H / 2, W / 2, H}, {W / 2, H * 3 / 4, W, H / 2}}; const char* hn[4] = {"Левая половина", "Верхняя половина", "Правая половина", "Нижняя половина"};
+          for (int k = 0; k < 4; k++) if (ui::mItem(hn[k])) { for (int q = 0; q < 4; q++) r[q] = hv[k][q]; r[4] = 0; scrDirty = true; }
+          if (ui::mItem("Вся площадь")) { r[0] = W / 2; r[1] = H / 2; r[2] = W; r[3] = H; r[4] = 0; scrDirty = true; } ImGui::EndMenu(); }
         if (ui::mMenu("Повернуть", !l.lock)) { for (int d : {90, -90, 180}) { char b[24]; snprintf(b, sizeof b, d > 0 ? "на %d°" : "на %d° (против)", std::abs(d)); if (ui::mItem(b)) { r[4] = std::fmod(r[4] + d + 360.f, 360.f); if (r[4] > 180) r[4] -= 360; if (std::abs(d) == 90) std::swap(r[2], r[3]); scrDirty = true; } }
           if (ui::mItem("Сбросить поворот")) { r[4] = 0; scrDirty = true; } ImGui::EndMenu(); }
         if (!inTab && ui::mItem("По углам (перспектива)", nullptr, l.corner)) { if (!l.corner) cornersFromRect(l.out, l.pts); l.corner = !l.corner; scrDirty = true; }
@@ -3126,7 +3134,7 @@ void utMouse(ImVec2 p) { POINT q = {LONG(p.x * uiScale), LONG(p.y * uiScale)}; C
 void utWheel(int d) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_WHEEL; in.mi.mouseData = DWORD(d); SendInput(1, &in, sizeof in); }
 void utBtn(bool down) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP; SendInput(1, &in, sizeof in); }
 ImVec2 utCell(int li, int c) { for (auto& r : cellRects) if (r.li == li && r.c == c) return ImVec2((r.a.x + r.b.x) / 2, std::min(r.a.y + 30, (r.a.y + r.b.y) / 2)); return ImVec2(-1, -1); }
-ImVec2 utItem(const std::string& part) { for (auto& kv : brw::rects) if (kv.first.find(part) != std::string::npos) return ImVec2(kv.second.first.x + 40, (kv.second.first.y + kv.second.second.y) / 2); return ImVec2(-1, -1); }
+ImVec2 utItem(const std::string& part) { for (auto& kv : brw::rects) if (kv.first.find(part) != std::string::npos && brw::rectsF[kv.first] >= ImGui::GetFrameCount() - 3) return ImVec2(kv.second.first.x + 40, (kv.second.first.y + kv.second.second.y) / 2); return ImVec2(-1, -1); }
 void utCheck(const std::string& name, bool ok, const std::string& info = "") { utRep << (utRep.tellp() > 1 ? "," : "") << "\"" << name << "\":{\"ok\":" << (ok ? "true" : "false") << ",\"info\":\"" << info << "\"}"; if (!ok) utFails.push_back(name);
   FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = "{\"ok\":false,\"partial\":true,\"step\":" + std::to_string(utI) + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } }  // отчёт пишется после каждой проверки — видно, где застряло
 void utDrag(std::function<ImVec2()> from, std::function<ImVec2()> to) { UT.push_back({0, from, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({1, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({5, to, 24, nullptr}); UT.push_back({3, nullptr, 4, nullptr}); UT.push_back({2, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 6, nullptr}); }
