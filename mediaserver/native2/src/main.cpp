@@ -2496,8 +2496,8 @@ void utBuild() {
   utDrag([] { return utItem("a_hap"); }, [] { return utCell(2, 4); });
   utDo([] { utCheck("файл_из_браузера_в_ячейку", A.layers[2].cell(4).media >= 0); ui::tabRB = 3; }, 20);
   // 4) эффект на клип
-  utDo([] { const int d = fxByKey("blur"); brw::scrollTo = d >= 0 ? m2::kFx[d].n : "Размытие"; }, 8);
-  utDrag([] { const int d = fxByKey("blur"); return utItem(d >= 0 ? m2::kFx[d].n : "Размытие"); }, [] { return utCell(0, 3); });
+  utDo([] { const int d = fxByKey("invrgb"); brw::scrollTo = d >= 0 ? m2::kFx[d].n : "Инверсия"; }, 8);
+  utDrag([] { const int d = fxByKey("invrgb"); return utItem(d >= 0 ? m2::kFx[d].n : "Инверсия"); }, [] { return utCell(0, 3); });
   utDo([] { utCheck("эффект_на_клип", !A.layers[0].cell(3).fx.empty(), std::to_string(A.layers[0].cell(3).fx.size())); });
   // 5) файл из Проводника на ячейку (WM_DROPFILES с точкой броска)
   utDo([] { ImVec2 p = utCell(1, 5); std::wstring f; { WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((A.stDir + L"\\*.mp4").c_str(), &fd); if (h != INVALID_HANDLE_VALUE) { f = A.stDir + L"\\" + fd.cFileName; FindClose(h); } }
@@ -2506,7 +2506,7 @@ void utBuild() {
   utDo([] { utCheck("файл_из_проводника_в_ячейку", A.layers[1].cell(5).media >= 0); });
   // 6) перенос клипа из ячейки в ячейку
   utDrag([] { return utCell(0, 3); }, [] { return utCell(0, 6); });
-  utDo([] { utCheck("перенос_клипа", A.layers[0].cell(6).gen >= 0 && A.layers[0].cell(3).empty()); });
+  utDo([] { utCheck("перенос_клипа", A.layers[0].cell(6).gen >= 0 && A.layers[0].cell(3).empty(), "кадров/с " + std::to_string(int(ImGui::GetIO().Framerate)) + " · в 3: " + std::to_string(A.layers[0].cell(3).gen) + " · в 6: " + std::to_string(A.layers[0].cell(6).gen)); });
   // 7) щелчок по клипу — запуск
   utClick([] { return utCell(2, 4); });
   utDo([] { utCheck("щелчок_запуск", A.layers[2].active == 4, std::to_string(A.layers[2].active)); }, 10);
