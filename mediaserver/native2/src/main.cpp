@@ -3464,7 +3464,11 @@ void shotStepFn() {
       if (shotFrame == 116 && !SCR.empty() && !SCR[0].sl.empty()) { Slice& l = SCR[0].sl[0]; l.corner = true; const float W = float(SCR[0].w), H = float(SCR[0].h); const float P[8] = {W * .08f, H * .12f, W * .47f, H * .02f, W * .5f, H * .95f, W * .03f, H * .8f}; for (int k = 0; k < 8; k++) l.pts[k] = P[k]; l.src = 1;
         scrDirty = true; pnl::advOpen = true; ao::tab = 1; ao::selT = 1; selS = 0; selSl = 0; }
       if (shotFrame == 124) shot(L"17-vyhod-po-uglam.png");
-      if (shotFrame > 126) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 126 && !SCR.empty() && !SCR[0].sl.empty()) { Slice& l = SCR[0].sl[0]; l.gx = 4; l.gy = 3; warpFromCorners(l); const int nx = 4; for (int j = 1; j < 3; j++) for (int i = 1; i < 4; i++) { l.wp[size_t(2 * (j * (nx + 1) + i))] += (j == 1 ? 60.f : -40.f); l.wp[size_t(2 * (j * (nx + 1) + i) + 1)] += (i == 2 ? 70.f : 0.f); } scrDirty = true; }
+      if (shotFrame == 134) shot(L"18-vyhod-setka-deformacii.png");
+      if (shotFrame == 135) { pnl::advOpen = false; ui::tabRB = 9; }
+      if (shotFrame == 143) shot(L"19-zapis.png");
+      if (shotFrame > 145) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
