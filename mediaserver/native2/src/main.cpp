@@ -214,6 +214,14 @@ void anBases(); std::string anSave(const char* who, int code, const AnMap& m); b
 struct Comp { std::string notes; AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
 
 double tcNow(); bool tcRunning(); double tcFpsV(); extern std::atomic<double> metroOff;
+/** Выход OSC (oscOut 1.0.x): что запущено — пульту, чтобы горели кнопки. */
+bool oscOutOn = false; std::string oscOutHost = "127.0.0.1"; int oscOutPort = 7001; long long oscOutN = 0;
+void oscOut(const std::string& addr, float v) {
+  if (!oscOutOn) return; static SOCKET so = INVALID_SOCKET; if (so == INVALID_SOCKET) { WSADATA w; WSAStartup(MAKEWORD(2, 2), &w); so = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); if (so == INVALID_SOCKET) return; BOOL bc = TRUE; setsockopt(so, SOL_SOCKET, SO_BROADCAST, (const char*)&bc, sizeof bc); }
+  std::string b = addr; b.push_back(0); while (b.size() % 4) b.push_back(0); b += ",f"; b.push_back(0); b.push_back(0);
+  uint32_t u; memcpy(&u, &v, 4); for (int k = 3; k >= 0; k--) b.push_back(char((u >> (k * 8)) & 255));
+  sockaddr_in to = {}; to.sin_family = AF_INET; to.sin_port = htons(u_short(oscOutPort)); if (inet_pton(AF_INET, oscOutHost.c_str(), &to.sin_addr) != 1) return;
+  if (sendto(so, b.data(), (int)b.size(), 0, (sockaddr*)&to, sizeof to) > 0) oscOutN++; }
 struct App {
   HWND hwnd = nullptr; ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv;
   bool warp = false; std::string adapter;
@@ -393,6 +401,7 @@ struct App {
   void trigger(int li, int col, bool own = false) {
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
     if (col < 0 || L.cell(col).empty()) { stopLayer(li); return; }
+    oscOut("/composition/layers/" + std::to_string(li + 1) + "/clips/" + std::to_string(col + 1) + "/connect", 1);
     if (!own && L.cell(col).tgt == 1 && selL >= 0 && selL < (int)layers.size() && selL != li) { playOnLayer(selL, L.cell(col)); return; }  // цель «Выбранный слой»
     const double t = core.now();
     const int ct = ovTrans >= 0 ? ovTrans : L.cell(col).trans; const bool fade = ct == 1 || (ct == 0 && L.trans == 1); const float dur = ovTrans == 1 ? ovTdur : L.tdur;  // длительность колонки не затирает длительность слоя
@@ -423,7 +432,7 @@ struct App {
   int ovTrans = -1; float ovTdur = 0.5f;  // переход колонки (свойства колонки)
   /** Запуск колонки — как column() в 1.0.x и Resolume: в каждом слое клип этой колонки запускается с начала; пустая ячейка — слой играет дальше
    *  (или гаснет, если в свойствах колонки «Гасить пустые»); слой и ячейка «не участвуют в колонках» и постоянный (Persistent) клип — не трогаем. */
-  void triggerColumn(int col) { if (col < 0 || col >= COLS) return; curCol = col; capPlan(col);
+  void triggerColumn(int col) { if (col < 0 || col >= COLS) return; oscOut("/composition/columns/" + std::to_string(col + 1) + "/connect", 1); curCol = col; capPlan(col);
     const ColM M = col < (int)COLM.size() ? COLM[size_t(col)] : ColM(); if (M.bpm > 0) cmp.bpm = M.bpm; ovTrans = M.trans > 0 ? M.trans : -1; ovTdur = M.tdur;
     for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[size_t(i)]; const Group* g = grpById(L.grp); const Clip& cl = L.cell(col);
       if (L.igncol || (g && g->igncol) || (!cl.empty() && cl.igncol)) continue;
@@ -433,7 +442,7 @@ struct App {
     ovTrans = -1; csync.col = -1; if (M.sync && prefColSync) { csync.col = col; csync.deck = VDECK; csync.t0 = core.now() - startOff; }
     if (M.autoS > 0 && col + 1 < COLS) { capAt = core.now() + M.autoS; capCol = col + 1; } }
   /** Колонка группы: запуск только в слоях этой группы. */
-  void grpColumn(int gid, int col) { for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[size_t(i)]; if (L.grp != gid) continue; const Clip& cl = L.cell(col);  // как grpColumn 1.0.x
+  void grpColumn(int gid, int col) { { int gi = 0; for (size_t k = 0; k < GROUPS.size(); k++) if (GROUPS[k].id == gid) gi = int(k) + 1; oscOut("/composition/groups/" + std::to_string(gi) + "/columns/" + std::to_string(col + 1) + "/connect", 1); } for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[size_t(i)]; if (L.grp != gid) continue; const Clip& cl = L.cell(col);  // как grpColumn 1.0.x
       if (L.igncol || cl.empty() || cl.igncol) continue; if (L.active >= 0 && L.deck == VDECK && L.active != col && L.live().pers) continue; trigger(i, col, true); } }
   // ── деки (как в 1.0.x: у каждой своя сетка; клипы в эфире играют дальше при смене деки) ──
   void fitAll() { for (auto& L : layers) L.fit(); if ((int)COLM.size() != COLS) COLM.resize(size_t(COLS)); }
@@ -1024,7 +1033,7 @@ std::string audioDevId;
 void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
   { auto nm0 = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
-    o << "osc|" << oscOn << " " << oscPort << "\n";
+    o << "osc|" << oscOn << " " << oscPort << " " << oscOutOn << " " << oscOutPort << "|" << nm0(oscOutHost) << "\n";
     o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
     for (auto& d : DMXI) o << "dmx|" << d.proto << " " << d.net << " " << d.sub << " " << d.uni << " " << d.off << " " << d.on << "\n";
     for (auto& b : BINDS) o << "bind|" << b.in << " " << b.code << " " << b.ch << " " << b.tg << " " << b.li << " " << b.col << " " << b.mn << " " << b.mx << "|" << nm0(b.osc) << "|" << nm0(b.key) << "\n";
@@ -1044,7 +1053,7 @@ void loadSettings(bool openOuts) {
     if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
     else if (line.rfind("dmx|", 0) == 0) { DmxIn d; int on = 1; sscanf(line.c_str() + 4, "%d %d %d %d %d %d", &d.proto, &d.net, &d.sub, &d.uni, &d.off, &on); d.on = on; DMXI.push_back(d); dmxApply(); }
     else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
-    else if (line.rfind("osc|", 0) == 0) { int on = 1; sscanf(line.c_str() + 4, "%d %d", &on, &oscPort); oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
+    else if (line.rfind("osc|", 0) == 0) { int on = 1, oo = 0; sscanf(line.c_str() + 4, "%d %d %d %d", &on, &oscPort, &oo, &oscOutPort); oscOutOn = oo; if (oscOutPort <= 0 || oscOutPort > 65535) oscOutPort = 7001; { const size_t q = line.find('|', 4); if (q != std::string::npos && q + 1 < line.size()) oscOutHost = line.substr(q + 1); } oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
     else if (line.rfind("bind|", 0) == 0) { std::vector<std::string> v; size_t p0 = 5, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
       if (v.size() >= 3) { Bind b; sscanf(v[0].c_str(), "%d %d %d %d %d %d %f %f", &b.in, &b.code, &b.ch, &b.tg, &b.li, &b.col, &b.mn, &b.mx); b.osc = v[1]; b.key = v[2]; BINDS.push_back(b); } }
     else if (line.rfind("tc|", 0) == 0) { std::vector<std::string> v; size_t p0 = 3, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
@@ -2315,6 +2324,10 @@ void prefsOsc() {
   prefsHd("Вход OSC"); if (ImGui::Checkbox("Принимать OSC", &oscOn)) { OSCRX.stop(); saveSettings(); }
   prefsHd("Порт входа"); { int pt = oscPort; ImGui::SetNextItemWidth(120); if (ImGui::InputInt("##op", &pt, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) && pt > 0 && pt < 65536) { oscPort = pt; OSCRX.stop(); saveSettings(); } }
   if (!OSCRX.err.empty()) ImGui::TextColored(ImVec4(1, .55f, .55f, 1), "%s", OSCRX.err.c_str());
+  prefsHd("Выход OSC"); if (ImGui::Checkbox("Выход OSC", &oscOutOn)) saveSettings(); prefsHint("Программа сообщает, какой клип и колонка запущены, — кнопки на пульте горят.");
+  prefsHd("Адрес выхода"); { char b[64]; snprintf(b, sizeof b, "%s", oscOutHost.c_str()); ImGui::SetNextItemWidth(200); if (ImGui::InputText("##oh", b, sizeof b, ImGuiInputTextFlags_EnterReturnsTrue)) { oscOutHost = *b ? b : "127.0.0.1"; saveSettings(); } }
+  prefsHd("Порт выхода"); { int pt = oscOutPort; ImGui::SetNextItemWidth(120); if (ImGui::InputInt("##oop", &pt, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) && pt > 0 && pt < 65536) { oscOutPort = pt; saveSettings(); } }
+  if (oscOutOn) ImGui::TextDisabled("Отправлено сообщений: %lld", oscOutN);
   prefsHd("Ярлыки OSC"); if (ImGui::Button("Назначить OSC")) { learnMode = 3; learnHas = false; bindsOpen = true; } ImGui::SameLine(); if (ImGui::Button("Все ярлыки…")) bindsOpen = true;
   prefsHint("Без назначений работают адреса как у Resolume: /composition/columns/N/connect, /composition/layers/N/clips/M/connect, /composition/layers/N/video/opacity, /composition/layers/N/clear, /composition/master, /composition/crossfader/phase, /composition/disconnectall, /composition/connectnextcolumn.");
   prefsHd("Монитор"); ImGui::BeginChild("om", ImVec2(0, 200), ImGuiChildFlags_FrameStyle); if (oscLog.empty()) ImGui::TextDisabled("Сообщений пока нет"); for (auto& l : oscLog) ImGui::TextUnformatted(l.c_str()); ImGui::EndChild();
@@ -2748,6 +2761,12 @@ void utBuild() {
   utDo([] { A.cmp.bpm = 60; A.cmp.snap = 1; metroOff = A.core.now() - 0.3; A.stopLayer(2); bsT = A.core.now(); A.triggerQ(2, 4); utCheck("beat_snap_ждёт", A.layers[2].active < 0 && A.pending(2, 4), std::to_string(A.pend.size())); }, 0);
   for (int i = 0; i < 30; i++) utDo([] { if (A.layers[2].active == 4 && bsT > 0) { const double w = A.core.now() - bsT; char b[64]; snprintf(b, sizeof b, "запуск через %.3f с (доля через 0.700)", w); utCheck("beat_snap_на_доле", w > 0.6 && w < 0.9, b); bsT = 0; } }, 0);
   utDo([] { if (bsT > 0) utCheck("beat_snap_на_доле", false, "не запустился"); A.cmp.snap = 0; A.cmp.bpm = 120; A.stopLayer(2); }, 2);
+  // выход OSC: запуск колонки — пульту уходит /composition/columns/N/connect
+  static SOCKET oscT = INVALID_SOCKET;
+  utDo([] { oscT = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons(7099); inet_pton(AF_INET, "127.0.0.1", &a.sin_addr); bind(oscT, (sockaddr*)&a, sizeof a); u_long nb = 1; ioctlsocket(oscT, FIONBIO, &nb);
+    oscOutOn = true; oscOutHost = "127.0.0.1"; oscOutPort = 7099; A.triggerColumn(2); }, 6);
+  utDo([] { char b[512]; std::string got; int n; while ((n = recv(oscT, b, sizeof b, 0)) > 0) got += std::string(b, strnlen(b, size_t(n))) + " "; closesocket(oscT); oscOutOn = false;
+    utCheck("osc_выход_колонка", got.find("/composition/columns/3/connect") != std::string::npos, got); for (int i = 0; i < 3; i++) A.stopLayer(i); }, 2);
   // синхронизация колонки: один клип «убежал» — его подтягивают к общему времени
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const int md = A.layers[2].cell(4).media; for (int i = 0; i < 2; i++) { Clip& K = A.layers[size_t(i)].cell(5); K = Clip(); K.media = md; A.layers[size_t(i)].trans = 0; } prefColSync = true; COLM[5].sync = true; A.triggerColumn(5); }, 40);
   utDo([] { Layer& L = A.layers[0]; auto m = A.byId(L.cell(5).media); L.seekPos = m ? m->dur * 0.5 : 1; L.needPos = true; }, 30);
