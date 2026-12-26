@@ -316,7 +316,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
 }
 
 // ───────── панель транспорта (.tool) ─────────
-inline bool metro = false; inline int tcSrc = 0, tcFps = 1; inline bool tcRun = false; inline double tcBase = 0, tcT0 = 0;
+inline bool metro = false; inline bool prefsOpen = false; inline int prefsTab = 0;
 void toolBar(ImVec2 a, ImVec2 b) {
   DL()->AddRectFilled(a, b, C(PAN)); const float y = a.y + 8; float x = a.x + 6;
   { bool h = false; BtnStyle s = bs(F.f12); if (button("metro", ImVec2(x, y), ImVec2(98, 28), "", s, metro, &h)) metro = !metro;
@@ -327,20 +327,22 @@ void toolBar(ImVec2 a, ImVec2 b) {
   if (button("play", ImVec2(x, y), ImVec2(32, 28), "▶", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 1;
   x += 36; if (button("pause", ImVec2(x, y), ImVec2(36, 28), "❚❚", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 0;
   x += 40; if (button("stop", ImVec2(x, y), ImVec2(32, 28), "■", s13)) for (int i = 0; i < (int)A.layers.size(); i++) A.stopLayer(i);
-  x += 36; BtnStyle u = bs(F.f15, PAN2, 0x5d6470); button("undo", ImVec2(x, y - 2), ImVec2(31, 31), "↶", u); button("redo", ImVec2(x + 33, y - 2), ImVec2(31, 31), "↷", u);
+  x += 36; BtnStyle u = bs(F.f15, PAN2, 0x5d6470); BtnStyle ua = bs(F.f15, PAN2, INK); if (button("undo", ImVec2(x, y - 2), ImVec2(31, 31), "↶", A.canUndo() ? ua : u)) A.undo(); if (button("redo", ImVec2(x + 33, y - 2), ImVec2(31, 31), "↷", A.canRedo() ? ua : u)) A.redo();
   x += 77;
-  { static const char* src[] = {"Внутр. TC", "LTC (звук)", "MIDI (MTC)"}; if (selectBox("tcs", ImVec2(x, y), ImVec2(120, 28), src[tcSrc], F.f13)) ImGui::OpenPopup("tcsrc");
-    if (ImGui::BeginPopup("tcsrc")) { for (int i = 0; i < 3; i++) if (ImGui::MenuItem(src[i], nullptr, tcSrc == i)) tcSrc = i; ImGui::EndPopup(); } }
-  DL()->AddCircleFilled(ImVec2(x + 132, y + 14), 4, C(tcRun ? 0x2fd67a : 0x444444));
-  { static const char* fp[] = {"24", "25", "30"}; if (selectBox("tcf", ImVec2(x + 144, y), ImVec2(51, 28), fp[tcFps], F.f13)) ImGui::OpenPopup("tcfps");
-    if (ImGui::BeginPopup("tcfps")) { for (int i = 0; i < 3; i++) if (ImGui::MenuItem(fp[i], nullptr, tcFps == i)) tcFps = i; ImGui::EndPopup(); } }
-  { const ImVec2 p(x + 199, y), q(p.x + 120, p.y + 27); DL()->AddRectFilled(p, q, C(0x000000), 5);
-    const double fps = tcFps == 0 ? 24 : tcFps == 1 ? 25 : 30; double t = tcBase + (tcRun ? ImGui::GetTime() - tcT0 : 0); if (t < 0) t = 0;
-    const int fr = int(std::fmod(t, 1.0) * fps), ss = int(t) % 60, mm = int(t / 60) % 60, hh = int(t / 3600);
-    char tc[32]; snprintf(tc, sizeof tc, "%02d:%02d:%02d:%02d", hh, mm, ss, fr); text(p, q, tc, F.mono15, C(0xffd28a), 1); }
-  if (button("tcp", ImVec2(x + 324, y), ImVec2(30, 28), "▶", s13, tcRun)) { if (!tcRun) { tcRun = true; tcT0 = ImGui::GetTime(); } }
-  if (button("tcpa", ImVec2(x + 358, y), ImVec2(40, 28), "❚❚", s13)) { if (tcRun) { tcBase += ImGui::GetTime() - tcT0; tcRun = false; } }
-  if (button("tcz", ImVec2(x + 401, y), ImVec2(29, 28), "⟲", s13)) { tcBase = 0; tcT0 = ImGui::GetTime(); }
+  { if (selectBox("tcs", ImVec2(x, y), ImVec2(120, 28), kTcSrc[TCS.src], F.f13)) ImGui::OpenPopup("tcsrc");
+    if (ImGui::IsItemHovered() && !tcErr.empty()) ImGui::SetTooltip("%s", tcErr.c_str());
+    if (ImGui::BeginPopup("tcsrc")) { for (int i = 0; i < 5; i++) if (ImGui::MenuItem(kTcSrc[i], nullptr, TCS.src == i)) { TCS.src = i; saveSettings(); }
+      ImGui::Separator(); if (ImGui::MenuItem("Настройки таймкода…")) { prefsOpen = true; prefsTab = 0; } ImGui::EndPopup(); } }
+  { const bool ext = tcExt(), live = ext ? XC.live() : tcRunning(); const uint32_t col = ext ? (live ? 0x2fd67a : !tcErr.empty() ? 0xff4d5e : 0x6a5a20) : (live ? 0x2fd67a : 0x444444);
+    DL()->AddCircleFilled(ImVec2(x + 132, y + 14), 4, C(col));
+    if (ImGui::IsMouseHoveringRect(ImVec2(x + 126, y + 6), ImVec2(x + 138, y + 22))) ImGui::SetTooltip("%s", !tcErr.empty() ? tcErr.c_str() : ext ? (live ? "сигнал таймкода есть" : "сигнала таймкода нет — «Настройки таймкода…»") : (live ? "идёт" : "стоит")); }
+  { static const char* fp[] = {"24", "25", "30"}; if (selectBox("tcf", ImVec2(x + 144, y), ImVec2(51, 28), fp[TCS.fps], F.f13)) ImGui::OpenPopup("tcfps");
+    if (ImGui::BeginPopup("tcfps")) { for (int i = 0; i < 3; i++) if (ImGui::MenuItem(fp[i], nullptr, TCS.fps == i)) TCS.fps = i; ImGui::EndPopup(); } }
+  { const ImVec2 p(x + 199, y), q(p.x + 120, p.y + 27); DL()->AddRectFilled(p, q, C(0x000000), 5); text(p, q, tcStr(tcNow()).c_str(), F.mono15, C(0xffd28a), 1); }
+  const bool ext = tcExt();
+  if (button("tcp", ImVec2(x + 324, y), ImVec2(30, 28), "▶", s13, tcRunning())) { if (ext) A.status = "Таймкод внешний — пуск и стоп идут от источника"; else if (!TCS.run) { TCS.run = true; TCS.t0 = tcx::nowS(); } }
+  if (button("tcpa", ImVec2(x + 358, y), ImVec2(40, 28), "❚❚", s13)) { if (!ext && TCS.run) { TCS.base += tcx::nowS() - TCS.t0; TCS.run = false; } }
+  if (button("tcz", ImVec2(x + 401, y), ImVec2(29, 28), "⟲", s13)) { if (!ext) { TCS.base = 0; TCS.t0 = tcx::nowS(); tcLast = -1; } }
   const float bx = b.x - 6 - 140; BtnStyle ob = bs(F.f13b, ACC, 0xffffff); ob.bd = ACC; ob.onBg = LIVE;
   if (button("out", ImVec2(bx, y), ImVec2(140, 28), "Выход на экран (F)", ob, !OUTS.wins.empty())) toggleOutput();
   if (button("bo2", ImVec2(bx - 117, y), ImVec2(113, 28), "Затемнение (B)", s13, A.blackout)) A.blackout = !A.blackout;

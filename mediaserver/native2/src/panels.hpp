@@ -198,8 +198,7 @@ inline void clip() {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3)); ImGui::PushFont(F.mono11, F.mono11->LegacySize);
     if (ImGui::InputText("##tc", buf, sizeof buf)) K.tcv = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
     BtnStyle t; t.bg = 0xFFFFFFFF; t.bd = 0xFFFFFFFF; t.fg = pp::RLAB; t.f = F.f13;
-    if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const double fps = ui::tcFps == 0 ? 24 : ui::tcFps == 1 ? 25 : 30; double tt = ui::tcBase + (ui::tcRun ? ImGui::GetTime() - ui::tcT0 : 0);
-      char v[32]; snprintf(v, sizeof v, "%02d:%02d:%02d:%02d", int(tt / 3600), int(tt / 60) % 60, int(tt) % 60, int(std::fmod(tt, 1.0) * fps)); K.tcv = v; }
+    if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) K.tcv = tcStr(tcNow());
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 6); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n);
     if (K.ap == 5) { std::vector<std::string> nm{"— выбери —"}; std::vector<int> ci{-1}; for (int c = 0; c < COLS; c++) { const Clip& o = L.cell(c); if (o.empty() || c == A.selC) continue; nm.push_back(std::to_string(c + 1) + ". " + ui::clipName(o)); ci.push_back(c); }

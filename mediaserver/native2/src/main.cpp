@@ -7,6 +7,8 @@
 #ifndef UNICODE
 #define UNICODE
 #endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -48,6 +50,7 @@
 #include <functional>
 #include "fxmeta.hpp"
 #include "cgen.hpp"
+#include "tc.hpp"
 
 using Microsoft::WRL::ComPtr;
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -172,7 +175,7 @@ int VDECK = 0;                                  // дека, которую по
 std::vector<std::string> DECKS = {"Дека 1"};
 struct Group { int id = 0; std::string name; float op = 1, mst = 1; int blend = 0; bool byp = false, solo = false, cl = false, igncol = false; };
 std::vector<Group> GROUPS;
-struct ColM { std::string name; };  // колонка: своё имя (пусто — «Колонка N»)
+struct ColM { std::string name; bool tc = false; std::string tcv = "00:00:00:00"; };  // колонка: своё имя (пусто — «Колонка N»)
 std::vector<ColM> COLM(9);
 std::string colName(int c) { return c >= 0 && c < (int)COLM.size() && !COLM[size_t(c)].name.empty() ? COLM[size_t(c)].name : "Колонка " + std::to_string(c + 1); }
 /** Окно «Имя …»: заголовок, текущее имя и что сделать с новым (рисуется в кадре — askNameFrame). */
@@ -572,7 +575,7 @@ struct App {
   std::string serialize() {
     std::ostringstream o; o << "MS2 1\n";
     auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r' || ch == '\x1e') ch = ' '; return x; };
-    o << "cols|" << COLS << "\n"; for (int c = 0; c < (int)COLM.size(); c++) if (!COLM[size_t(c)].name.empty()) o << "colname|" << c << "|" << nm(COLM[size_t(c)].name) << "\n";
+    o << "cols|" << COLS << "\n"; for (int c = 0; c < (int)COLM.size(); c++) { if (!COLM[size_t(c)].name.empty()) o << "colname|" << c << "|" << nm(COLM[size_t(c)].name) << "\n"; if (COLM[size_t(c)].tc) o << "coltc|" << c << "|" << nm(COLM[size_t(c)].tcv) << "\n"; }
     o << "decks|"; for (auto& d : DECKS) o << nm(d) << "\x1e"; o << "\n";
     for (auto& g : GROUPS) o << "group|" << g.id << "|" << nm(g.name) << "|" << g.op << " " << g.mst << " " << g.blend << " " << g.byp << " " << g.solo << " " << g.cl << " " << g.igncol << "\n";
     o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << "|" << xfStr(cmp.xf) << "\n";
@@ -604,6 +607,7 @@ struct App {
       if (!line.empty() && line.back() == '\r') line.pop_back();
       auto v = split(line); if (v.empty()) continue;
       if (v[0] == "cols" && v.size() >= 2) { COLS = std::max(1, std::min(200, atoi(v[1].c_str()))); COLM.assign(size_t(COLS), ColM()); }
+      else if (v[0] == "coltc" && v.size() >= 3) { const int c = atoi(v[1].c_str()); if (c >= 0 && c < (int)COLM.size()) { COLM[size_t(c)].tc = true; COLM[size_t(c)].tcv = v[2]; } }
       else if (v[0] == "colname" && v.size() >= 3) { const int c = atoi(v[1].c_str()); if (c >= 0 && c < (int)COLM.size()) COLM[size_t(c)].name = v[2]; }
       else if (v[0] == "decks" && v.size() >= 2) { std::vector<std::string> dd; size_t p0 = 0, q0; while ((q0 = v[1].find('\x1e', p0)) != std::string::npos) { dd.push_back(v[1].substr(p0, q0 - p0)); p0 = q0 + 1; } if (!dd.empty()) DECKS = dd; }
       else if (v[0] == "group" && v.size() >= 4) { Group g; g.id = atoi(v[1].c_str()); g.name = v[2]; int by = 0, so = 0, cl = 0, ig = 0; sscanf(v[3].c_str(), "%f %f %d %d %d %d %d", &g.op, &g.mst, &g.blend, &by, &so, &cl, &ig); g.byp = by; g.solo = so; g.cl = cl; g.igncol = ig; if (g.id > 0) GROUPS.push_back(g); }
@@ -791,10 +795,44 @@ void toggleOutput() {
   const Mon* pick = &ms[0]; for (auto& m : ms) if (!m.primary) { pick = &m; break; }
   A.status = OUTS.open(*pick) ? "Выход: " + pick->name + (pick->primary ? " (основной — Esc закрывает)" : "") : "Выход не открылся";
 }
+// ───────── таймкод: источник, часы, запуск колонок и клипов (как в 1.0.x) ─────────
+struct TcSet { int src = 0 /*0 внутр., 1 часы ПК, 2 MTC, 3 LTC, 4 Art-Net*/, fps = 1 /*24/25/30*/; bool run = false; double base = 0, t0 = 0; std::string mtcDev, ltcDev, artIp, artFrom; int artPort = 6454; } TCS;
+tcx::XClock XC; tcx::ArtRx ART; tcx::MtcIn MTCI; ms::LineIn LIN; uint64_t linSeq = 0; int tcStarted = -1; std::string tcErr; double tcLast = -1, tcLastWall = 0;
+const char* kTcSrc[] = {"Внутр. TC", "Часы ПК", "MTC (MIDI)", "LTC (аудиовход)", "Art-Net"};
+double tcFpsV() { return TCS.fps == 0 ? 24 : TCS.fps == 1 ? 25 : 30; }
+bool tcExt() { return TCS.src >= 2; }
+void tcApply() {
+  ART.stop(); MTCI.stop(); LIN.stop(); XC.reset(); tcErr.clear(); tcLast = -1;
+  if (TCS.src == 2 && !MTCI.start(TCS.mtcDev)) tcErr = "MTC: " + MTCI.err;
+  if (TCS.src == 3) { LIN.now = tcx::nowS; LIN.wantLtc = true; if (!LIN.start(TCS.ltcDev)) tcErr = "LTC: " + LIN.err; }
+  if (TCS.src == 4 && !ART.start(TCS.artIp, TCS.artPort, TCS.artFrom)) { std::lock_guard<std::mutex> l(ART.m); tcErr = "Art-Net: " + ART.err; }
+  tcStarted = TCS.src;
+}
+double tcNow() {
+  if (tcExt()) return XC.get();
+  if (TCS.src == 1) { SYSTEMTIME st; GetLocalTime(&st); return st.wHour * 3600.0 + st.wMinute * 60 + st.wSecond + st.wMilliseconds / 1000.0; }
+  return TCS.base + (TCS.run ? tcx::nowS() - TCS.t0 : 0);
+}
+bool tcRunning() { return TCS.src == 1 || (tcExt() ? XC.live() && !XC.hold : TCS.run); }
+std::string tcStr(double t) { return tcx::fmt(t, tcFpsV()); }
+/** Запуск по таймкоду: колонки (и колонки групп) и клипы, чьё время пройдено с прошлого кадра (как tcTick 1.0.x). */
+void tcTick() {
+  if (tcStarted != TCS.src) tcApply();
+  if (TCS.src == 3) { std::lock_guard<std::mutex> l(LIN.m); if (LIN.ltcSeq != linSeq) { linSeq = LIN.ltcSeq; XC.set(LIN.ltcV + 1 / std::round(LIN.ltcFps), LIN.ltcFps, false, LIN.ltcT > 0 ? LIN.ltcT : 0); } }
+  const double t = tcNow(), wall = tcx::nowS(), dt = wall - tcLastWall; tcLastWall = wall;
+  if (tcLast >= 0 && t > tcLast && t - tcLast < std::max(1.0, dt * 1.2 + 0.25)) {
+    const double fps = tcFpsV(); auto hit = [&](const std::string& v) { const double x = tcx::parse(v, fps); return x >= 0 && x > tcLast && x <= t; };
+    for (int c = 0; c < COLS && c < (int)COLM.size(); c++) if (COLM[size_t(c)].tc && hit(COLM[size_t(c)].tcv)) A.triggerColumn(c);
+    for (int li = 0; li < (int)A.layers.size(); li++) for (int c = 0; c < COLS; c++) { Clip& K = A.layers[size_t(li)].cell(c); if (!K.empty() && K.tcOn && hit(K.tcv)) { const int sl = A.selL, sc = A.selC; A.trigger(li, c); A.selL = sl; A.selC = sc; } }
+  }
+  tcLast = t;
+}
 // ───────── настройки программы: звуковое устройство, выходы ─────────
 std::string audioDevId;
 void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
+  { auto nm0 = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
+    o << "tc|" << TCS.src << " " << TCS.fps << " " << TCS.artPort << "|" << nm0(TCS.mtcDev) << "|" << nm0(TCS.ltcDev) << "|" << nm0(TCS.artIp) << "|" << nm0(TCS.artFrom) << "\n"; }
   for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
   auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
   for (auto& S : SCR) { o << "scr|" << nm(S.name) << "|" << S.w << " " << S.h << " " << S.on << " " << S.op << " " << S.hasMon << " " << S.mon.left << " " << S.mon.top << " " << S.mon.right << " " << S.mon.bottom << "\n";
@@ -808,6 +846,8 @@ void loadSettings(bool openOuts) {
   std::istringstream in(s); std::string line; auto ms = listMonitors();
   while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
+    else if (line.rfind("tc|", 0) == 0) { std::vector<std::string> v; size_t p0 = 3, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
+      if (v.size() >= 5) { sscanf(v[0].c_str(), "%d %d %d", &TCS.src, &TCS.fps, &TCS.artPort); TCS.src = std::max(0, std::min(4, TCS.src)); TCS.fps = std::max(0, std::min(2, TCS.fps)); if (TCS.artPort <= 0 || TCS.artPort > 65535) TCS.artPort = 6454; TCS.mtcDev = v[1]; TCS.ltcDev = v[2]; TCS.artIp = v[3]; TCS.artFrom = v[4]; } }
     else if (line.rfind("scr|", 0) == 0) { const size_t a = line.find('|', 4); if (a == std::string::npos) continue; Screen S; S.name = line.substr(4, a - 4); int on = 1, hm = 0;
       sscanf(line.c_str() + a + 1, "%d %d %d %f %d %ld %ld %ld %ld", &S.w, &S.h, &on, &S.op, &hm, &S.mon.left, &S.mon.top, &S.mon.right, &S.mon.bottom); S.on = on; S.hasMon = hm && openOuts;
       S.w = std::max(16, std::min(16384, S.w)); S.h = std::max(16, std::min(16384, S.h)); SCR.push_back(S); }
@@ -1432,7 +1472,7 @@ void selftestStep() {
     A.newComp(); const int g = genByName("Сплошной цвет"); if (g >= 0) { Clip& C = A.layers[0].cell(0); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = 1; C.gv[i * 4 + 1] = 0; C.gv[i * 4 + 2] = 0; } A.layers[0].trans = 0; A.trigger(0, 0); }
     A.stPhase = 5; A.stFrame = 0; return;
   }
-  static int mk[3] = {-1, -1, -1}, gr[3] = {-1, -1, -1}; static bool deckKept = false, apOk = false; static std::chrono::steady_clock::time_point apT0;
+  static int mk[3] = {-1, -1, -1}, gr[3] = {-1, -1, -1}; static bool deckKept = false, apOk = false, artCol = false, artLive = false; static long long artPk = 0; static std::string artTcv, artErr; static SOCKET artSock = INVALID_SOCKET; static std::chrono::steady_clock::time_point artT0; static std::chrono::steady_clock::time_point apT0;
   auto solid = [&](Clip& C, float r, float g2, float b) { const int g = genByName("Сплошной цвет"); C = Clip(); if (g < 0) return; C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np);
     for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = r; C.gv[i * 4 + 1] = g2; C.gv[i * 4 + 2] = b; } };
   if (A.stPhase == 5 && A.stFrame >= 20 && A.stFrame < 1000) { center(red);  // маска: внизу красный, сверху чёрный «по яркости» → чёрное
@@ -1448,7 +1488,18 @@ void selftestStep() {
     A.trigger(2, 0); apT0 = std::chrono::steady_clock::now(); A.stPhase = 52; A.stFrame = 0; return; }
   if (A.stPhase == 52) { const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - apT0).count();
     if (A.layers[2].active == 1) apOk = true; if (!apOk && el < 6) return;
-    A.stopLayer(2); A.layers[2].cell(0) = Clip(); A.layers[2].cell(1) = Clip(); A.stPhase = 5; A.stFrame = 1000; return; }
+    A.stopLayer(2); A.layers[2].cell(0) = Clip(); A.layers[2].cell(1) = Clip();
+    // Art-Net таймкод: слушаем 127.0.0.1, шлём себе OpTimeCode с 01:00:00:00; колонка 2 — запуск в 01:00:00:10
+    solid(A.layers[2].cell(1), 0, 0, 0); A.layers[2].cell(1).noV = true; COLM[1].tc = true; COLM[1].tcv = "01:00:00:10"; A.curCol = -1;
+    TCS.src = 4; TCS.fps = 1; TCS.artIp = "127.0.0.1"; TCS.artPort = 6454; TCS.artFrom.clear(); tcApply();
+    artSock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); artT0 = std::chrono::steady_clock::now(); A.stPhase = 53; A.stFrame = 0; return; }
+  if (A.stPhase == 53) { const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - artT0).count();
+    if (artSock != INVALID_SOCKET) { const int f = int(el * 25); unsigned char b[19] = {'A', 'r', 't', '-', 'N', 'e', 't', 0, 0x00, 0x97, 0, 14, 0, 0, (unsigned char)(f % 25), (unsigned char)((f / 25) % 60), 0, 1, 1};
+      sockaddr_in to = {}; to.sin_family = AF_INET; to.sin_port = htons(6454); inet_pton(AF_INET, "127.0.0.1", &to.sin_addr); sendto(artSock, (const char*)b, 19, 0, (sockaddr*)&to, sizeof to); }
+    if (A.curCol == 1) artCol = true; artPk = (long long)ART.tc.load(); if (XC.live()) artLive = true; artTcv = tcStr(tcNow());
+    if (!(artCol && artLive && el > 1.5) && el < 8) return;
+    { std::lock_guard<std::mutex> l(ART.m); artErr = ART.err; }
+    closesocket(artSock); artSock = INVALID_SOCKET; COLM[1].tc = false; A.stopLayer(2); A.layers[2].cell(1) = Clip(); TCS.src = 0; tcApply(); A.stPhase = 5; A.stFrame = 1000; return; }
   if (A.stPhase == 5 && A.stFrame >= 1010) {
     { Screen S; S.name = "проверка"; S.w = 960; S.h = 540; Slice l; l.in[0] = W / 4.f; l.in[1] = H / 2.f; l.in[2] = W / 2.f; l.in[3] = float(H); l.out[0] = 480; l.out[1] = 270; l.out[2] = 960; l.out[3] = 540; S.sl.push_back(l);
       SMask m; m.shape = 1; m.keep = true; m.c[0] = 480; m.c[1] = 270; m.c[2] = 960; m.c[3] = 540; S.mk.push_back(m); SCR.clear(); SCR.push_back(S); selS = 0; } const int d = fxByKey("inv"); if (d >= 0) addFx(A.cmp.fx, d, -1); A.stPhase = 6; A.stFrame = 0; return; }  // инверсия на композиции → бирюзовый
@@ -1489,10 +1540,10 @@ void selftestStep() {
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
     const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30
-      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
-    char b[3600]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && artCol && artLive && artPk > 10 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
+    char b[4200]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"artnet_тк_пакетов\":%lld,\"artnet_сигнал\":%s,\"artnet_колонка\":%s,\"artnet_тк\":\"%s\",\"artnet_ошибка\":\"%s\",\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", artPk, artLive ? "true" : "false", artCol ? "true" : "false", artTcv.c_str(), artErr.c_str(), recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -1622,6 +1673,11 @@ void layerMenu(int li) {
 void colMenu(int c) {
   if (c < 0 || c >= COLS) c = std::max(0, A.curCol); ImGui::TextDisabled("%s", colName(c).c_str());
   if (ImGui::MenuItem("Запустить")) A.triggerColumn(c);
+  if (c < (int)COLM.size() && ImGui::BeginMenu("Запуск по таймкоду")) { ColM& M = COLM[size_t(c)];
+    if (ImGui::MenuItem(M.tc ? ("Выключить (" + M.tcv + ")").c_str() : "Включить", nullptr, M.tc)) M.tc = !M.tc;
+    if (ImGui::MenuItem(("Поставить на текущий " + tcStr(tcNow())).c_str())) { M.tc = true; M.tcv = tcStr(tcNow()); }
+    if (ImGui::MenuItem("Задать таймкод…")) askName("Таймкод колонки (ЧЧ:ММ:СС:КК)", M.tcv, [c](const std::string& v) { if (c < (int)COLM.size() && tcx::parse(v, tcFpsV()) >= 0) { COLM[size_t(c)].tc = true; COLM[size_t(c)].tcv = v; } });
+    ImGui::EndMenu(); }
   ImGui::Separator();
   if (ImGui::MenuItem("Новая", "Ctrl+T")) A.insCol(COLS);
   if (ImGui::MenuItem("Вставить перед")) A.insCol(c);
@@ -1667,6 +1723,73 @@ void askNameFrame() {
     ImGui::EndPopup(); }
   ImGui::PopStyleVar(2); ImGui::PopStyleColor();
 }
+// ───────── окно «Настройки»: таймкод (LTC, MTC, Art-Net с выбором карты, порта, фильтра и индикатором) ─────────
+std::atomic<int> fwState{-1};  // −1 не проверяли, 0 правила нет, 1 есть, 2 проверка
+void fwCheck() { fwState = 2; std::thread([] { const std::string o = runCapture(L"netsh advfirewall firewall show rule name=\"Mediaserver2 Art-Net\"", 5000); fwState = o.find("6454") != std::string::npos || o.find(std::to_string(TCS.artPort)) != std::string::npos ? 1 : 0; }).detach(); }
+void fwAllow() {
+  wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  const std::wstring args = L"advfirewall firewall add rule name=\"Mediaserver2 Art-Net\" dir=in action=allow protocol=UDP localport=" + std::to_wstring(TCS.artPort) + L" profile=any";
+  SHELLEXECUTEINFOW se = {}; se.cbSize = sizeof se; se.fMask = SEE_MASK_NOCLOSEPROCESS; se.hwnd = A.hwnd; se.lpVerb = L"runas"; se.lpFile = L"netsh.exe"; se.lpParameters = args.c_str(); se.nShow = SW_HIDE;
+  if (ShellExecuteExW(&se) && se.hProcess) { WaitForSingleObject(se.hProcess, 10000); CloseHandle(se.hProcess); A.status = "Брандмауэр: приём UDP " + std::to_string(TCS.artPort) + " разрешён"; } else A.status = "Брандмауэр: разрешение не дано";
+  fwCheck();
+}
+void prefsRow(const char* l) { ImGui::AlignTextToFramePadding(); ImGui::TextColored(ImVec4(0.75f, 0.78f, 0.82f, 1), "%s", l); ImGui::SameLine(190); ImGui::SetNextItemWidth(300); }
+void uiPrefs() {
+  if (!ui::prefsOpen) return;
+  ImGui::SetNextWindowSize(ImVec2(760, 640), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(.5f, .5f));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, sk::V(sk::PAN)); ImGui::PushStyleColor(ImGuiCol_TitleBg, sk::V(sk::TITLE)); ImGui::PushStyleColor(ImGuiCol_TitleBgActive, sk::V(sk::TITLE));
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, sk::V(sk::PAN2)); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 12)); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 7)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 5));
+  if (ImGui::Begin("Настройки", &ui::prefsOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+    ImGui::PushFont(sk::F.f13, sk::F.f13->LegacySize);
+    if (ImGui::BeginTabBar("pt")) {
+      if (ImGui::BeginTabItem("Таймкод", nullptr, ui::prefsTab == 0 ? ImGuiTabItemFlags_SetSelected : 0)) { if (ui::prefsTab == 0) ui::prefsTab = -1;
+        prefsRow("Источник"); if (ImGui::Combo("##src", &TCS.src, kTcSrc, 5)) saveSettings();
+        prefsRow("Частота кадров"); { static const char* fp[] = {"24", "25", "30"}; ImGui::SetNextItemWidth(90); ImGui::Combo("##fps", &TCS.fps, fp, 3); }
+        prefsRow("Сейчас"); { const bool ext = tcExt(), live = ext && XC.live(); ImGui::PushFont(sk::F.mono15, sk::F.mono15->LegacySize); ImGui::TextColored(ImVec4(1, .82f, .54f, 1), "%s", tcStr(tcNow()).c_str()); ImGui::PopFont();
+          ImGui::SameLine(); if (ext) ImGui::TextColored(live ? ImVec4(.2f, .85f, .5f, 1) : ImVec4(1, .4f, .4f, 1), live ? "● сигнал есть" : "● сигнала нет"); }
+        if (!tcErr.empty()) { prefsRow(""); ImGui::TextColored(ImVec4(1, .45f, .4f, 1), "%s", tcErr.c_str()); }
+        ImGui::Dummy(ImVec2(0, 4));
+        if (TCS.src == 3) { ImGui::SeparatorText("LTC — звуковой вход");
+          auto ds = ms::LineIn::devices(); std::string cur = "Вход по умолчанию"; for (auto& d : ds) if (d.first == TCS.ltcDev) cur = d.second;
+          prefsRow("Вход"); if (ImGui::BeginCombo("##ltc", cur.c_str())) { if (ImGui::Selectable("Вход по умолчанию", TCS.ltcDev.empty())) { TCS.ltcDev.clear(); tcStarted = -1; saveSettings(); }
+              for (auto& d : ds) if (ImGui::Selectable(d.second.c_str(), d.first == TCS.ltcDev)) { TCS.ltcDev = d.first; tcStarted = -1; saveSettings(); } ImGui::EndCombo(); }
+          { std::lock_guard<std::mutex> l(LIN.m); prefsRow("Состояние"); ImGui::Text("%s · кадров %llu · битых %d", LIN.running() ? LIN.dev.c_str() : "вход не открыт", (unsigned long long)LIN.ltcSeq, LIN.ltcBad); } }
+        if (TCS.src == 2) { ImGui::SeparatorText("MTC — MIDI-вход");
+          auto ds = tcx::MtcIn::devices(); prefsRow("Вход"); if (ImGui::BeginCombo("##mtc", TCS.mtcDev.empty() ? "Первый MIDI-вход" : TCS.mtcDev.c_str())) {
+            if (ImGui::Selectable("Первый MIDI-вход", TCS.mtcDev.empty())) { TCS.mtcDev.clear(); tcStarted = -1; saveSettings(); }
+            for (auto& d : ds) if (ImGui::Selectable(d.c_str(), d == TCS.mtcDev)) { TCS.mtcDev = d; tcStarted = -1; saveSettings(); } ImGui::EndCombo(); }
+          prefsRow("Состояние"); ImGui::Text("%s · четвертькадров %llu", MTCI.on() ? MTCI.dev.c_str() : "вход не открыт", (unsigned long long)MTCI.qf.load()); }
+        if (TCS.src == 4 || ui::prefsTab == 0) { ImGui::SeparatorText("Art-Net Timecode (OpTimeCode)");
+          static std::vector<tcx::Nic> ns; static double nsT = -10; if (ImGui::GetTime() - nsT > 3) { ns = tcx::nics(); nsT = ImGui::GetTime(); }
+          std::string cur = TCS.artIp.empty() ? std::string("Все сетевые карты") : TCS.artIp; for (auto& n : ns) if (n.ip == TCS.artIp) cur = n.ip + " — " + n.name;
+          prefsRow("Сетевая карта"); if (ImGui::BeginCombo("##aip", cur.c_str())) { if (ImGui::Selectable("Все сетевые карты", TCS.artIp.empty())) { TCS.artIp.clear(); tcStarted = -1; saveSettings(); }
+              if (ImGui::Selectable("127.0.0.1 — этот компьютер (локально)", TCS.artIp == "127.0.0.1")) { TCS.artIp = "127.0.0.1"; tcStarted = -1; saveSettings(); }
+              for (auto& n : ns) { const std::string t = n.ip + " — " + n.name; if (ImGui::Selectable(t.c_str(), n.ip == TCS.artIp)) { TCS.artIp = n.ip; tcStarted = -1; saveSettings(); } } ImGui::EndCombo(); }
+          prefsRow("Порт UDP"); { int pt = TCS.artPort; ImGui::SetNextItemWidth(120); if (ImGui::InputInt("##apt", &pt, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) && pt > 0 && pt < 65536) { TCS.artPort = pt; tcStarted = -1; saveSettings(); } ImGui::SameLine(); ImGui::TextDisabled("стандарт Art-Net — 6454"); }
+          prefsRow("Принимать от"); { char b[64]; snprintf(b, sizeof b, "%s", TCS.artFrom.c_str()); if (ImGui::InputTextWithHint("##afr", "любой адрес", b, sizeof b, ImGuiInputTextFlags_EnterReturnsTrue)) { TCS.artFrom = b; tcStarted = -1; saveSettings(); } }
+          if (TCS.src == 4) {
+            std::string bd, err, lf, lt; double lT; int ty; { std::lock_guard<std::mutex> l(ART.m); bd = ART.bound; err = ART.err; lf = ART.lastFrom; lt = ART.lastTc; lT = ART.lastT; ty = ART.lastType; }
+            prefsRow("Приём"); if (!err.empty()) ImGui::TextColored(ImVec4(1, .45f, .4f, 1), "%s", err.c_str()); else ImGui::TextColored(ImVec4(.2f, .85f, .5f, 1), "слушаю %s", bd.c_str());
+            prefsRow("Пакетов"); ImGui::Text("UDP %llu · Art-Net %llu · таймкод %llu%s", (unsigned long long)ART.pk.load(), (unsigned long long)ART.art.load(), (unsigned long long)ART.tc.load(), ART.skipped ? (" · отброшено фильтром " + std::to_string(ART.skipped.load())).c_str() : "");
+            prefsRow("Последний"); if (lt.empty()) ImGui::TextDisabled("таймкода ещё не было"); else { static const char* tn[] = {"24", "25", "29.97 df", "30"}; ImGui::Text("%s · %s fps · от %s · %.1f с назад", lt.c_str(), tn[std::max(0, std::min(3, ty))], lf.c_str(), tcx::nowS() - lT); }
+            if (ART.pk == 0 && err.empty()) { ImGui::Dummy(ImVec2(0, 2)); ImGui::TextWrapped("Пакетов нет совсем. Проверьте: адрес, куда шлёт генератор (ниже — адреса этого компьютера), брандмауэр Windows и что генератор включён на Art-Net."); }
+            else if (ART.art > 0 && ART.tc == 0) ImGui::TextWrapped("Art-Net приходит, но без таймкода (только DMX или опрос). Включите в генераторе/пульте отправку Art-Net Timecode.");
+            else if (ART.skipped > 0 && ART.tc == 0) ImGui::TextWrapped("Таймкод приходит от другого адреса — очистите «Принимать от» или укажите адрес отправителя.");
+          }
+          ImGui::Dummy(ImVec2(0, 4)); ImGui::TextColored(ImVec4(0.75f, 0.78f, 0.82f, 1), "Куда слать таймкод на этот компьютер:");
+          for (auto& n : ns) ImGui::BulletText("%s — на адрес %s или широковещательно %s", n.name.c_str(), n.ip.c_str(), n.bcast.c_str());
+          ImGui::BulletText("С этого же компьютера — 127.0.0.1");
+          ImGui::TextDisabled("2.255.255.255 доходит, только если у этого компьютера есть адрес 2.x.x.x.");
+          ImGui::Dummy(ImVec2(0, 4));
+          if (fwState < 0) fwCheck();
+          prefsRow("Брандмауэр Windows"); if (fwState == 1) ImGui::TextColored(ImVec4(.2f, .85f, .5f, 1), "приём UDP %d разрешён", TCS.artPort); else if (fwState == 2) ImGui::TextDisabled("проверяю…"); else ImGui::TextColored(ImVec4(1, .75f, .3f, 1), "правила нет — с других компьютеров пакеты могут не доходить");
+          if (fwState != 1) { prefsRow(""); if (ImGui::Button("Разрешить приём в брандмауэре…")) std::thread(fwAllow).detach(); ImGui::SameLine(); ImGui::TextDisabled("Windows спросит разрешение администратора"); }
+        }
+        ImGui::EndTabItem(); }
+      ImGui::EndTabBar(); }
+    ImGui::PopFont(); }
+  ImGui::End(); ImGui::PopStyleVar(3); ImGui::PopStyleColor(4);
+}
 void menuItems(int i) {
   switch (i) {
     case 0:  // Медиасервер
@@ -1674,6 +1797,7 @@ void menuItems(int i) {
         if (ImGui::MenuItem("Устройство по умолчанию", nullptr, audioDevId.empty())) { audioDevId.clear(); A.aout.stop(); A.aout.start(""); saveSettings(); }
         for (auto& d : ms::AudioOut::devices()) if (ImGui::MenuItem(d.second.c_str(), nullptr, audioDevId == d.first)) { audioDevId = d.first; A.aout.stop(); if (!A.aout.start(d.first)) { A.status = "Звук: устройство не открылось"; audioDevId.clear(); A.aout.start(""); } saveSettings(); }
         ImGui::EndMenu(); }
+      if (ImGui::MenuItem("Настройки…", "Ctrl+,")) { prefsOpen = true; prefsTab = 0; }
       ImGui::Separator(); if (ImGui::MenuItem("Выход из программы", "Alt+F4")) SendMessageW(A.hwnd, WM_CLOSE, 0, 0);
       break;
     case 1:  // Композиция
@@ -1781,7 +1905,9 @@ void shotStepFn() {
         { Clip& R = A.layers[0].cell(7); R = Clip(); R.rtr = 0; R.rtL = 2; R.xf.sc = 0.35f; R.xf.tx = 560; R.xf.ty = -300; }
         A.trigger(2, 7); A.trigger(1, 7); A.trigger(0, 7);
         A.selL = 1; A.grpNew(); A.joinGroup(2, A.layers[1].grp); A.insDeck(1); VDECK = 0; A.selG = 0; A.selL = 0; A.selC = 6; ui::tabRB = 4; }
-      if (shotFrame == 40) shot(L"6-generatory-i-marshrut.png"); if (shotFrame > 41) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 40) shot(L"6-generatory-i-marshrut.png"); if (shotFrame > 41) { shotStep = 8; shotFrame = 0; } return;
+    case 8: if (shotFrame == 2) { TCS.src = 4; TCS.artIp.clear(); tcApply(); ui::prefsOpen = true; ui::prefsTab = 0; }
+      if (shotFrame == 30) shot(L"7-nastroyki-taymkoda.png"); if (shotFrame > 31) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
@@ -1825,7 +1951,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    A.stepBlackout(); A.stepAuto(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    tcTick(); A.stepBlackout(); A.stepAuto(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
     if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggleOutput();
@@ -1834,6 +1960,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ui::selValid()) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); }
     }
     if (!ImGui::GetIO().WantTextInput) {
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Comma)) { ui::prefsOpen = true; ui::prefsTab = 0; }
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) A.undo();
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z) || ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) A.redo();
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) A.insDeck((int)DECKS.size());
@@ -1844,7 +1971,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X)) ui::clipCopy(true);
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) ui::clipPaste();
     }
-    ui::frame(); ui::askNameFrame(); if (!A.selftest) A.undoWatch();
+    ui::frame(); ui::askNameFrame(); ui::uiPrefs(); if (!A.selftest) A.undoWatch();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
     scrPanelVis = pnl::advOpen;
     if (pnl::advOpen) { ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImVec2(120, 90), ImGuiCond_FirstUseEver);

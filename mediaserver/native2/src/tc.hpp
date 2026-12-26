@@ -1,0 +1,131 @@
+// Медиасервер 2 — таймкод: внутренний, часы ПК, MTC (MIDI), LTC (звуковой вход), Art-Net (OpTimeCode, UDP 6454).
+// Часы внешнего таймкода — как в 1.0.x (xtcSet/xtcNow): свои ровные часы, плавно подтягиваются к входу, назад не идут.
+#pragma once
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <mmsystem.h>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace tcx {
+
+inline double nowS() { using namespace std::chrono; return duration<double>(steady_clock::now().time_since_epoch()).count(); }
+inline const double kFps[4] = {24, 25, 29.97, 30};
+
+/** Внешние часы: приход кадров → своё время (как XTC в 1.0.x). */
+struct XClock {
+  std::mutex m; double t = 0, at = 0, rate = 1, rx = 0, fps = 25; bool hold = false; int jumps = 0; double err = 0, iv = 0;
+  void set(double sec, double f, bool hd = false, double now = 0) {
+    std::lock_guard<std::mutex> l(m); if (!now) now = nowS(); if (f > 0) fps = f;
+    const double was = rx; if (was > 0) { const double d = now - was; if (d > 0 && d < 0.5) iv = iv * 0.9 + d * 0.1; } rx = now;
+    if (hd) { t = sec; at = now; rate = 1; hold = true; return; }
+    if (hold || !was || now - was > 0.4) { t = sec; at = now; rate = 1; hold = false; return; }
+    const double est = t + (now - at) * rate; err = sec - est;
+    if (std::fabs(err) > 4 / fps) { t = sec; at = now; rate = 1; jumps++; return; }
+    t = est; at = now; rate = std::max(0.9, std::min(1.1, 1 + err * 1.2));
+  }
+  bool live() { std::lock_guard<std::mutex> l(m); return rx > 0 && nowS() - rx < 0.35; }
+  double get() { std::lock_guard<std::mutex> l(m); if (!at) return 0; if (hold) return t; const double now = nowS(), run = std::min(now - at, (rx - at) + 3 / fps); return t + run * rate; }
+  void reset() { std::lock_guard<std::mutex> l(m); t = at = rx = 0; rate = 1; hold = false; jumps = 0; err = 0; iv = 0; }
+};
+
+/** Сетевые карты: имя, IPv4, широковещательный адрес подсети. */
+struct Nic { std::string name, ip, bcast; };
+inline std::vector<Nic> nics() {
+  std::vector<Nic> r; ULONG sz = 16384; std::vector<unsigned char> buf(sz);
+  for (int k = 0; k < 3; k++) { const ULONG rc = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, (IP_ADAPTER_ADDRESSES*)buf.data(), &sz); if (rc == ERROR_BUFFER_OVERFLOW) { buf.resize(sz); continue; } if (rc != NO_ERROR) return r; break; }
+  for (auto* a = (IP_ADAPTER_ADDRESSES*)buf.data(); a; a = a->Next) {
+    if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+    char nm[256] = {0}; WideCharToMultiByte(CP_UTF8, 0, a->FriendlyName, -1, nm, sizeof nm, nullptr, nullptr);
+    for (auto* u = a->FirstUnicastAddress; u; u = u->Next) { if (u->Address.lpSockaddr->sa_family != AF_INET) continue;
+      const sockaddr_in* s = (const sockaddr_in*)u->Address.lpSockaddr; char ip[32]; inet_ntop(AF_INET, &s->sin_addr, ip, sizeof ip);
+      const ULONG pl = u->OnLinkPrefixLength; const ULONG mask = pl ? htonl(0xFFFFFFFFu << (32 - pl)) : 0; in_addr b; b.s_addr = s->sin_addr.s_addr | ~mask; char bc[32]; inet_ntop(AF_INET, &b, bc, sizeof bc);
+      r.push_back({nm, ip, bc}); }
+  }
+  return r;
+}
+
+/** Приём Art-Net: свой поток, один сокет; таймкод — OpTimeCode 0x9700 (кадры, секунды, минуты, часы, тип). */
+class ArtRx {
+ public:
+  XClock* clk = nullptr;
+  std::mutex m; std::string err, lastFrom, lastTc, bound; std::atomic<uint64_t> pk{0}, art{0}, tc{0}, skipped{0}; double lastT = 0; int lastType = -1;
+  ~ArtRx() { stop(); }
+  /** ip — адрес сетевой карты ("" — все), port — 6454, from — принимать только от этого адреса ("" — от любого). */
+  bool start(const std::string& ip, int port, const std::string& from) {
+    stop(); { std::lock_guard<std::mutex> l(m); err.clear(); bound.clear(); }
+    WSADATA wd; if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) { setErr("сеть Windows не запустилась"); return false; } wsa_ = true;
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); if (s == INVALID_SOCKET) { setErr("сокет не создан"); return false; }
+    BOOL on = TRUE; setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&on, sizeof on); setsockopt(s, SOL_SOCKET, SO_BROADCAST, (const char*)&on, sizeof on);
+    DWORD to = 200; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof to);
+    int rb = 1 << 20; setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char*)&rb, sizeof rb);
+    sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons(u_short(port)); a.sin_addr.s_addr = INADDR_ANY;
+    if (!ip.empty() && inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) { closesocket(s); setErr("неверный адрес карты: " + ip); return false; }
+    if (bind(s, (sockaddr*)&a, sizeof a) != 0) { const int e = WSAGetLastError(); closesocket(s);
+      setErr(e == WSAEADDRINUSE || e == WSAEACCES ? "порт " + std::to_string(port) + " занят другой программой (закройте её или выберите карту)" : e == WSAEADDRNOTAVAIL ? "адреса " + ip + " нет на этом компьютере" : "порт не открылся (ошибка " + std::to_string(e) + ")"); return false; }
+    from_ = from; port_ = port; sock_ = s; run_ = true; { std::lock_guard<std::mutex> l(m); bound = (ip.empty() ? std::string("все карты") : ip) + ":" + std::to_string(port); }
+    th_ = std::thread([this] { loop(); }); return true;
+  }
+  void stop() { run_ = false; if (th_.joinable()) th_.join(); if (sock_ != INVALID_SOCKET) { closesocket(sock_); sock_ = INVALID_SOCKET; } if (wsa_) { WSACleanup(); wsa_ = false; } }
+  bool on() const { return run_; }
+ private:
+  SOCKET sock_ = INVALID_SOCKET; std::thread th_; std::atomic<bool> run_{false}; bool wsa_ = false; std::string from_; int port_ = 6454;
+  void setErr(const std::string& e) { std::lock_guard<std::mutex> l(m); err = e; }
+  void loop() {
+    unsigned char b[1500];
+    while (run_) {
+      sockaddr_in f = {}; int fl = sizeof f; const int n = recvfrom(sock_, (char*)b, sizeof b, 0, (sockaddr*)&f, &fl);
+      if (n <= 0) continue; pk++;
+      char ip[32]; inet_ntop(AF_INET, &f.sin_addr, ip, sizeof ip);
+      if (n < 12 || memcmp(b, "Art-Net", 7) != 0) continue; art++;
+      if (!from_.empty() && from_ != ip) { skipped++; continue; }
+      const int op = b[8] | (b[9] << 8);
+      if (op != 0x9700 || n < 19) continue;
+      const int fr = b[14], s = b[15], mi = b[16], h = b[17], ty = b[18] & 3; const double fps = kFps[ty];
+      if (fr >= int(std::lround(fps)) || s > 59 || mi > 59 || h > 23) continue;
+      tc++; if (clk) clk->set(h * 3600.0 + mi * 60 + s + (fr + 1) / std::round(fps), fps);
+      char t[32]; snprintf(t, sizeof t, "%02d:%02d:%02d:%02d", h, mi, s, fr);
+      std::lock_guard<std::mutex> l(m); lastFrom = ip; lastTc = t; lastType = ty; lastT = nowS();
+    }
+  }
+};
+
+/** MTC: четвертькадровые F1 и полный кадр F0 7F 7F 01 01 (MIDI-вход Windows). */
+class MtcIn {
+ public:
+  XClock* clk = nullptr; std::string err, dev; std::atomic<uint64_t> qf{0};
+  ~MtcIn() { stop(); }
+  static std::vector<std::string> devices() { std::vector<std::string> r; const UINT n = midiInGetNumDevs(); for (UINT i = 0; i < n; i++) { MIDIINCAPSW c = {}; if (midiInGetDevCapsW(i, &c, sizeof c) == MMSYSERR_NOERROR) { char nm[128]; WideCharToMultiByte(CP_UTF8, 0, c.szPname, -1, nm, sizeof nm, nullptr, nullptr); r.push_back(nm); } } return r; }
+  /** name — имя входа ("" — первый). */
+  bool start(const std::string& name) {
+    stop(); err.clear(); auto ds = devices(); if (ds.empty()) { err = "нет MIDI-входов"; return false; }
+    UINT id = 0; for (UINT i = 0; i < ds.size(); i++) if (ds[i] == name) id = i; dev = ds[id];
+    if (midiInOpen(&h_, id, (DWORD_PTR)&MtcIn::cb, (DWORD_PTR)this, CALLBACK_FUNCTION) != MMSYSERR_NOERROR) { h_ = nullptr; err = "MIDI-вход занят"; return false; }
+    sx_.resize(256); hdr_ = {}; hdr_.lpData = sx_.data(); hdr_.dwBufferLength = (DWORD)sx_.size(); midiInPrepareHeader(h_, &hdr_, sizeof hdr_); midiInAddBuffer(h_, &hdr_, sizeof hdr_);
+    midiInStart(h_); return true;
+  }
+  void stop() { if (!h_) return; closing_ = true; midiInStop(h_); midiInReset(h_); midiInUnprepareHeader(h_, &hdr_, sizeof hdr_); midiInClose(h_); h_ = nullptr; closing_ = false; }
+  bool on() const { return h_ != nullptr; }
+ private:
+  HMIDIIN h_ = nullptr; MIDIHDR hdr_ = {}; std::vector<char> sx_; int q_[8] = {0}; int fr_ = 0; std::atomic<bool> closing_{false};
+  static void CALLBACK cb(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR) {
+    MtcIn* s = (MtcIn*)inst; if (!s || s->closing_) return;
+    if (msg == MIM_DATA) { const int st = int(p1 & 0xFF), d1 = int((p1 >> 8) & 0x7F); if (st != 0xF1) return; const int n = d1 >> 4, v = d1 & 15; s->q_[n] = v; s->fr_++; s->qf++;
+      if (n == 7 && s->fr_ >= 8) { s->fr_ = 0; const int* Q = s->q_; const int rt = (Q[7] >> 1) & 3; const double fps = kFps[rt];
+        if (s->clk) s->clk->set((Q[6] | (Q[7] & 1) << 4) * 3600.0 + (Q[4] | Q[5] << 4) * 60 + (Q[2] | Q[3] << 4) + ((Q[0] | Q[1] << 4) + 1.75) / std::round(fps), fps); } }
+    else if (msg == MIM_LONGDATA) { MIDIHDR* H = (MIDIHDR*)p1; const unsigned char* d = (const unsigned char*)H->lpData;
+      if (H->dwBytesRecorded >= 10 && d[0] == 0xF0 && d[1] == 0x7F && d[3] == 1 && d[4] == 1) { const int hb = d[5]; const double fps = kFps[(hb >> 5) & 3]; s->fr_ = 0; if (s->clk) s->clk->set((hb & 31) * 3600.0 + d[6] * 60 + d[7] + d[8] / std::round(fps), fps, true); }
+      if (!s->closing_) midiInAddBuffer(h, H, sizeof *H); }
+  }
+};
+
+inline std::string fmt(double t, double fps) { if (t < 0) t = 0; const int f = int(std::fmod(t, 1.0) * std::round(fps) + 1e-6), ss = int(t) % 60, mm = int(t / 60) % 60, hh = int(t / 3600) % 24; char b[32]; snprintf(b, sizeof b, "%02d:%02d:%02d:%02d", hh, mm, ss, f); return b; }
+inline double parse(const std::string& s, double fps) { int h = 0, m = 0, sc = 0, f = 0; if (sscanf(s.c_str(), "%d:%d:%d:%d", &h, &m, &sc, &f) < 3) return -1; return h * 3600.0 + m * 60 + sc + f / std::round(fps); }
+
+}  // namespace tcx
