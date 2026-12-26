@@ -252,6 +252,9 @@ inline void clip() {
       if (button("rv", ImVec2(a.x + 10, a.y + 3), ImVec2(28, 25), "◀", s, K.dir < 0)) K.dir = -1;
       if (button("pa", ImVec2(a.x + 41, a.y + 3), ImVec2(36, 25), "❚❚", s, K.dir == 0)) K.dir = 0;
       if (button("fw", ImVec2(a.x + 80, a.y + 3), ImVec2(28, 25), "▶", s, K.dir > 0)) K.dir = 1;
+      if (m && !m->img && m->dur > 0) {  // ✂ — вырез из середины: с текущего места (или из середины) на 1 с; потом тянуть числа или правый щелчок по шкале
+        if (button("cut", ImVec2(a.x + 116, a.y + 3), ImVec2(64, 25), "✂ Вырез", s)) { const double outE = K.trim.outS > 0 ? K.trim.outS : m->dur; const double at = live ? A.posOf(L.curId) * m->dur : (K.trim.inS + outE) / 2; K.trim.cuts.push_back({at, std::min(outE, at + 1.0)}); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Вырезать участок из середины клипа (1 с с текущего места).\nНачало и конец — тяни синие треугольники на шкале.\nПравый щелчок по шкале — меню обрезки."); }
       const float w2 = (b.x - a.x) * 0.3f;
       if (selectBox("loop", ImVec2(b.x - 10 - w2 * 2 - 4, a.y + 2), ImVec2(w2, 28), kLoopN[std::max(0, std::min(3, K.loop))], F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xdddddd)) ImGui::OpenPopup("loopp");
       if (ImGui::BeginPopup("loopp")) { for (int j = 0; j < 4; j++) { const int i = kLoopOrd[j]; if (ImGui::MenuItem(kLoopN[i], nullptr, K.loop == i)) K.loop = i; } ImGui::EndPopup(); }

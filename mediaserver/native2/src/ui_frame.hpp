@@ -152,6 +152,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
+  if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }
+  if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cmn")) { cellMenu(li, c); ImGui::EndPopup(); }  // правый щелчок по подписи — то же меню клипа
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }  // тащить — только за подпись (как 1.0.x): картинка запускает
   cellDrops(L, li, c);
   ImGui::PopID();
@@ -746,7 +748,7 @@ inline void frame() {
   static const int order[] = {P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 + 0, P_RB0 + 1, P_RB0 + 2, P_RB0 + 3, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 8, P_RB0 + 9, P_RB0 + 7, P_RB0 + 10};
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleColor(ImGuiCol_WindowBg, V(PAN));
   for (int p : order) { if (!panelVisible(p)) continue;
-    ImGui::SetNextWindowDockID(ds, ImGuiCond_FirstUseEver); ImGui::SetNextWindowSize(ImVec2(480, 360), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(480, 360), ImGuiCond_FirstUseEver);  // место — из раскладки (DockBuilder), не перебиваем
     const bool vis = ImGui::Begin(panelWin(p).c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);
     ImGuiWindow* w = ImGui::GetCurrentWindow(); tabRc[p] = w->DockIsActive ? w->DC.DockTabItemRect : ImRect(w->Pos, ImVec2(w->Pos.x + w->Size.x, w->Pos.y + 26)); slotRc[p < 5 ? p : 4] = w->Rect();
     if (focusP == p) { if (w->DockNode && w->DockNode->TabBar) w->DockNode->TabBar->NextSelectedTabId = w->TabId; focusP = -1; }

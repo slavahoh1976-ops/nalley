@@ -578,6 +578,7 @@ struct App {
         char b[512]; snprintf(b, sizeof b, "%d|%s|%s|%.4f|%d|%.4f|%d|%d|%d|%.4f,%.4f,%.4f,%.4f,%.2f,%.2f|%.3f|%.1f,%.1f,%.1f,%.1f|", c.id, c.path.c_str(), c.gen.c_str(), c.alpha, c.bm, c.rate, c.play, c.loop, fadeDir, c.inv[0], c.inv[1], c.inv[2], c.inv[3], c.inv[4], c.inv[5], c.fadeT0, c.q[0], c.q[1], c.q[2], c.q[3]); sig += b;  // размер кадра (режим ⤢) — тоже в подписи, иначе у играющего клипа не меняется
         for (int k = 0; k < 8; k++) { snprintf(b, sizeof b, "%g,", c.gP[k]); sig += b; } for (int k = 0; k < 4; k++) { snprintf(b, sizeof b, "%g,%g,", c.gC0[k], c.gC1[k]); sig += b; }
         for (auto& e : c.fx) { sig += e.k + ":"; for (float v : e.P) { snprintf(b, sizeof b, "%g,", v); sig += b; } for (int k = 0; k < 4; k++) { snprintf(b, sizeof b, "%g,%g,", e.C0[k], e.C1[k]); sig += b; } snprintf(b, sizeof b, "%g,%g,%g,%d,%d,%d,%g;", e.KC, e.tl, e.gw, e.on, e.n, e.effOnly, e.mix); sig += b; }
+        if (c.trim.on()) { snprintf(b, sizeof b, "T%.3f,%.3f", c.trim.inS, c.trim.outS); sig += b; for (auto& x : c.trim.cuts) { snprintf(b, sizeof b, ",%.3f-%.3f", x.first, x.second); sig += b; } sig += ";"; }  // обрезка и вырезы — в подписи, иначе играющий клип их не видит
         if (setPos) sig += "P";
         sig += ";";
         list.push_back(c);
@@ -3231,6 +3232,13 @@ void utBuild() {
   utDo([=] { ctrPx(2); char t[128]; snprintf(t, sizeof t, "0%%: %d,%d,%d · 50%%: %d,%d,%d · 100%%: %d,%d,%d", mixPx[0][0], mixPx[0][1], mixPx[0][2], mixPx[1][0], mixPx[1][1], mixPx[1][2], mixPx[2][0], mixPx[2][1], mixPx[2][2]);
     const bool ok = mixPx[0][0] > 200 && mixPx[0][1] < 40 && std::abs(mixPx[1][0] - 128) < 30 && std::abs(mixPx[1][1] - 128) < 30 && mixPx[2][0] < 40 && mixPx[2][1] > 200;
     utCheck("сила_эффекта", ok, t); A.cmp.fx.clear(); A.stopLayer(0); }, 2);
+  // обрезка у играющего клипа H.264 (через ffmpeg): задали на ходу — играет только 1.0…2.0 с
+  static double tr2Min = 1e9, tr2Max = -1; static int h264Id = -1;
+  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); h264Id = -1; { std::lock_guard<std::mutex> g(A.mm); for (auto& m : A.media) if (m->name.find("b_h264") != std::string::npos) h264Id = m->id; }
+    if (h264Id < 0) h264Id = A.addFile(A.stDir + L"\\b_h264.mp4"); Clip& K = A.layers[2].cell(5); K = Clip(); K.media = h264Id; K.loop = 0; A.layers[2].trans = 0; A.trigger(2, 5); }, 40);
+  utDo([] { Clip& K = A.layers[2].cell(5); K.trim.inS = 1.0; K.trim.outS = 2.0; tr2Min = 1e9; tr2Max = -1; }, 25);
+  for (int i = 0; i < 40; i++) utDo([] { auto m = A.byId(h264Id); if (!m || A.layers[2].active != 5) return; const double t = A.posOf(A.layers[2].curId) * m->dur; tr2Min = std::min(tr2Min, t); tr2Max = std::max(tr2Max, t); }, 0);
+  utDo([] { char b[96]; snprintf(b, sizeof b, "мин %.2f, макс %.2f", tr2Min, tr2Max); utCheck("обрезка_на_ходу_h264", tr2Min >= 0.95 && tr2Max <= 2.05 && tr2Max > tr2Min, b); A.layers[2].cell(5) = Clip(); A.stopLayer(2); }, 2);
   // колесо над сеткой клипов прокручивает её (слои не влезают — вверх/вниз, иначе — по колонкам), как таймлайн
   static float wh0 = 0;
   utDo([] { ui::gridScrollReset = 1; utMouse(utCell(0, 2)); }, 4);
