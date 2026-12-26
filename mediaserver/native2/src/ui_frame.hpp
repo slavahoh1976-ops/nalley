@@ -7,10 +7,14 @@ using namespace sk;
 
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
 struct Layout { float colL = 0.6669f, topL = 0.6303f, topR = 0.5351f, monL = 0.5f; };
-void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu();
+void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c);
 
+/** Оформление меню как .ctx 1.0.x: тёмная панель, скругление 8, рамка, отступы, шрифт 13. */
+struct MenuSt { MenuSt() { ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1b1e24)); ImGui::PushStyleColor(ImGuiCol_Border, V(0x2c313a)); ImGui::PushStyleColor(ImGuiCol_HeaderHovered, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Header, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Separator, V(0x2c313a));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8); ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 8)); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 9)); ImGui::PushFont(F.f13, F.f13->LegacySize); }
+  ~MenuSt() { ImGui::PopFont(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(5); } };
 inline Layout LY;
-inline int tabLB = 0, tabRT = 0, tabRB = 0; inline int colSel = 0;  // выбранные вкладки стопок
+inline int tabLB = 0, tabRT = 0, tabRB = 0; inline int colSel = 0; inline bool colPropOpen = false;  // выбранные вкладки стопок
 inline float gridH = -1;                     // высота области сетки (как .top программы; −1 — по месту)
 
 /** Разделитель: тянуть мышью — меняет долю. */
@@ -92,6 +96,7 @@ void genDrop(int li, int c, int g, int preset);
 void cgenDrop(int li, int c, int k);
 inline void cellDrops(Layer& L, int li, int c) {
   Clip& K = L.cell(c);
+  { Group* G = L.grp ? grpById(L.grp) : nullptr; if (L.lock || (G && G->lock)) return; }  // слой или группа закрыты — бросать нельзя (как в 1.0.x)
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { K = Clip(); K.media = *(const int*)p->Data; A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CAM")) { K = Clip(); K.cam = (const char*)p->Data; A.selL = li; A.selC = c; }
@@ -104,6 +109,7 @@ inline void cellDrops(Layer& L, int li, int c) {
     ImGui::EndDragDropTarget(); }
 }
 /** Ячейка (.slot 112×88: картинка 110×66, подпись 20 px; играет — рамка 2 px и подпись красные). */
+inline uint32_t mixC(uint32_t a, uint32_t b, float k) { auto ch = [&](int sh) { return uint32_t(((a >> sh) & 255) * k + ((b >> sh) & 255) * (1 - k) + .5f) << sh; }; return ch(16) | ch(8) | ch(0); }
 inline void slot(Layer& L, int li, int c, ImVec2 a) {
   cellRects.push_back({a, ImVec2(a.x + CW, a.y + CH), li, c});
   Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c;
@@ -113,17 +119,20 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   ImGui::SetCursorScreenPos(ta); ImGui::PushID(c);
   ImGui::InvisibleButton("th", ImVec2(tb.x - ta.x, tb.y - ta.y)); const bool hovT = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
-  else if (ImGui::IsItemClicked(0) && has) { if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else A.trigger(li, c); }
+  else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.trigger(li, c); }
+  if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }
   cellDrops(L, li, c);
-  if (has && ImGui::BeginPopupContextItem("cm")) { if (ImGui::MenuItem("Выбрать")) { A.selL = li; A.selC = c; } if (!K.fx.empty() && ImGui::MenuItem("Убрать эффекты")) K.fx.clear(); if (ImGui::MenuItem("Удалить клип")) { if (on) A.stopLayer(li); K = Clip(); } ImGui::EndPopup(); }
+  if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
+  if (MenuSt ms; ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0) && has) { A.selL = li; A.selC = c; }
   cellDrops(L, li, c);
   ImGui::PopID();
   DL()->AddRectFilled(ta, tb, C(has ? SLOTF : SLOT));
   if (has) clipThumb(K, ta, tb);
-  DL()->AddRectFilled(na, nb, C(on ? LIVE : SLOTNM), 0); DL()->AddLine(na, ImVec2(nb.x, na.y), C(LINE));
+  DL()->AddRectFilled(na, nb, C(on ? LIVE : (has && K.color ? mixC(K.color, SLOTNM, .55f) : SLOTNM)), 0); DL()->AddLine(na, ImVec2(nb.x, na.y), C(LINE));
+  if (has && K.color) DL()->AddRectFilled(ImVec2(na.x, na.y), ImVec2(na.x + 3, nb.y), C(K.color));  // цвет клипа
   if (has) text(na, nb, clipName(K).c_str(), F.f11, C(on ? 0xffffff : INK), 0, 6, 6);
   if (!K.fx.empty()) { const ImVec2 p(tb.x - 16, ta.y + 3); text(p, ImVec2(p.x + 13, p.y + 14), "ƒ", F.f12b, C(0xb9a2ff)); }
   if (on) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(ImVec2(ta.x, tb.y - 3), ImVec2(ta.x + float((tb.x - ta.x) * ps), tb.y), C(ACC)); }
@@ -155,8 +164,10 @@ inline void layerHead(Layer& L, int li, ImVec2 a) {
   if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = -1; A.selG = 0; tabRB = 1; }
   if (ImGui::IsItemClicked(1)) { A.selL = li; ImGui::OpenPopup("lctx"); }
   if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) askName("Имя слоя", L.name, [li](const std::string& n) { if (li < (int)A.layers.size()) A.layers[size_t(li)].name = n; });
-  if (ImGui::BeginPopup("lctx")) { layerMenu(li); ImGui::EndPopup(); }
-  DL()->AddRectFilled(n0, n1, C(sel ? SELG : PAN2), 4);
+  if (MenuSt ms; ImGui::BeginPopup("lctx")) { layerMenu(li); ImGui::EndPopup(); }
+  DL()->AddRectFilled(n0, n1, C(sel ? SELG : (L.color ? mixC(L.color, PAN2, .35f) : PAN2)), 4);
+  if (L.color) DL()->AddRectFilled(n0, ImVec2(n0.x + 4, n1.y), C(L.color), 2);  // цвет слоя
+  if (L.lock) { const ImVec2 q(n1.x - 40, n0.y + 6); DL()->AddRectFilled(ImVec2(q.x, q.y + 5), ImVec2(q.x + 10, q.y + 12), C(MUTE), 1); DL()->AddRect(ImVec2(q.x + 2, q.y), ImVec2(q.x + 8, q.y + 7), C(MUTE), 3, 0, 1.5f); }  // замок
   text(n0, n1, ((L.maskMode ? "◐ " : "") + L.name).c_str(), F.f12b, C(sel ? 0x04130c : INK), 0, 8, 26);
   button("lcmp", ImVec2(a.x + 151, a.y + 68), ImVec2(20, 18), "−", [] { BtnStyle s; s.f = F.f14b; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = INK; s.r = 3; return s; }());
   DL()->AddRectFilled(ImVec2(a.x + 151, a.y + 68), ImVec2(a.x + 171, a.y + 86), IM_COL32(0, 0, 0, 64), 3);
@@ -190,12 +201,12 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   ImGui::PopID();
 }
 void toolBar(ImVec2 a, ImVec2 b);
-inline uint32_t mixC(uint32_t a, uint32_t b, float k) { auto ch = [&](int sh) { return uint32_t(((a >> sh) & 255) * k + ((b >> sh) & 255) * (1 - k) + .5f) << sh; }; return ch(16) | ch(8) | ch(0); }
+inline uint32_t gcOf(const Group& g) { return g.color ? g.color : GRPC; }
 /** Строка группы (.gh2): ▾, ✕, B, S, имя, под ними фейдер прозрачности; во втором столбце — наложение группы. */
 inline void groupHead(Group& g, ImVec2 a) {
   ImGui::PushID(g.id + 900000); const bool sel = A.selG == g.id;
-  const ImVec2 b(a.x + COL0, a.y + ROWG); DL()->AddRectFilled(a, b, C(mixC(GRPC, PAN2, .22f)), 5); DL()->AddRectFilled(a, ImVec2(a.x + 4, b.y), C(GRPC), 2);
-  if (sel) DL()->AddRect(a, b, C(GRPC), 5);
+  const ImVec2 b(a.x + COL0, a.y + ROWG); DL()->AddRectFilled(a, b, C(mixC(gcOf(g), PAN2, .22f)), 5); DL()->AddRectFilled(a, ImVec2(a.x + 4, b.y), C(gcOf(g)), 2);
+  if (sel) DL()->AddRect(a, b, C(gcOf(g)), 5);
   BtnStyle s = bs(F.f12b, 0xFFFFFFFF, INK); s.bd = 0xFFFFFFFF; BtnStyle on = s;
   float x = a.x + 9; const float y = a.y + 4;
   if (button("fold", ImVec2(x, y), ImVec2(22, 24), g.cl ? "▸" : "▾", s)) g.cl = !g.cl; x += 24;
@@ -207,7 +218,7 @@ inline void groupHead(Group& g, ImVec2 a) {
   if (ImGui::IsItemClicked(0)) { A.selG = g.id; for (int i : A.grpLayers(g.id)) { A.selL = i; break; } }
   if (ImGui::IsItemClicked(1)) { A.selG = g.id; ImGui::OpenPopup("gmenu"); }
   if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) { const int id = g.id; askName("Имя группы", g.name, [id](const std::string& n) { if (Group* G = grpById(id)) G->name = n; }); }
-  if (ImGui::BeginPopup("gmenu")) { groupMenu(); ImGui::EndPopup(); }
+  if (MenuSt ms; ImGui::BeginPopup("gmenu")) { groupMenu(); ImGui::EndPopup(); }
   text(ImVec2(x, y), ImVec2(b.x - 30, y + 24), ("▦ " + g.name).c_str(), F.f12b, C(INK), 0);
   { const size_t n = A.grpLayers(g.id).size(); char t[8]; snprintf(t, sizeof t, "%d", int(n)); text(ImVec2(b.x - 28, y), ImVec2(b.x - 6, y + 24), t, F.f11, C(MUTE), 2); }
   // фейдер прозрачности группы (во всю ширину, 20 px)
@@ -222,18 +233,18 @@ inline void groupHead(Group& g, ImVec2 a) {
 }
 inline void groupBlend(Group& g, ImVec2 a) {
   ImGui::PushID(g.id + 910000);
-  DL()->AddRectFilled(a, ImVec2(a.x + COL1, a.y + ROWG), C(mixC(GRPC, PAN2, .12f)), 5);
+  DL()->AddRectFilled(a, ImVec2(a.x + COL1, a.y + ROWG), C(mixC(gcOf(g), PAN2, .12f)), 5);
   if (selectBox("gbl", ImVec2(a.x + 4, a.y + 4), ImVec2(COL1 - 8, 26), kBlend[std::max(0, std::min(5, g.blend))], F.f12)) ImGui::OpenPopup("blend");
   blendMenu(g.blend, false); ImGui::PopID();
 }
 /** Колонки группы (.gcol): запуск колонки только в слоях группы; «⚙ свойства» под ней. */
 inline void groupCol(Group& g, int c, ImVec2 p) {
   int has = 0, on = 0; for (int i : A.grpLayers(g.id)) { if (!A.layers[size_t(i)].cell(c).empty()) has++; if (A.layers[size_t(i)].isLive(c)) on++; }
-  BtnStyle st = bs(F.f11, mixC(GRPC, PAN2, has && on == has ? .45f : .14f), has ? INK : MUTE); st.bd = mixC(GRPC, PAN2, .45f); st.r = 5;
+  BtnStyle st = bs(F.f11, mixC(gcOf(g), PAN2, has && on == has ? .45f : .14f), has ? INK : MUTE); st.bd = mixC(gcOf(g), PAN2, .45f); st.r = 5;
   char id[24]; snprintf(id, sizeof id, "gc%d_%d", g.id, c);
   const std::string nm = colName(c) + (has ? "" : " ·");
   if (button(id, p, ImVec2(CW, ROWG - 24), nm.c_str(), st, false)) A.grpColumn(g.id, c);
-  if (on && on < has) DL()->AddRect(p, ImVec2(p.x + CW, p.y + ROWG - 24), C(GRPC), 5, 0, 1.5f);
+  if (on && on < has) DL()->AddRect(p, ImVec2(p.x + CW, p.y + ROWG - 24), C(gcOf(g)), 5, 0, 1.5f);
   snprintf(id, sizeof id, "gcp%d_%d", g.id, c); button(id, ImVec2(p.x, p.y + ROWG - 22), ImVec2(CW, 20), "⚙ свойства", bs(F.f10, PAN, MUTE));
 }
 inline void gridPanel(ImVec2 a, ImVec2 b) {
@@ -276,7 +287,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     if (button("cf", ImVec2(c1.x + 80, y + 27), ImVec2(24, 22), "▶", b11)) alld(1);
     for (auto& r : rows) { const float ry = y + ROWC + GAP + r.y;
       if (r.kind == 1) { if (Group* G = grpById(r.idx)) { groupHead(*G, ImVec2(fx + GX, ry)); groupBlend(*G, ImVec2(fx + GX + COL0 + GAP, ry)); } continue; }
-      if (A.layers[size_t(r.idx)].grp) DL()->AddRectFilled(ImVec2(fx + GX - 4, ry), ImVec2(fx + GX - 1, ry + ROWL), C(GRPC), 1);
+      if (A.layers[size_t(r.idx)].grp) { Group* G = grpById(A.layers[size_t(r.idx)].grp); DL()->AddRectFilled(ImVec2(fx + GX - 4, ry), ImVec2(fx + GX - 1, ry + ROWL), C(G ? gcOf(*G) : GRPC), 1); }
       layerHead(A.layers[size_t(r.idx)], r.idx, ImVec2(fx + GX, ry)); layerLive(A.layers[size_t(r.idx)], r.idx, ImVec2(fx + GX + COL0 + GAP, ry)); }
   }
   // 2) колонки и ячейки (под липкими столбцами)
@@ -287,8 +298,11 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
       BtnStyle ch = bs(F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
       if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); else A.triggerColumn(c); }
         if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
-        BtnStyle cp = bs(F.f10, PAN, MUTE); snprintf(id, sizeof id, "colp%d", c); if (button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), "⚙ свойства", cp)) { colSel = c; ImGui::OpenPopup("colctx"); } } }
-    if (ImGui::BeginPopup("colctx")) { colMenu(colSel); ImGui::EndPopup(); }
+        if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);
+        BtnStyle cp = bs(F.f10, PAN, MUTE); cp.onBg = 0x1d2a44; cp.onFg = 0xffffff; snprintf(id, sizeof id, "colp%d", c); const bool ctc = c < (int)COLM.size() && COLM[size_t(c)].tc;
+        if (button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), ctc ? ("⏱ " + COLM[size_t(c)].tcv).c_str() : "⚙ свойства", cp, colPropOpen && colSel == c)) { colSel = c; colPropOpen = true; }
+        if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); } } }
+    if (MenuSt ms; ImGui::BeginPopup("colctx")) { colMenu(colSel); ImGui::EndPopup(); }
     if (button("addc", ImVec2(o.x + colX(COLS), y), ImVec2(28, ROWC), "+", bs(F.f18, PAN2, MUTE))) A.insCol(COLS);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Новая колонка");
     for (auto& r : rows) { const float ry = y + ROWC + GAP + r.y;
@@ -303,7 +317,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
       if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) askName("Имя деки", DECKS[size_t(d)], [d](const std::string& n) { if (d < (int)DECKS.size()) DECKS[size_t(d)] = n; });
       if (ImGui::IsItemClicked(1)) { VDECK = d; ImGui::OpenPopup("deckctx"); }
       dx += w + 3; }
-    if (ImGui::BeginPopup("deckctx")) { deckMenu(); ImGui::EndPopup(); }
+    if (MenuSt ms; ImGui::BeginPopup("deckctx")) { deckMenu(); ImGui::EndPopup(); }
     BtnStyle da; da.f = F.f11; da.bg = SLOTF; da.bd = 0xFFFFFFFF; da.fg = MUTE; da.r = 3; if (button("deckadd", ImVec2(dx, dy), ImVec2(20, 18), "+", da)) A.insDeck((int)DECKS.size());
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Новая дека");
     DL()->PopClipRect();
@@ -344,7 +358,7 @@ void toolBar(ImVec2 a, ImVec2 b) {
   { if (selectBox("tcs", ImVec2(x, y), ImVec2(120, 28), kTcSrc[TCS.src], F.f13)) ImGui::OpenPopup("tcsrc");
     if (ImGui::IsItemHovered() && !tcErr.empty()) ImGui::SetTooltip("%s", tcErr.c_str());
     if (ImGui::BeginPopup("tcsrc")) { for (int i = 0; i < 5; i++) if (ImGui::MenuItem(kTcSrc[i], nullptr, TCS.src == i)) { TCS.src = i; saveSettings(); }
-      ImGui::Separator(); if (ImGui::MenuItem("Настройки таймкода…")) { prefsOpen = true; prefsTab = 0; } ImGui::EndPopup(); } }
+      ImGui::Separator(); if (ImGui::MenuItem("Настройки таймкода…")) { prefsOpen = true; prefsTab = 5; } ImGui::EndPopup(); } }
   { const bool ext = tcExt(), live = ext ? XC.live() : tcRunning(); const uint32_t col = ext ? (live ? 0x2fd67a : !tcErr.empty() ? 0xff4d5e : 0x6a5a20) : (live ? 0x2fd67a : 0x444444);
     DL()->AddCircleFilled(ImVec2(x + 132, y + 14), 4, C(col));
     if (ImGui::IsMouseHoveringRect(ImVec2(x + 126, y + 6), ImVec2(x + 138, y + 22))) ImGui::SetTooltip("%s", !tcErr.empty() ? tcErr.c_str() : ext ? (live ? "сигнал таймкода есть" : "сигнала таймкода нет — «Настройки таймкода…»") : (live ? "идёт" : "стоит")); }
@@ -407,7 +421,7 @@ inline void menuBar(ImVec2 a, float w) {
     if (isOpen || hov) DL()->AddRectFilled(p, q, C(PAN3), 4);
     text(p, q, kMenus[i], F.f13, C(INK), 1);
     ImGui::SetNextWindowPos(ImVec2(p.x, q.y + 1)); ImGui::SetNextWindowSizeConstraints(ImVec2(280, 0), ImVec2(600, 900));
-    if (ImGui::BeginPopup(pid)) { menuItems(i); ImGui::EndPopup(); } else if (open == i && !isOpen) open = -1;
+    { MenuSt ms; if (ImGui::BeginPopup(pid)) { menuItems(i); ImGui::EndPopup(); } else if (open == i && !isOpen) open = -1; }
     x += tw + 2; }
 }
 inline void footer(ImVec2 a, float w) {

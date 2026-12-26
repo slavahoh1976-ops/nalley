@@ -37,7 +37,7 @@ inline bool params(const m2::PDef* par, int np, PVals& v, std::vector<std::strin
       case 't': if (tx) ch |= pp::textField(q.l, (*tx)[size_t(i)]); break;
       case 'b': { bool b = x[0] > 0.5f; if (pp::check(q.l, &b)) { x[0] = b ? 1.f : 0.f; ch = true; } break; }
       case 's': { auto o = splitOpt(q.opt); std::vector<const char*> nm; for (auto& e : o) nm.push_back(e.second.c_str()); int k = int(x[0]); if (!nm.empty() && pp::select(q.l, &k, nm.data(), (int)nm.size())) { x[0] = float(k); ch = true; } break; }
-      default: { const float mn = q.mn < q.mx ? q.mn : -1e6f, mx = q.mn < q.mx ? q.mx : 1e6f;
+      default: { const float mn = q.mn < q.mx ? q.mn : -1e6f, mx = q.mn < q.mx ? q.mx : 1e6f; pp::nextDef = q.def;
         if (q.t == 'p') ch |= pp::slider(q.l, x, mn, mx, "%.0f%%", 1);
         else if (q.t == 'd') ch |= pp::slider(q.l, x, mn, mx, "%.0f°", 1);
         else if (q.mn < q.mx && q.mx - q.mn <= 2000) ch |= pp::slider(q.l, x, mn, mx, q.step < 1 ? "%.2f" : "%.0f", 1);
@@ -50,6 +50,8 @@ inline bool params(const m2::PDef* par, int np, PVals& v, std::vector<std::strin
 inline void fxChain(const char* id, std::vector<FxInst>& ch) {
   ImGui::PushID(id); int del = -1, up = -1;
   for (int i = 0; i < (int)ch.size(); i++) { FxInst& f = ch[i]; const m2::FxDef& D = m2::kFx[f.def]; ImGui::PushID(f.id.c_str());
+    const ImVec2 hp = ImGui::GetCursorScreenPos(); if (ImGui::IsMouseHoveringRect(hp, ImVec2(hp.x + pp::W(), hp.y + pp::RH)) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup("fxctx");
+    if (ui::MenuSt ms; ImGui::BeginPopup("fxctx")) { ImGui::TextDisabled("%s", D.n); if (ImGui::MenuItem("Включить / выключить")) f.on = !f.on; if (ImGui::MenuItem("Выше в цепочке", nullptr, false, i > 0)) up = i; ImGui::Separator(); if (ImGui::MenuItem("Удалить эффект")) del = i; ImGui::EndPopup(); }
     const bool open = pp::section("fx", D.n, true, pp::RSH, [&](ImVec2 a, ImVec2 b) {
       float x = b.x - 6 - 22; BtnStyle s; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = 0xdddddd; s.f = F.f13;
       if (button("x", ImVec2(x, a.y + 1), ImVec2(22, 22), "✕", s)) del = i; x -= 22;
@@ -150,6 +152,22 @@ inline void fitMenu(Clip& K, Layer& L, Media* m) {
     if (ImGui::MenuItem(man ? "Вручную (Ширина и Высота)" : "Вручную (Ширина и Высота)", nullptr, man) && !man) K.xf.scw = K.xf.sch = 1.0001f;
     ImGui::PopFont(); ImGui::EndPopup(); }
   ImGui::PopStyleVar(2); ImGui::PopStyleColor();
+}
+/** Свойства колонки (как renderCol 1.0.x): имя и цвет, запуск, клипы колонки, таймкод, синхронизация, переход, запуск. */
+inline void column(int c) {
+  begin("Колонка"); if (c < 0 || c >= COLS || c >= (int)COLM.size()) { end(); return; } ColM& M = COLM[size_t(c)];
+  { ImVec2 a, b; pp::rowRect(34, a, b); DL()->AddRectFilled(a, b, C(M.color ? M.color : 0x1f2a3d));
+    std::string nm = M.name; ImGui::SetCursorScreenPos(ImVec2(a.x + 6, a.y + 5)); ImGui::SetNextItemWidth(b.x - a.x - 110); char buf[96]; snprintf(buf, sizeof buf, "%s", nm.c_str());
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushFont(F.f13b, F.f13b->LegacySize); if (ImGui::InputTextWithHint("##cn", ("Колонка " + std::to_string(c + 1)).c_str(), buf, sizeof buf)) M.name = buf; ImGui::PopFont(); ImGui::PopStyleColor();
+    const bool live = A.curCol == c; text(ImVec2(b.x - 100, a.y), ImVec2(b.x - 8, b.y), live ? "в эфире" : ("колонка " + std::to_string(c + 1)).c_str(), F.f11b, C(live ? 0xff3b5c : 0xc8d0dc), 2); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
+  { const int h = pp::buttons("go", {"▶ Запустить сейчас", "■ Остановить слои колонки"}); if (h == 0) A.triggerColumn(c); else if (h == 1) for (int i = 0; i < (int)A.layers.size(); i++) if (A.layers[size_t(i)].isLive(c)) A.stopLayer(i); }
+  if (pp::section("kmain", "Клипы колонки")) for (int i = (int)A.layers.size() - 1; i >= 0; i--) { const Clip& K = A.layers[size_t(i)].cell(c); std::string t = A.layers[size_t(i)].name + ":  " + (K.empty() ? std::string("— пусто") : ui::clipName(K)); pp::note(t.c_str()); }
+  if (pp::section("ktc", "Запуск по таймкоду")) { pp::check("Включить", &M.tc); pp::textField("Таймкод", M.tcv); if (pp::buttons("tcn", {"текущий"}) == 0) M.tcv = tcStr(tcNow());
+    std::string n = std::string("Формат ЧЧ:ММ:СС:КК. Источник — ") + kTcSrc[TCS.src] + ", " + std::to_string(int(tcFpsV())) + " к/с."; pp::note(n.c_str()); }
+  if (pp::section("ksync", "Синхронизация по кадрам")) { pp::check("Синхронно", &M.sync); pp::note("Все клипы колонки идут от общего времени запуска."); }
+  if (pp::section("ktr", "Переход колонки")) { static const char* tn[] = {"Решает слой", "Плавный", "Резкий"}; pp::select("Тип", &M.trans, tn, 3); if (M.trans == 1) pp::number("Время, с", &M.tdur, 0.1f, 0, 10, "%g"); }
+  if (pp::section("kmore", "Запуск")) { pp::check("Пустая ячейка гасит слой", &M.clearEmpty); pp::number("BPM колонки", &M.bpm, 1, 0, 300, "%g"); pp::note("0 — темп не менять."); pp::number("Дальше через, с", &M.autoS, 1, 0, 3600, "%g"); pp::note("Через столько секунд запустится следующая колонка. 0 — выключено."); }
+  end();
 }
 // ───────── Клип ─────────
 inline const char* kLoopN[] = {"⟲ Цикл", "→ Один раз", "⇄ Туда-обратно"};
@@ -375,6 +393,13 @@ inline void files() {
       DL()->AddRectFilled(p, ImVec2(p.x + cw, p.y + cw * 9 / 16), C(SLOTF)); if (auto t = A.thumbTex(*m)) DL()->AddImage((ImTextureID)(intptr_t)t, p, ImVec2(p.x + cw, p.y + cw * 9 / 16));
       if (selM == m->id) DL()->AddRect(p, ImVec2(p.x + cw, p.y + cw * 9 / 16 + 20), C(ACC), 3); text(ImVec2(p.x, p.y + cw * 9 / 16), ImVec2(p.x + cw, p.y + cw * 9 / 16 + 20), nm.c_str(), F.f11, C(INK), 0, 2); }
     else hit = brw::listItem("li", A.thumbTex(*m), nullptr, nm.c_str(), info.c_str(), selM == m->id);
+    if (ImGui::IsItemClicked(1)) { selM = m->id; ImGui::OpenPopup("fctx"); }
+    if (ui::MenuSt ms; ImGui::BeginPopup("fctx")) { ImGui::TextDisabled("%s", m->name.c_str());
+      const bool cell = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0; Clip* sc = cell ? &A.layers[size_t(A.selL)].cell(A.selC) : nullptr;
+      if (ImGui::MenuItem("Поставить в выбранную ячейку", nullptr, false, cell && !A.layers[size_t(A.selL)].lock)) { *sc = Clip(); sc->media = m->id; }
+      if (ImGui::MenuItem("Заменить источник выбранного клипа", nullptr, false, sc && !sc->empty())) { Clip k = *sc; k.media = m->id; k.gen = k.cgen = k.rtr = -1; k.ndi.clear(); k.cam.clear(); *sc = k; }
+      ImGui::Separator(); if (ImGui::MenuItem("Убрать из медиатеки")) { std::lock_guard<std::mutex> g(A.mm); A.media.erase(std::remove_if(A.media.begin(), A.media.end(), [&](const std::shared_ptr<Media>& x) { return x->id == m->id; }), A.media.end()); }
+      ImGui::EndPopup(); }
     if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("MEDIA", &m->id, sizeof(int)); ImGui::TextUnformatted(m->name.c_str()); ImGui::EndDragDropSource(); }
     if (hit) selM = m->id;
     if (hit == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cell(c); K = Clip(); K.media = m->id; A.selC = c; } }
@@ -398,6 +423,11 @@ inline void effects() {
       if (!me && kids.empty()) continue;
       ImGui::PushID(i); ImGuiStorage* st = ImGui::GetStateStorage(); bool open = st->GetBool(ImGui::GetID("open"), !lq.empty());
       const int h = brw::node("n", D.n, D.en, 1, !kids.empty(), &open);
+      if (ImGui::IsItemClicked(1)) ImGui::OpenPopup("ectx");
+      if (ui::MenuSt ms; ImGui::BeginPopup("ectx")) { ImGui::TextDisabled("%s", D.n); const bool hc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 && !A.layers[size_t(A.selL)].cell(A.selC).empty();
+        if (ImGui::MenuItem("Добавить к выбранному клипу", nullptr, false, hc)) addFx(A.layers[size_t(A.selL)].cell(A.selC).fx, i, -1);
+        if (ImGui::MenuItem("Добавить к выбранному слою", nullptr, false, A.selL >= 0 && A.selL < (int)A.layers.size())) addFx(A.layers[size_t(A.selL)].fx, i, -1);
+        if (ImGui::MenuItem("Добавить к композиции")) addFx(A.cmp.fx, i, -1); ImGui::EndPopup(); }
       if (ImGui::BeginDragDropSource()) { FxDrag d{i, -1}; ImGui::SetDragDropPayload("FX", &d, sizeof d); ImGui::Text("%s", D.n); ImGui::EndDragDropSource(); }
       if (h == 2) addFx(*target(), i, -1);
       st->SetBool(ImGui::GetID("open"), open);

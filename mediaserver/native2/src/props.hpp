@@ -7,6 +7,9 @@
 #include "anim.hpp"
 
 namespace pp {
+inline float nextDef = NAN;  // значение по умолчанию следующего ползунка (параметры эффектов и генераторов)
+/** По умолчанию для ползунка без явного значения — как resetParam 1.0.x: прозрачность, мастер, громкость, скорость, масштаб — 1 (100 %), остальное — 0. */
+inline float defFor(const char* l, float mn, float mx) { const std::string s = l; for (const char* k : {"Прозрачность", "Мастер", "Громкость", "Скорость", "Масштаб", "Гамма"}) if (s.rfind(k, 0) == 0) return std::max(mn, std::min(mx, 1.f)); return std::max(mn, std::min(mx, 0.f)); }
 inline AnMap* curAn = nullptr; inline const char* anPre = "";  // приставка ключа (параметры генератора — «g:»)   // анимации объекта, чьи строки сейчас рисуются (nullptr — ⚙ нет)
 inline double (*animNow)() = nullptr; inline double (*tcNowF)() = nullptr;
 /** Анимации объекта на время рисования его строк. */
@@ -83,7 +86,7 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
       static const int order[] = {1, 5, 2, 3, 4, 7, 6};
       for (int m : order) { std::string t = std::string(kAnIcon[m]) + "  " + kAnName[m];
         if (ImGui::MenuItem(t.c_str(), nullptr, an && an->mode == m)) { if (!an) { Anim n; n.base = *v; n.lo = mn; n.hi = mx; n.T0 = animNow ? animNow() : 0; an = &((*am)[key] = n); } an->mode = m; an->T0 = animNow ? animNow() : 0; } }
-      ImGui::Separator(); if (ImGui::MenuItem("Сбросить по умолчанию")) { if (an) { am->erase(key); an = nullptr; } *v = mn <= 1 && mx >= 1 && dispScale == 100 ? 1.f : (mn <= 0 && mx >= 0 ? 0.f : mn); ch = true; }
+      ImGui::Separator(); if (ImGui::MenuItem("Сбросить по умолчанию")) { if (an) { am->erase(key); an = nullptr; } *v = std::isnan(nextDef) ? defFor(l, mn, mx) : nextDef; ch = true; }
       ImGui::PopFont(); ImGui::EndPopup(); }
     ImGui::PopStyleVar(); ImGui::PopStyleColor(); }
   const ImVec2 va(a.x + LW, a.y), vb(a.x + LW + VW, b.y - 1);
@@ -98,7 +101,10 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
   const ImVec2 ta(vb.x + 4, a.y + (RH - 16) / 2), tb(b.x - 6, ta.y + 16);
   DL()->AddRectFilled(ta, tb, C(0x0c0c0c)); const float k = mx > mn ? (*v - mn) / (mx - mn) : 0, x = ta.x + (tb.x - ta.x - 4) * std::max(0.f, std::min(1.f, k));
   DL()->AddRectFilled(ta, ImVec2(x, tb.y), C(0x2c2c2c)); DL()->AddRectFilled(ImVec2(x, ta.y), ImVec2(x + 4, tb.y), C(0x4a90e8));
+  const float defV = std::isnan(nextDef) ? defFor(l, mn, mx) : nextDef; nextDef = NAN;
   ImGui::SetCursorScreenPos(ta); ImGui::InvisibleButton("##trk", ImVec2(std::max(4.f, tb.x - ta.x), 16));
+  if (ImGui::IsItemClicked(1)) { *v = defV; ch = true; }  // правый клик по ползунку — значение по умолчанию (как в 1.0.x)
+  if (ImGui::IsItemHovered()) ImGui::SetItemTooltip("Правый клик — по умолчанию");
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
   if (ImGui::IsItemActive()) { const float kk = (ImGui::GetIO().MousePos.x - ta.x - 2) / std::max(1.f, tb.x - ta.x - 4); *v = mn + (mx - mn) * std::max(0.f, std::min(1.f, kk)); ch = true; }
   if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * (mx - mn) / 100)); ch = true; }
