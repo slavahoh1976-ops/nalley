@@ -1029,10 +1029,13 @@ std::string anSave(const char* who, int code, const AnMap& m) {
 bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) return false; int on = 0; if (sscanf(v[4].c_str(), "%d %f %f %f %d %d %f %f %f %d %d", &a.mode, &a.lo, &a.hi, &a.base, &a.dir, &on, &a.dur, &a.beats, &a.gain, &a.band, &a.esrc) < 3) return false;
   a.once = on; a.mode = std::max(1, std::min(7, a.mode)); a.t0s = v[5]; std::istringstream in(v[6]); std::vector<float> e; float x; while (in >> x) e.push_back(x); if (e.size() >= 4) a.env = e; a.T0 = tcx::nowS(); return true; }
 // ───────── настройки программы: звуковое устройство, выходы ─────────
+struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false; } VW;  // «Вид» (S.V 1.0.x)
+bool viewTcl = false;  // «Вид → Таймлайн таймкода»
 std::string audioDevId;
 void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
   { auto nm0 = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
+    o << "view|" << VW.trans << VW.ltr << VW.audio << VW.spd << VW.stats << VW.undo << VW.bigcol << viewTcl << "\n";
     o << "osc|" << oscOn << " " << oscPort << " " << oscOutOn << " " << oscOutPort << "|" << nm0(oscOutHost) << "\n";
     o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
     for (auto& d : DMXI) o << "dmx|" << d.proto << " " << d.net << " " << d.sub << " " << d.uni << " " << d.off << " " << d.on << "\n";
@@ -1052,6 +1055,7 @@ void loadSettings(bool openOuts) {
   while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
     else if (line.rfind("dmx|", 0) == 0) { DmxIn d; int on = 1; sscanf(line.c_str() + 4, "%d %d %d %d %d %d", &d.proto, &d.net, &d.sub, &d.uni, &d.off, &on); d.on = on; DMXI.push_back(d); dmxApply(); }
+    else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl}; for (size_t k = 0; k < 8 && k < v.size(); k++) *f[k] = v[k] == '1'; }
     else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
     else if (line.rfind("osc|", 0) == 0) { int on = 1, oo = 0; sscanf(line.c_str() + 4, "%d %d %d %d", &on, &oscPort, &oo, &oscOutPort); oscOutOn = oo; if (oscOutPort <= 0 || oscOutPort > 65535) oscOutPort = 7001; { const size_t q = line.find('|', 4); if (q != std::string::npos && q + 1 < line.size()) oscOutHost = line.substr(q + 1); } oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
     else if (line.rfind("bind|", 0) == 0) { std::vector<std::string> v; size_t p0 = 5, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
@@ -2536,8 +2540,10 @@ void menuItems(int i) {
       ImGui::Separator(); if (mItem("Стоп — погасить всё")) for (int k = 0; k < (int)A.layers.size(); k++) A.stopLayer(k);
       break; }
     case 9: {  // Вид
-      for (const char* t : {"Ableton Link", "Регуляторы звука", "Автопилот", "Beat Looper", "Крупные кнопки колонок", "Ползунок скорости", "Метки", "Кроссфейдер (A/B)", "Denon StageLinQ", "Панель (Dashboard)", "FPS и статистика", "Усиление FFT", "Справка (панель)", "Руководство…", "Переходы слоя", "Транспорт слоя", "Pioneer TCNet", "Отмена и повтор"}) mItem(t, nullptr, false, NS);
-      if (mItem("Таймлайн таймкода", nullptr, ui::tclShown())) ui::viewTcl = !ui::viewTcl;
+      for (const char* t : {"Ableton Link", "Автопилот", "Beat Looper", "Метки", "Кроссфейдер (A/B)", "Denon StageLinQ", "Панель (Dashboard)", "Усиление FFT", "Справка (панель)", "Руководство…", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
+      { struct T { const char* n; bool* v; }; const T ts[] = {{"Регуляторы звука", &VW.audio}, {"Крупные кнопки колонок", &VW.bigcol}, {"Ползунок скорости", &VW.spd}, {"FPS и статистика", &VW.stats}, {"Переходы слоя", &VW.trans}, {"Транспорт слоя", &VW.ltr}, {"Отмена и повтор", &VW.undo}};
+        for (auto& t : ts) if (mItem(t.n, nullptr, *t.v)) { *t.v = !*t.v; saveSettings(); } }
+      if (mItem("Таймлайн таймкода", nullptr, ui::tclShown())) viewTcl = !viewTcl;
       ImGui::Separator(); mHead("Панели свойств"); mItem("Клип", nullptr, true); if (mItem("Композиция", nullptr, tabRB == 0)) tabRB = 0; mItem("Группа", nullptr, false, NS); if (mItem("Слой", nullptr, tabRB == 1)) tabRB = 1;
       if (mItem("Заметки", nullptr, tabRB == 9)) tabRB = 9; if (mItem("SMPTE (таймкод)", nullptr, tabRB == 8)) tabRB = 8; mItem("Монитор композиции", nullptr, true); mItem("Монитор превью", nullptr, true); mItem("Мониторы в панелях", nullptr, false, NS);
       ImGui::Separator(); mHead("Панели браузера");

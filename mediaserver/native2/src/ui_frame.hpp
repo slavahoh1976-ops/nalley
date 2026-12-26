@@ -202,7 +202,7 @@ inline void layerHead(Layer& L, int li, ImVec2 a) {
   blendMenu(L.blend, false);
   vfader("m", ImVec2(a.x + 176, a.y), L.mst, "M", CHIPM, 0xcfd5de);
   const auto lv = A.layLv(L);
-  if (vfader("a", ImVec2(a.x + 205, a.y), L.vol, "A", CHIPA, 0xffffff, true, lv.first, lv.second, L.mute)) L.mute = !L.mute;
+  if (VW.audio && vfader("a", ImVec2(a.x + 205, a.y), L.vol, "A", CHIPA, 0xffffff, true, lv.first, lv.second, L.mute)) L.mute = !L.mute;
   if (vfader("v", ImVec2(a.x + 234, a.y), L.op, "V", CHIPV, 0xffffff, false, 0, 0, L.bypass)) L.bypass = !L.bypass;
   const ImVec2 n0(a.x, a.y + 66), n1(a.x + 173, a.y + 88);
   ImGui::SetCursorScreenPos(n0); ImGui::InvisibleButton("ln", ImVec2(173 - 24, 22));
@@ -237,8 +237,8 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   if (L.active >= 0) { DL()->PushClipRect(la, lb, true); if (auto t = liveSrv(L)) DL()->AddImage((ImTextureID)(intptr_t)t, la, lb); else clipThumb(L.live(), la, lb); DL()->PopClipRect(); }
   DL()->AddRect(la, lb, C(LINE), 4);
   BtnStyle tq; tq.f = F.f95b; tq.r = 5; tq.onBg = FX;
-  if (button("tr", ImVec2(a.x + 3, a.y + 44), ImVec2(47, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
-  { const ImVec2 p(a.x + 54, a.y + 44), q(p.x + 44, p.y + 17); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
+  if (VW.trans && button("tr", ImVec2(a.x + 3, a.y + 44), ImVec2(47, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
+  if (VW.trans) { const ImVec2 p(a.x + 54, a.y + 44), q(p.x + 44, p.y + 17); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
     ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("td", ImVec2(44, 17));
     if (ImGui::IsItemActive()) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseDelta.x * 0.01f));
     if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseWheel * 0.1f));
@@ -247,7 +247,7 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
     text(ImVec2(q.x, p.y), ImVec2(q.x + 23, q.y), "с", F.f11, C(MUTE), 0, 4); }
   BtnStyle t10 = bs(F.f10); const char* lab[5] = {"⏮", "◀", "❚❚", "▶", "⏭"};
   Clip* cur = L.active >= 0 ? &L.live() : nullptr;
-  for (int k = 0; k < 5; k++) { const bool on = cur && ((k == 1 && cur->dir < 0) || (k == 2 && cur->dir == 0) || (k == 3 && cur->dir > 0));
+  for (int k = 0; k < (VW.ltr ? 5 : 0); k++) { const bool on = cur && ((k == 1 && cur->dir < 0) || (k == 2 && cur->dir == 0) || (k == 3 && cur->dir > 0));
     char id[8]; snprintf(id, sizeof id, "t%d", k);
     if (button(id, ImVec2(a.x + 3 + k * 24, a.y + 63), ImVec2(22, 16), lab[k], t10, on) && cur) {
       if (k == 0) L.needPos = true; else if (k == 1) cur->dir = -1; else if (k == 2) cur->dir = 0; else if (k == 3) cur->dir = 1;
@@ -304,7 +304,6 @@ inline void groupCol(Group& g, int c, ImVec2 p) {
   snprintf(id, sizeof id, "gcp%d_%d", g.id, c); button(id, ImVec2(p.x, p.y + ROWG - 22), ImVec2(CW, 20), "⚙ свойства", bs(F.f10, PAN, MUTE));
 }
 // ───────── таймлайн таймкода под сеткой (#tcl 1.0.x): метки колонок и клипов с запуском по TC, курсор, прокрутка, масштаб ─────────
-inline bool viewTcl = false;
 struct TlMark { int k /*0 колонка, 1 клип*/, c, li; double t; std::string name, sub; uint32_t col; };
 inline std::vector<TlMark> tlMarks() { std::vector<TlMark> o; const double fps = tcFpsV();
   for (int c = 0; c < COLS && c < (int)COLM.size(); c++) if (COLM[size_t(c)].tc) { const double v = tcx::parse(COLM[size_t(c)].tcv, fps); if (v >= 0) o.push_back({0, c, -1, v, colName(c), "", COLM[size_t(c)].color ? COLM[size_t(c)].color : 0xffe14a}); }
@@ -418,7 +417,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     if (button("clrall", ImVec2(c0.x + 64, y + 12), ImVec2(26, 28), "✕", bs(F.f13))) for (int i = 0; i < nl; i++) A.stopLayer(i);
     if (button("bo", ImVec2(c0.x + 95, y + 12), ImVec2(24, 28), "B", bs(F.f13), A.blackout)) A.blackout = !A.blackout;
     hfader("cm", ImVec2(c0.x + 123, y + 14), A.cmp.master, 1.f, "M", CHIPM, 0xcfd5de);
-    hfader("cs", ImVec2(c0.x + 191, y + 14), A.cmp.speed, 4.f, "S", CHIPV, 0xffffff);
+    if (VW.spd) hfader("cs", ImVec2(c0.x + 191, y + 14), A.cmp.speed, 4.f, "S", CHIPV, 0xffffff);
     const ImVec2 c1(fx + GX + COL0 + GAP, y); DL()->AddRectFilled(c1, ImVec2(c1.x + COL1, y + ROWC), C(PAN2), 5);
     BtnStyle b11 = bs(F.f11);
     if (button("prev", ImVec2(c1.x + 12, y + 3), ImVec2(24, 22), "⏮", b11)) { int c = A.curCol < 0 ? 0 : (A.curCol + COLS - 1) % COLS; A.triggerColumn(c); }
@@ -438,7 +437,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
   { const float y = o.y + GX; const float clipL = fx + GX + COL0 + GAP + COL1 + GAP;
     DL()->PushClipRect(ImVec2(clipL, ga.y), ImVec2(gb.x, gb.y), true);
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
-      BtnStyle ch = bs(F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
+      BtnStyle ch = bs(VW.bigcol ? F.f16 : F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
       if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); else A.triggerColumnQ(c); }
         if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
         if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
@@ -500,7 +499,7 @@ void toolBar(ImVec2 a, ImVec2 b) {
   if (button("play", ImVec2(x, y), ImVec2(32, 28), "▶", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 1;
   x += 36; if (button("pause", ImVec2(x, y), ImVec2(36, 28), "❚❚", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 0;
   x += 40; if (button("stop", ImVec2(x, y), ImVec2(32, 28), "■", s13)) for (int i = 0; i < (int)A.layers.size(); i++) A.stopLayer(i);
-  x += 36; BtnStyle u = bs(F.f15, PAN2, 0x5d6470); BtnStyle ua = bs(F.f15, PAN2, INK); if (button("undo", ImVec2(x, y - 2), ImVec2(31, 31), "↶", A.canUndo() ? ua : u)) A.undo(); if (button("redo", ImVec2(x + 33, y - 2), ImVec2(31, 31), "↷", A.canRedo() ? ua : u)) A.redo();
+  x += 36; BtnStyle u = bs(F.f15, PAN2, 0x5d6470); BtnStyle ua = bs(F.f15, PAN2, INK); if (VW.undo) { if (button("undo", ImVec2(x, y - 2), ImVec2(31, 31), "↶", A.canUndo() ? ua : u)) A.undo(); if (button("redo", ImVec2(x + 33, y - 2), ImVec2(31, 31), "↷", A.canRedo() ? ua : u)) A.redo(); }
   x += 77;
   { if (selectBox("tcs", ImVec2(x, y), ImVec2(120, 28), kTcSrc[TCS.src], F.f13)) ImGui::OpenPopup("tcsrc");
     if (ImGui::IsItemHovered() && !tcErr.empty()) ImGui::SetTooltip("%s", tcErr.c_str());
@@ -594,7 +593,7 @@ inline void footer(ImVec2 a, float w) {
     text(ImVec2(x, y0), ImVec2(x + 200, y1), "·", F.f12, C(MUTE), 0); x += 10; seg(nullptr, ms, "мс"); }
   char fps[16]; snprintf(fps, sizeof fps, "%.0f", ImGui::GetIO().Framerate); seg("выдача", fps, "к/с");
   // как в 1.0.x: частота экрана, самый длинный кадр за 2 с («рывок»), пропуски кадров и скачки таймкода с запуска
-  { static int hz = 0; static double hzT = -10; if (ImGui::GetTime() - hzT > 5) { DEVMODEW dm = {}; dm.dmSize = sizeof dm; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm)) hz = int(dm.dmDisplayFrequency); hzT = ImGui::GetTime(); }
+  if (VW.stats) { static int hz = 0; static double hzT = -10; if (ImGui::GetTime() - hzT > 5) { DEVMODEW dm = {}; dm.dmSize = sizeof dm; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm)) hz = int(dm.dmDisplayFrequency); hzT = ImGui::GetTime(); }
     static double win[2] = {0, 0}, winT = 0; static long long skips = 0; const double dt = ImGui::GetIO().DeltaTime; if (ImGui::GetTime() - winT > 2) { win[0] = win[1]; win[1] = 0; winT = ImGui::GetTime(); } win[1] = std::max(win[1], dt);
     if (hz > 0 && ImGui::GetFrameCount() > 120 && dt > 1.5 / hz) skips += std::max(1LL, (long long)std::floor(dt * hz - 0.5));
     char t[16]; if (hz > 0) { snprintf(t, sizeof t, "%d", hz); seg("экран", t, "Гц"); }
