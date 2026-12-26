@@ -2290,8 +2290,19 @@ function ltcStart(){if(NATIVE&&window.PS_NATIVE.eng&&(P.inEng||'on')!=='off'){XT
     /* время конца буфера по аудиочасам → каждый кадр получает своё точное время */
     sp.onaudioprocess=e=>{const ot=ac.getOutputTimestamp?ac.getOutputTimestamp():null;let te=performance.now();if(ot&&ot.performanceTime>0&&e.playbackTime>0)te=ot.performanceTime+(e.playbackTime-ot.contextTime)*1000-1024/ac.sampleRate*1000*2;dec(e.inputBuffer.getChannelData(0),te)};src.connect(sp);sp.connect(ac.destination);
     XTC.stop=()=>{sp.disconnect();src.disconnect();st.getTracks().forEach(t=>t.stop());ac.close()}},()=>{XTC.err='звуковой вход не разрешён'})}
+function artCfgApply(){const N=window.PS_NATIVE;return N&&N.artCfg?N.artCfg({ip:P.artIp||'',port:P.artPort||6454,from:P.artFrom||''}).catch(()=>null):Promise.resolve(null)}
 function artStart(){const N=window.PS_NATIVE;if(!N||!N.artTC){XTC.err='Art-Net — только в программе для Windows';return}
-  N.artTC(true,t=>{const fps=XFPS[t.ty];xtcSet(t.h*3600+t.m*60+t.s+(t.f+1)/Math.round(fps),fps)}).then(r=>{if(!r.ok)XTC.err='порт 6454 занят ('+r.err+')'});XTC.stop=()=>N.artTC(false)}
+  artCfgApply();N.artTC(true,t=>{const fps=XFPS[t.ty];xtcSet(t.h*3600+t.m*60+t.s+(t.f+1)/Math.round(fps),fps)}).then(r=>{if(!r.ok)XTC.err='Art-Net: '+(r.err||'порт не открылся')});XTC.stop=()=>N.artTC(false)}
+/* «Настройки → Таймкод»: живой индикатор приёма Art-Net (раз в 0,5 с, пока раздел открыт) */
+let PFART=0;function pfArtMon(){if(PFART)return;PFART=setTimeout(()=>{PFART=0;const el=$('#pfArtMon'),d=$('#pfd');if(!el||!d||!d.open)return;const N=window.PS_NATIVE;
+  if(!N||!N.netInfo){el.innerHTML='<span class="pf-muted">Art-Net — в программе для Windows</span>';return}
+  N.netInfo().then(i=>{NET.info=i;const a=i&&i.artnet;if(!a)return;const ok=S.tcSrc==='art';
+    const st=!ok?'<span class="pf-muted">Источник таймкода не Art-Net — выбери «Art-Net» выше или в панели инструментов</span>':a.err?`<span class="pf-bad">${esc(a.err)}</span>`:a.on?`<b style="color:#3ad29f">слушаю ${esc(a.bound)}</b>`:'<span class="pf-muted">не слушаю</span>';
+    const hint=!ok||a.err?'':a.pk===0?'Пакетов нет совсем. Проверь адрес, куда шлёт генератор (ниже — адреса этого компьютера), брандмауэр и что в генераторе включён Art-Net.':a.tcN===0&&a.skipped>0?'Таймкод приходит с другого адреса — очисти «Принимать от» или впиши адрес отправителя.':a.tcN===0?'Art-Net приходит, но без таймкода (только DMX или опрос). Включи отправку Art-Net Timecode.':'';
+    el.innerHTML=`<div>${st}</div><div>Пакетов Art-Net: <b>${a.pk||0}</b> · таймкод: <b>${a.tcN||0}</b>${a.skipped?' · отброшено фильтром: <b>'+a.skipped+'</b>':''}</div>`
+      +`<div>Последний: ${a.lastTc?`<b>${esc(a.lastTc)}</b> от <b>${esc(a.lastFrom)}</b> · ${a.lastAgo.toFixed(1)} с назад`:'<span class="pf-muted">таймкода ещё не было</span>'}</div>${hint?`<div class="pf-bad" style="margin-top:4px">${hint}</div>`:''}`}).catch(()=>{}).finally(()=>pfArtMon())},500)}
+function pfFw(force){const N=window.PS_NATIVE,el=$('#pfFw');if(!el)return;if(!N||!N.fwCheck){el.textContent='— в программе для Windows';return}el.textContent='проверяю…';
+  (force?N.fwAllow(P.artPort||6454).then(()=>N.fwCheck(P.artPort||6454)):N.fwCheck(P.artPort||6454)).then(r=>{if(!$('#pfFw'))return;$('#pfFw').innerHTML=r&&r.na?'—':r&&r.ok?`<b style="color:#3ad29f">приём UDP ${P.artPort||6454} разрешён</b>`:`<span class="pf-bad">правила нет — с других компьютеров пакеты могут не доходить</span> <button type="button" data-pfk="fwallow">Разрешить…</button>`})}
 function xtcDevs(list){const sel=$('#tcDev');if(!sel)return;sel.innerHTML='<option value="">'+(XTC.src==='ltc'?'Вход по умолчанию':'Все MIDI-входы')+'</option>'+list.map(([v,n])=>`<option value="${esc(v)}"${v===XTC.dev?' selected':''}>${esc(n)}</option>`).join('')}
 function xtcStart(src){xtcStopAll();XTC.src=src;XTC.t=0;if(src==='mtc')mtcStart();else if(src==='ltc')ltcStart();else if(src==='art')artStart();
   const sel=$('#tcDev');if(sel){sel.hidden=!(src==='mtc'||src==='ltc');if(!sel.hidden)xtcDevs([])}}
@@ -4335,6 +4346,15 @@ function pfSecs(){return[
     {h:'Порт выхода'},{num:[1,65535,1],get:()=>P.oscOutPort||7001,set:v=>{P.oscOutPort=Math.max(1,Math.min(65535,+v||7001));netApply()}},
     {h:'Ярлыки OSC'},{html:'<div class="pf-btns"><button type="button" data-pfk="osc">Назначить OSC</button><button type="button" data-pfk="list">Все ярлыки…</button></div>',hint:'Без назначений работают адреса как у Resolume: <code>/composition/columns/N/connect</code>, <code>/composition/layers/N/clips/M/connect</code>, <code>/composition/layers/N/video/opacity</code>, <code>/composition/layers/N/clear</code>, <code>/composition/master</code>, <code>/composition/crossfader/phase</code>, <code>/composition/disconnectall</code>, <code>/composition/connectnextcolumn</code>.'},
     {h:'Монитор'},{html:'<div id="pfOscMon" class="pf-box pf-mon"></div>'}]},
+  {id:'tc',t:'Таймкод',h:'Таймкод',rows:[
+    {h:'Источник'},{sel:[['int','Внутр. TC'],['clock','Часы ПК'],['mtc','MTC (MIDI)'],['ltc','LTC (аудиовход)'],['art','Art-Net']],get:()=>S.tcSrc,set:v=>{S.tcSrc=v;const t=$('#tcSrc');if(t)t.value=v;S.tcLast=null;if(isXtc(v))xtcStart(v);else{xtcStopAll();XTC.src=''}pfRender()}},
+    {h:'Art-Net Timecode'},
+    {h:'Сетевая карта'},{sel:[['','Все сетевые карты'],['127.0.0.1','127.0.0.1 — этот компьютер'],...((NET.info&&NET.info.ips)||[]).map(x=>[x.ip,x.ip+' — '+x.name])],get:()=>P.artIp||'',set:v=>{P.artIp=v;artCfgApply().then(()=>{if(S.tcSrc==='art')xtcStart('art')})},hint:'Если на компьютере ещё программа слушает Art-Net (Resolume, пульт), выбери карту, на которую шлёт генератор.'},
+    {h:'Порт UDP'},{num:[1,65535,1],get:()=>P.artPort||6454,set:v=>{P.artPort=Math.max(1,Math.min(65535,+v||6454));artCfgApply().then(()=>{if(S.tcSrc==='art')xtcStart('art')})},hint:'Стандарт Art-Net — 6454.'},
+    {h:'Принимать от'},{text:1,get:()=>P.artFrom||'',set:v=>{P.artFrom=String(v).trim();artCfgApply()},hint:'Пусто — от любого адреса.'},
+    {h:'Приём'},{html:'<div id="pfArtMon" class="pf-box pf-mon">…</div>'},
+    {h:'Куда слать таймкод на этот компьютер'},{html:`<div class="pf-box">${((NET.info&&NET.info.ips)||[]).map(x=>`<div>${esc(x.name)}: на <b>${esc(x.ip)}</b> или широковещательно <b>${esc(x.bcast||'')}</b></div>`).join('')}<div>С этого же компьютера: <b>127.0.0.1</b></div><div class="pf-muted">2.255.255.255 доходит, только если у компьютера есть адрес 2.x.x.x.</div></div>`},
+    {h:'Брандмауэр Windows'},{html:'<div id="pfFw">…</div>'}]},
   {id:'dmx',t:'DMX',h:'DMX',rows:[
     {h:'Входы DMX',right:'<button type="button" data-pfk="dmxadd">Новый вход</button>'},{html:pfDmxList()},
     {h:'Ярлыки DMX'},{html:'<div class="pf-btns"><button type="button" data-pfk="dmx">Назначить DMX</button><button type="button" data-pfk="list">Все ярлыки…</button></div>',hint:'Кликни ползунок или клип, потом сдвинь фейдер на пульте. Ползунок идёт за каналом (0–255), клип и кнопка срабатывают, когда канал переходит 50%.'},
@@ -4358,7 +4378,7 @@ function openPrefs(){
     d.addEventListener('cancel',e=>{e.preventDefault();d.close()});
     d.addEventListener('click',e=>{if(e.target===d){d.close();return}if(e.target.closest('[data-pfx]')){d.close();return}
       const n=e.target.closest('[data-pfs]');if(n){P.pfTab=n.dataset.pfs;prefsSave();pfRender();return}
-      const k=e.target.closest('[data-pfk]');if(k){const v=k.dataset.pfk;
+      const k=e.target.closest('[data-pfk]');if(k){const v=k.dataset.pfk;if(v==='fwallow'){pfFw(true);return}
         if(v==='midirefresh'){midiInit();setTimeout(pfRender,400);return}
         if(v==='upd'){checkUpdate(true);return}
         if(v==='audperm'||v==='audrefresh'){pfDevs(v==='audperm').then(pfRender);return}
@@ -4384,6 +4404,7 @@ function pfRender(){const d=$('#pfd');if(!d)return;const S0=pfSecs(),cur=S0.find
   d.innerHTML=`<div class="pf-h"><span>Настройки</span><button type="button" class="pf-x" data-pfx aria-label="Закрыть">✕</button></div>
   <div class="pf-b"><nav class="pf-n">${S0.map(x=>`<button type="button" data-pfs="${x.id}" class="${x===cur?'on':''}">${x.t}</button>`).join('')}</nav>
   <div class="pf-m"><div class="pf-ban"><span>${cur.h}</span>${cur.right||''}</div><div class="pf-p${cur.cols===2?' c2':''}">${cells.map(cell).join('')}</div></div></div>`;
+  if(cur.id==='tc'){if(NATIVE&&!NET.info)netApply().then(i=>{if(i&&P.pfTab==='tc')pfRender()});pfArtMon();pfFw(false)}
   if(cur.id==='osc'||cur.id==='dmx'){pfMon();if(NATIVE&&!NET.info)netApply().then(i=>{if(i&&P.pfTab===cur.id)pfRender()})}
   if(cur.id==='audio'&&!NET.adev.loaded){NET.adev.loaded=1;pfDevs(false).then(()=>{if(P.pfTab==='audio')pfRender()})}
   if(LANG==='en')trNode(d)}

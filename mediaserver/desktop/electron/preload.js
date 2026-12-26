@@ -10,6 +10,7 @@ window.PS_NATIVE = {
   onDisplayEvent: (fn) => { ipcRenderer.removeAllListeners("ms-display-event"); ipcRenderer.on("ms-display-event", (e, ev) => fn(ev || {})); },
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || ""; } catch (e) { return ""; } },
   fileUrl: (p) => pathToFileURL(String(p)).href,
+  artCfg: (c) => ipcRenderer.invoke("ms-artc-cfg", c), fwCheck: (p) => ipcRenderer.invoke("ms-fw-check", p), fwAllow: (p) => ipcRenderer.invoke("ms-fw-allow", p),
   artTC: (on, fn) => { ipcRenderer.removeAllListeners("ms-artc-tc"); if (on) ipcRenderer.on("ms-artc-tc", (e, t) => fn(t)); return ipcRenderer.invoke("ms-artc", !!on); },
   ffServer: () => ipcRenderer.invoke("ms-ff"),
   ffProbe: (p) => ipcRenderer.invoke("ms-ff-probe", String(p)),

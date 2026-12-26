@@ -224,7 +224,14 @@ ipcMain.handle("ms-displays-info", () => displaysInfo());
 // сеть: OSC, DMX (Art-Net, sACN) и Art-Net таймкод — модуль netio.js; Art-Net слушается одним сокетом
 const { NetIO } = require("./netio");
 const NET = new NetIO((ch, d) => { if (main && !main.isDestroyed()) main.webContents.send(ch, d); });
-const NETCFG = { artnet: false, tc: false, sacn: [] };
+const NETCFG = { artnet: false, tc: false, sacn: [], tcIp: "", tcPort: 6454, tcFrom: "" };
+ipcMain.handle("ms-artc-cfg", (e, c) => { c = c || {}; NETCFG.tcIp = String(c.ip || ""); NETCFG.tcPort = c.port | 0 || 6454; NETCFG.tcFrom = String(c.from || ""); return NET.dmxConfig(NETCFG); });
+// брандмауэр Windows: правило на приём UDP порта Art-Net (спросит права администратора)
+ipcMain.handle("ms-fw-check", (e, port) => new Promise((res) => { if (process.platform !== "win32") return res({ ok: true, na: true });
+  try { const p = require("child_process").spawn("netsh", ["advfirewall", "firewall", "show", "rule", "name=Mediaserver Art-Net"], { windowsHide: true }); let o = ""; p.stdout.on("data", (b) => { o += b; }); p.on("close", () => res({ ok: o.includes(String(port | 0 || 6454)) })); p.on("error", () => res({ ok: false })); } catch (er) { res({ ok: false }); } }));
+ipcMain.handle("ms-fw-allow", (e, port) => new Promise((res) => { if (process.platform !== "win32") return res({ ok: true });
+  const pt = port | 0 || 6454, args = `advfirewall firewall add rule name="Mediaserver Art-Net" dir=in action=allow protocol=UDP localport=${pt} profile=any`;
+  try { const p = require("child_process").spawn("powershell", ["-NoProfile", "-Command", `Start-Process netsh -ArgumentList '${args.replace(/'/g, "''")}' -Verb RunAs -WindowStyle Hidden -Wait`], { windowsHide: true }); p.on("close", (c) => res({ ok: c === 0 })); p.on("error", () => res({ ok: false })); } catch (er) { res({ ok: false }); } }));
 ipcMain.handle("ms-artc", (e, on) => { NETCFG.tc = !!on; return NET.dmxConfig(NETCFG).then((i) => ({ ok: !on || i.artnet.on, err: i.artnet.err })); });
 ipcMain.handle("ms-osc-cfg", (e, c) => NET.oscConfig(c || {}));
 ipcMain.on("ms-osc-send", (e, addr, args) => { NET.oscSend(addr, args); });

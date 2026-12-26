@@ -68,18 +68,21 @@ class NetIO {
   constructor(emit) {
     this.emit = emit;  // (канал, данные) → в окно программы
     this.osc = { sock: null, port: 0, out: null, outHost: "", outPort: 0, rx: 0, tx: 0, err: "" };
-    this.art = { sock: null, tc: false, dmx: false, rx: 0, err: "" };
+    // Art-Net: карта (ip, "" — все), порт, фильтр отправителя; счётчики — для индикатора в «Настройках → Таймкод»
+    this.art = { sock: null, tc: false, dmx: false, rx: 0, err: "", ip: "", port: 6454, from: "", bound: "", pk: 0, tcN: 0, skipped: 0, lastFrom: "", lastTc: "", lastT: 0 };
     this.sacn = { sock: null, unis: [], rx: 0, err: "" };
     this.dmxLast = new Map();  // "proto:u" → {buf, t}
   }
   ips() {
     const r = [];
-    for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list || []) if (a.family === "IPv4" && !a.internal) r.push({ name, ip: a.address });
+    const bc = (ip, mask) => { try { const a = ip.split(".").map(Number), m = mask.split(".").map(Number); return a.map((x, i) => (x | (~m[i] & 255)) & 255).join("."); } catch (e) { return ""; } };
+    for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list || []) if ((a.family === "IPv4" || a.family === 4) && !a.internal) r.push({ name, ip: a.address, bcast: bc(a.address, a.netmask || "255.255.255.0") });
     return r;
   }
   info() {
     return { ips: this.ips(), osc: { in: !!this.osc.sock, port: this.osc.port, out: !!this.osc.out, host: this.osc.outHost, outPort: this.osc.outPort, rx: this.osc.rx, tx: this.osc.tx, err: this.osc.err },
-      artnet: { on: !!this.art.sock, tc: this.art.tc, dmx: this.art.dmx, rx: this.art.rx, err: this.art.err }, sacn: { on: !!this.sacn.sock, unis: this.sacn.unis, rx: this.sacn.rx, err: this.sacn.err } };
+      artnet: { on: !!this.art.sock, tc: this.art.tc, dmx: this.art.dmx, rx: this.art.rx, err: this.art.err, bound: this.art.bound, ip: this.art.ip, port: this.art.port, from: this.art.from,
+        pk: this.art.pk, tcN: this.art.tcN, skipped: this.art.skipped, lastFrom: this.art.lastFrom, lastTc: this.art.lastTc, lastAgo: this.art.lastT ? (Date.now() - this.art.lastT) / 1000 : -1 }, sacn: { on: !!this.sacn.sock, unis: this.sacn.unis, rx: this.sacn.rx, err: this.sacn.err } };
   }
   // OSC: {inOn, inPort, outOn, outHost, outPort}
   oscConfig(c) {
@@ -111,6 +114,9 @@ class NetIO {
   dmxConfig(c) {
     const a = this.art;
     a.tc = !!c.tc; a.dmx = !!c.artnet;
+    const ip = String(c.tcIp || "").trim(), port = (c.tcPort | 0) > 0 && (c.tcPort | 0) < 65536 ? c.tcPort | 0 : 6454; a.from = String(c.tcFrom || "").trim();
+    if (a.sock && (ip !== a.ip || port !== a.port)) this._artClose();  // другая карта или порт — открыть заново
+    a.ip = ip; a.port = port;
     const p1 = (a.tc || a.dmx) ? this._artOpen() : this._artClose();
     const p2 = this._sacn(Array.isArray(c.sacn) ? c.sacn.map((u) => u | 0).filter((u) => u >= 1 && u <= 63999) : []);
     return Promise.all([p1, p2]).then(() => this.info());
@@ -121,14 +127,19 @@ class NetIO {
     if (a.sock) return Promise.resolve();
     return new Promise((res) => {
       const sk = dgram.createSocket({ type: "udp4", reuseAddr: true });
-      sk.on("message", (m) => {
+      sk.on("message", (m, ri) => {
         if (m.length < 12 || m.toString("latin1", 0, 7) !== "Art-Net") return;
+        a.pk++;
         const op = m.readUInt16LE(8);
-        if (op === 0x9700 && a.tc && m.length >= 19) this.emit("ms-artc-tc", { f: m[14], s: m[15], m: m[16], h: m[17], ty: m[18] & 3 });
+        if (op === 0x9700 && a.from && ri && ri.address !== a.from) { a.skipped++; return; }
+        if (op === 0x9700 && a.tc && m.length >= 19) { a.tcN++; a.lastFrom = ri ? ri.address : ""; a.lastT = Date.now(); const p2 = (x) => String(x).padStart(2, "0"); a.lastTc = p2(m[17]) + ":" + p2(m[16]) + ":" + p2(m[15]) + ":" + p2(m[14]);
+          this.emit("ms-artc-tc", { f: m[14], s: m[15], m: m[16], h: m[17], ty: m[18] & 3 }); }
         else if (op === 0x5000 && a.dmx) { const d = artDmx(m); if (d) { a.rx++; this._dmx("artnet", d.u, d.data); } }
       });
-      sk.on("error", (err) => { a.err = String(err.code || err.message); try { sk.close(); } catch (e) { /* */ } if (a.sock === sk) a.sock = null; res(); });
-      sk.bind(6454, () => { a.sock = sk; a.err = ""; res(); });
+      sk.on("error", (err) => { const c = String(err.code || err.message);
+        a.err = c === "EADDRINUSE" || c === "EACCES" ? "порт " + a.port + " занят другой программой (закройте её или выберите карту)" : c === "EADDRNOTAVAIL" ? "адреса " + a.ip + " нет на этом компьютере" : c;
+        try { sk.close(); } catch (e) { /* */ } if (a.sock === sk) a.sock = null; a.bound = ""; res(); });
+      sk.bind(a.port, a.ip || undefined, () => { a.sock = sk; a.err = ""; a.bound = (a.ip || "все карты") + ":" + a.port; a.pk = a.tcN = a.skipped = 0; try { sk.setRecvBufferSize(1 << 20); } catch (e) { /* */ } res(); });
     });
   }
   _sacn(unis) {
