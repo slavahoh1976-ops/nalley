@@ -761,7 +761,7 @@ inline void frame() {
     ImGui::SetNextWindowSize(ImVec2(480, 360), ImGuiCond_FirstUseEver);  // место — из раскладки (DockBuilder), не перебиваем
     const bool vis = ImGui::Begin(panelWin(p).c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);
     ImGuiWindow* w = ImGui::GetCurrentWindow(); tabRc[p] = w->DockIsActive ? w->DC.DockTabItemRect : ImRect(w->Pos, ImVec2(w->Pos.x + w->Size.x, w->Pos.y + 26)); slotRc[p < 5 ? p : 4] = w->Rect();
-    if (focusP == p) { if (w->DockNode && w->DockNode->TabBar) w->DockNode->TabBar->NextSelectedTabId = w->TabId; focusP = -1; }
+    if (focusP == p) { if (w->DockNode && w->DockNode->TabBar) w->DockNode->TabBar->NextSelectedTabId = w->TabId; ImGui::FocusWindow(w); focusP = -1; }  /* и фокус: иначе вкладку назад перещёлкивает окно, в котором был фокус */
     if (vis) { if (p >= P_RB0 && !panelWasVis[p]) { tabRB = p - P_RB0; lastTabRB = tabRB; } const ImVec2 a = ImGui::GetCursorScreenPos(), av = ImGui::GetContentRegionAvail();
       ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0, 0)); drawPanel(p, a, ImVec2(a.x + av.x, a.y + av.y)); ImGui::PopStyleColor(); }
     panelWasVis[p] = vis; ImGui::End(); }

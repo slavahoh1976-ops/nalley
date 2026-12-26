@@ -247,6 +247,11 @@ inline void clip() {
       const double ps = live ? A.posOf(L.curId) : 0; const double dur = full; const float px = ta.x + float((tb.x - ta.x) * std::max(0.0, ps));
       DL()->AddRectFilled(ImVec2(px - 7, a.y), ImVec2(px + 7, a.y + 10), C(pp::RGR), 2); DL()->AddTriangleFilled(ImVec2(px - 7, a.y + 10), ImVec2(px + 7, a.y + 10), ImVec2(px, a.y + 16), C(pp::RGR));
       const double t = std::max(0.0, ps) * dur; char tl[16]; snprintf(tl, sizeof tl, "%02d.%02d", int(t), int((t - int(t)) * 100)); text(ImVec2(b.x - 60, a.y), ImVec2(b.x - 10, a.y + 15), tl, F.f11, C(0xaaaaaa), 2); }
+    if (m && !m->img && m->dur > 0) { ImVec2 a, b; pp::rowRect(32, a, b); rowBgT(a, b);  // точки входа (Cue Points, как Resolume): пустая — щелчок ставит, заданная — прыжок, правый щелчок — стереть
+      text(ImVec2(a.x + 10, a.y), ImVec2(a.x + 70, b.y), "Точки", F.f12, C(0xb4bcc8), 0); const float bw = std::min(46.f, (b.x - a.x - 80) / 6 - 4);
+      for (int k = 0; k < 6; k++) { BtnStyle s; s.bg = K.cue[k] >= 0 ? 0x2b5fd0 : 0x1b1f26; s.bd = 0x2a2f38; s.fg = 0xdddddd; s.f = F.f12; s.r = 3; char id[8], lb[8]; snprintf(id, sizeof id, "cue%d", k); snprintf(lb, sizeof lb, "%d", k + 1);
+        if (button(id, ImVec2(a.x + 76 + k * (bw + 4), a.y + 4), ImVec2(bw, 24), lb, s)) { if (K.cue[k] < 0) K.cue[k] = live ? A.posOf(L.curId) * m->dur : 0; else if (live) { L.seekPos = K.cue[k]; L.needPos = true; } else A.triggerQ(A.selL, A.selC); }
+        if (ImGui::IsItemClicked(1)) K.cue[k] = -1; if (ImGui::IsItemHovered()) { if (K.cue[k] >= 0) ImGui::SetTooltip("Точка %d: %s\nЩелчок — перейти, правый — стереть", k + 1, fmtTime(K.cue[k]).c_str()); else ImGui::SetTooltip("Щелчок — поставить точку здесь"); } } }
     { ImVec2 a, b; pp::rowRect(32, a, b); rowBgT(a, b);
       BtnStyle s; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = 0xdddddd; s.f = F.f12; s.r = 2; s.onBg = pp::RAC; s.onFg = 0x0b0b0b;
       if (button("rv", ImVec2(a.x + 10, a.y + 3), ImVec2(28, 25), "◀", s, K.dir < 0)) K.dir = -1;
