@@ -407,7 +407,8 @@ struct App {
     if (fade && T.tdur > 0.01f && T.active >= 0) { T.ftd = T.tdur; T.prevId = T.curId; T.prevCol = T.active == EXTC ? EXTP : T.active; T.prevDeck = T.deck; T.curId = nextId++; T.tStart = t; }
     else { T.curId = nextId++; T.prevId = 0; T.tStart = -1; }
     T.ext = K; T.ext.tgt = 0; T.active = EXTC; T.deck = VDECK; T.needPos = true; T.apLp = 0; T.blA = -1; }
-  void trigger(int li, int col, bool own = false) {
+  int trigN = 0;  // сколько раз запускали клипы — для «Запись: начать по запуску клипа»
+  void trigger(int li, int col, bool own = false) { trigN++;
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
     if (col < 0 || L.cell(col).empty()) { stopLayer(li); return; }
     oscOut("/composition/layers/" + std::to_string(li + 1) + "/clips/" + std::to_string(col + 1) + "/connect", 1);
@@ -711,7 +712,7 @@ struct App {
       const double start = std::max(0.0, tcx::parse(C.tco, fps)); const bool before = v < start - 0.5 / fps;
       bool play = before ? false : alive ? true : (C.tcFree && L.tcStarted);
       if (before) L.tcStarted = false; else if (alive) L.tcStarted = true;
-      if (L.tcBefore != before) L.tcBefore = before;
+      if (L.tcBefore != before) { L.tcBefore = before; if (before) L.needPos = true; }  // ТС ушёл раньше начала клипа — клип ждёт на первом кадре (пустой)
       if (L.tcPlay != play) { L.tcPlay = play; if (!play && !before) { L.needPos = true; L.syncCool = now + 1.0; } else if (play && alive) { L.needPos = true; L.syncCool = now + 1.0; } continue; }  // встал — точно на кадр ТС; пошёл — с кадра ТС
       if (!play || !alive || L.needPos) continue; const double len = clipLen(C), p = posOf(L.curId); if (p < 0 || len <= 0) continue;
       double d = std::fabs(p * len - tcTarget(C, len)); if (C.loop == 0) d = std::min(d, len - d);
@@ -1159,7 +1160,18 @@ bool recStart(const std::wstring& dirOverride = L"") {
   if (!REC.start(A.ffmpeg, u8(path), codec, A.cmp.W, A.cmp.H, 60)) { A.status = "Запись: " + REC.err; return false; }
   recT0 = A.core.now(); recW = A.cmp.W; recH = A.cmp.H; A.status = "Запись: " + u8(path); return true;
 }
-void recStop() { if (!REC.on) return; const std::string p = REC.stop(); recLast = p; A.status = p.empty() ? "Запись: " + REC.err : "Записано: " + p; }
+int recStartMode = 0, recStopMode = 0, recAfter = 0; float recStartS = 3, recStopS = 5; double recArmAt = -1; int recArmTrig = -1; bool recArmed = false;  // как Resolume: Start / Stop / After Recording
+void putRecording(const std::string& p);
+void recStop() { if (!REC.on) return; const std::string p = REC.stop(); recLast = p; A.status = p.empty() ? "Запись: " + REC.err : "Записано: " + p; if (!p.empty() && recAfter == 1) putRecording(p); }
+/** Кнопка «● Запись»: сразу или взвести (по запуску клипа, со следующего такта, через N с). */
+void recPress() { if (REC.on) { recStop(); return; } if (recArmed) { recArmed = false; A.status = "Запись: отменена"; return; }
+  if (recStartMode == 0) { recStart(); return; } recArmed = true; recArmTrig = A.trigN; Clip bar; bar.snap = 3; recArmAt = recStartMode == 2 ? A.core.now() + std::max(0.0, A.snapWait(&bar)) : recStartMode == 3 ? A.core.now() + recStartS : -1;
+  A.status = recStartMode == 1 ? "Запись ждёт запуска клипа" : "Запись взведена"; }
+void recStep() {
+  if (recArmed && ((recStartMode == 1 && A.trigN != recArmTrig) || (recStartMode >= 2 && recArmAt >= 0 && A.core.now() >= recArmAt))) { recArmed = false; recStart(); }
+  if (!REC.on) return; const double d = A.core.now() - recT0;
+  if (recStopMode == 2 && d >= recStopS) recStop();
+  else if (recStopMode == 1 && d > 0.5) { bool any = false; for (auto& L : A.layers) any |= L.active >= 0; if (!any) recStop(); } }
 void feedOutputs() {
   const bool sn = anyScrNdi();
   if (!REC.on && !NOUT.on && !sn) { mixT = -1; return; }
@@ -2414,13 +2426,18 @@ void uiAdvOut() {
   ImGui::End();
 }
 /** Вкладка «Запись» — как .rc 1.0.x: большая кнопка, таймер, формат, строка состояния; ниже — NDI-выход. */
+void putRecording(const std::string& p) { const int li = A.selL >= 0 && A.selL < (int)A.layers.size() ? A.selL : 0; const int c = pnl::freeCell(li); if (c >= 0) pnl::putFileCell(li, c, wd(p)); }
 void uiRecord() {
   using namespace sk; pnl::begin("Запись");
   { ImVec2 a, b; pp::rowRect(56, a, b); DL()->AddRectFilled(a, b, C(0x111111));
     BtnStyle rb; rb.f = F.f14b; rb.r = 4; rb.bg = REC.on ? 0xc62828 : 0x1e1e1e; rb.bd = REC.on ? 0xc62828 : 0x444444; rb.fg = REC.on ? 0xffffff : 0xff5a5a;
-    if (button("rec", ImVec2(a.x + 10, a.y + 8), ImVec2(130, 40), REC.on ? "■ Стоп" : "● Запись", rb)) { if (REC.on) recStop(); else recStart(); }
+    if (recArmed) { rb.fg = 0xffffff; rb.bg = 0x7a2a2a; } if (button("rec", ImVec2(a.x + 10, a.y + 8), ImVec2(130, 40), REC.on ? "■ Стоп" : recArmed ? "◌ Ждёт…" : "● Запись", rb)) recPress();
     if (REC.on) { const int d = int(A.core.now() - recT0); char t[16]; snprintf(t, sizeof t, "%02d:%02d", d / 60, d % 60); text(ImVec2(a.x + 152, a.y), ImVec2(a.x + 240, b.y), t, F.mono15, C(0xffffff), 0); } }
-  if (REC.on) ImGui::BeginDisabled(); pp::select("Формат", &recCodec, kRec, 3); if (REC.on) ImGui::EndDisabled();
+  if (REC.on) ImGui::BeginDisabled(); pp::select("Формат", &recCodec, kRec, 3);
+  { static const char* st[] = {"Сразу", "По запуску клипа", "Со следующего такта", "Через N секунд"}; pp::select("Начало", &recStartMode, st, 4); if (recStartMode == 3) pp::number("Через, с", &recStartS, 0.1f, 0, 3600, "%.1f"); }
+  if (REC.on) ImGui::EndDisabled();
+  { static const char* sp[] = {"Вручную", "Когда все клипы кончились", "Через N секунд"}; pp::select("Конец", &recStopMode, sp, 3); if (recStopMode == 2) pp::number("Длина, с", &recStopS, 0.5f, 0.5f, 36000, "%.1f"); }
+  { static const char* af[] = {"Ничего", "Положить в сетку (свободная ячейка слоя)"}; pp::select("После записи", &recAfter, af, 2); }
   { std::string inf = REC.on ? "Кадров: " + std::to_string((long long)REC.frames) : !REC.err.empty() && recLast.empty() ? "Ошибка: " + REC.err : !recLast.empty() ? "Сохранено: " + recLast : "Пишется то, что идёт на выход: композиция с эффектами и звук. Файл — в «Видео → Медиасервер 2».";
     ImVec2 a, b; pp::rowRect(44, a, b); DL()->AddRectFilled(a, b, C(0x111111)); ImGui::PushClipRect(a, b, true);
     ImGui::SetCursorScreenPos(ImVec2(a.x + 10, a.y + 6)); ImGui::PushTextWrapPos(b.x - 10); ImGui::PushFont(F.f12, F.f12->LegacySize); ImGui::TextColored(ImVec4(0.6f, 0.67f, 0.67f, 1), "%s", inf.c_str()); ImGui::PopFont(); ImGui::PopTextWrapPos(); ImGui::PopClipRect();
@@ -3493,7 +3510,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { ImGuiIO& io = ImGui::GetIO(); const float s = uiS(); uiScale = s;  // масштаб интерфейса: всё окно — в логических точках, мышь делим, кадр рисуется в полном разрешении
       if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(evDone, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }
