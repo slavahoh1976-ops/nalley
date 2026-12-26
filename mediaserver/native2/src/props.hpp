@@ -4,8 +4,13 @@
 #pragma once
 #include <functional>
 #include "skin.hpp"
+#include "anim.hpp"
 
 namespace pp {
+inline AnMap* curAn = nullptr; inline const char* anPre = "";  // приставка ключа (параметры генератора — «g:»)   // анимации объекта, чьи строки сейчас рисуются (nullptr — ⚙ нет)
+inline double (*animNow)() = nullptr; inline double (*tcNowF)() = nullptr;
+/** Анимации объекта на время рисования его строк. */
+struct AnScope { AnMap* o; const char* p; explicit AnScope(AnMap* m, const char* pre = "") : o(curAn), p(anPre) { curAn = m; anPre = pre; } ~AnScope() { curAn = o; anPre = p; } };
 using namespace sk;
 constexpr uint32_t RBG = 0x111111, RROW = 0x1a1a1a, RLN = 0x262626, RSH = 0x2a2a2a, RGR = 0x1d3e6e, RAC = 0x6aaeff, RLAB = 0xdddddd, RVAL = 0xeeeeee, RTRI = 0x9a9a9a;
 constexpr float LW = 96, VW = 62, RH = 24;
@@ -59,8 +64,24 @@ inline bool editNumber(const char* id, ImVec2 a, ImVec2 b, float* v, float scale
   return done;
 }
 /** Ползунок (.pr с input[type=range]): значение слева 62 px, полоса справа. disp — как показать значение. */
+void animRow(const char* l, Anim& an, float mn, float mx, const char* fmt, float dispScale);
 inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt = "%.0f%%", float dispScale = 100, bool anim = true) {
-  ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); label(a, b, l, anim); ImGui::PushID(l); bool ch = false;
+  ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); AnMap* am = anim ? curAn : nullptr; Anim* an = nullptr; const std::string key = std::string(anPre) + l; if (am) { auto it = am->find(key); if (it != am->end()) an = &it->second; }
+  label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false;
+  if (an) text(ImVec2(a.x + 3, a.y), ImVec2(a.x + 17, b.y), kAnIcon[std::max(1, std::min(7, an->mode))], F.f12b, C(0x4a90e8), 0);
+  if (am) { ImGui::SetCursorScreenPos(ImVec2(a.x + 1, a.y)); ImGui::InvisibleButton("##ag", ImVec2(17, RH - 1));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Режим параметра: таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая");
+    if (ImGui::IsItemClicked(0) || (ImGui::IsMouseHoveringRect(a, ImVec2(a.x + LW, b.y)) && ImGui::IsMouseClicked(1))) ImGui::OpenPopup("##anm");
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1a1a1a)); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6, 6));
+    if (ImGui::BeginPopup("##anm")) { ImGui::PushFont(F.f13, F.f13->LegacySize); ImGui::TextDisabled("%s", l); ImGui::Separator();
+      if (ImGui::MenuItem("Обычный (Basic)", nullptr, !an) && an) { *v = an->base; am->erase(key); an = nullptr; }
+      ImGui::Separator();
+      static const int order[] = {1, 5, 2, 3, 4, 7, 6};
+      for (int m : order) { std::string t = std::string(kAnIcon[m]) + "  " + kAnName[m];
+        if (ImGui::MenuItem(t.c_str(), nullptr, an && an->mode == m)) { if (!an) { Anim n; n.base = *v; n.lo = mn; n.hi = mx; n.T0 = animNow ? animNow() : 0; an = &((*am)[key] = n); } an->mode = m; an->T0 = animNow ? animNow() : 0; } }
+      ImGui::Separator(); if (ImGui::MenuItem("Сбросить по умолчанию")) { if (an) { am->erase(key); an = nullptr; } *v = mn <= 1 && mx >= 1 && dispScale == 100 ? 1.f : (mn <= 0 && mx >= 0 ? 0.f : mn); ch = true; }
+      ImGui::PopFont(); ImGui::EndPopup(); }
+    ImGui::PopStyleVar(); ImGui::PopStyleColor(); }
   const ImVec2 va(a.x + LW, a.y), vb(a.x + LW + VW, b.y - 1);
   char t[48]; snprintf(t, sizeof t, fmt, *v * dispScale); for (char* p = t; *p; p++) if (*p == '.') *p = ',';
   ImGuiStorage* st = ImGui::GetStateStorage();
@@ -77,7 +98,42 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
   if (ImGui::IsItemActive()) { const float kk = (ImGui::GetIO().MousePos.x - ta.x - 2) / std::max(1.f, tb.x - ta.x - 4); *v = mn + (mx - mn) * std::max(0.f, std::min(1.f, kk)); ch = true; }
   if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * (mx - mn) / 100)); ch = true; }
-  ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); return ch;
+  ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
+  if (an) animRow(l, *an, mn, mx, fmt, dispScale);
+  return ch;
+}
+/** Настройки режима под параметром (.anr): направление, длительность, доли, полоса, «от — до». */
+inline void animRow(const char* l, Anim& an, float mn, float mx, const char* fmt, float dispScale) {
+  ImGui::PushID(l); ImGui::PushID("anr");
+  ImVec2 a, b; rowRect(28, a, b); DL()->AddRectFilled(a, b, C(0x14202e)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(RLN));
+  { std::string t = std::string(kAnIcon[an.mode]) + " " + kAnName[an.mode]; text(ImVec2(a.x + 6, a.y), ImVec2(a.x + LW + 40, b.y), t.c_str(), F.f12b, C(0x9cc6ff), 0); }
+  float x = a.x + LW + 46; const float y = a.y + 3;
+  BtnStyle s; s.bg = 0x262626; s.bd = 0x333333; s.fg = 0xdddddd; s.f = F.f12; s.r = 4; s.onBg = 0x4a90e8; s.onFg = 0xffffff;
+  auto dirs = [&] { const char* d[] = {"▶", "◀", "⇄", "⁇"}; const int m[] = {0, 1, 2, 3}; for (int i = 0; i < 4; i++) { char id[8]; snprintf(id, sizeof id, "d%d", i); if (button(id, ImVec2(x, y), ImVec2(24, 22), d[i], s, an.dir == m[i])) an.dir = m[i]; x += 26; } x += 6; };
+  auto num = [&](const char* id, float* v, float mn2, float mx2, const char* suf, float w = 54) { ImGui::SetCursorScreenPos(ImVec2(x, y)); ImGui::SetNextItemWidth(w); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x0c0c0c)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5, 3)); ImGui::PushFont(F.f12, F.f12->LegacySize);
+    if (ImGui::DragFloat(id, v, 0.05f, mn2, mx2, "%.2f")) *v = std::max(mn2, std::min(mx2, *v)); ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor(); x += w + 2; text(ImVec2(x, a.y), ImVec2(x + 14, b.y), suf, F.f11, C(0x999999), 0); x += 16; };
+  auto once = [&] { if (button("once", ImVec2(x, y), ImVec2(34, 22), an.once ? "→|" : "↻", s, an.once)) an.once = !an.once; if (ImGui::IsItemHovered()) ImGui::SetTooltip(an.once ? "Один раз" : "По кругу"); x += 38; };
+  auto pick = [&](const char* id, int* v, const char* const* o, int n, float w) { if (selectBox(id, ImVec2(x, y), ImVec2(w, 22), o[std::max(0, std::min(n - 1, *v))], F.f12)) ImGui::OpenPopup(id);
+    if (ImGui::BeginPopup(id)) { for (int i = 0; i < n; i++) if (ImGui::MenuItem(o[i], nullptr, *v == i)) *v = i; ImGui::EndPopup(); } x += w + 4; };
+  if (an.mode == 1) { dirs(); num("##dur", &an.dur, 0.05f, 36000, "с"); once(); }
+  else if (an.mode == 5) { char bf[24]; snprintf(bf, sizeof bf, "%s", an.t0s.c_str()); ImGui::SetCursorScreenPos(ImVec2(x, y)); ImGui::SetNextItemWidth(92); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x0c0c0c)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5, 3)); ImGui::PushFont(F.mono11, F.mono11->LegacySize);
+      if (ImGui::InputText("##t0", bf, sizeof bf)) an.t0s = bf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor(); x += 96; num("##dur", &an.dur, 0.05f, 36000, "с"); dirs(); once(); }
+  else if (an.mode == 2) { static const char* bn[] = {"1/4", "1/2", "1 доля", "2 доли", "1 такт", "2 такта", "4 такта", "8 тактов", "16 тактов"}; static const float bv[] = {.25f, .5f, 1, 2, 4, 8, 16, 32, 64};
+      int k = 4; for (int i = 0; i < 9; i++) if (std::fabs(bv[i] - an.beats) < 1e-4f) k = i; pick("##bt", &k, bn, 9, 84); an.beats = bv[k]; dirs(); }
+  else if (an.mode == 4) { static const char* bn[] = {"Всё", "Бас", "Середина", "Верх"}; pick("##bd", &an.band, bn, 4, 84); num("##g", &an.gain, 0.1f, 20, "×"); }
+  else if (an.mode == 6) { static const char* sn[] = {"Позиция клипа", "Свой таймлайн"}; pick("##es", &an.esrc, sn, 2, 118); if (an.esrc == 1) num("##dur", &an.dur, 0.05f, 36000, "с"); }
+  else text(ImVec2(x, a.y), b, an.mode == 3 ? "за плейхедом клипа" : "за кроссфейдером", F.f12, C(0x999999), 0);
+  // «от — до»: два ползунка
+  ImVec2 c, d; rowRect(22, c, d); DL()->AddRectFilled(c, d, C(0x14202e));
+  const float half = (d.x - c.x - LW - 20) / 2;
+  for (int i = 0; i < 2; i++) { float* vv = i ? &an.hi : &an.lo; const ImVec2 ta(c.x + LW + 6 + i * (half + 8), c.y + 3), tb(ta.x + half, d.y - 3);
+    DL()->AddRectFilled(ta, tb, C(0x0c0c0c), 2); const float k = mx > mn ? (*vv - mn) / (mx - mn) : 0, xx = ta.x + (tb.x - ta.x - 4) * std::max(0.f, std::min(1.f, k));
+    DL()->AddRectFilled(ImVec2(xx, ta.y), ImVec2(xx + 4, tb.y), C(i ? 0x4a90e8 : 0x7a8a9a));
+    char t[40]; snprintf(t, sizeof t, fmt, *vv * dispScale); text(ta, tb, t, F.f10, C(0xcccccc), 1);
+    char id[8]; snprintf(id, sizeof id, "r%d", i); ImGui::SetCursorScreenPos(ta); ImGui::InvisibleButton(id, ImVec2(std::max(4.f, tb.x - ta.x), tb.y - ta.y));
+    if (ImGui::IsItemActive()) { const float kk = (ImGui::GetIO().MousePos.x - ta.x - 2) / std::max(1.f, tb.x - ta.x - 4); *vv = mn + (mx - mn) * std::max(0.f, std::min(1.f, kk)); } }
+  text(ImVec2(c.x, c.y), ImVec2(c.x + LW, d.y), "от — до", F.f11, C(RLAB), 2, 4, 7);
+  ImGui::SetCursorScreenPos(ImVec2(c.x, d.y)); ImGui::PopID(); ImGui::PopID();
 }
 /** Кнопки «−» «+» (.pm): щелчок — шаг; удержание с движением мыши — плавно; колесо над строкой. */
 inline bool pmButtons(ImVec2 p, float* v, float step, float mn, float mx, std::initializer_list<const char*> extra = {}, int* extraHit = nullptr) {

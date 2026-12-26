@@ -51,6 +51,7 @@
 #include "fxmeta.hpp"
 #include "cgen.hpp"
 #include "tc.hpp"
+#include "anim.hpp"
 
 using Microsoft::WRL::ComPtr;
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -132,7 +133,7 @@ std::vector<std::pair<std::string, std::string>> presetsOf(const m2::FxDef& D) {
 int fxByKey(const std::string& k) { for (int i = 0; i < m2::kFxN; i++) if (k == m2::kFx[i].k) return i; return -1; }
 int genByName(const std::string& n) { for (int i = 0; i < m2::kGenN; i++) if (n == m2::kGen[i].n) return i; return -1; }
 int fxSeq = 1;
-struct FxInst { int def = 0; std::string id; PVals v; bool on = true; float sm[4] = {0, 0, 1, 0}; bool smInit = false;
+struct FxInst { int def = 0; std::string id; PVals v; AnMap an; bool on = true; float sm[4] = {0, 0, 1, 0}; bool smInit = false;
   static FxInst make(int d) { FxInst f; f.def = d; f.id = "n" + std::to_string(fxSeq++); f.v = defVals(m2::kFx[d].par, m2::kFx[d].np); return f; } };
 /** Параметры → описание для движка (как GLX.eng программы 1.0.x: числа по порядку, вариант — номер, флажок — 0/1, цвета — C0, C1). */
 bool fxItem(FxInst& f, ms::FxItem& e) {
@@ -162,7 +163,7 @@ void genUni(int g, const PVals& v, float P[8], float C0[4], float C1[4]) {
     if (q.t == 'c') { float* C = ci == 0 ? C0 : ci == 1 ? C1 : nullptr; if (C) { C[0] = x[0]; C[1] = x[1]; C[2] = x[2]; C[3] = 1; } ci++; } else if (pi < 8) P[pi++] = x[0]; }
 }
 
-struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор с текстом (cgen.hpp) */ std::string ndi, cam /* камера DirectShow */; int rtr = -1 /* маршрутизатор: 0 слой, 1 ячейка, 2 композиция */, rtL = 0, rtC = 0; PVals gv; std::vector<std::string> gtx; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = -1 /*−1 — авторазмер слоя*/, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
+struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор с текстом (cgen.hpp) */ std::string ndi, cam /* камера DirectShow */; int rtr = -1 /* маршрутизатор: 0 слой, 1 ячейка, 2 композиция */, rtL = 0, rtC = 0; PVals gv; AnMap an; std::vector<std::string> gtx; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = -1 /*−1 — авторазмер слоя*/, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
   std::string name, tcv = "00:00:00:00"; bool tcOn = false; int ap = 0, aploops = 1, apt = -1 /*«Выбрать клип»: колонка*/, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = 0; float len = 10; bool chm[4] = {true, true, true, true};
   bool empty() const { return media < 0 && gen < 0 && cgen < 0 && ndi.empty() && cam.empty() && rtr < 0; } };
 const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};  // как BLENDS программы 1.0.x
@@ -189,7 +190,7 @@ Group* grpById(int id) { for (auto& g : GROUPS) if (g.id == id) return &g; retur
 struct Layer {
   std::string name; float op = 1, vol = 1, mst = 1, pan = 0; bool amute = false; int apDir = 0, apLoops = 1, maskMode = 0, xab = 0 /*0 — нет, 1 — A, 2 — B*/, autosize = 0, beat = 0; bool apLoop = true; bool mute = false, bypass = false, solo = false; int blend = 0; Xf xf; int trans = 1; float tdur = 0.5f;
   std::vector<std::vector<Clip>> dk;  // ячейки: по декам, в деке — по колонкам
-  int active = -1, deck = 0, prevDeck = 0, grp = 0; bool igncol = false; int apLp = 0; double blA = -1, blW = 0, seekPos = -1; std::vector<FxInst> fx;
+  AnMap an; int active = -1, deck = 0, prevDeck = 0, grp = 0; bool igncol = false; int apLp = 0; double blA = -1, blW = 0, seekPos = -1; std::vector<FxInst> fx;
   Layer() { fit(); }
   void fit() { dk.resize(std::max<size_t>(1, DECKS.size())); for (auto& r : dk) r.resize(size_t(COLS)); }
   Clip& at(int d, int c) { if (d < 0 || d >= (int)dk.size() || c < 0 || c >= (int)dk[size_t(d)].size()) fit(); static Clip none; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= COLS) { none = Clip(); return none; } return dk[size_t(d)][size_t(c)]; }
@@ -198,7 +199,8 @@ struct Layer {
   bool isLive(int c) const { return active == c && deck == VDECK; }
   int curId = 0, prevId = 0; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
-struct Comp { int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
+void anBases(); std::string anSave(const char* who, int code, const AnMap& m); bool anRead(const std::vector<std::string>& v, Anim& a);
+struct Comp { AnMap an; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
 
 struct App {
   HWND hwnd = nullptr; ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv;
@@ -575,21 +577,22 @@ struct App {
   static void fxSave(std::ostringstream& o, const char* who, int col, const std::vector<FxInst>& ch) {
     for (auto& f : ch) o << "fx|" << who << "|" << col << "|" << m2::kFx[f.def].k << "|" << f.on << "|" << valStr(f.v) << "\n"; }
   std::string serialize() {
+    anBases();
     std::ostringstream o; o << "MS2 1\n";
     auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r' || ch == '\x1e') ch = ' '; return x; };
     o << "cols|" << COLS << "\n"; for (int c = 0; c < (int)COLM.size(); c++) { if (!COLM[size_t(c)].name.empty()) o << "colname|" << c << "|" << nm(COLM[size_t(c)].name) << "\n"; if (COLM[size_t(c)].tc) o << "coltc|" << c << "|" << nm(COLM[size_t(c)].tcv) << "\n"; }
     o << "decks|"; for (auto& d : DECKS) o << nm(d) << "\x1e"; o << "\n";
     for (auto& g : GROUPS) o << "group|" << g.id << "|" << nm(g.name) << "|" << g.op << " " << g.mst << " " << g.blend << " " << g.byp << " " << g.solo << " " << g.cl << " " << g.igncol << "\n";
     o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << "|" << xfStr(cmp.xf) << "\n";
-    fxSave(o, "s", -1, cmp.fx);
+    fxSave(o, "s", -1, cmp.fx); o << anSave("s", -1, cmp.an); for (size_t i = 0; i < cmp.fx.size(); i++) o << anSave(("sf" + std::to_string(i)).c_str(), -1, cmp.fx[i].an);
     for (auto& L : layers) {
       o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << " " << L.grp << " " << L.igncol << "|" << xfStr(L.xf) << "\n";
-      fxSave(o, "l", -1, L.fx);
+      fxSave(o, "l", -1, L.fx); o << anSave("l", -1, L.an); for (size_t i = 0; i < L.fx.size(); i++) o << anSave(("lf" + std::to_string(i)).c_str(), -1, L.fx[i].an);
       Layer& LL = const_cast<Layer&>(L);
       for (int dI = 0; dI < (int)DECKS.size(); dI++) for (int c0 = 0; c0 < COLS; c0++) { const Clip& C = LL.at(dI, c0); const int c = dI * 1000 + c0; std::string src;
         if (!C.cam.empty()) src = "cam:" + C.cam; else if (C.rtr >= 0) src = "rtr:" + std::to_string(C.rtr) + "," + std::to_string(C.rtL) + "," + std::to_string(C.rtC); else if (C.cgen >= 0) src = std::string("cgen:") + cg::kG[C.cgen].n; else if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
         o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "\n";
-        fxSave(o, "c", c, C.fx); }
+        fxSave(o, "c", c, C.fx); o << anSave("c", c, C.an); for (size_t i = 0; i < C.fx.size(); i++) o << anSave(("cf" + std::to_string(i)).c_str(), c, C.fx[i].an); }
     }
     return o.str();
   }
@@ -628,6 +631,12 @@ struct App {
           if (v.size() >= 6) { PVals g = valRead(v[5]); if (g.size() == C.gv.size()) C.gv = g; } }
         else C.media = addFile(wd(v[2]));
         ls.back().fit(); ls.back().at(dI, col) = C; }
+      else if (v[0] == "an" && v.size() >= 7) { Anim a; if (!anRead(v, a)) continue; const std::string& w = v[1]; const int cv = atoi(v[2].c_str()); const int fi = w.size() > 2 ? atoi(w.c_str() + 2) : -1;
+        AnMap* m = nullptr;
+        if (w == "s") m = &c2.an; else if (w.rfind("sf", 0) == 0) { if (fi >= 0 && fi < (int)c2.fx.size()) m = &c2.fx[size_t(fi)].an; }
+        else if (!ls.empty()) { Layer& L = ls.back(); if (w == "l") m = &L.an; else if (w.rfind("lf", 0) == 0) { if (fi >= 0 && fi < (int)L.fx.size()) m = &L.fx[size_t(fi)].an; }
+          else { L.fit(); const int dI = cv / 1000, col = cv % 1000; if (dI >= 0 && dI < (int)DECKS.size() && col >= 0 && col < COLS) { Clip& K = L.at(dI, col); if (w == "c") m = &K.an; else if (w.rfind("cf", 0) == 0 && fi >= 0 && fi < (int)K.fx.size()) m = &K.fx[size_t(fi)].an; } } }
+        if (m) (*m)[v[3]] = a; }
       else if (v[0] == "fx" && v.size() >= 6) { const int d = fxByKey(v[3]); if (d < 0) continue; FxInst fi = FxInst::make(d); fi.on = v[4] == "1"; PVals x = valRead(v[5]); if (x.size() == fi.v.size()) fi.v = x;
         if (v[1] == "s") c2.fx.push_back(fi); else if (ls.empty()) continue; else if (v[1] == "l") ls.back().fx.push_back(fi); else { const int cv = atoi(v[2].c_str()), dI = cv / 1000, col = cv % 1000; ls.back().fit(); if (col >= 0 && col < COLS && dI < (int)DECKS.size()) ls.back().at(dI, col).fx.push_back(fi); } }
     }
@@ -829,6 +838,45 @@ void tcTick() {
   }
   tcLast = t;
 }
+// ───────── режимы параметров (⚙): каждый кадр — значение из формулы движка в поле объекта ─────────
+float* xfField(Xf& x, const std::string& l) {
+  static const char* n[] = {"Позиция X", "Позиция Y", "Масштаб", "Масштаб Ш", "Масштаб В", "Поворот X", "Поворот Y", "Поворот Z", "Привязка X", "Привязка Y"};
+  float* f[] = {&x.tx, &x.ty, &x.sc, &x.scw, &x.sch, &x.rx, &x.ry, &x.rot, &x.ax, &x.ay}; for (int i = 0; i < 10; i++) if (l == n[i]) return f[i]; return nullptr; }
+float* parField(const m2::PDef* par, int np, PVals& v, const std::string& l) { if ((int)v.size() < np * 4) return nullptr; for (int i = 0; i < np; i++) if (l == par[i].l) return &v[size_t(i) * 4]; return nullptr; }
+float* compField(Comp& c, const std::string& l) { if (l == "Мастер") return &c.master; if (l == "Скорость") return &c.speed; if (l == "Прозрачность") return &c.op; if (l == "Положение") return &c.xpos; if (l == "Затемнение") return &c.boT; if (l == "Громкость") return &c.vol; if (l == "Панорама") return &c.pan; return xfField(c.xf, l); }
+float* layerField(Layer& L, const std::string& l) { if (l == "Мастер") return &L.mst; if (l == "Прозрачность") return &L.op; if (l == "Громкость") return &L.vol; if (l == "Панорама") return &L.pan; return xfField(L.xf, l); }
+float* clipField(Clip& K, const std::string& l) {
+  if (l.rfind("g:", 0) == 0) { const std::string q = l.substr(2); if (K.gen >= 0) return parField(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv, q); if (K.cgen >= 0) return parField(cg::kG[K.cgen].par, cg::kG[K.cgen].np, K.gv, q); return nullptr; }
+  if (l == "Прозрачность") return &K.op; if (l == "Скорость") return &K.speed; if (l == "Громкость") return &K.vol; return xfField(K.xf, l); }
+float* fxField(FxInst& f, const std::string& l) { return parField(m2::kFx[f.def].par, m2::kFx[f.def].np, f.v, l); }
+void stepAnim() {
+  const double now = tcx::nowS(), beat = A.core.now() * A.cmp.bpm / 60.0, tc = tcNow(), fps = tcFpsV();
+  bool needFft = false; float fft[4] = {0, 0, 0, 0};
+  auto run = [&](AnMap& m, double pos, const std::function<float*(const std::string&)>& field) {
+    for (auto& kv : m) { Anim& a = kv.second; if (a.mode == 4) needFft = true; float* f = field(kv.first); if (!f) continue;
+      const double v = animValue(a, now, beat, tc, tcx::parse(a.t0s, fps), pos, A.cmp.xpos, fft); *f = float(a.lo + (a.hi - a.lo) * v); } };
+  { std::lock_guard<std::mutex> l(LIN.m); for (int i = 0; i < 4; i++) fft[i] = LIN.fft[i]; }
+  auto chain = [&](std::vector<FxInst>& ch, double pos) { for (auto& f : ch) if (!f.an.empty()) run(f.an, pos, [&](const std::string& l) { return fxField(f, l); }); };
+  run(A.cmp.an, -1, [&](const std::string& l) { return compField(A.cmp, l); }); chain(A.cmp.fx, -1);
+  for (auto& L : A.layers) { const double pos = L.active >= 0 ? A.posOf(L.curId) : -1;
+    run(L.an, pos, [&](const std::string& l) { return layerField(L, l); }); chain(L.fx, pos);
+    if (L.active >= 0) { Clip& K = L.live(); run(K.an, pos, [&](const std::string& l) { return clipField(K, l); }); chain(K.fx, pos); } }
+  if (needFft && !LIN.wantFft) { LIN.wantFft = true; if (!LIN.running()) { LIN.now = tcx::nowS; LIN.start(TCS.src == 3 ? TCS.ltcDev : ""); } }
+}
+/** В анимированные поля — исходное значение (для файла и отмены: анимация не засоряет историю). */
+void anBases() {
+  auto put = [](AnMap& m, const std::function<float*(const std::string&)>& field) { for (auto& kv : m) if (float* f = field(kv.first)) *f = kv.second.base; };
+  auto chain = [&](std::vector<FxInst>& ch) { for (auto& f : ch) put(f.an, [&](const std::string& l) { return fxField(f, l); }); };
+  put(A.cmp.an, [](const std::string& l) { return compField(A.cmp, l); }); chain(A.cmp.fx);
+  for (auto& L : A.layers) { put(L.an, [&](const std::string& l) { return layerField(L, l); }); chain(L.fx);
+    for (auto& r : L.dk) for (auto& K : r) { if (!K.an.empty()) put(K.an, [&](const std::string& l) { return clipField(K, l); }); chain(K.fx); } }
+}
+/** Сохранение режимов: строка «an|кто|номер|ключ|числа|таймкод|огибающая». */
+std::string anSave(const char* who, int code, const AnMap& m) {
+  std::ostringstream o; for (auto& kv : m) { const Anim& a = kv.second; o << "an|" << who << "|" << code << "|" << kv.first << "|" << a.mode << " " << a.lo << " " << a.hi << " " << a.base << " " << a.dir << " " << a.once << " " << a.dur << " " << a.beats << " " << a.gain << " " << a.band << " " << a.esrc << "|" << a.t0s << "|";
+    for (float e : a.env) o << e << " "; o << "\n"; } return o.str(); }
+bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) return false; int on = 0; if (sscanf(v[4].c_str(), "%d %f %f %f %d %d %f %f %f %d %d", &a.mode, &a.lo, &a.hi, &a.base, &a.dir, &on, &a.dur, &a.beats, &a.gain, &a.band, &a.esrc) < 3) return false;
+  a.once = on; a.mode = std::max(1, std::min(7, a.mode)); a.t0s = v[5]; std::istringstream in(v[6]); std::vector<float> e; float x; while (in >> x) e.push_back(x); if (e.size() >= 4) a.env = e; a.T0 = tcx::nowS(); return true; }
 // ───────── настройки программы: звуковое устройство, выходы ─────────
 std::string audioDevId;
 void saveSettings() {
@@ -1474,17 +1522,19 @@ void selftestStep() {
     A.newComp(); const int g = genByName("Сплошной цвет"); if (g >= 0) { Clip& C = A.layers[0].cell(0); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = 1; C.gv[i * 4 + 1] = 0; C.gv[i * 4 + 2] = 0; } A.layers[0].trans = 0; A.trigger(0, 0); }
     A.stPhase = 5; A.stFrame = 0; return;
   }
-  static int mk[3] = {-1, -1, -1}, gr[3] = {-1, -1, -1}; static bool deckKept = false, apOk = false, artCol = false, artLive = false; static long long artPk = 0; static std::string artTcv, artErr; static SOCKET artSock = INVALID_SOCKET; static std::chrono::steady_clock::time_point artT0; static std::chrono::steady_clock::time_point apT0;
+  static int mk[3] = {-1, -1, -1}, gr[3] = {-1, -1, -1}; static float anA = -1, anB = -1; static bool anSaved = false;
+  static bool deckKept = false, apOk = false, artCol = false, artLive = false; static long long artPk = 0; static std::string artTcv, artErr; static SOCKET artSock = INVALID_SOCKET; static std::chrono::steady_clock::time_point artT0; static std::chrono::steady_clock::time_point apT0;
   auto solid = [&](Clip& C, float r, float g2, float b) { const int g = genByName("Сплошной цвет"); C = Clip(); if (g < 0) return; C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np);
     for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = r; C.gv[i * 4 + 1] = g2; C.gv[i * 4 + 2] = b; } };
   if (A.stPhase == 5 && A.stFrame >= 20 && A.stFrame < 1000) { center(red);  // маска: внизу красный, сверху чёрный «по яркости» → чёрное
     for (auto& L : A.layers) L.trans = 0;
     solid(A.layers[1].cell(0), 1, 0, 0); solid(A.layers[0].cell(0), 0, 0, 0); A.layers[0].maskMode = 2; A.trigger(1, 0); A.trigger(0, 0);
+    { Anim an; an.mode = 1; an.lo = 0; an.hi = 1; an.dur = 0.7f; an.base = A.cmp.xpos; an.T0 = tcx::nowS(); A.cmp.an["Положение"] = an; }
     A.stPhase = 50; A.stFrame = 0; return; }
-  if (A.stPhase == 50 && A.stFrame >= 15) { center(mk);  // группа (прозрачность 50 %) на новой деке — клип первой деки играет дальше
+  if (A.stPhase == 50 && A.stFrame >= 15) { center(mk); anA = A.cmp.xpos;  // группа (прозрачность 50 %) на новой деке — клип первой деки играет дальше
     A.layers[0].maskMode = 0; A.stopLayer(0); A.layers[0].cell(0) = Clip(); A.selL = 1; A.grpNew(); if (Group* g = grpById(A.layers[1].grp)) g->op = 0.5f; A.insDeck(1);
     A.stPhase = 51; A.stFrame = 0; return; }
-  if (A.stPhase == 51 && A.stFrame >= 15) { center(gr); deckKept = A.layers[1].active == 0 && A.layers[1].deck == 0 && VDECK == 1;
+  if (A.stPhase == 51 && A.stFrame >= 15) { center(gr); anB = A.cmp.xpos; anSaved = A.serialize().find("an|s|-1|Положение|1 ") != std::string::npos; A.cmp.an.clear(); A.cmp.xpos = 0.5f; deckKept = A.layers[1].active == 0 && A.layers[1].deck == 0 && VDECK == 1;
     A.rmDeck(1); A.selG = 0; A.selL = 1; A.grpUngroup(true); A.stopLayer(1); A.layers[1].cell(0) = Clip(); solid(A.layers[0].cell(0), 1, 0, 0); A.trigger(0, 0);
     solid(A.layers[2].cell(0), 0, 0, 0); solid(A.layers[2].cell(1), 0, 0, 0); A.layers[2].cell(0).len = 0.4f; A.layers[2].cell(1).len = 0.4f; A.layers[2].cell(0).ap = 2; A.layers[2].cell(0).noV = true; A.layers[2].cell(1).noV = true;
     A.trigger(2, 0); apT0 = std::chrono::steady_clock::now(); A.stPhase = 52; A.stFrame = 0; return; }
@@ -1542,10 +1592,10 @@ void selftestStep() {
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
     const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30
-      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && artCol && artLive && artPk > 10 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
+      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && anSaved && anA >= 0 && anA <= 1 && anB >= 0 && anB <= 1 && std::fabs(anA - anB) > 0.01f && artCol && artLive && artPk > 10 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
     char b[4200]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"artnet_тк_пакетов\":%lld,\"artnet_сигнал\":%s,\"artnet_колонка\":%s,\"artnet_тк\":\"%s\",\"artnet_ошибка\":\"%s\",\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", artPk, artLive ? "true" : "false", artCol ? "true" : "false", artTcv.c_str(), artErr.c_str(), recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"режим_параметра\":[%.3f,%.3f],\"режим_сохранён\":%s,\"artnet_тк_пакетов\":%lld,\"artnet_сигнал\":%s,\"artnet_колонка\":%s,\"artnet_тк\":\"%s\",\"artnet_ошибка\":\"%s\",\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", anA, anB, anSaved ? "true" : "false", artPk, artLive ? "true" : "false", artCol ? "true" : "false", artTcv.c_str(), artErr.c_str(), recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -1938,6 +1988,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   { const std::wstring ff = exeDir() + L"ffmpeg\\ffmpeg.exe"; if (GetFileAttributesW(ff.c_str()) != INVALID_FILE_ATTRIBUTES) A.ffmpeg = u8(ff); }
   A.core.ffmpeg = A.ffmpeg; A.core.tickSec = 1.0 / 60; A.core.cacheBytes = size_t(512) << 20;
   if (!A.comp.init(A.dev.Get(), A.ctx.Get())) { MessageBoxW(A.hwnd, wd("Композитор не запустился: " + A.comp.err).c_str(), L"Медиасервер 2", MB_ICONERROR); return 1; }
+  pp::animNow = tcx::nowS;
   A.cgrOk = A.cgr.init(A.dev.Get()); if (!A.cgrOk) A.lastErr = "рисование текста: " + A.cgr.err;
   A.fxOk = A.fx.init(A.dev.Get(), A.ctx.Get()); if (!A.fxOk) A.lastErr = "эффекты: " + A.fx.err;
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
@@ -1953,7 +2004,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); A.stepBlackout(); A.stepAuto(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    tcTick(); stepAnim(); A.stepBlackout(); A.stepAuto(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
     if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggleOutput();
