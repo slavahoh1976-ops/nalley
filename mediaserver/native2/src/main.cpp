@@ -176,6 +176,7 @@ int VDECK = 0;                                  // дека, которую по
 std::vector<std::string> DECKS = {"Дека 1"};
 struct Group { int id = 0; std::string name; float op = 1, mst = 1; int blend = 0; bool byp = false, solo = false, cl = false, igncol = false; };
 std::vector<Group> GROUPS;
+struct CellRect { ImVec2 a, b; int li, c; }; std::vector<CellRect> cellRects;  // ячейки этого кадра (бросок файлов из Проводника, проверка интерфейса)
 struct ColM { std::string name; bool tc = false; std::string tcv = "00:00:00:00"; };  // колонка: своё имя (пусто — «Колонка N»)
 std::vector<ColM> COLM(9);
 std::string colName(int c) { return c >= 0 && c < (int)COLM.size() && !COLM[size_t(c)].name.empty() ? COLM[size_t(c)].name : "Колонка " + std::to_string(c + 1); }
@@ -983,7 +984,11 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
   if (ImGui_ImplWin32_WndProcHandler(h, msg, wp, lp)) return 1;
   switch (msg) {
     case WM_SIZE: if (A.sc && wp != SIZE_MINIMIZED) resizeRT(); return 0;
-    case WM_DROPFILES: { HDROP d = (HDROP)wp; const UINT n = DragQueryFileW(d, 0xFFFFFFFF, nullptr, 0); for (UINT i = 0; i < n; i++) { wchar_t p[MAX_PATH * 4]; DragQueryFileW(d, i, p, MAX_PATH * 4); A.addFile(p); } DragFinish(d); return 0; }
+    case WM_DROPFILES: { HDROP d = (HDROP)wp; const UINT n = DragQueryFileW(d, 0xFFFFFFFF, nullptr, 0); POINT pt = {}; DragQueryPoint(d, &pt);
+      int li = -1, col = -1; for (auto& r : cellRects) if (pt.x >= r.a.x && pt.x < r.b.x && pt.y >= r.a.y && pt.y < r.b.y) { li = r.li; col = r.c; break; }  // файл брошен на ячейку — кладём туда (остальные — в следующие свободные)
+      for (UINT i = 0; i < n; i++) { wchar_t p[MAX_PATH * 4]; DragQueryFileW(d, i, p, MAX_PATH * 4); const int id = A.addFile(p);
+        if (li >= 0 && li < (int)A.layers.size()) { while (col < COLS && i > 0 && !A.layers[size_t(li)].cell(col).empty()) col++; if (col >= COLS) A.insCol(COLS); Clip& K = A.layers[size_t(li)].cell(col); K = Clip(); K.media = id; A.selL = li; A.selC = col; col++; } }
+      DragFinish(d); return 0; }
     case WM_SYSCOMMAND: if ((wp & 0xfff0) == SC_KEYMENU) return 0; break;
     case WM_CLOSE: if (!A.selftest) { A.save(dataDir() + L"last.ms2"); saveSettings(); } OUTS.closeAll(); recStop(); NOUT.stop(); SNDI.clear(); break;
     case WM_DESTROY: PostQuitMessage(0); return 0;
@@ -2268,6 +2273,63 @@ bool saveBackbufferPng(const std::wstring& path) {
   fr->WritePixels(d.Height, d.Width * 4, UINT(px.size()), px.data()); fr->Commit(); enc->Commit(); return true;
 }
 void putGen(int li, int col, const char* name) { const int g = genByName(name); if (g < 0 || li >= (int)A.layers.size()) return; Clip& C = A.layers[li].cell(col); C = Clip(); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); }
+// ───────── проверка интерфейса мышью (--uitest <клипы> <отчёт.json>): настоящий курсор и кнопки Windows, как у пользователя ─────────
+bool uiTest = false; std::wstring utOut; int utI = 0, utWait = 0; double utT0 = 0; std::ostringstream utRep; std::vector<std::string> utFails;
+struct UtAct { int k; std::function<ImVec2()> at; int n; std::function<void()> fn; };  // k: 0 навести, 1 нажать, 2 отпустить, 3 ждать кадров, 4 сделать, 5 тянуть к at за n кадров
+std::vector<UtAct> UT; ImVec2 utCur(0, 0), utFrom(0, 0); int utStepN = 0;
+void utMouse(ImVec2 p) { POINT q = {LONG(p.x), LONG(p.y)}; ClientToScreen(A.hwnd, &q); SetCursorPos(q.x, q.y); utCur = p; }
+void utBtn(bool down) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP; SendInput(1, &in, sizeof in); }
+ImVec2 utCell(int li, int c) { for (auto& r : cellRects) if (r.li == li && r.c == c) return ImVec2((r.a.x + r.b.x) / 2, r.a.y + 30); return ImVec2(-1, -1); }
+ImVec2 utItem(const std::string& part) { for (auto& kv : brw::rects) if (kv.first.find(part) != std::string::npos) return ImVec2(kv.second.first.x + 40, (kv.second.first.y + kv.second.second.y) / 2); return ImVec2(-1, -1); }
+void utCheck(const std::string& name, bool ok, const std::string& info = "") { utRep << (utRep.tellp() > 1 ? "," : "") << "\"" << name << "\":{\"ok\":" << (ok ? "true" : "false") << ",\"info\":\"" << info << "\"}"; if (!ok) utFails.push_back(name); }
+void utDrag(std::function<ImVec2()> from, std::function<ImVec2()> to) { UT.push_back({0, from, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({1, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({5, to, 24, nullptr}); UT.push_back({3, nullptr, 4, nullptr}); UT.push_back({2, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 6, nullptr}); }
+void utClick(std::function<ImVec2()> at) { UT.push_back({0, at, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({1, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 2, nullptr}); UT.push_back({2, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 4, nullptr}); }
+void utDo(std::function<void()> f, int wait = 2) { UT.push_back({4, nullptr, 0, f}); UT.push_back({3, nullptr, wait, nullptr}); }
+std::vector<std::array<int, 4>> utTr;  // переход: мс, R, G, B в центре кадра
+void utBuild() {
+  auto solid = [](Clip& C, float r, float g2, float b) { const int g = genByName("Сплошной цвет"); C = Clip(); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = r; C.gv[i * 4 + 1] = g2; C.gv[i * 4 + 2] = b; } };
+  utDo([] { A.newComp(); for (const wchar_t* pat : {L"\\*.mov", L"\\*.mp4"}) { WIN32_FIND_DATAW fd; HANDLE f = FindFirstFileW((A.stDir + pat).c_str(), &fd); if (f != INVALID_HANDLE_VALUE) { do A.addFile(A.stDir + L"\\" + fd.cFileName); while (FindNextFileW(f, &fd)); FindClose(f); } } ui::tabRB = 4; }, 60);
+  // 1) генератор из «Источников» в ячейку
+  utDrag([] { return utItem("Плазма"); }, [] { return utCell(0, 3); });
+  utDo([] { const Clip& K = A.layers[0].cell(3); utCheck("источник_генератор_в_ячейку", K.gen >= 0 && std::string(m2::kGen[K.gen].n) == "Плазма", K.gen >= 0 ? m2::kGen[K.gen].n : "пусто"); });
+  // 2) маска LED-экрана (генератор с текстом)
+  utDrag([] { return utItem("Маска LED"); }, [] { return utCell(1, 3); });
+  utDo([] { utCheck("источник_маска_в_ячейку", A.layers[1].cell(3).cgen == cg::MASK); ui::tabRB = 2; }, 20);
+  // 3) файл из «Файлов» в ячейку
+  utDrag([] { return utItem("a_hap"); }, [] { return utCell(2, 4); });
+  utDo([] { utCheck("файл_из_браузера_в_ячейку", A.layers[2].cell(4).media >= 0); ui::tabRB = 3; }, 20);
+  // 4) эффект на клип
+  utDrag([] { const int d = fxByKey("blur"); return utItem(d >= 0 ? m2::kFx[d].n : "Размытие"); }, [] { return utCell(0, 3); });
+  utDo([] { utCheck("эффект_на_клип", !A.layers[0].cell(3).fx.empty(), std::to_string(A.layers[0].cell(3).fx.size())); });
+  // 5) файл из Проводника на ячейку (WM_DROPFILES с точкой броска)
+  utDo([] { ImVec2 p = utCell(1, 5); std::wstring f; { WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((A.stDir + L"\\*.mp4").c_str(), &fd); if (h != INVALID_HANDLE_VALUE) { f = A.stDir + L"\\" + fd.cFileName; FindClose(h); } }
+    const size_t sz = sizeof(DROPFILES) + (f.size() + 2) * sizeof(wchar_t); HGLOBAL g = GlobalAlloc(GHND, sz); DROPFILES* df = (DROPFILES*)GlobalLock(g); df->pFiles = sizeof(DROPFILES); df->pt.x = LONG(p.x); df->pt.y = LONG(p.y); df->fNC = FALSE; df->fWide = TRUE;
+    memcpy((char*)df + sizeof(DROPFILES), f.c_str(), f.size() * sizeof(wchar_t)); GlobalUnlock(g); SendMessageW(A.hwnd, WM_DROPFILES, (WPARAM)g, 0); }, 10);
+  utDo([] { utCheck("файл_из_проводника_в_ячейку", A.layers[1].cell(5).media >= 0); });
+  // 6) перенос клипа из ячейки в ячейку
+  utDrag([] { return utCell(0, 3); }, [] { return utCell(0, 6); });
+  utDo([] { utCheck("перенос_клипа", A.layers[0].cell(6).gen >= 0 && A.layers[0].cell(3).empty()); });
+  // 7) щелчок по клипу — запуск
+  utClick([] { return utCell(2, 4); });
+  utDo([] { utCheck("щелчок_запуск", A.layers[2].active == 4, std::to_string(A.layers[2].active)); }, 10);
+  // 8) плавный переход красный → синий (слой 0, 0,5 с): цвет центра каждый кадр
+  utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); Layer& L = A.layers[0]; L.trans = 1; L.tdur = 0.5f; solid(L.cell(7), 1, 0, 0); solid(L.cell(8), 0, 0, 1); A.trigger(0, 7); }, 40);
+  utDo([] { A.trigger(0, 8); utT0 = tcx::nowS(); utTr.clear(); }, 0);
+  for (int i = 0; i < 70; i++) utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; utTr.push_back({int((tcx::nowS() - utT0) * 1000), q[0], q[1], q[2]}); } }, 0);
+  utDo([] { bool mono = true, dark = false; int pr = 999; for (auto& t : utTr) { if (t[1] > pr + 25) mono = false; pr = t[1]; if (t[0] > 60 && t[0] < 450 && t[1] + t[3] < 120) dark = true; }
+    const bool end = !utTr.empty() && utTr.back()[3] > 200 && utTr.back()[1] < 40; std::string s; for (auto& t : utTr) s += std::to_string(t[0]) + ":" + std::to_string(t[1]) + "/" + std::to_string(t[3]) + " ";
+    utCheck("переход_плавный", mono && !dark && end, s); });
+  utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
+}
+void uiTestStep() {
+  if (!uiTest) return; if (UT.empty()) utBuild(); if (utI >= (int)UT.size()) return;
+  if (utWait > 0) { utWait--; return; }
+  UtAct& a = UT[size_t(utI)];
+  switch (a.k) { case 0: { const ImVec2 p = a.at(); if (p.x < 0) { utCheck("нет_цели_" + std::to_string(utI), false); utI++; return; } utMouse(p); break; }
+    case 1: utBtn(true); break; case 2: utBtn(false); break; case 3: utWait = a.n; break; case 4: a.fn(); break;
+    case 5: { const ImVec2 to = a.at(); if (to.x < 0) { utI++; return; } if (utStepN == 0) utFrom = utCur; utStepN++; const float k = float(utStepN) / a.n; utMouse(ImVec2(utFrom.x + (to.x - utFrom.x) * k, utFrom.y + (to.y - utFrom.y) * k)); if (utStepN < a.n) return; utStepN = 0; break; } }
+  utI++;
+}
 void shotStepFn() {
   if (!shotMode) return; shotFrame++;
   auto shot = [&](const wchar_t* nm) { shotPending = shotDir + L"\\" + nm; };
@@ -2314,6 +2376,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   if (argc >= 4 && std::wstring(argv[1]) == L"--selftest") { A.selftest = true; A.stDir = argv[2]; A.stOut = argv[3]; }
+  if (argc >= 4 && std::wstring(argv[1]) == L"--uitest") { A.selftest = true; uiTest = true; A.stDir = argv[2]; utOut = argv[3]; }
   if (argc >= 4 && std::wstring(argv[1]) == L"--shot") { A.selftest = true; shotMode = true; A.stDir = argv[2]; shotDir = argv[3]; CreateDirectoryW(shotDir.c_str(), nullptr); }
   ImGui_ImplWin32_EnableDpiAwareness();
   WNDCLASSEXW wc = {sizeof wc, CS_CLASSDC, WndProc, 0, 0, hi, LoadIconW(hi, L"IDI_APP"), LoadCursorW(nullptr, IDC_ARROW), nullptr, nullptr, L"Mediaserver2", nullptr};
@@ -2378,7 +2441,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       ImGui::PushStyleColor(ImGuiCol_WindowBg, sk::V(sk::PAN)); ImGui::PushStyleColor(ImGuiCol_TitleBg, sk::V(sk::TITLE)); ImGui::PushStyleColor(ImGuiCol_TitleBgActive, sk::V(sk::TITLE)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
       if (ImGui::Begin("Расширенный выход", &pnl::advOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) { bool v = true; uiScreens(v); }
       ImGui::End(); ImGui::PopStyleVar(2); ImGui::PopStyleColor(3); }
-    if (shotMode) shotStepFn(); else selftestStep();
+    if (uiTest) uiTestStep(); else if (shotMode) shotStepFn(); else selftestStep();
     ImGui::Render();
     const float clr[4] = {0.05f, 0.05f, 0.06f, 1};
     ID3D11RenderTargetView* rt = A.rtv.Get(); A.ctx->OMSetRenderTargets(1, &rt, nullptr); A.ctx->ClearRenderTargetView(rt, clr);

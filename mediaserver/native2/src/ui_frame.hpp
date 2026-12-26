@@ -105,6 +105,7 @@ inline void cellDrops(Layer& L, int li, int c) {
 }
 /** Ячейка (.slot 112×88: картинка 110×66, подпись 20 px; играет — рамка 2 px и подпись красные). */
 inline void slot(Layer& L, int li, int c, ImVec2 a) {
+  cellRects.push_back({a, ImVec2(a.x + CW, a.y + CH), li, c});
   Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c;
   const ImVec2 b(a.x + CW, a.y + CH); const float bw = on ? 2.f : 1.f;
   DL()->AddRectFilled(a, b, C(SLOT), 6);
@@ -239,6 +240,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
   const float toolH = 44, splitH = 8;
   const float areaH = (gridH > 0 ? std::min(gridH, b.y - a.y - toolH - splitH) : b.y - a.y - toolH - splitH);
   const ImVec2 ga(a.x, a.y), gb(b.x, a.y + areaH);
+  cellRects.clear();
   const int nl = (int)A.layers.size();
   struct Row { int kind, idx; float y, h; }; std::vector<Row> rows;  // 0 — слой, 1 — группа
   { float y = 0; for (int li = 0; li < nl; li++) { const int g = A.layers[size_t(li)].grp; Group* G = grpById(g);

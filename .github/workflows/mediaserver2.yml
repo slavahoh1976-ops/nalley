@@ -86,10 +86,13 @@ jobs:
           "экран 1920×1080: " + [Res]::Set(1920, 1080)
           $p = Start-Process out/Mediaserver2.exe -ArgumentList "--shot", $d, $o -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); "снимки: время вышло" }
+          $u = Start-Process out/Mediaserver2.exe -ArgumentList "--uitest", $d, "$o\uitest.json" -PassThru
+          if (-not $u.WaitForExit(180000)) { $u.Kill(); "проверка интерфейса: время вышло" }
+          if (Test-Path "$o\uitest.json") { "UITEST " + (Get-Content "$o\uitest.json" -Raw) } else { "проверка интерфейса: нет отчёта" }
           if (-not (Test-Path "$o\*.png")) { throw "снимков нет" }
           Get-ChildItem $o | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1KB)) КБ" }
           git config --global user.name "github-actions"; git config --global user.email "github-actions@users.noreply.github.com"
-          $w = "$env:RUNNER_TEMP\shotsrepo"; git init -q $w; Copy-Item "$o\*.png" $w
+          $w = "$env:RUNNER_TEMP\shotsrepo"; git init -q $w; Copy-Item "$o\*.png" $w; Copy-Item "$o\*.json" $w -ErrorAction SilentlyContinue
           Push-Location $w; git checkout -q -b ms2-shots; git add -A; git commit -qm "Снимки Медиасервера 2 ($env:GITHUB_SHA)"
           git push -q -f "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" ms2-shots; Pop-Location
         env:

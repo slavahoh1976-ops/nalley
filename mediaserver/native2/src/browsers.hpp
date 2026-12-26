@@ -1,5 +1,7 @@
 // Медиасервер 2 — браузеры как в программе 1.0.x: строка поиска (.sbar), дерево (.tcat/.tnode), списки файлов и композиций (.li), слайсы.
 #pragma once
+#include <map>
+#include <string>
 #include "skin.hpp"
 
 namespace brw {
@@ -33,6 +35,7 @@ inline bool category(const char* id, const char* title, int count, uint32_t col 
   return open;
 }
 /** Пункт дерева (.tnode 28 px): стрелка (если есть дети), имя 12.5 px, подпись мелко серым. Возвращает 1 — щелчок, 2 — двойной. */
+inline std::map<std::string, std::pair<ImVec2, ImVec2>> rects;  // где на экране пункт (для проверки интерфейса)
 inline int node(const char* id, const char* name, const char* sub, int depth, bool hasKids, bool* open, bool sel = false) {
   const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x; const float x0 = a.x + 18 * depth; int r = 0;
   ImGui::PushID(id);
@@ -40,18 +43,19 @@ inline int node(const char* id, const char* name, const char* sub, int depth, bo
     const float cx = x0 + 10, cy = a.y + 14; if (*open) DL()->AddTriangleFilled(ImVec2(cx - 4.5f, cy - 2.5f), ImVec2(cx + 4.5f, cy - 2.5f), ImVec2(cx, cy + 3.5f), C(0xb4bcc8)); else DL()->AddTriangleFilled(ImVec2(cx - 2.5f, cy - 4.5f), ImVec2(cx - 2.5f, cy + 4.5f), ImVec2(cx + 3.5f, cy), C(0xb4bcc8)); }
   ImGui::SetCursorScreenPos(ImVec2(x0 + 18, a.y + 1)); const bool c = ImGui::InvisibleButton("##ti", ImVec2(std::max(10.f, a.x + w - x0 - 18), 27)); const bool hov = ImGui::IsItemHovered();
   if (c) r = 1; if (hov && ImGui::IsMouseDoubleClicked(0)) r = 2;
-  const ImVec2 p(x0 + 18, a.y + 1), q(a.x + w, a.y + 28);
+  const ImVec2 p(x0 + 18, a.y + 1), q(a.x + w, a.y + 28); rects[name] = {p, q};
   if (sel) { DL()->AddRectFilled(p, q, C(0x1d2a44), 5); DL()->AddRect(p, q, C(ACC), 5); } else if (hov) DL()->AddRectFilled(p, q, C(PAN2), 5);
   text(ImVec2(p.x + 8, p.y), q, name, F.f125, C(TIC), 0);
   if (sub && *sub) { const float tw = textSize(F.f125, name).x; text(ImVec2(p.x + 14 + tw, p.y + 1), q, sub, F.f11, C(0x8a93a0), 0); }
-  ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 28)); ImGui::Dummy(ImVec2(w, 0));
+  { const ImGuiLastItemData keep = ImGui::GetCurrentContext()->LastItemData;  // перетаскивание — с самого пункта, а не с разделителя
+    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 28)); ImGui::Dummy(ImVec2(w, 0)); ImGui::GetCurrentContext()->LastItemData = keep; }
   ImGui::PopID(); return r;
 }
 /** Строка списка (.li 44 px): картинка 56×32, имя 13/500, подпись 11. */
 inline int listItem(const char* id, ID3D11ShaderResourceView* thumb, const char* icon, const char* name, const char* info, bool sel) {
   const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x; int r = 0;
   ImGui::PushID(id); if (ImGui::InvisibleButton("##li", ImVec2(w, 44))) r = 1; const bool hov = ImGui::IsItemHovered(); if (hov && ImGui::IsMouseDoubleClicked(0)) r = 2; ImGui::PopID();
-  const ImVec2 b(a.x + w, a.y + 44);
+  const ImVec2 b(a.x + w, a.y + 44); rects[name] = {a, b};
   if (sel) { DL()->AddRectFilled(a, b, C(SLOTF), 5); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(ACC), 5); } else if (hov) DL()->AddRectFilled(a, b, C(PAN2), 5);
   const ImVec2 ta(a.x + 5, a.y + 6), tb(ta.x + 56, ta.y + 32);
   if (thumb) DL()->AddImage((ImTextureID)(intptr_t)thumb, ta, tb); else { DL()->AddRectFilled(ta, tb, C(0x241d3a), 3); if (icon) text(ta, tb, icon, F.f13b, C(0xb9a2ff)); }
