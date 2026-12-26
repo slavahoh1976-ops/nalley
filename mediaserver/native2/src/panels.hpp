@@ -54,7 +54,7 @@ inline void fxChain(const char* id, std::vector<FxInst>& ch) {
   for (int i = 0; i < (int)ch.size(); i++) { FxInst& f = ch[i]; const m2::FxDef& D = m2::kFx[f.def]; ImGui::PushID(f.id.c_str());
     const ImVec2 hp = ImGui::GetCursorScreenPos(); if (ImGui::IsMouseHoveringRect(hp, ImVec2(hp.x + pp::W(), hp.y + pp::RH)) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup("fxctx");
     if (ui::MenuSt ms; ImGui::BeginPopup("fxctx")) { ImGui::TextDisabled("%s", D.n); if (ImGui::MenuItem("Включить / выключить")) f.on = !f.on; if (ImGui::MenuItem("Выше в цепочке", nullptr, false, i > 0)) up = i; ImGui::Separator(); if (ImGui::MenuItem("Удалить эффект")) del = i; ImGui::EndPopup(); }
-    const bool open = pp::section("fx", D.n, true, pp::RSH, [&](ImVec2 a, ImVec2 b) {
+    const bool open = pp::section("fx", D.n, true, 0x241d3a, [&](ImVec2 a, ImVec2 b) {  // шапка эффекта — фиолетовая, как .fxs>.sh в 1.0.18
       float x = b.x - 6 - 22; BtnStyle s; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = 0xdddddd; s.f = F.f13;
       if (button("x", ImVec2(x, a.y + 1), ImVec2(22, 22), "✕", s)) del = i; x -= 22;
       if (button("u", ImVec2(x, a.y + 1), ImVec2(22, 22), "▲", s)) up = i; x -= 26;

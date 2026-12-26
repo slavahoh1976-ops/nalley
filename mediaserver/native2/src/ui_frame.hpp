@@ -549,20 +549,32 @@ inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
   DL()->AddRectFilled(ca, cb, C(0x000000), 4);
   ID3D11ShaderResourceView* src = nullptr; int W = A.cmp.W, H = A.cmp.H;
   Clip* sc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 ? &A.layers[A.selL].cell(A.selC) : nullptr;
-  if (comp) src = A.comp.outSrv();
-  else src = previewSrv(W, H);
+  const int mi = comp ? 0 : 1, ms = gMonSrc[mi];
+  if (ms == -1) src = A.comp.outSrv(); else if (ms == -2) src = previewSrv(W, H);
+  else if (ms >= 0) src = ms < (int)A.layers.size() ? A.comp.capSrv(ms) : nullptr;
+  else if (ms <= -10 && -10 - ms < (int)SCR.size()) { src = SRUN.srvAt(size_t(-10 - ms)); W = SCR[size_t(-10 - ms)].w; H = SCR[size_t(-10 - ms)].h; }
+  if (gMonChk[mi]) { DL()->PushClipRect(ca, cb, true); for (float yy = ca.y; yy < cb.y; yy += 10) for (float xx = ca.x; xx < cb.x; xx += 10) if ((int((xx - ca.x) / 10) + int((yy - ca.y) / 10)) % 2) DL()->AddRectFilled(ImVec2(xx, yy), ImVec2(xx + 10, yy + 10), C(0x2a2a2a)); DL()->PopClipRect(); }
   if (src) { const float k = std::min((cb.x - ca.x - 2) / W, (cb.y - ca.y - 2) / H); const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2, (ca.y + cb.y - sz.y) / 2);
     DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); }
-  else if (!comp && sc && !sc->empty()) { DL()->PushClipRect(ca, cb, true); clipThumb(*sc, ca, cb); DL()->PopClipRect(); }
+  else if (ms == -2 && sc && !sc->empty()) { DL()->PushClipRect(ca, cb, true); clipThumb(*sc, ca, cb); DL()->PopClipRect(); }
   DL()->AddRect(ca, cb, C(LINE), 4);
   const ImVec2 pa(a.x + 6, cb.y + 4), pb(b.x - 6, cb.y + 26);
   char cap[160];
-  if (comp) { snprintf(cap, sizeof cap, "Композиция · %d×%d", A.cmp.W, A.cmp.H); text(pa, pb, cap, F.f12, C(MUTE), 0);
+  if (ms != -1 && ms != -2) { if (ms >= 0) snprintf(cap, sizeof cap, "Слой · %s", ms < (int)A.layers.size() ? A.layers[size_t(ms)].name.c_str() : "—"); else if (-10 - ms < (int)SCR.size()) snprintf(cap, sizeof cap, "Выход · %s · %d×%d", SCR[size_t(-10 - ms)].name.c_str(), W, H); else snprintf(cap, sizeof cap, "—"); text(pa, ImVec2(pb.x - 30, pb.y), cap, F.f12, C(MUTE), 0); }
+  else if (ms == -1) { snprintf(cap, sizeof cap, "Композиция · %d×%d", A.cmp.W, A.cmp.H); text(pa, pb, cap, F.f12, C(MUTE), 0);
     const bool live = std::any_of(A.layers.begin(), A.layers.end(), [](const Layer& L) { return L.active >= 0; });
     if (live) text(ImVec2(pb.x - 81, pa.y), ImVec2(pb.x - 30, pb.y), "● эфир", F.f12, C(LIVE), 2); }
   else { if (sc && !sc->empty()) snprintf(cap, sizeof cap, "%s · %s, колонка %d", clipName(*sc).c_str(), A.layers[A.selL].name.c_str(), A.selC + 1); else snprintf(cap, sizeof cap, "Нет клипа");
     text(pa, ImVec2(pb.x - 80, pb.y), cap, F.f12, C(MUTE), 0); text(ImVec2(pb.x - 80, pa.y), ImVec2(pb.x - 30, pb.y), "превью", F.f12, C(MUTE), 2); }
-  BtnStyle g; g.f = F.f13; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = MUTE; button(comp ? "mgc" : "mgp", ImVec2(pb.x - 26, pa.y), ImVec2(26, 22), "⚙", g);
+  BtnStyle g; g.f = F.f13; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = MUTE; const char* pid = comp ? "monm0" : "monm1";
+  if (button(comp ? "mgc" : "mgp", ImVec2(pb.x - 26, pa.y), ImVec2(26, 22), "⚙", g)) ImGui::OpenPopup(pid);
+  if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup(pid);  // правый щелчок по картинке — то же меню
+  if (MenuSt mst; ImGui::BeginPopup(pid)) { int& v = gMonSrc[mi]; mHead("Монитор");
+    if (mItem("Композиция", nullptr, v == -1)) v = -1; if (mItem("Превью", nullptr, v == -2)) v = -2;
+    for (int k = 0; k < (int)SCR.size(); k++) if (mItem(("Выход · " + SCR[size_t(k)].name).c_str(), nullptr, v == -10 - k)) v = -10 - k;
+    ImGui::Separator(); mHead("Слои"); for (int k = (int)A.layers.size() - 1; k >= 0; k--) if (k < 60 && mItem(A.layers[size_t(k)].name.c_str(), nullptr, v == k)) v = k;
+    ImGui::Separator(); if (mItem("Шахматный фон (прозрачность)", nullptr, gMonChk[mi])) gMonChk[mi] = !gMonChk[mi];
+    ImGui::EndPopup(); }
 }
 
 // ───────── заголовок, меню, строка состояния ─────────

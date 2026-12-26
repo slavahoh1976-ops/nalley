@@ -891,6 +891,7 @@ LRESULT CALLBACK Outputs::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 struct Slice { std::string name = "Слайс"; bool on = true; float in[5] = {960, 540, 1920, 1080, 0}, out[5] = {960, 540, 1920, 1080, 0}; int flip = 0; bool soft = false; float sf[5] = {0, 0, 0, 0, 1}; float br = 0, ct = 0, rgb[3] = {0, 0, 0}; bool bbg = false, lock = false, solo = false; int src = -1 /*-1 композиция, 0..59 слой, 62 превью, -10-k экран k*/; bool corner = false; float pts[8] = {0}; /*углы выхода: лв, пв, пн, лн*/ };
 struct SMask { bool on = true, keep = true; int shape = 1; float c[5] = {960, 540, 1920, 1080, 0}; };
 struct Screen { std::string name = "Экран"; int w = 1920, h = 1080; bool on = true; float op = 1; bool hasMon = false; RECT mon = {}; bool ndi = false; std::string ndiNm; std::vector<Slice> sl; std::vector<SMask> mk; };
+int gMonSrc[2] = {-1, -2}; bool gMonChk[2] = {false, false};  // мониторы (как 1.0.18): -1 композиция, -2 превью, 0..59 слой, -10-k выход k
 std::vector<Screen> SCR; int selS = 0, selSl = 0; bool scrPanelVis = false; ms::ScreenRun SRUN; bool srunOk = false; bool scrDirty = true;
 ms::ScrDesc scrDesc(const Screen& S) {
   ms::ScrDesc d; d.w = S.w; d.h = S.h; d.on = S.on; d.op = S.op;
@@ -943,12 +944,13 @@ bool anyScrNdi() { for (auto& n : SNDI) if (n) return true; return false; }
 void scrNdiAudio(const float* a, int n, int sr) { for (auto& x : SNDI) if (x) x->tx.audio(a, n, sr); }
 /** Экраны, которые сейчас нужны (на выходе, в NDI или открыт в панели), — из кадра композиции. */
 void renderScreens(bool panelOpen) {
-  if (!srunOk || SCR.empty()) { A.capLayers.clear(); return; }
-  { std::vector<int> need; for (auto& S : SCR) for (auto& l : S.sl) if (l.on && l.src >= 0 && l.src < 60 && std::find(need.begin(), need.end(), l.src) == need.end()) need.push_back(l.src); A.capLayers = need; }
+  { std::vector<int> need; auto want = [&](int s) { if (s >= 0 && s < 60 && std::find(need.begin(), need.end(), s) == need.end()) need.push_back(s); };
+    for (int k = 0; k < 2; k++) want(gMonSrc[k]); for (auto& S : SCR) for (auto& l : S.sl) if (l.on) want(l.src); A.capLayers = need; }  // слои для срезов и мониторов
+  if (!srunOk || SCR.empty()) return;
   std::vector<ID3D11ShaderResourceView*> caps(64, nullptr); for (int n = 0; n < 64; n++) caps[size_t(n)] = A.comp.capSrv(n); if (!A.pvHas) caps[62] = nullptr;
   for (int i = 0; i < (int)SCR.size(); i++) {
     const bool nd = size_t(i) < SNDI.size() && SNDI[i];
-    bool need = (panelOpen && i == selS) || nd; for (auto& w : OUTS.wins) need |= w.screen == i;
+    bool need = (panelOpen && i == selS) || nd || gMonSrc[0] == -10 - i || gMonSrc[1] == -10 - i; for (auto& w : OUTS.wins) need |= w.screen == i;
     if (need) { ID3D11Texture2D* t = SRUN.render(scrDesc(SCR[i]), A.comp.outSrv(), A.cmp.W, A.cmp.H, size_t(i), &caps); if (nd) sendScreenNdi(size_t(i), t); }
   }
 }
@@ -1256,7 +1258,10 @@ void addFx(std::vector<FxInst>& ch, int def, int preset) {
 }
 bool acceptFx(std::vector<FxInst>& ch) {
   bool r = false;
-  if (ImGui::BeginDragDropTarget()) { if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FX")) { const FxDrag* d = (const FxDrag*)p->Data; addFx(ch, d->def, d->preset); r = true; } ImGui::EndDragDropTarget(); }
+  // вся последняя панель (её прямоугольник) принимает эффект и подсвечивается, пока его тащат (как зона «Перетащи сюда эффект» в 1.0.18)
+  const ImRect rc(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); const ImGuiPayload* dp = ImGui::GetDragDropPayload();
+  if (dp && dp->IsDataType("FX") && ImGui::IsMouseHoveringRect(rc.Min, rc.Max)) ImGui::GetForegroundDrawList()->AddRect(rc.Min, rc.Max, IM_COL32(150, 110, 255, 230), 6, 0, 2.5f);
+  if (ImGui::BeginDragDropTargetCustom(rc, ImGui::GetID(&ch))) { if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FX", ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) { const FxDrag* d = (const FxDrag*)p->Data; addFx(ch, d->def, d->preset); r = true; } ImGui::EndDragDropTarget(); }
   return r;
 }
 /** Меню «+ Эффект» с поиском. */
@@ -1772,6 +1777,7 @@ void selftestStep() {
     std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; }
     bool all = !l.empty(); for (auto& m : l) all = all && m->ready; if (!all && A.stFrame < 900) return;
     for (size_t i = 0; i < l.size() && i < A.layers.size(); i++) { A.layers[i].cell(0).media = l[i]->id; A.layers[i].cell(1).media = l[(i + 1) % l.size()]->id; A.layers[i].trans = 1; A.layers[i].tdur = 0.5f; }
+    for (auto& M : COLM) M.keepEmpty = true;  // самопроверка ставит клипы не во все ячейки: пустые не гасят слои (OSC и Art-Net запускают колонки посреди проверки)
     A.triggerColumn(0); A.stPhase = 2; A.stFrame = 0; return;
   }
   std::vector<uint8_t> px; const int W = A.cmp.W, H = A.cmp.H;
