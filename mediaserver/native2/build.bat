@@ -9,5 +9,5 @@ cl /nologo /O2 /EHsc /std:c++17 /utf-8 /MT /DUNICODE /D_UNICODE /DNDEBUG /DMS2_V
   src\main.cpp %I%\imgui.cpp %I%\imgui_draw.cpp %I%\imgui_tables.cpp %I%\imgui_widgets.cpp ^
   %I%\backends\imgui_impl_win32.cpp %I%\backends\imgui_impl_dx11.cpp ^
   /Fo:out\ /Fe:out\Mediaserver2.exe ^
-  /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib user32.lib gdi32.lib ole32.lib comdlg32.lib shell32.lib winmm.lib windowscodecs.lib dwmapi.lib
+  /link /SUBSYSTEM:WINDOWS d3d11.lib dxgi.lib d3dcompiler.lib user32.lib gdi32.lib ole32.lib comdlg32.lib shell32.lib winmm.lib windowscodecs.lib dwmapi.lib d2d1.lib dwrite.lib
 endlocal

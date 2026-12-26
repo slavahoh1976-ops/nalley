@@ -46,6 +46,7 @@
 #include "core/ndi.hpp"
 #include <functional>
 #include "fxmeta.hpp"
+#include "cgen.hpp"
 
 using Microsoft::WRL::ComPtr;
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -149,9 +150,9 @@ void genUni(int g, const PVals& v, float P[8], float C0[4], float C1[4]) {
     if (q.t == 'c') { float* C = ci == 0 ? C0 : ci == 1 ? C1 : nullptr; if (C) { C[0] = x[0]; C[1] = x[1]; C[2] = x[2]; C[3] = 1; } ci++; } else if (pi < 8) P[pi++] = x[0]; }
 }
 
-struct Clip { int media = -1; int gen = -1; std::string ndi; PVals gv; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = 0, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
+struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор с текстом (cgen.hpp) */ std::string ndi; PVals gv; std::vector<std::string> gtx; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = -1 /*−1 — авторазмер слоя*/, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
   std::string name, tcv = "00:00:00:00"; bool tcOn = false; int ap = 0, aploops = 1, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = 0; float len = 10; bool chm[4] = {true, true, true, true};
-  bool empty() const { return media < 0 && gen < 0 && ndi.empty(); } };
+  bool empty() const { return media < 0 && gen < 0 && cgen < 0 && ndi.empty(); } };
 const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};  // как BLENDS программы 1.0.x
 const int kBMeng[] = {0, 5, 2, 1, 3, 4};  // → режим композитора (EBM программы)
 const char* kBlendClip[] = {"Решает слой", "Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};
@@ -168,6 +169,7 @@ struct Comp { int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm 
 struct App {
   HWND hwnd = nullptr; ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv;
   bool warp = false; std::string adapter;
+  cg::Renderer cgr; bool cgrOk = false; struct CgSrc { int g; PVals v; std::vector<std::string> t; }; std::map<int, CgSrc> cgMap;
   ms::EngineCore core; ms::Comp comp; ms::FxRun fx; bool fxOk = false; std::vector<ms::FxItem> cfx; std::vector<std::string> fxBad; std::map<int, ms::CompLayer> cl; ms::AudioMix amix; ms::AudioOut aout;
   double renderMs = 0; std::string ffmpeg;
   std::mutex mm; std::vector<std::shared_ptr<Media>> media; int nextMedia = 1;
@@ -265,6 +267,8 @@ struct App {
     if (std::fabs(det) < 1e-12) { inv[0] = inv[3] = 0; inv[1] = inv[2] = 0; inv[4] = inv[5] = 1e9f; return; }
     inv[0] = float(m[3] / det); inv[1] = float(-m[1] / det); inv[2] = float(-m[2] / det); inv[3] = float(m[0] / det); inv[4] = float((m[2] * m[5] - m[3] * m[4]) / det); inv[5] = float((m[1] * m[4] - m[0] * m[5]) / det);
   }
+  /** Размер клипа: свой или «Авторазмер» слоя (0 — заполнить, 1 — вписать, 2 — растянуть), как в 1.0.x. */
+  static int fitOf(const Clip& C, const Layer& L) { return C.fit >= 0 ? C.fit : L.autosize == 0 ? 1 : L.autosize == 1 ? 0 : 2; }
   void fitRect(int sw, int sh, int fit, float q[4]) const {
     const float W = float(cmp.W), H = float(cmp.H); float w = float(sw), h = float(sh);
     if (fit == 0) { const float k = std::min(W / sw, H / sh); w = sw * k; h = sh * k; } else if (fit == 1) { const float k = std::max(W / sw, H / sh); w = sw * k; h = sh * k; } else if (fit == 2) { w = W; h = H; }
@@ -286,6 +290,13 @@ struct App {
         if (!C.ndi.empty()) {  // приём NDI: самый свежий кадр источника сети, на весь кадр композиции
           c.kind = 7; c.path = C.ndi; c.sw = cmp.W; c.sh = cmp.H; c.play = true; c.rate = 1; c.vfps = 60; c.vcount = 1;
           c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H);
+        } else if (C.cgen >= 0 && C.cgen < cg::N) {  // генератор с текстом: картинку рисует Direct2D (движку — «Пусто»)
+          const cg::GDef& G = cg::kG[C.cgen]; if ((int)C.gv.size() != G.np * 4) C.gv = defVals(G.par, G.np); if ((int)C.gtx.size() != G.np) C.gtx = cg::defText(C.cgen);
+          c.kind = 2; c.gen = "Пусто"; c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24; c.play = true; c.rate = std::max(0.0001, double(cmp.speed) * C.speed);
+          if (C.cgen == cg::MASK) { const cg::Dims dd = cg::dims(C.gv.data()); fitRect(dd.W, dd.H, fitOf(C, L), c.q); c.sw = dd.W; c.sh = dd.H; }
+          else { c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H); }
+          cgMap[id] = {C.cgen, C.gv, C.gtx};
+          for (float x : C.gv) { char b2[24]; snprintf(b2, sizeof b2, "%g,", x); sig += b2; } for (auto& t : C.gtx) sig += t + "\x1f";
         } else if (C.gen >= 0 && C.gen < m2::kGenN) {  // генератор шейдером: кадр размером с композицию
           if ((int)C.gv.size() != m2::kGen[C.gen].np * 4) C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           c.kind = 2; c.gen = m2::kGen[C.gen].n; genUni(C.gen, C.gv, c.gP, c.gC0, c.gC1); c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24;
@@ -297,7 +308,7 @@ struct App {
           c.path = u8(m->path); c.kind = m->own ? 0 : 4; c.sw = m->w; c.sh = m->h; c.vfps = m->fps; c.vcount = std::max(1, int(m->dur * m->fps + 0.5));
           const double rate = double(cmp.speed) * C.speed * C.dir; c.play = std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop;
           if (setPos) { c.setPos = true; c.pos = C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
-          fitRect(m->w, m->h, C.fit, c.q);
+          fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * cmp.master * cmp.op * (1 - boLevel) * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
         if (fadeDir) { c.fadeDir = fadeDir; c.fadeT0 = L.tStart; c.fadeDur = L.tdur; }
@@ -316,6 +327,7 @@ struct App {
       L.needPos = false;
     }
     { std::vector<ms::FxItem> cf; for (auto& f : cmp.fx) { ms::FxItem e; if (fxItem(f, e)) cf.push_back(e); } cfx.swap(cf); }
+    for (auto it = cgMap.begin(); it != cgMap.end();) { bool used = false; for (auto& c : list) if (c.id == it->first) { used = true; break; } if (!used) it = cgMap.erase(it); else ++it; }
     if (sig != lastSig) { lastSig = sig; const std::string e = core.set(list); if (!e.empty()) lastErr = e; core.publishClocks(); }
     amix.set(auds);
   }
@@ -330,7 +342,22 @@ struct App {
       for (auto& d : draws) {
         const auto& c = d.L->cfg; const float a = c.alphaAt(t); if (a <= 0.001f) continue;
         ID3D11ShaderResourceView* gsrc = nullptr;
-        if (c.kind == 2) { if (!fxOk) continue; gsrc = fx.gen(c.gen, c.gP, c.gC0, c.gC1, d.L->posAt(t), cmp.W, cmp.H); if (!gsrc) continue; }
+        auto cgi = cgMap.find(c.id);
+        if (cgi != cgMap.end() && cgrOk) {
+          const CgSrc& S = cgi->second; int ow = 0, oh = 0; const double lt = d.L->posAt(t);
+          if (S.g == cg::TICKER) {  // бегущая строка: полоса один раз, движение — по часам слоя
+            ID3D11ShaderResourceView* st = cgr.draw(S.g, S.v, S.t, lt, cmp.W, cmp.H, ow, oh, "lay" + std::to_string(c.id)); if (!st) continue;
+            int per, bh, yy; float tw; cgr.tickerGeom(S.v, S.t, cmp.H, per, bh, yy, tw);
+            const double sp = (S.v[3 * 4] > 0.5f ? 1 : -1) * double(S.v[2 * 4]); double sh = std::fmod(lt * sp, double(per)); if (sh < 0) sh += per;
+            for (double x = -per + sh; x < cmp.W; x += per) { const float q[4] = {float(x - cmp.W / 2.0), float(yy - cmp.H / 2.0), float(per), float(bh)}; comp.layerSrv(st, c.inv, q, a, c.bm); }
+            continue;
+          }
+          gsrc = cgr.draw(S.g, S.v, S.t, lt, cmp.W, cmp.H, ow, oh, "lay" + std::to_string(c.id)); if (!gsrc) continue;
+          if (S.g == cg::GRID && c.fx.empty()) { comp.layerSrv(gsrc, c.inv, c.q, a, c.bm);  // и бегущий маркер (шейдер _marker, как в 1.0.x)
+            if (fxOk) { const float P0[8] = {0}, C1z[4] = {0}; float C0m[4] = {S.v[4], S.v[5], S.v[6], 1}; if (auto mk = fx.gen("_marker", P0, C0m, C1z, lt, cmp.W, cmp.H)) comp.layerSrv(mk, c.inv, c.q, a, c.bm); }
+            continue; }
+        }
+        else if (c.kind == 2) { if (!fxOk) continue; gsrc = fx.gen(c.gen, c.gP, c.gC0, c.gC1, d.L->posAt(t), cmp.W, cmp.H); if (!gsrc) continue; }
         if (c.fx.empty() || !fxOk) { if (gsrc) comp.layerSrv(gsrc, c.inv, c.q, a, c.bm); else comp.layer(cl[c.id], c.inv, c.q, a, c.bm); continue; }
         // эффекты: источник — в кадр композиции на своё место, цепочка, результат — с матрицей слоя на весь кадр (как движок 1.0.x)
         const float r[4] = {c.q[0] + cmp.W / 2.f, c.q[1] + cmp.H / 2.f, c.q[2], c.q[3]};
@@ -341,6 +368,7 @@ struct App {
       if (!cfx.empty() && fxOk) { ID3D11ShaderResourceView* res = fx.run(comp.base(), cmp.W, cmp.H, cfx, t, beats, true); if (res) comp.replaceBase(res); }
       comp.end(0);
     }
+    if (cgrOk) cgr.endFrame();
     renderMs = renderMs * 0.9 + 0.1 * std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   }
   /** Позиция клипа 0..1 (для полоски в ячейке). */
@@ -361,8 +389,8 @@ struct App {
       o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << "|" << xfStr(L.xf) << "\n";
       fxSave(o, "l", -1, L.fx);
       for (int c = 0; c < COLS; c++) { const Clip& C = L.cells[c]; std::string src;
-        if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
-        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "\n";
+        if (C.cgen >= 0) src = std::string("cgen:") + cg::kG[C.cgen].n; else if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
+        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "\n";
         fxSave(o, "c", c, C.fx); }
     }
     const std::string s = o.str(); FILE* f = _wfopen(p.c_str(), L"wb"); if (!f) return false; fwrite(s.data(), 1, s.size(), f); fclose(f); return true;
@@ -380,7 +408,10 @@ struct App {
       else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int col = atoi(v[1].c_str()); if (col < 0 || col >= COLS) continue; Clip C; int na = 0, nv = 0;
         int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3);
         C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7];
-        if (v[2].rfind("ndi:", 0) == 0) C.ndi = v[2].substr(4);
+        if (v[2].rfind("cgen:", 0) == 0) { C.cgen = cg::byName(v[2].substr(5)); if (C.cgen < 0) continue; C.gv = defVals(cg::kG[C.cgen].par, cg::kG[C.cgen].np); C.gtx = cg::defText(C.cgen);
+          if (v.size() >= 6) { PVals g = valRead(v[5]); if (g.size() == C.gv.size()) C.gv = g; }
+          if (v.size() >= 9) { std::vector<std::string> tt; size_t p0 = 0, q0; while ((q0 = v[8].find('\x1e', p0)) != std::string::npos) { tt.push_back(v[8].substr(p0, q0 - p0)); p0 = q0 + 1; } if (tt.size() == C.gtx.size()) C.gtx = tt; } }
+        else if (v[2].rfind("ndi:", 0) == 0) C.ndi = v[2].substr(4);
         else if (v[2].rfind("gen:", 0) == 0) { C.gen = genByName(v[2].substr(4)); if (C.gen < 0) continue; C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           if (v.size() >= 6) { PVals g = valRead(v[5]); if (g.size() == C.gv.size()) C.gv = g; } }
         else C.media = addFile(wd(v[2]));
@@ -475,7 +506,7 @@ LRESULT CALLBACK Outputs::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 // ───────── экраны и слайсы (как «Экраны» программы 1.0.x / Advanced Output в Resolume) ─────────
 struct Slice { std::string name = "Слайс"; bool on = true; float in[5] = {960, 540, 1920, 1080, 0}, out[5] = {960, 540, 1920, 1080, 0}; int flip = 0; bool soft = false; float sf[5] = {0, 0, 0, 0, 1}; float br = 0, ct = 0, rgb[3] = {0, 0, 0}; bool bbg = false; };
 struct SMask { bool on = true, keep = true; int shape = 1; float c[5] = {960, 540, 1920, 1080, 0}; };
-struct Screen { std::string name = "Экран"; int w = 1920, h = 1080; bool on = true; float op = 1; bool hasMon = false; RECT mon = {}; std::vector<Slice> sl; std::vector<SMask> mk; };
+struct Screen { std::string name = "Экран"; int w = 1920, h = 1080; bool on = true; float op = 1; bool hasMon = false; RECT mon = {}; bool ndi = false; std::string ndiNm; std::vector<Slice> sl; std::vector<SMask> mk; };
 std::vector<Screen> SCR; int selS = 0, selSl = 0; bool scrPanelVis = false; ms::ScreenRun SRUN; bool srunOk = false; bool scrDirty = true;
 ms::ScrDesc scrDesc(const Screen& S) {
   ms::ScrDesc d; d.w = S.w; d.h = S.h; d.on = S.on; d.op = S.op;
@@ -493,12 +524,44 @@ void syncScreenOutputs() {
     if (s >= (int)SCR.size() || !SCR[s].hasMon || !SCR[s].on || !EqualRect(&SCR[s].mon, &OUTS.wins[i].r)) OUTS.close(i); }
   for (int i = 0; i < (int)SCR.size(); i++) { if (!SCR[i].hasMon || !SCR[i].on) continue; for (auto& m : ms) if (EqualRect(&m.r, &SCR[i].mon)) OUTS.open(m, i); }
 }
-/** Экраны, которые сейчас нужны (на выходе или открыт в панели), — из кадра композиции. */
+/** NDI-выход экрана: кадр экрана (со слайсами и масками) читается без ожидания — кадр прошлого такта, как у композиции. */
+struct ScrNdi { ms::ndi::Send tx; std::string nm; ComPtr<ID3D11Texture2D> st[2]; int w = 0, h = 0, k = 0; bool have[2] = {false, false}; };
+std::vector<std::unique_ptr<ScrNdi>> SNDI;
+std::string scrNdiName(const Screen& S) { return S.ndiNm.empty() ? "Медиасервер 2 — " + S.name : S.ndiNm; }
+void syncScreenNdi() {
+  if (SNDI.size() < SCR.size()) SNDI.resize(SCR.size());
+  for (size_t i = 0; i < SNDI.size(); i++) {
+    const bool want = i < SCR.size() && SCR[i].ndi && SCR[i].on && ms::ndi::Lib::get().ok();
+    if (!want) { if (SNDI[i]) SNDI[i].reset(); continue; }
+    const std::string nm = scrNdiName(SCR[i]);
+    if (SNDI[i] && SNDI[i]->nm != nm) SNDI[i].reset();
+    if (!SNDI[i]) { SNDI[i] = std::make_unique<ScrNdi>(); SNDI[i]->nm = nm; if (!SNDI[i]->tx.start(nm, 60)) { A.status = "NDI экрана: " + SNDI[i]->tx.err; SCR[i].ndi = false; SNDI[i].reset(); } }
+  }
+  while (SNDI.size() > SCR.size()) SNDI.pop_back();
+}
+void sendScreenNdi(size_t i, ID3D11Texture2D* tex) {
+  if (i >= SNDI.size() || !SNDI[i] || !tex) return; ScrNdi& N = *SNDI[i];
+  D3D11_TEXTURE2D_DESC d; tex->GetDesc(&d);
+  if ((int)d.Width != N.w || (int)d.Height != N.h) { N.w = d.Width; N.h = d.Height; N.k = 0; N.have[0] = N.have[1] = false;
+    D3D11_TEXTURE2D_DESC sd = d; sd.BindFlags = 0; sd.Usage = D3D11_USAGE_STAGING; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; sd.MiscFlags = 0;
+    for (auto& t : N.st) { t.Reset(); if (FAILED(A.dev->CreateTexture2D(&sd, nullptr, &t))) return; } }
+  A.ctx->CopyResource(N.st[N.k].Get(), tex); N.have[N.k] = true;
+  const int r = N.k ^ 1; N.k = r;
+  if (!N.have[r]) return;
+  D3D11_MAPPED_SUBRESOURCE m; if (FAILED(A.ctx->Map(N.st[r].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) return;
+  static std::vector<uint8_t> px; px.resize(size_t(N.w) * N.h * 4);
+  for (int y = 0; y < N.h; y++) memcpy(&px[size_t(y) * N.w * 4], (const uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(N.w) * 4);
+  A.ctx->Unmap(N.st[r].Get(), 0); N.tx.video(px.data(), N.w, N.h);
+}
+bool anyScrNdi() { for (auto& n : SNDI) if (n) return true; return false; }
+void scrNdiAudio(const float* a, int n, int sr) { for (auto& x : SNDI) if (x) x->tx.audio(a, n, sr); }
+/** Экраны, которые сейчас нужны (на выходе, в NDI или открыт в панели), — из кадра композиции. */
 void renderScreens(bool panelOpen) {
   if (!srunOk || SCR.empty()) return;
   for (int i = 0; i < (int)SCR.size(); i++) {
-    bool need = panelOpen && i == selS; for (auto& w : OUTS.wins) need |= w.screen == i;
-    if (need) SRUN.render(scrDesc(SCR[i]), A.comp.outSrv(), A.cmp.W, A.cmp.H, size_t(i));
+    const bool nd = size_t(i) < SNDI.size() && SNDI[i];
+    bool need = (panelOpen && i == selS) || nd; for (auto& w : OUTS.wins) need |= w.screen == i;
+    if (need) { ID3D11Texture2D* t = SRUN.render(scrDesc(SCR[i]), A.comp.outSrv(), A.cmp.W, A.cmp.H, size_t(i)); if (nd) sendScreenNdi(size_t(i), t); }
   }
 }
 void toggleOutput() {
@@ -514,6 +577,7 @@ void saveSettings() {
   for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
   auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
   for (auto& S : SCR) { o << "scr|" << nm(S.name) << "|" << S.w << " " << S.h << " " << S.on << " " << S.op << " " << S.hasMon << " " << S.mon.left << " " << S.mon.top << " " << S.mon.right << " " << S.mon.bottom << "\n";
+    o << "sn|" << S.ndi << "|" << nm(S.ndiNm) << "\n";
     for (auto& l : S.sl) { o << "sl|" << nm(l.name) << "|" << l.on; for (float v : l.in) o << " " << v; for (float v : l.out) o << " " << v; o << " " << l.flip << " " << l.soft; for (float v : l.sf) o << " " << v; o << " " << l.br << " " << l.ct << " " << l.rgb[0] << " " << l.rgb[1] << " " << l.rgb[2] << " " << l.bbg << "\n"; }
     for (auto& m : S.mk) { o << "mk|" << m.on << " " << m.keep << " " << m.shape; for (float v : m.c) o << " " << v; o << "\n"; } }
   const std::string s = o.str(); FILE* f = _wfopen((dataDir() + L"settings.txt").c_str(), L"wb"); if (f) { fwrite(s.data(), 1, s.size(), f); fclose(f); }
@@ -528,6 +592,7 @@ void loadSettings(bool openOuts) {
       S.w = std::max(16, std::min(16384, S.w)); S.h = std::max(16, std::min(16384, S.h)); SCR.push_back(S); }
     else if (line.rfind("sl|", 0) == 0 && !SCR.empty()) { const size_t a = line.find('|', 3); if (a == std::string::npos) continue; Slice l; l.name = line.substr(3, a - 3); std::istringstream v(line.substr(a + 1)); int on = 1, so = 0, bb = 0;
       v >> on; for (float& x : l.in) v >> x; for (float& x : l.out) v >> x; v >> l.flip >> so; for (float& x : l.sf) v >> x; v >> l.br >> l.ct >> l.rgb[0] >> l.rgb[1] >> l.rgb[2] >> bb; l.on = on; l.soft = so; l.bbg = bb; SCR.back().sl.push_back(l); }
+    else if (line.rfind("sn|", 0) == 0 && !SCR.empty()) { const size_t a = line.find('|', 3); if (a == std::string::npos) continue; SCR.back().ndi = line[3] == '1' && openOuts; SCR.back().ndiNm = line.substr(a + 1); }
     else if (line.rfind("mk|", 0) == 0 && !SCR.empty()) { SMask m; std::istringstream v(line.substr(3)); int on = 1, kp = 1; v >> on >> kp >> m.shape; for (float& x : m.c) v >> x; m.on = on; m.keep = kp; SCR.back().mk.push_back(m); }
     else if (openOuts && line.rfind("out|", 0) == 0) { RECT r; if (sscanf(line.c_str() + 4, "%ld %ld %ld %ld", &r.left, &r.top, &r.right, &r.bottom) == 4) for (auto& m : ms) if (EqualRect(&m.r, &r) && !m.primary) OUTS.open(m); } }
 }
@@ -546,13 +611,14 @@ bool recStart(const std::wstring& dirOverride = L"") {
 }
 void recStop() { if (!REC.on) return; const std::string p = REC.stop(); recLast = p; A.status = p.empty() ? "Запись: " + REC.err : "Записано: " + p; }
 void feedOutputs() {
-  if (!REC.on && !NOUT.on) { mixT = -1; return; }
+  const bool sn = anyScrNdi();
+  if (!REC.on && !NOUT.on && !sn) { mixT = -1; return; }
   if (REC.on && (A.cmp.W != recW || A.cmp.H != recH)) recStop();
   static std::vector<uint8_t> px; const double t = A.core.now();
   if (A.comp.grab(px)) { if (REC.on) REC.frame(px.data(), A.cmp.W, A.cmp.H, t - 1.0 / 60); if (NOUT.on) NOUT.video(px.data(), A.cmp.W, A.cmp.H); }
   if (!A.aout.running()) {  // нет звуковой карты — звук для записи и NDI сводим сами
     if (mixT < 0) mixT = t; const int n = int((t - mixT) * 48000);
-    if (n > 0) { std::vector<float> ab(size_t(n) * 2); A.amix.mix(ab.data(), n, 48000, mixT); if (REC.on) REC.audio(ab.data(), n, 48000, mixT); if (NOUT.on) NOUT.audio(ab.data(), n, 48000); mixT += n / 48000.0; }
+    if (n > 0) { std::vector<float> ab(size_t(n) * 2); A.amix.mix(ab.data(), n, 48000, mixT); if (REC.on) REC.audio(ab.data(), n, 48000, mixT); if (NOUT.on) NOUT.audio(ab.data(), n, 48000); if (sn) scrNdiAudio(ab.data(), n, 48000); mixT += n / 48000.0; }
   } else mixT = -1;
 }
 // ───────── окно ─────────
@@ -567,7 +633,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE: if (A.sc && wp != SIZE_MINIMIZED) resizeRT(); return 0;
     case WM_DROPFILES: { HDROP d = (HDROP)wp; const UINT n = DragQueryFileW(d, 0xFFFFFFFF, nullptr, 0); for (UINT i = 0; i < n; i++) { wchar_t p[MAX_PATH * 4]; DragQueryFileW(d, i, p, MAX_PATH * 4); A.addFile(p); } DragFinish(d); return 0; }
     case WM_SYSCOMMAND: if ((wp & 0xfff0) == SC_KEYMENU) return 0; break;
-    case WM_CLOSE: if (!A.selftest) { A.save(dataDir() + L"last.ms2"); saveSettings(); } OUTS.closeAll(); recStop(); NOUT.stop(); break;
+    case WM_CLOSE: if (!A.selftest) { A.save(dataDir() + L"last.ms2"); saveSettings(); } OUTS.closeAll(); recStop(); NOUT.stop(); SNDI.clear(); break;
     case WM_DESTROY: PostQuitMessage(0); return 0;
   }
   return DefWindowProcW(h, msg, wp, lp);
@@ -1005,7 +1071,7 @@ void uiScreens(bool& vis) {
   selS = std::max(0, std::min((int)SCR.size() - 1, selS)); Screen& S = SCR[selS];
   ImGui::SameLine(); ImGui::SetNextItemWidth(220);
   if (ImGui::BeginCombo("##scr", S.name.c_str())) { for (int i = 0; i < (int)SCR.size(); i++) { ImGui::PushID(i); if (ImGui::Selectable(SCR[i].name.c_str(), i == selS)) { selS = i; selSl = 0; } ImGui::PopID(); } ImGui::EndCombo(); }
-  ImGui::SameLine(); if (ImGui::Button("Копия")) { Screen c = S; c.name += " копия"; c.hasMon = false; SCR.push_back(c); selS = (int)SCR.size() - 1; pend(); return; }
+  ImGui::SameLine(); if (ImGui::Button("Копия")) { Screen c = S; c.name += " копия"; c.hasMon = false; c.ndi = false; c.ndiNm.clear(); SCR.push_back(c); selS = (int)SCR.size() - 1; pend(); return; }
   ImGui::SameLine(); if (ImGui::Button("Удалить экран")) { SCR.erase(SCR.begin() + selS); selS = std::max(0, selS - 1); scrDirty = true; pend(); return; }
   // экран: имя, размер, монитор
   char nm[96]; snprintf(nm, sizeof nm, "%s", S.name.c_str()); ImGui::SetNextItemWidth(200); if (ImGui::InputText("Имя##s", nm, sizeof nm)) S.name = nm;
@@ -1018,6 +1084,11 @@ void uiScreens(bool& vis) {
       if (ImGui::Selectable(b, S.hasMon && EqualRect(&ms[i].r, &S.mon))) { for (auto& o : SCR) if (&o != &S && o.hasMon && EqualRect(&o.mon, &ms[i].r)) o.hasMon = false; S.hasMon = true; S.mon = ms[i].r; scrDirty = true; } }
     ImGui::EndCombo(); }
   if (S.hasMon) { ImGui::SameLine(); if (ImGui::SmallButton("Размер монитора")) { S.w = S.mon.right - S.mon.left; S.h = S.mon.bottom - S.mon.top; } }
+  { // NDI-выход этого экрана
+    const bool lib = ms::ndi::Lib::get().ok(); ImGui::BeginDisabled(!lib); ImGui::Checkbox("NDI##sn", &S.ndi); ImGui::EndDisabled();
+    if (!lib) { ImGui::SameLine(); ImGui::TextDisabled("нет библиотеки NDI"); }
+    else { ImGui::SameLine(); char nn[96]; snprintf(nn, sizeof nn, "%s", S.ndiNm.c_str()); ImGui::SetNextItemWidth(200); if (ImGui::InputTextWithHint("##snn", scrNdiName(S).c_str(), nn, sizeof nn, ImGuiInputTextFlags_EnterReturnsTrue)) S.ndiNm = nn;
+      if (selS < (int)SNDI.size() && SNDI[selS]) { ImGui::SameLine(); ImGui::TextColored(ImVec4(0.9f, 0.6f, 1, 1), "● в сети · подключений %d", SNDI[selS]->tx.connections()); } } }
   ImGui::SameLine(); if (ImGui::Checkbox("Вкл", &S.on)) scrDirty = true; ImGui::SameLine(); ImGui::SetNextItemWidth(110); pct("Прозрачность##s", &S.op);
   // два поля: вход (композиция) и выход (экран)
   const ImVec2 av = ImGui::GetContentRegionAvail(); const ImVec2 box((av.x - 12) / 2, std::max(160.f, av.y * 0.55f));
@@ -1152,22 +1223,25 @@ void selftestStep() {
     A.stPhase = 7; A.stFrame = 0; return;
   }
   static int outN = 0; static std::string bad; static std::unique_ptr<ms::ndi::Recv> rx; static std::chrono::steady_clock::time_point t8; static std::string ndiSrc, recPath;
-  static long long ndiFrames = 0, recFrames = 0, recBytes = 0; static int ndiC[3] = {-1, -1, -1}; static bool ndiLib = false;
+  static long long ndiFrames = 0, recFrames = 0, recBytes = 0; static int ndiC[3] = {-1, -1, -1}; static bool ndiLib = false; static std::unique_ptr<ms::ndi::Recv> rxs; static std::string sSrc; static long long sFrames = 0; static int sC[3] = {-1, -1, -1};
   if (A.stPhase == 7 && A.stFrame >= 15) {
     A.comp.readback(A.comp.out(), px); for (size_t i = 0; i < px.size(); i += 4 * 97) if (px[i] + px[i + 1] + px[i + 2] > 30) chainLit++;
     outN = (int)OUTS.wins.size(); OUTS.closeAll();
     fxFail = A.fxOk ? A.fx.compileAll() : -1; for (auto& b2 : A.fx.bad) bad += b2 + " ";
     A.layers[0].cells[0].fx.clear(); A.cmp.fx.clear();  // ровный красный — легко узнать на приёме
     recCodec = 0; recStart(dataDir());
-    ndiLib = ms::ndi::Lib::get().ok(); if (ndiLib) NOUT.start("MS2 selftest", 60);
+    ndiLib = ms::ndi::Lib::get().ok(); if (ndiLib) { NOUT.start("MS2 selftest", 60); if (SCR.empty()) SCR.push_back(newScreen(1)); SCR[0].ndi = true; SCR[0].ndiNm = "MS2 screen test"; }
     t8 = std::chrono::steady_clock::now(); A.stPhase = 8; A.stFrame = 0; return;
   }
   if (A.stPhase == 8) {
     const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t8).count();
     if (ndiLib && !rx && A.stFrame % 20 == 0) for (auto& n : ms::ndi::Finder::get().list(0)) if (n.find("MS2 selftest") != std::string::npos) { ndiSrc = n; rx = std::make_unique<ms::ndi::Recv>(); rx->open(n); break; }
-    const bool got = !ndiLib || (rx && rx->frames > 5);
+    if (ndiLib && !rxs && A.stFrame % 20 == 10) for (auto& n : ms::ndi::Finder::get().list(0)) if (n.find("MS2 screen test") != std::string::npos) { sSrc = n; rxs = std::make_unique<ms::ndi::Recv>(); rxs->open(n); break; }
+    const bool got = !ndiLib || (rx && rx->frames > 5 && rxs && rxs->frames > 5);
     if (!((got && el > 4) || el > 25)) return;
     if (rx) { ndiFrames = (long long)rx->frames; if (auto f = rx->latest()) { const uint8_t* q = &f->px[(size_t(f->h / 2) * f->w + f->w / 2) * 4]; ndiC[0] = q[0]; ndiC[1] = q[1]; ndiC[2] = q[2]; } rx.reset(); }
+    if (rxs) { sFrames = (long long)rxs->frames; if (auto f = rxs->latest()) { const uint8_t* q = &f->px[(size_t(f->h / 2) * f->w + f->w / 2) * 4]; sC[0] = q[0]; sC[1] = q[1]; sC[2] = q[2]; } rxs.reset(); }
+    if (!SCR.empty()) SCR[0].ndi = false; SNDI.clear();
     NOUT.stop(); recFrames = (long long)REC.frames; recStop(); recPath = recLast;
     { WIN32_FILE_ATTRIBUTE_DATA fa = {}; if (!recPath.empty() && GetFileAttributesExW(wd(recPath).c_str(), GetFileExInfoStandard, &fa)) recBytes = (long long)fa.nFileSizeLow + ((long long)fa.nFileSizeHigh << 32); }
     std::string files; { std::lock_guard<std::mutex> g(A.mm); for (auto& m : A.media) files += "{\"имя\":\"" + m->name + "\",\"кодек\":\"" + m->codec + "\",\"свой\":" + (m->own ? "true" : "false") + ",\"миниатюра\":" + (m->thumb.size() == size_t(TW * TH * 4) ? "true" : "false") + ",\"err\":\"" + m->err + "\"},"; }
@@ -1175,10 +1249,10 @@ void selftestStep() {
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
     const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30
-      && recFrames > 30 && recBytes > 2000 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40));
-    char b[3000]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+      && recFrames > 30 && recBytes > 2000 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
+    char b[3600]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -1201,7 +1275,18 @@ void blitTo(ID3D11ShaderResourceView* src, RtTex& r) {
   ID3D11ShaderResourceView* nul = nullptr; c->PSSetShaderResources(0, 1, &nul);
 }
 std::map<std::string, RtTex> genThumbs; int thumbBudgetFrame = -1, thumbBudget = 0;
+ID3D11ShaderResourceView* cgThumbSrv(const Clip& K) {
+  if (K.cgen < 0 || !A.cgrOk) return nullptr; const cg::GDef& G = cg::kG[K.cgen];
+  PVals gv = K.gv; if ((int)gv.size() != G.np * 4) gv = defVals(G.par, G.np); std::vector<std::string> gt = K.gtx; if ((int)gt.size() != G.np) gt = cg::defText(K.cgen);
+  std::string key = "cg" + std::to_string(K.cgen) + "|"; char b[24]; for (float v : gv) { snprintf(b, sizeof b, "%g,", v); key += b; } for (auto& t : gt) key += t + "\x1f";
+  if (K.cgen == cg::TIMER) key += std::to_string(int(time(nullptr)));
+  auto it = genThumbs.find(key); if (it != genThumbs.end()) return it->second.srv.Get();
+  const int fr = ImGui::GetFrameCount(); if (thumbBudgetFrame != fr) { thumbBudgetFrame = fr; thumbBudget = 2; } if (thumbBudget-- <= 0) return nullptr;
+  int ow, oh; ID3D11ShaderResourceView* src = A.cgr.draw(K.cgen, gv, gt, 1.0, A.cmp.W, A.cmp.H, ow, oh, "thumb"); if (!src) return nullptr;
+  RtTex& r = genThumbs[key]; if (!makeRt(r, 320, 180)) return nullptr; blitTo(src, r); return r.srv.Get();
+}
 ID3D11ShaderResourceView* genThumbSrv(const Clip& K) {
+  if (K.cgen >= 0) return cgThumbSrv(K);
   if (K.gen < 0 || K.gen >= m2::kGenN || !A.fxOk) return nullptr;
   std::string key = std::to_string(K.gen) + "|"; char b[24]; for (float v : K.gv) { snprintf(b, sizeof b, "%g,", v); key += b; }
   auto it = genThumbs.find(key); if (it != genThumbs.end()) return it->second.srv.Get();
@@ -1216,6 +1301,8 @@ RtTex previewRt;
 ID3D11ShaderResourceView* previewSrv(int& W, int& H) {
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0) return nullptr;
   Layer& L = A.layers[A.selL]; Clip& K = L.cells[A.selC]; if (K.empty()) return nullptr;
+  if (K.cgen >= 0 && A.cgrOk) { const cg::GDef& G = cg::kG[K.cgen]; PVals gv = K.gv; if ((int)gv.size() != G.np * 4) gv = defVals(G.par, G.np); std::vector<std::string> gt = K.gtx; if ((int)gt.size() != G.np) gt = cg::defText(K.cgen);
+    int ow, oh; if (auto s = A.cgr.draw(K.cgen, gv, gt, ImGui::GetTime(), A.cmp.W, A.cmp.H, ow, oh, "preview")) { W = ow; H = oh; return s; } }
   if (K.gen >= 0 && A.fxOk) { PVals gv = K.gv; if ((int)gv.size() != m2::kGen[K.gen].np * 4) gv = defVals(m2::kGen[K.gen].par, m2::kGen[K.gen].np);
     float P[8], C0[4], C1[4]; genUni(K.gen, gv, P, C0, C1); ID3D11ShaderResourceView* src = A.fx.gen(m2::kGen[K.gen].n, P, C0, C1, ImGui::GetTime(), A.cmp.W, A.cmp.H);
     if (src && makeRt(previewRt, std::min(A.cmp.W, 1280), std::max(1, std::min(A.cmp.W, 1280) * A.cmp.H / A.cmp.W))) { blitTo(src, previewRt); W = A.cmp.W; H = A.cmp.H; return previewRt.srv.Get(); } }
@@ -1226,13 +1313,13 @@ ID3D11ShaderResourceView* previewSrv(int& W, int& H) {
 /** Живой кадр слоя (столбец превью в сетке). */
 ID3D11ShaderResourceView* liveSrv(Layer& L) {
   if (L.active < 0) return nullptr; Clip& K = L.cells[L.active];
-  if (K.gen >= 0) return genThumbSrv(K);
+  if (K.gen >= 0 || K.cgen >= 0) return genThumbSrv(K);
   if (L.curId) { auto it = A.cl.find(L.curId); if (it != A.cl.end() && it->second.has) return it->second.color.srv.Get(); }
   return nullptr;
 }
 #include "ui_frame.hpp"
 #include "panels.hpp"
-namespace ui { void genDrop(int li, int c, int g, int preset) { pnl::putGenCell(li, c, g, preset); } }
+namespace ui { void genDrop(int li, int c, int g, int preset) { pnl::putGenCell(li, c, g, preset); } void cgenDrop(int li, int c, int k) { pnl::putCgenCell(li, c, k); } }
 namespace ui {
 void menuItems(int i) {
   switch (i) {
@@ -1275,6 +1362,9 @@ void menuItems(int i) {
           const int w = OUTS.find(m.r); if (ImGui::MenuItem(b, nullptr, w >= 0)) { if (w >= 0) OUTS.close(w); else OUTS.open(m); saveSettings(); } }
         ImGui::Separator(); if (ImGui::MenuItem("Экраны и слайсы…")) tabRB = 6;
         if (ImGui::MenuItem("Запись и NDI…")) tabRB = 7;
+        ImGui::Separator();
+        { const bool lib = ms::ndi::Lib::get().ok(); if (ImGui::MenuItem("NDI-выход (композиция со звуком)", nullptr, NOUT.on.load(), lib)) { if (NOUT.on) NOUT.stop(); else if (!NOUT.start(ndiName, 60)) A.status = "NDI: " + NOUT.err; }
+          if (!lib) ImGui::TextDisabled("Нет библиотеки NDI (Processing.NDI.Lib.x64.dll)"); else if (NOUT.on) ImGui::TextDisabled("«%s» · подключений %d", NOUT.name.c_str(), NOUT.connections()); }
         if (ImGui::MenuItem("Закрыть все выходы", nullptr, false, !OUTS.wins.empty())) { OUTS.closeAll(); for (auto& S : SCR) S.hasMon = false; saveSettings(); } }
       break;
     case 8: ImGui::MenuItem("F — выход на экран", nullptr, false, false); ImGui::MenuItem("B — затемнение", nullptr, false, false); ImGui::MenuItem("1…8 — колонки", nullptr, false, false); break;
@@ -1375,9 +1465,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   { const std::wstring ff = exeDir() + L"ffmpeg\\ffmpeg.exe"; if (GetFileAttributesW(ff.c_str()) != INVALID_FILE_ATTRIBUTES) A.ffmpeg = u8(ff); }
   A.core.ffmpeg = A.ffmpeg; A.core.tickSec = 1.0 / 60; A.core.cacheBytes = size_t(512) << 20;
   if (!A.comp.init(A.dev.Get(), A.ctx.Get())) { MessageBoxW(A.hwnd, wd("Композитор не запустился: " + A.comp.err).c_str(), L"Медиасервер 2", MB_ICONERROR); return 1; }
+  A.cgrOk = A.cgr.init(A.dev.Get()); if (!A.cgrOk) A.lastErr = "рисование текста: " + A.cgr.err;
   A.fxOk = A.fx.init(A.dev.Get(), A.ctx.Get()); if (!A.fxOk) A.lastErr = "эффекты: " + A.fx.err;
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
-  A.aout.fill = [](float* o, int n, int sr, double t0) { A.amix.mix(o, n, sr, t0); if (REC.on) REC.audio(o, n, sr, t0); if (NOUT.on) NOUT.audio(o, n, sr); };
+  A.aout.fill = [](float* o, int n, int sr, double t0) { A.amix.mix(o, n, sr, t0); if (REC.on) REC.audio(o, n, sr, t0); if (NOUT.on) NOUT.audio(o, n, sr); scrNdiAudio(o, n, sr); };
   A.aout.now = [] { return A.core.now(); };
   OUTS.init(); srunOk = SRUN.init(A.dev.Get(), A.ctx.Get());
   if (!A.selftest) loadSettings(true);
@@ -1389,7 +1480,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    A.stepBlackout(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    A.stepBlackout(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
     if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggleOutput();

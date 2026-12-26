@@ -28,11 +28,13 @@ inline void xform(const char* id, Xf& x, float natW, float natH) {
   (void)natW; (void)natH; ImGui::PopID();
 }
 // ───────── параметры эффекта или генератора ─────────
-inline bool params(const m2::PDef* par, int np, PVals& v) {
+inline bool params(const m2::PDef* par, int np, PVals& v, std::vector<std::string>* tx = nullptr) {
   bool ch = false; if ((int)v.size() != np * 4) { v = defVals(par, np); ch = true; }
+  if (tx && (int)tx->size() != np) tx->resize(size_t(np));
   for (int i = 0; i < np; i++) { const m2::PDef& q = par[i]; float* x = &v[size_t(i) * 4]; ImGui::PushID(i);
     switch (q.t) {
       case 'c': ch |= pp::color(q.l, x); break;
+      case 't': if (tx) ch |= pp::textField(q.l, (*tx)[size_t(i)]); break;
       case 'b': { bool b = x[0] > 0.5f; if (pp::check(q.l, &b)) { x[0] = b ? 1.f : 0.f; ch = true; } break; }
       case 's': { auto o = splitOpt(q.opt); std::vector<const char*> nm; for (auto& e : o) nm.push_back(e.second.c_str()); int k = int(x[0]); if (!nm.empty() && pp::select(q.l, &k, nm.data(), (int)nm.size())) { x[0] = float(k); ch = true; } break; }
       default: { const float mn = q.mn < q.mx ? q.mn : -1e6f, mx = q.mn < q.mx ? q.mx : 1e6f;
@@ -70,6 +72,44 @@ inline void fxAdd(std::vector<FxInst>& ch) {
 }
 
 inline void rowBgT(ImVec2 a, ImVec2 b) { DL()->AddRectFilled(a, b, C(pp::RROW)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(pp::RLN)); }
+/** Маска LED-экрана — строки как в 1.0.x: тип кабинета, свой кабинет, кабинеты и размер (со стрелками), строки надписи с «показ». */
+inline bool pair2(const char* l, float* a, float* b, float step, float mn, float mx, const char* unit, const char* fmt = "%g") {
+  ImVec2 ra, rb; pp::rowRect(pp::RH + 4, ra, rb); rowBgT(ra, rb); pp::label(ra, rb, l); ImGui::PushID(l); bool ch = false;
+  const float w = (rb.x - ra.x - pp::LW - 54) / 2; float* v[2] = {a, b};
+  for (int k = 0; k < 2; k++) { const ImVec2 p(ra.x + pp::LW + 6 + k * (w + 22), ra.y + 3), q(p.x + w, rb.y - 3); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
+    char t[32]; snprintf(t, sizeof t, fmt, *v[k]); for (char* c = t; *c; c++) if (*c == ',') *c = '.'; text(p, ImVec2(q.x - 24, q.y), t, F.f13, C(INK), 2, 0, 6);
+    ImGui::PushID(k); ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("##v", ImVec2(w - 22, q.y - p.y)); if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v[k] = std::max(mn, std::min(mx, *v[k] + ImGui::GetIO().MouseWheel * step)); ch = true; }
+    for (int d = 0; d < 2; d++) { const ImVec2 bp(q.x - 22, d ? (p.y + q.y) / 2 : p.y), bq(q.x, d ? q.y : (p.y + q.y) / 2); ImGui::PushID(d); ImGui::SetCursorScreenPos(bp); ImGui::InvisibleButton("##sp", ImVec2(22, bq.y - bp.y));
+      if (ImGui::IsItemClicked() || (ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[0] > 0.4f && ImGui::GetFrameCount() % 4 == 0)) { *v[k] = std::max(mn, std::min(mx, *v[k] + (d ? -step : step))); ch = true; }
+      DL()->AddLine(ImVec2(bp.x, bp.y), ImVec2(bp.x, bq.y), C(LINE)); text(bp, bq, d ? "▼" : "▲", F.f10, C(ImGui::IsItemHovered() ? 0xffffff : INK2)); ImGui::PopID(); }
+    ImGui::PopID(); if (!k) text(ImVec2(q.x, ra.y), ImVec2(q.x + 22, rb.y), "×", F.f12, C(MUTE)); }
+  text(ImVec2(rb.x - 26, ra.y), ImVec2(rb.x - 2, rb.y), unit, F.f12, C(MUTE), 0);
+  ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(ra.x, rb.y)); return ch;
+}
+inline void showRow(const char* l, const char* val, bool* show, std::string* edit = nullptr) {
+  ImVec2 a, b; pp::rowRect(pp::RH + 4, a, b); rowBgT(a, b); pp::label(a, b, l); ImGui::PushID(l);
+  const float vw = b.x - a.x - pp::LW - 80;
+  if (edit) { char buf[128]; snprintf(buf, sizeof buf, "%s", edit->c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + pp::LW + 6, a.y + 3)); ImGui::SetNextItemWidth(vw);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, V(PAN2)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 4)); ImGui::PushFont(F.f13, F.f13->LegacySize); if (ImGui::InputText("##e", buf, sizeof buf)) *edit = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor(); }
+  else text(ImVec2(a.x + pp::LW + 6, a.y), ImVec2(a.x + pp::LW + 6 + vw, b.y), val, F.mono11, C(pp::RVAL), 0, 8);
+  checkbox("##sh", ImVec2(b.x - 70, a.y + 5), show); text(ImVec2(b.x - 48, a.y), b, "показ", F.f12, C(INK2), 0);
+  ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
+}
+inline void maskRows(Clip& K) {
+  const cg::GDef& G = cg::kG[cg::MASK]; if ((int)K.gv.size() != G.np * 4) K.gv = defVals(G.par, G.np); if ((int)K.gtx.size() != G.np) K.gtx = cg::defText(cg::MASK);
+  auto P = [&](int i) -> float& { return K.gv[size_t(i) * 4]; };
+  { std::vector<const char*> nm; for (int i = 0; i < cg::kCabN; i++) nm.push_back(cg::kCab[i].n); nm.push_back("Свой кабинет"); int k = int(P(0)); if (k < 0 || k > cg::kCabN) k = cg::kCabDef;
+    if (pp::select("Тип кабинета", &k, nm.data(), (int)nm.size())) P(0) = float(k); }
+  const bool own = int(P(0)) >= cg::kCabN;
+  if (own) { pair2("Пиксели кабинета", &P(1), &P(2), 1, 8, 2048, "px"); pair2("Кабинет", &P(3), &P(4), 1, 10, 2000, "мм"); }
+  pair2("Кабинеты", &P(5), &P(6), 1, 1, 256, "шт.");
+  { const cg::Dims d = cg::dims(K.gv.data()); float mw = d.nx * d.mmw / 1000.f, mh = d.ny * d.mmh / 1000.f;
+    if (pair2("Размер", &mw, &mh, d.mmw / 1000.f, 0, 1000, "м")) { P(5) = float(std::max(1, std::min(256, int(std::lround(mw * 1000 / d.mmw))))); P(6) = float(std::max(1, std::min(256, int(std::lround(mh * 1000 / d.mmh))))); } }
+  const cg::Dims d = cg::dims(K.gv.data()); char res[32]; snprintf(res, sizeof res, "%d×%d", d.W, d.H);
+  bool s1 = P(7) > .5f, s2 = P(8) > .5f, s3 = P(9) > .5f;
+  showRow("Разрешение (1-я строка)", res, &s1); showRow("Название (2-я строка)", nullptr, &s2, &K.gtx[10]); showRow("Размеры (3-я строка)", d.m.c_str(), &s3);
+  P(7) = s1; P(8) = s2; P(9) = s3;
+}
 // ───────── Клип ─────────
 inline const char* kLoopN[] = {"⟲ Цикл", "→ Один раз", "⇄ Туда-обратно"};
 inline const char* kApN[] = {"Решает слой", "Нет", "Следующий клип", "Предыдущий клип", "Случайный клип", "Выбрать клип"};
@@ -90,13 +130,13 @@ inline void apDirRow(int& dir) {
   ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
 }
 inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
-  pp::slider("Громкость", v, 0, 2, fm.c_str(), 1); }
+  pp::slider("Громкость", v, 0, 1, fm.c_str(), 1); }
 inline void panRow(float* v) { char f[32]; if (std::fabs(*v) < 0.005f) snprintf(f, sizeof f, "центр"); else snprintf(f, sizeof f, "%s %.0f%%%%", *v < 0 ? "Л" : "П", std::fabs(*v) * 100); pp::slider("Панорама", v, -1, 1, f, 1); }
 inline void clip() {
   begin("Клип");
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0 || A.layers[A.selL].cells[A.selC].empty()) { dropHint("Выберите клип в сетке — щелчок по подписи ячейки"); end(); return; }
   Layer& L = A.layers[A.selL]; Clip& K = L.cells[A.selC]; auto m = K.media >= 0 ? A.byId(K.media) : nullptr;
-  const bool live = L.active == A.selC, isGen = K.gen >= 0, isNdi = !K.ndi.empty();
+  const bool live = L.active == A.selC, isGen = K.gen >= 0 || K.cgen >= 0, isNdi = !K.ndi.empty();
   // шапка (.chead 34 px): картинка клипа фоном, имя, «в эфире»
   { ImVec2 a, b; pp::rowRect(34, a, b); DL()->AddRectFilled(a, b, C(0x000000));
     ID3D11ShaderResourceView* t = isGen ? genThumbSrv(K) : (m ? A.thumbTex(*m) : nullptr);
@@ -139,7 +179,7 @@ inline void clip() {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3)); ImGui::PushFont(F.mono11, F.mono11->LegacySize);
     if (ImGui::InputText("##tc", buf, sizeof buf)) K.tcv = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
     BtnStyle t; t.bg = 0xFFFFFFFF; t.bd = 0xFFFFFFFF; t.fg = pp::RLAB; t.f = F.f13;
-    if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(53, 22), "текущий", t)) { const double fps = ui::tcFps == 0 ? 24 : ui::tcFps == 1 ? 25 : 30; double tt = ui::tcBase + (ui::tcRun ? ImGui::GetTime() - ui::tcT0 : 0);
+    if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const double fps = ui::tcFps == 0 ? 24 : ui::tcFps == 1 ? 25 : 30; double tt = ui::tcBase + (ui::tcRun ? ImGui::GetTime() - ui::tcT0 : 0);
       char v[32]; snprintf(v, sizeof v, "%02d:%02d:%02d:%02d", int(tt / 3600), int(tt / 60) % 60, int(tt) % 60, int(std::fmod(tt, 1.0) * fps)); K.tcv = v; }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 6); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n); }
@@ -151,7 +191,7 @@ inline void clip() {
     const float cx = a.x + 19, cy = (a.y + b.y) / 2; if (open) DL()->AddTriangleFilled(ImVec2(cx - 5, cy - 3), ImVec2(cx + 5, cy - 3), ImVec2(cx, cy + 3), C(0xd3e3fa)); else DL()->AddTriangleFilled(ImVec2(cx - 2, cy - 5), ImVec2(cx - 2, cy + 5), ImVec2(cx + 4, cy), C(0xd3e3fa));
     const ImVec2 th(a.x + 32, a.y + 8), th2(th.x + 52, th.y + 29); DL()->AddRectFilled(th, th2, C(0x000000));
     ID3D11ShaderResourceView* t = isGen ? genThumbSrv(K) : (m ? A.thumbTex(*m) : nullptr); if (t) DL()->AddImage((ImTextureID)(intptr_t)t, th, th2);
-    text(ImVec2(th2.x + 8, a.y + 6), ImVec2(b.x - 110, a.y + 24), (isGen ? std::string(m2::kGen[K.gen].n) : ui::clipName(K)).c_str(), F.f12, C(0xe9e9e9), 0);
+    text(ImVec2(th2.x + 8, a.y + 6), ImVec2(b.x - 110, a.y + 24), (K.gen >= 0 ? std::string(m2::kGen[K.gen].n) : K.cgen >= 0 ? std::string(cg::kG[K.cgen].n) : ui::clipName(K)).c_str(), F.f12, C(0xe9e9e9), 0);
     std::string kindS = isGen ? "генератор" : isNdi ? "приём NDI" : m ? m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + " · " + fmtTime(m->dur) : "";
     text(ImVec2(th2.x + 8, a.y + 23), ImVec2(b.x - 110, a.y + 40), kindS.c_str(), F.f11, C(0xb8c9e4), 0);
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
@@ -163,12 +203,14 @@ inline void clip() {
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
     if (open) {
       pp::slider("Прозрачность", &K.op, 0, 1);
-      const float nw = m ? float(m->w) : float(A.cmp.W), nh = m ? float(m->h) : float(A.cmp.H);
+      float nw = m ? float(m->w) : float(A.cmp.W), nh = m ? float(m->h) : float(A.cmp.H);
+      if (K.cgen == cg::MASK && (int)K.gv.size() == cg::kG[cg::MASK].np * 4) { const cg::Dims dd = cg::dims(K.gv.data()); nw = float(dd.W); nh = float(dd.H); }
       float w = std::round(nw * K.xf.scw), h = std::round(nh * K.xf.sch);
       if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / std::max(1.f, nw);
       if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / std::max(1.f, nh);
       pp::select("Наложение", &K.blend, kBlendClip, 7);
       if (isGen) params(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv);
+      if (K.cgen == cg::MASK) maskRows(K); else if (K.cgen >= 0) params(cg::kG[K.cgen].par, cg::kG[K.cgen].np, K.gv, &K.gtx);
       if (m && m->audio) volRow(&K.vol);
     }
   }
@@ -269,6 +311,7 @@ inline void applyGenPreset(int g, int preset, PVals& v) {
 }
 inline void putGenCell(int li, int col, int g, int preset) { if (li < 0 || li >= (int)A.layers.size() || col < 0) return; Clip& K = A.layers[li].cells[col]; K = Clip(); K.gen = g; applyGenPreset(g, preset, K.gv);
   if (preset >= 0) { auto pr = splitOpt(m2::kGen[g].pre); if (preset < (int)pr.size()) K.name = pr[preset].first; } A.selL = li; A.selC = col; }
+inline void putCgenCell(int li, int col, int k) { if (li < 0 || li >= (int)A.layers.size() || col < 0) return; Clip& K = A.layers[li].cells[col]; K = Clip(); K.cgen = k; K.gv = defVals(cg::kG[k].par, cg::kG[k].np); K.gtx = cg::defText(k); A.selL = li; A.selC = col; }
 inline int freeCell(int li) { if (li < 0 || li >= (int)A.layers.size()) return -1; if (A.selC >= 0 && A.layers[li].cells[A.selC].empty()) return A.selC; for (int c = 0; c < COLS; c++) if (A.layers[li].cells[c].empty()) return c; return -1; }
 inline void brBg() { const ImVec2 a = ImGui::GetWindowPos(), s = ImGui::GetWindowSize(); ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + s.x, a.y + s.y), C(brw::BRBG)); }
 
@@ -325,9 +368,15 @@ inline void sources() {
   brw::searchBar("ss", q, sizeof q, a, w);
   ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 47)); brw::beginList("sl"); const std::string lq = lowerU8(q);
   if (brw::category("gens", "ГЕНЕРАТОРЫ", -1)) {
-    std::vector<int> ids; for (int i = 0; i < m2::kGenN; i++) if (std::string(m2::kGen[i].n) != "Пусто") ids.push_back(i);
-    ids.push_back(genByName("Пусто")); std::sort(ids.begin(), ids.end(), [](int x, int y) { return x >= 0 && y >= 0 && ruLess(m2::kGen[x].n, m2::kGen[y].n); });
-    for (int g : ids) { if (g < 0) continue; const m2::GenDef& G = m2::kGen[g]; auto pr = splitOpt(G.pre);
+    std::vector<int> ids; for (int i = 0; i < m2::kGenN; i++) ids.push_back(i); for (int i = 0; i < cg::N; i++) ids.push_back(1000 + i);
+    auto nameOf = [](int g) { return g >= 1000 ? cg::kG[g - 1000].n : m2::kGen[g].n; };
+    std::sort(ids.begin(), ids.end(), [&](int x, int y) { return ruLess(nameOf(x), nameOf(y)); });
+    for (int g : ids) {
+      if (g >= 1000) { const int k = g - 1000; if (!lq.empty() && lowerU8(cg::kG[k].n).find(lq) == std::string::npos) continue; ImGui::PushID(g); bool o = false;
+        const int h = brw::node("n", cg::kG[k].n, nullptr, 1, false, &o);
+        if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("CGEN", &k, sizeof k); ImGui::Text("◆ %s", cg::kG[k].n); ImGui::EndDragDropSource(); }
+        if (h == 2) putCgenCell(A.selL, freeCell(A.selL), k); ImGui::PopID(); continue; }
+      const m2::GenDef& G = m2::kGen[g]; auto pr = splitOpt(G.pre);
       const bool me = lq.empty() || lowerU8(G.n).find(lq) != std::string::npos; std::vector<int> kids; for (int k = 0; k < (int)pr.size(); k++) if (me || lowerU8(pr[k].first).find(lq) != std::string::npos) kids.push_back(k);
       if (!me && kids.empty()) continue;
       ImGui::PushID(g); ImGuiStorage* st = ImGui::GetStateStorage(); bool open = st->GetBool(ImGui::GetID("open"), true);
@@ -343,10 +392,10 @@ inline void sources() {
     static std::vector<std::string> list; static double lastT = -10; static std::atomic<bool> busy{false}; static std::mutex lm;
     const double t = ImGui::GetTime(); if (t - lastT > 3 && !busy) { lastT = t; busy = true; std::thread([] { auto l = ms::ndi::Finder::get().list(500); { std::lock_guard<std::mutex> g(lm); list = l; } busy = false; }).detach(); }
     std::vector<std::string> cp; { std::lock_guard<std::mutex> g(lm); cp = list; }
-    bool dummy = false;
-    if (!ms::ndi::Lib::get().ok()) brw::node("nondi", "NDI (приём)", "нет библиотеки NDI", 1, false, &dummy);
-    else if (cp.empty()) brw::node("nondi", "NDI (приём)", busy ? "поиск…" : "источников в сети нет", 1, false, &dummy);
-    for (auto& n : cp) { ImGui::PushID(n.c_str()); const int h = brw::node("n", n.c_str(), "NDI", 1, false, &dummy);
+    bool dummy = false; ImGuiStorage* st = ImGui::GetStateStorage(); bool nopen = st->GetBool(ImGui::GetID("ndiopen"), true);
+    brw::node("ndiroot", "NDI (приём)", !ms::ndi::Lib::get().ok() ? "нет библиотеки NDI" : cp.empty() ? (busy ? "поиск…" : "источников в сети нет") : "перетащи источник в ячейку", 1, !cp.empty(), &nopen);
+    st->SetBool(ImGui::GetID("ndiopen"), nopen); if (!nopen) cp.clear();
+    for (auto& n : cp) { ImGui::PushID(n.c_str()); const int h = brw::node("n", n.c_str(), nullptr, 2, false, &dummy);
       if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("NDI", n.c_str(), n.size() + 1); ImGui::Text("● NDI %s", n.c_str()); ImGui::EndDragDropSource(); }
       if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.ndi = n; A.selC = c; } }
       ImGui::PopID(); }

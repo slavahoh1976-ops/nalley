@@ -69,21 +69,24 @@ inline ImU32 C_(uint32_t c) { return C(c); }
 /** Миниатюра клипа в прямоугольнике (видео — кадр, генератор — его цвет и имя, NDI — значок). */
 inline void clipThumb(Clip& K, ImVec2 a, ImVec2 b) {
   if (K.media >= 0) { if (auto m = A.byId(K.media)) if (auto t = A.thumbTex(*m)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } }
-  else if (K.gen >= 0) { if (auto t = genThumbSrv(K)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } DL()->AddRectFilled(a, b, C(SLOTF)); }
+  else if (K.gen >= 0 || K.cgen >= 0) { if (auto t = genThumbSrv(K)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } DL()->AddRectFilled(a, b, C(SLOTF)); }
   else if (!K.ndi.empty()) { DL()->AddRectFilledMultiColor(a, b, C_(0x3c1846), C_(0x5a1e64), C_(0x281232), C_(0x1e0e26)); text(a, b, "NDI", F.f13b, C(0xe696ff)); }
 }
 inline std::string clipName(const Clip& K) {
   if (K.media >= 0) { if (auto m = A.byId(K.media)) { std::string n = m->name; const size_t d = n.find_last_of('.'); return d == std::string::npos ? n : n.substr(0, d); } }
+  if (K.cgen >= 0) return cg::kG[K.cgen].n;
   if (K.gen >= 0) return m2::kGen[K.gen].n;
   if (!K.ndi.empty()) return K.ndi;
   return {};
 }
 void genDrop(int li, int c, int g, int preset);
+void cgenDrop(int li, int c, int k);
 inline void cellDrops(Layer& L, int li, int c) {
   Clip& K = L.cells[c];
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { K = Clip(); K.media = *(const int*)p->Data; A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("NDI")) { K = Clip(); K.ndi = (const char*)p->Data; A.selL = li; A.selC = c; }
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CGEN")) { cgenDrop(li, c, *(const int*)p->Data); }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GENP")) { const int* d = (const int*)p->Data; genDrop(li, c, d[0], d[1]); }
     if (!K.empty()) if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FX")) { const FxDrag* d = (const FxDrag*)p->Data; addFx(K.fx, d->def, d->preset); A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CELL")) { const int* s = (const int*)p->Data; if (s[0] != li || s[1] != c) { Clip t = A.layers[s[0]].cells[s[1]]; if (ImGui::GetIO().KeyCtrl) K = t; else { A.layers[s[0]].cells[s[1]] = K; K = t; } A.selL = li; A.selC = c; } }

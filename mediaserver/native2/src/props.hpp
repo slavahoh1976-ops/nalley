@@ -15,7 +15,12 @@ inline float W() { return ImGui::GetContentRegionAvail().x; }
 inline void rowRect(float h, ImVec2& a, ImVec2& b) { a = ImGui::GetCursorScreenPos(); b = ImVec2(a.x + W(), a.y + h); ImGui::Dummy(ImVec2(W(), h)); }
 inline void rowBg(ImVec2 a, ImVec2 b, uint32_t bg = RROW) { DL()->AddRectFilled(a, b, C(bg)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(RLN)); }
 inline void label(ImVec2 a, ImVec2 b, const char* l, bool anim = false) {
-  const ImVec2 q(a.x + LW, b.y); text(a, ImVec2(q.x, q.y - 1), l, F.f12, C(RLAB), 2, 4, 7);
+  const ImVec2 q(a.x + LW, b.y);
+  if (textSize(F.f12, l).x > LW - 11) {  // длинная подпись — в две строки, как в 1.0.x
+    std::string t = l; size_t sp = t.rfind(' '); const std::string l1 = sp == std::string::npos ? t : t.substr(0, sp), l2 = sp == std::string::npos ? "" : t.substr(sp + 1);
+    const float h = F.f12->LegacySize * 0.86f, y0 = a.y + (b.y - a.y) / 2 - h;
+    text(ImVec2(a.x, y0), ImVec2(q.x, y0 + h), l1.c_str(), F.f12, C(RLAB), 2, 4, 7); text(ImVec2(a.x, y0 + h), ImVec2(q.x, y0 + 2 * h), l2.c_str(), F.f12, C(RLAB), 2, 4, 7);
+  } else text(a, ImVec2(q.x, q.y - 1), l, F.f12, C(RLAB), 2, 4, 7);
   DL()->AddLine(ImVec2(q.x - .5f, a.y), ImVec2(q.x - .5f, b.y - 1), C(RLN));
   if (anim) text(ImVec2(a.x + 4, a.y), ImVec2(a.x + 16, b.y), "⚙", F.f11, C(0x666666), 0);
 }

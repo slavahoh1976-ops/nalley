@@ -32,7 +32,7 @@ inline ImFont* addOnest(float px, int w, float k) {
   const int nc = w >= 700 ? sizeof(fontdata::onest700cyr) : w >= 500 ? sizeof(fontdata::onest500cyr) : sizeof(fontdata::onest400cyr);
   static const ImWchar latR[] = {0x0020, 0x024F, 0x2000, 0x206F, 0x20A0, 0x20CF, 0x2100, 0x214F, 0x2190, 0x21FF, 0x2212, 0x2212, 0};
   static const ImWchar cyrR[] = {0x0400, 0x052F, 0x2116, 0x2116, 0};
-  static const ImWchar symR[] = {0x2190, 0x21FF, 0x2300, 0x23FF, 0x25A0, 0x25FF, 0x2600, 0x27BF, 0x2B00, 0x2BFF, 0x00D7, 0x00D7, 0};
+  static const ImWchar symR[] = {0x2190, 0x21FF, 0x2300, 0x23FF, 0x25A0, 0x25FF, 0x2600, 0x27BF, 0x2900, 0x297F, 0x2B00, 0x2BFF, 0x00D7, 0x00D7, 0};
   px *= 1.275f;  // размер как в CSS (кегль), а не по высоте строки: у Onest (ascent − descent) / em = 1.275
   ImFont* f = io.Fonts->AddFontFromMemoryTTF((void*)lat, nl, px * k, &c, latR);
   c.MergeMode = true; io.Fonts->AddFontFromMemoryTTF((void*)cyr, nc, px * k, &c, cyrR);
