@@ -3458,7 +3458,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
 
   IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImGuiIO& io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
-  static std::string ini = u8(dataDir()) + "layout5.ini";  // 5 — панели стыкуемые (вкладки как Resolume) io.IniFilename = A.selftest ? nullptr : ini.c_str();
+  static std::string ini = u8(dataDir()) + "layout5.ini"; /* 5 — панели стыкуемые (вкладки как Resolume); проверки — без файла раскладки */ io.IniFilename = (A.selftest || uiTest) ? nullptr : ini.c_str();
   { sk::loadFonts(1); io.FontDefault = sk::F.f12; }  // раскладка — в логических точках; масштаб Windows — целиком через uiS() (шрифт растеризуется в полном разрешении)
   style();
   ImGui_ImplWin32_Init(A.hwnd); ImGui_ImplDX11_Init(A.dev.Get(), A.ctx.Get());

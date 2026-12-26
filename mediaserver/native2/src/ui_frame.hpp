@@ -750,7 +750,7 @@ inline void frame() {
     ImGui::DockBuilderDockWindow(panelWin(P_GRID).c_str(), LT); ImGui::DockBuilderDockWindow(panelWin(P_MONC).c_str(), LBl); ImGui::DockBuilderDockWindow(panelWin(P_MONP).c_str(), LBr); ImGui::DockBuilderDockWindow(panelWin(P_CLIP).c_str(), RT);
     for (int k : kOrdRB) ImGui::DockBuilderDockWindow(panelWin(P_RB0 + k).c_str(), RB); ImGui::DockBuilderFinish(ds); focusP = P_RB0 + tabRB; }
   { static ImVec2 last(0, 0); const ImVec2 now(x1 - x0, y1 - y0);  // окно поменяло размер — все области тянутся пропорционально (как Resolume), а не только последняя
-    if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds)) { if (last.x > 0 && last.y > 0 && (std::fabs(now.x - last.x) > 0.5f || std::fabs(now.y - last.y) > 0.5f)) {
+    if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds)) { if (last.x <= 0 && root->Size.x > 0 && root->Size.y > 0) last = root->Size;  /* раскладка из файла сохранена при другом размере окна — тоже растягиваем */ if (last.x > 0 && last.y > 0 && (std::fabs(now.x - last.x) > 0.5f || std::fabs(now.y - last.y) > 0.5f)) {
         const float kx = now.x / last.x, ky = now.y / last.y; std::function<void(ImGuiDockNode*)> sc = [&](ImGuiDockNode* n) { if (!n) return; n->Size.x *= kx; n->Size.y *= ky; n->SizeRef.x *= kx; n->SizeRef.y *= ky; sc(n->ChildNodes[0]); sc(n->ChildNodes[1]); };
         sc(root->ChildNodes[0]); sc(root->ChildNodes[1]); } }
     last = now; }
