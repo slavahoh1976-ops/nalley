@@ -73,7 +73,7 @@ constexpr float GX = 6, ROWC = 52, ROWL = 88, ROWG = 58, GAP = 4, COL0 = 260, CO
 constexpr uint32_t GRPC = 0x8a7dff;  // цвет группы по умолчанию (как --gc 1.0.x)
 inline float colX(int c) { return GX + COL0 + GAP + COL1 + GAP + c * (CW + GAP); }
 inline void blendMenu(int& v, bool clip) {
-  if (ImGui::BeginPopup("blend")) { const int n = clip ? 7 : 6; for (int i = 0; i < n; i++) if (ImGui::MenuItem(clip ? kBlendClip[i] : kBlend[i], nullptr, v == i)) v = i; ImGui::EndPopup(); }
+  if (ImGui::BeginPopup("blend")) { const int n = clip ? kBlendN + 1 : kBlendN; for (int i = 0; i < n; i++) if (ImGui::MenuItem(clip ? kBlendClip[i] : kBlend[i], nullptr, v == i)) v = i; ImGui::EndPopup(); }
 }
 inline ImU32 C_(uint32_t c) { return C(c); }
 /** Миниатюра клипа в прямоугольнике (видео — кадр, генератор — его цвет и имя, NDI — значок). */
@@ -213,7 +213,7 @@ inline void layerHead(Layer& L, int li, ImVec2 a) {
   BtnStyle b13 = bs(F.f13b);
   if (button("byp", ImVec2(a.x + 47, a.y), ImVec2(62, 34), "B", b13, L.bypass)) L.bypass = !L.bypass;
   if (button("solo", ImVec2(a.x + 112, a.y), ImVec2(62, 34), "S", b13, L.solo)) L.solo = !L.solo;
-  if (selectBox("bl", ImVec2(a.x + 47, a.y + 37), ImVec2(126, 26), kBlend[std::max(0, std::min(5, L.blend))], F.f12)) ImGui::OpenPopup("blend");
+  if (selectBox("bl", ImVec2(a.x + 47, a.y + 37), ImVec2(126, 26), kBlend[std::max(0, std::min(kBlendN - 1, L.blend))], F.f12)) ImGui::OpenPopup("blend");
   blendMenu(L.blend, false);
   vfader("m", ImVec2(a.x + 176, a.y), L.mst, "M", CHIPM, 0xcfd5de);
   const auto lv = A.layLv(L);
@@ -307,7 +307,7 @@ inline void groupHead(Group& g, ImVec2 a) {
 inline void groupBlend(Group& g, ImVec2 a) {
   ImGui::PushID(g.id + 910000);
   DL()->AddRectFilled(a, ImVec2(a.x + COL1, a.y + ROWG), C(mixC(gcOf(g), PAN2, .12f)), 5);
-  if (selectBox("gbl", ImVec2(a.x + 4, a.y + 4), ImVec2(COL1 - 8, 26), kBlend[std::max(0, std::min(5, g.blend))], F.f12)) ImGui::OpenPopup("blend");
+  if (selectBox("gbl", ImVec2(a.x + 4, a.y + 4), ImVec2(COL1 - 8, 26), kBlend[std::max(0, std::min(kBlendN - 1, g.blend))], F.f12)) ImGui::OpenPopup("blend");
   blendMenu(g.blend, false); ImGui::PopID();
 }
 /** Колонки группы (.gcol): запуск колонки только в слоях группы; «⚙ свойства» под ней. */

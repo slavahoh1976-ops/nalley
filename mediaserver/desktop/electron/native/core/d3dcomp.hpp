@@ -55,12 +55,27 @@ float4 dec(float4 pos : SV_Position) : SV_Target {
 }
 // ── слой на композицию (как FS в GPX): режимы по W3C, co = (1-ab)·cs + (1-as)·cb + as·ab·B(Cb,Cs)
 cbuffer Lay : register(b0) { float4 M0; float4 M1; float4 Q; float A; int BM; float2 _l; }
-float3 bl(float3 cb, float3 cs) {
-  if (BM == 1) return cs * cb;
-  if (BM == 2) return cs + cb - cs * cb;
-  if (BM == 3) return lerp(2.0 * cs * cb, 1.0 - 2.0 * (1.0 - cs) * (1.0 - cb), step(0.5, cb));
-  if (BM == 4) return abs(cb - cs);
+float3 bl(int m, float3 cb, float3 cs) {
+  if (m == 1) return cs * cb;
+  if (m == 2) return cs + cb - cs * cb;
+  if (m == 3) return lerp(2.0 * cs * cb, 1.0 - 2.0 * (1.0 - cs) * (1.0 - cb), step(0.5, cb));
+  if (m == 4) return abs(cb - cs);
+  if (m == 7) return min(cb, cs);
+  if (m == 8) return max(cb, cs);
+  if (m == 9) return 1.0 - min(1.0, (1.0 - cb) / max(cs, 1e-4));
+  if (m == 10) return min(1.0, cb / max(1.0 - cs, 1e-4));
+  if (m == 11) return lerp(2.0 * cs * cb, 1.0 - 2.0 * (1.0 - cs) * (1.0 - cb), step(0.5, cs));
+  if (m == 12) { float3 d = lerp(((16.0 * cb - 12.0) * cb + 4.0) * cb, sqrt(cb), step(0.25, cb)); return lerp(cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb), cb + (2.0 * cs - 1.0) * (d - cb), step(0.5, cs)); }
+  if (m == 13) return cb + cs - 2.0 * cb * cs;
+  if (m == 17) { float l = dot(cs, float3(0.299, 0.587, 0.114)); return float3(l, l, l); }
   return cs;
+}
+float4 mixm(int m, float4 b, float4 s) {
+  if (m == 5) return float4(min(b.rgb + s.rgb, 1.0), min(1.0, b.a + s.a));
+  if (m == 6) return float4(max(b.rgb - s.rgb, 0.0), b.a);
+  if (m >= 14 && m <= 16) { float3 c = s.a > 0.0 ? s.rgb / s.a : float3(0, 0, 0); float l = dot(c, float3(0.299, 0.587, 0.114)); float k = m == 15 ? 1.0 - l : l; s *= k; m = 0; }
+  float3 Cs = s.a > 0.0 ? s.rgb / s.a : float3(0, 0, 0), Cb = b.a > 0.0 ? b.rgb / b.a : float3(0, 0, 0);
+  return float4((1.0 - b.a) * s.rgb + (1.0 - s.a) * b.rgb + s.a * b.a * bl(m, Cb, Cs), s.a + b.a * (1.0 - s.a));
 }
 float4 lay(float4 pos : SV_Position) : SV_Target {
   float4 b = t0.Load(int3(int2(pos.xy), 0));
@@ -69,9 +84,8 @@ float4 lay(float4 pos : SV_Position) : SV_Target {
   float2 uv = (qq - Q.xy) / Q.zw;
   float4 s = float4(0, 0, 0, 0);
   if (uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0) s = t1.SampleLevel(ss, uv, 0) * A;
-  if (BM == 5) return float4(min(b.rgb + s.rgb, 1.0), min(1.0, b.a + s.a));
-  float3 Cs = s.a > 0.0 ? s.rgb / s.a : float3(0, 0, 0), Cb = b.a > 0.0 ? b.rgb / b.a : float3(0, 0, 0);
-  return float4((1.0 - b.a) * s.rgb + (1.0 - s.a) * b.rgb + s.a * b.a * bl(Cb, Cs), s.a + b.a * (1.0 - s.a));
+  if (BM >= 100) return lerp(mixm(0, b, s), mixm(BM - 100, b, s), 0.5);  // «50 …» как в Resolume: наполовину режим, наполовину обычное наложение
+  return mixm(BM, b, s);
 }
 // ── кадр видео не DXV/HAP (ffmpeg): NV12 BT.709 ТВ-диапазон или RGBA без умножения на альфу → цвет слоя
 cbuffer Vid : register(b0) { float2 VS0; float VRGBA; float _v; }

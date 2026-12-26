@@ -20,6 +20,7 @@ struct ScrSlice {
   float out[5] = {0};    // cx, cy, w, h, поворот°
   std::vector<float> pts;  // 8 чисел: четыре угла (лв, пв, пн, лн) — трапеция; или сетка деформации: 2·(gx+1)·(gy+1) чисел, по строкам сверху вниз
   int gx = 1, gy = 1;     // деления сетки деформации (Subdivisions X, Y, как Resolume)
+  bool bez = false;       // точки сетки — плавная кривая (Bezier в Resolume), иначе прямые (Linear)
   int flip = 0;          // 1 — по горизонтали, 2 — по вертикали, 3 — оба
   bool soft = false; float sf[5] = {0, 0, 0, 0, 1};  // мягкие края: слева, справа, сверху, снизу (%), гамма
   bool bbg = false, fast = true;
@@ -153,6 +154,15 @@ class ScreenRun {
       ID3D11ShaderResourceView* comp = (sl.src >= 0 && caps && size_t(sl.src) < caps->size() && (*caps)[sl.src]) ? (*caps)[sl.src] : comp0;
       if (sl.src <= -10) { const size_t k = size_t(-10 - sl.src); comp = (k != slot && k < rt_.size() && rt_[k].srv) ? rt_[k].srv.Get() : nullptr; if (!comp) continue; }  // другой экран (готовый в этом кадре или прошлом)
       std::vector<V> v;
+      if (sl.bez && (sl.gx > 1 || sl.gy > 1) && sl.pts.size() >= size_t(2 * (sl.gx + 1) * (sl.gy + 1))) {  // плавная сетка: кривая Кэтмелла — Рома через все точки
+        const int nx = sl.gx, ny = sl.gy; auto G = [&](int i, int j, int c) { i = std::max(0, std::min(nx, i)); j = std::max(0, std::min(ny, j)); return sl.pts[size_t(2 * (j * (nx + 1) + i) + c)]; };
+        auto cr = [](float p0, float p1, float p2, float p3, float t) { return 0.5f * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t); };
+        auto P = [&](float gu, float gw) { int i = std::min(nx - 1, int(gu)), j = std::min(ny - 1, int(gw)); const float tu = gu - i, tw = gw - j; float r[2];
+          for (int c = 0; c < 2; c++) { float col[4]; for (int k = 0; k < 4; k++) col[k] = cr(G(i - 1, j - 1 + k, c), G(i, j - 1 + k, c), G(i + 1, j - 1 + k, c), G(i + 2, j - 1 + k, c), tu); r[c] = cr(col[0], col[1], col[2], col[3], tw); }
+          return std::pair<float, float>(r[0], r[1]); };
+        const int S = 6; for (int j = 0; j < ny * S; j++) for (int i = 0; i < nx * S; i++) { const float u0 = i / float(S), u1 = (i + 1) / float(S), w0 = j / float(S), w1 = (j + 1) / float(S);
+          auto a0 = P(u0, w0), a1 = P(u1, w0), a2 = P(u1, w1), a3 = P(u0, w1); V A{a0.first, a0.second, u0 / nx, w0 / ny}, B{a1.first, a1.second, u1 / nx, w0 / ny}, Cc{a2.first, a2.second, u1 / nx, w1 / ny}, D{a3.first, a3.second, u0 / nx, w1 / ny}; v.insert(v.end(), {A, B, Cc, A, Cc, D}); }
+      } else
       if ((sl.gx > 1 || sl.gy > 1) && sl.pts.size() >= size_t(2 * (sl.gx + 1) * (sl.gy + 1))) {  // сетка деформации: каждая клетка — своя трапеция, внутри 4×4 (Linear)
         const int nx = sl.gx, ny = sl.gy; auto G = [&](int i, int j) { const float* P = &sl.pts[size_t(2 * (j * (nx + 1) + i))]; return std::pair<float, float>(P[0], P[1]); };
         for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) { auto a0 = G(i, j), a1 = G(i + 1, j), a2 = G(i + 1, j + 1), a3 = G(i, j + 1);

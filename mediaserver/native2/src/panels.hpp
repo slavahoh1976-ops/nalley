@@ -176,7 +176,7 @@ inline void column(int c) {
 inline const char* kLoopN[] = {"⟲ Цикл", "→| Один раз и убрать", "⇄ Пинг-понг", "→ Один раз и стоп"};  // по значению loop; в списке — как в 1.0.x
 inline const int kLoopOrd[] = {0, 2, 1, 3};
 inline const char* kTrigN[] = {"⊢ Обычный", "⊢ Пианино", "⊢ Переключатель"};
-inline const char* kApN[] = {"Решает слой", "Нет", "Следующий клип", "Предыдущий клип", "Случайный клип", "Выбрать клип"};
+inline const char* kApN[] = {"Решает слой", "Нет", "Следующий клип", "Предыдущий клип", "Случайный клип", "Выбрать клип", "Первый клип", "Последний клип"};
 inline const char* kTrN[] = {"Решает слой", "Плавный", "Резкий"};
 inline const char* kTmN[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"};
 inline void headerSelect(ImVec2 a, ImVec2 b, const char* id, int* v, const char* const* opts, int n) {
@@ -312,7 +312,7 @@ inline void clip() {
     if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const bool same = K.tmode == 2 && K.tco == K.tcv; K.tcv = tcStr(tcNow()); if (same) K.tco = K.tcv; }
     if (K.tmode == 2) { if (button("fromo", ImVec2(a.x + pp::LW + 178, a.y + 1), ImVec2(86, 22), "из привязки", t)) K.tcv = K.tco; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Взять таймкод из «Ведёт таймкод → Начало клипа» (%s)", K.tco.c_str()); }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
-  if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 6); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n);
+  if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 8); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n);
     if (K.ap == 5) { std::vector<std::string> nm{"— выбери —"}; std::vector<int> ci{-1}; for (int c = 0; c < COLS; c++) { const Clip& o = L.cell(c); if (o.empty() || c == A.selC) continue; nm.push_back(std::to_string(c + 1) + ". " + ui::clipName(o)); ci.push_back(c); }
       std::vector<const char*> op; for (auto& x : nm) op.push_back(x.c_str()); int k = int(std::find(ci.begin(), ci.end(), K.apt) - ci.begin()); if (k >= (int)ci.size()) k = 0;
       if (pp::select("Клип", &k, op.data(), (int)op.size())) K.apt = ci[size_t(k)]; } }
@@ -344,7 +344,7 @@ inline void clip() {
       { float bw, bh, nw, nh; fitBox(K, L, m.get(), bw, bh, nw, nh); float w = std::round(bw * K.xf.scw), h = std::round(bh * K.xf.sch);
         if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / bw;
         if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / bh; }
-      pp::select("Наложение", &K.blend, kBlendClip, 7);
+      pp::select("Наложение", &K.blend, kBlendClip, kBlendN + 1);
       if (K.gen >= 0) { pp::AnScope ag(&K.an, "g:"); params(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv); }
       if (K.rtr >= 0) routerRows(K);
       if (!K.cam.empty()) camRows(K);
@@ -380,7 +380,7 @@ inline void layer() {
   }
   if (pp::section("lau", "Аудио")) { volRow(&L.vol); panRow(&L.pan); }
   if (pp::section("lvi", "Видео")) {
-    pp::select("Наложение", &L.blend, kBlend, 6); pp::slider("Прозрачность", &L.op, 0, 1);
+    pp::select("Наложение", &L.blend, kBlend, kBlendN); pp::slider("Прозрачность", &L.op, 0, 1);
     static const char* as[] = {"Заполнить", "Вписать", "Растянуть"}; pp::select("Авторазмер", &L.autosize, as, 3);
   }
   if (pp::section("ltr", "Переход")) { static const char* tr[] = {"Плавный", "Резкий"}; int k = L.trans == 1 ? 0 : 1; if (pp::select("Тип", &k, tr, 2)) L.trans = k == 0 ? 1 : 0; pp::number("Длительность, с", &L.tdur, 0.1f, 0, 10, "%g"); }

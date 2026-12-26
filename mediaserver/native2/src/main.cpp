@@ -174,9 +174,10 @@ struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор
 int prefZoom = 0 /*масштаб интерфейса, %; 0 — как в Windows*/, evDone = 0; float uiScale = 1;
 float uiS();
 int prefAuto = 0, prefCso = 0 /*смещение старта клипа, мс*/; bool prefConfirmNew = true, prefVsync = true, prefColSync = true; int defBlend = 0, defTrans = 1; float defTdur = 0.5f; std::string fftDev; double autoT = 0;
-const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};  // как BLENDS программы 1.0.x
-const int kBMeng[] = {0, 5, 2, 1, 3, 4};  // → режим композитора (EBM программы)
-const char* kBlendClip[] = {"Решает слой", "Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};
+constexpr int kBlendN = 26;  // режимы наложения: первые 6 — как в 1.0.x, дальше — как в Resolume
+const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница", "Вычитание (Subtract)", "Темнее (Darken)", "Светлее (Lighten)", "Затемнение основы (Burn)", "Осветление основы (Dodge)", "Жёсткий свет (Hard Light)", "Мягкий свет (Soft Light)", "Исключение (Exclusion)", "Ключ по яркости (Luma Key)", "Ключ по яркости, обратный (Luma Key I)", "Яркость как альфа (Luma Is Alpha)", "Ч/б (B&W)", "50 Добавить", "50 Умножить", "50 Перекрытие", "50 Разница", "50 Вычитание", "50 Светлее", "50 Затемнение основы", "50 Осветление основы"};
+const int kBMeng[] = {0, 5, 2, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 105, 101, 103, 104, 106, 108, 109, 110};  // → режим композитора
+const char* kBlendClip[] = {"Решает слой", "Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница", "Вычитание (Subtract)", "Темнее (Darken)", "Светлее (Lighten)", "Затемнение основы (Burn)", "Осветление основы (Dodge)", "Жёсткий свет (Hard Light)", "Мягкий свет (Soft Light)", "Исключение (Exclusion)", "Ключ по яркости (Luma Key)", "Ключ по яркости, обратный (Luma Key I)", "Яркость как альфа (Luma Is Alpha)", "Ч/б (B&W)", "50 Добавить", "50 Умножить", "50 Перекрытие", "50 Разница", "50 Вычитание", "50 Светлее", "50 Затемнение основы", "50 Осветление основы"};
 const char* kFit[] = {"Вписать", "Заполнить", "Растянуть", "Исходный размер"};
 const char* kLoop[] = {"Цикл", "Один раз и убрать", "Пинг-понг", "Один раз и стоп"};
 int COLS = 9;                                   // колонок (как в 1.0.x: 9, можно добавлять)
@@ -314,7 +315,7 @@ struct App {
       if (lp <= L.apLp) continue; L.apLp = lp;
       if (C.loop == 1) { stopLayer(li); continue; }  // один раз — слой очищается
       const int ap = apOf(L, C), loops = std::max(1, C.ap == 0 && L.apLoops ? L.apLoops : C.aploops); if (ap <= 1 || lp < loops) continue;
-      const int t = ap == 5 ? C.apt : apTarget(li, ap, false); if (t < 0 || t >= COLS || L.at(L.deck, t).empty()) continue;
+      int t = ap == 5 ? C.apt : ap >= 6 ? -1 : apTarget(li, ap, false); if (ap == 6) { for (int c = 0; c < COLS; c++) if (!L.at(L.deck, c).empty()) { t = c; break; } } else if (ap == 7) { for (int c = COLS - 1; c >= 0; c--) if (!L.at(L.deck, c).empty()) { t = c; break; } } if (t < 0 || t >= COLS || L.at(L.deck, t).empty()) continue;
       const int vd = VDECK, sl = selL, sc = selC; VDECK = L.deck; trigger(li, t); VDECK = vd; selL = sl; selC = sc;
     }
   }
@@ -580,7 +581,7 @@ struct App {
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab));
         if (C.tmode == 2 && id == L.curId && L.tcBefore) c.alpha = 0;  /* плейбек по ТС: время клипа ещё не пришло — его не видно */
-        c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
+        c.bm = C.blend > 0 && C.blend <= kBlendN ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(kBlendN - 1, L.blend))];
         // наплыв внутри слоя: старый клип держится целиком, новый проявляется поверх — яркость ровная, нижние слои не просвечивают (как Resolume);
         // уход в пустоту (слой гасят) — старый гаснет
         { const int vf = fadeDir < 0 && L.active >= 0 && L.curId ? 0 : fadeDir; if (vf) { c.fadeDir = vf; c.fadeT0 = L.tStart; c.fadeDur = L.ftd; c.fadeCurve = 1; } }
@@ -639,7 +640,7 @@ struct App {
       const float qf[4] = {-cmp.W / 2.f, -cmp.H / 2.f, float(cmp.W), float(cmp.H)};
       int curG = 0, curLi = -1; bool inMask = false;
       auto closeLayer = [&] { if (inMask) { comp.maskEnd(std::max(1, std::min(3, layers[size_t(curLi)].maskMode))); inMask = false; } };
-      auto closeGroup = [&] { if (!curG) return; const Group* g = grpById(curG); const float ga = g ? std::min(1.f, g->op * g->mst * cmp.master * cmp.op * (1 - boLevel)) : 1.f; comp.groupEnd(ga, g ? kBMeng[std::max(0, std::min(5, g->blend))] : 0); curG = 0; };
+      auto closeGroup = [&] { if (!curG) return; const Group* g = grpById(curG); const float ga = g ? std::min(1.f, g->op * g->mst * cmp.master * cmp.op * (1 - boLevel)) : 1.f; comp.groupEnd(ga, g ? kBMeng[std::max(0, std::min(kBlendN - 1, g->blend))] : 0); curG = 0; };
       // один клип в кадр (основной проход и превью): источник, эффекты, матрица; a — прозрачность, bm — наложение
       auto drawOne = [&](const ms::EngineCore::Draw& d, float a, int bmOv) {
         const auto& c0 = d.L->cfg; ms::LayerCfg cc = c0; if (bmOv >= 0) cc.bm = bmOv; const auto& c = cc;
@@ -915,7 +916,7 @@ LRESULT CALLBACK Outputs::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 /** F — выход на экран: первый не основной монитор (если он один — основной); повторно — закрыть все выходы. */
 // ───────── экраны и слайсы (как «Экраны» программы 1.0.x / Advanced Output в Resolume) ─────────
-struct Slice { std::string name = "Слайс"; bool on = true; float in[5] = {960, 540, 1920, 1080, 0}, out[5] = {960, 540, 1920, 1080, 0}; int flip = 0; bool soft = false; float sf[5] = {0, 0, 0, 0, 1}; float br = 0, ct = 0, rgb[3] = {0, 0, 0}; bool bbg = false, lock = false, solo = false; int src = -1 /*-1 композиция, 0..59 слой, 62 превью, -10-k экран k*/; bool corner = false; float pts[8] = {0}; /*углы выхода: лв, пв, пн, лн*/ int gx = 1, gy = 1; std::vector<float> wp; /*сетка деформации (Warping, как Resolume): (gx+1)·(gy+1) точек*/ };
+struct Slice { std::string name = "Слайс"; bool on = true; float in[5] = {960, 540, 1920, 1080, 0}, out[5] = {960, 540, 1920, 1080, 0}; int flip = 0; bool soft = false; float sf[5] = {0, 0, 0, 0, 1}; float br = 0, ct = 0, rgb[3] = {0, 0, 0}; bool bbg = false, lock = false, solo = false; int src = -1 /*-1 композиция, 0..59 слой, 62 превью, -10-k экран k*/; bool corner = false; float pts[8] = {0}; /*углы выхода: лв, пв, пн, лн*/ int gx = 1, gy = 1; bool bez = false; std::vector<float> wp; /*сетка деформации (Warping, как Resolume): (gx+1)·(gy+1) точек*/ };
 struct SMask { bool on = true, keep = true; int shape = 1; float c[5] = {960, 540, 1920, 1080, 0}; };
 struct Screen { std::string name = "Экран"; int w = 1920, h = 1080; bool on = true; float op = 1; bool hasMon = false; RECT mon = {}; bool ndi = false; std::string ndiNm; std::vector<Slice> sl; std::vector<SMask> mk; };
 int gMonSrc[2] = {-1, -2}; bool gMonChk[2] = {true, true};  // фон по умолчанию — шахматка (как Resolume)  // мониторы (как 1.0.18): -1 композиция, -2 превью, 0..59 слой, -10-k выход k
@@ -925,7 +926,7 @@ ms::ScrDesc scrDesc(const Screen& S) {
   bool anySolo = false; for (auto& l : S.sl) anySolo |= l.on && l.solo;
   // «соло» как в Resolume: на выходе только такие слайсы
   for (auto& l : S.sl) { if (!l.on || (anySolo && !l.solo)) continue; ms::ScrSlice x; for (int i = 0; i < 5; i++) { x.in[i] = l.in[i]; x.out[i] = l.out[i]; } x.flip = l.flip; x.soft = l.soft; for (int i = 0; i < 5; i++) x.sf[i] = l.sf[i];
-    x.src = l.src; if (l.corner) { if ((l.gx > 1 || l.gy > 1) && l.wp.size() == size_t(2 * (l.gx + 1) * (l.gy + 1))) { x.pts = l.wp; x.gx = l.gx; x.gy = l.gy; } else x.pts.assign(l.pts, l.pts + 8); } x.bbg = l.bbg; x.br = l.br; x.ct = l.ct; for (int i = 0; i < 3; i++) x.rgb[i] = l.rgb[i]; x.fast = l.in[4] == 0 && !l.flip && !l.soft && !l.corner; d.slices.push_back(x); }
+    x.src = l.src == 63 ? (A.selL >= 0 && A.selL < 60 ? A.selL : -1) : l.src; /* 63 — выбранный слой (как Resolume) */ if (l.corner) { if ((l.gx > 1 || l.gy > 1) && l.wp.size() == size_t(2 * (l.gx + 1) * (l.gy + 1))) { x.pts = l.wp; x.gx = l.gx; x.gy = l.gy; x.bez = l.bez; } else x.pts.assign(l.pts, l.pts + 8); } x.bbg = l.bbg; x.br = l.br; x.ct = l.ct; for (int i = 0; i < 3; i++) x.rgb[i] = l.rgb[i]; x.fast = l.in[4] == 0 && !l.flip && !l.soft && !l.corner; d.slices.push_back(x); }
   for (auto& m : S.mk) { if (!m.on) continue; ms::ScrMask x; x.keep = m.keep; x.shape = m.shape; for (int i = 0; i < 5; i++) x.c[i] = m.c[i]; d.masks.push_back(x); }
   return d;
 }
@@ -972,7 +973,8 @@ void scrNdiAudio(const float* a, int n, int sr) { for (auto& x : SNDI) if (x) x-
 /** Экраны, которые сейчас нужны (на выходе, в NDI или открыт в панели), — из кадра композиции. */
 void renderScreens(bool panelOpen) {
   { std::vector<int> need; auto want = [&](int s) { if (s >= 0 && s < 60 && std::find(need.begin(), need.end(), s) == need.end()) need.push_back(s); };
-    for (int k = 0; k < 2; k++) want(gMonSrc[k] == -3 ? A.selL : gMonSrc[k]); for (auto& S : SCR) for (auto& l : S.sl) if (l.on) want(l.src); A.capLayers = need; }  // слои для срезов и мониторов
+    for (int k = 0; k < 2; k++) want(gMonSrc[k] == -3 ? A.selL : gMonSrc[k]); bool selUsed = false; for (auto& S : SCR) for (auto& l : S.sl) if (l.on) { want(l.src == 63 ? A.selL : l.src); selUsed |= l.src == 63; } A.capLayers = need;
+    static int lastSel = -9; if (selUsed && lastSel != A.selL) scrDirty = true; lastSel = A.selL; }  // слои для срезов и мониторов
   if (!srunOk || SCR.empty()) return;
   std::vector<ID3D11ShaderResourceView*> caps(64, nullptr); for (int n = 0; n < 64; n++) caps[size_t(n)] = A.comp.capSrv(n); if (!A.pvHas) caps[62] = nullptr;
   for (int i = 0; i < (int)SCR.size(); i++) {
@@ -1103,7 +1105,7 @@ std::string scrText(const std::vector<Screen>& V) { std::ostringstream o;
   auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
   for (auto& S : V) { o << "scr|" << nm(S.name) << "|" << S.w << " " << S.h << " " << S.on << " " << S.op << " " << S.hasMon << " " << S.mon.left << " " << S.mon.top << " " << S.mon.right << " " << S.mon.bottom << "\n";
     o << "sn|" << S.ndi << "|" << nm(S.ndiNm) << "\n";
-    for (auto& l : S.sl) { o << "sl|" << nm(l.name) << "|" << l.on; for (float v : l.in) o << " " << v; for (float v : l.out) o << " " << v; o << " " << l.flip << " " << l.soft; for (float v : l.sf) o << " " << v; o << " " << l.br << " " << l.ct << " " << l.rgb[0] << " " << l.rgb[1] << " " << l.rgb[2] << " " << l.bbg << " " << l.lock << " " << l.solo << " " << l.src << " " << l.corner; for (float v : l.pts) o << " " << v; o << " " << l.gx << " " << l.gy; for (float v : l.wp) o << " " << v; o << "\n"; }
+    for (auto& l : S.sl) { o << "sl|" << nm(l.name) << "|" << l.on; for (float v : l.in) o << " " << v; for (float v : l.out) o << " " << v; o << " " << l.flip << " " << l.soft; for (float v : l.sf) o << " " << v; o << " " << l.br << " " << l.ct << " " << l.rgb[0] << " " << l.rgb[1] << " " << l.rgb[2] << " " << l.bbg << " " << l.lock << " " << l.solo << " " << l.src << " " << l.corner; for (float v : l.pts) o << " " << v; o << " " << l.gx << " " << l.gy; for (float v : l.wp) o << " " << v; o << " " << l.bez << "\n"; }
     for (auto& m : S.mk) { o << "mk|" << m.on << " " << m.keep << " " << m.shape; for (float v : m.c) o << " " << v; o << "\n"; } }
   return o.str(); }
 bool scrParse(const std::string& line, std::vector<Screen>& V, bool openOuts) {
@@ -1111,7 +1113,7 @@ bool scrParse(const std::string& line, std::vector<Screen>& V, bool openOuts) {
     sscanf(line.c_str() + a + 1, "%d %d %d %f %d %ld %ld %ld %ld", &S.w, &S.h, &on, &S.op, &hm, &S.mon.left, &S.mon.top, &S.mon.right, &S.mon.bottom); S.on = on; S.hasMon = hm && openOuts;
     S.w = std::max(16, std::min(16384, S.w)); S.h = std::max(16, std::min(16384, S.h)); V.push_back(S); return true; }
   if (line.rfind("sl|", 0) == 0) { if (V.empty()) return true; const size_t a = line.find('|', 3); if (a == std::string::npos) return true; Slice l; l.name = line.substr(3, a - 3); std::istringstream v(line.substr(a + 1)); int on = 1, so = 0, bb = 0, lk = 0, sl = 0;
-    v >> on; for (float& x : l.in) v >> x; for (float& x : l.out) v >> x; v >> l.flip >> so; for (float& x : l.sf) v >> x; v >> l.br >> l.ct >> l.rgb[0] >> l.rgb[1] >> l.rgb[2] >> bb; if (!(v >> lk >> sl)) { lk = 0; sl = 0; } int sr = -1, co = 0; if (v >> sr >> co) { l.src = sr; l.corner = co; for (float& x : l.pts) v >> x; int gx = 1, gy = 1; if (v >> gx >> gy && gx >= 1 && gy >= 1 && gx <= 16 && gy <= 16) { l.gx = gx; l.gy = gy; l.wp.assign(size_t(2 * (gx + 1) * (gy + 1)), 0); for (float& x : l.wp) v >> x; if (gx == 1 && gy == 1) l.wp.clear(); } }
+    v >> on; for (float& x : l.in) v >> x; for (float& x : l.out) v >> x; v >> l.flip >> so; for (float& x : l.sf) v >> x; v >> l.br >> l.ct >> l.rgb[0] >> l.rgb[1] >> l.rgb[2] >> bb; if (!(v >> lk >> sl)) { lk = 0; sl = 0; } int sr = -1, co = 0; if (v >> sr >> co) { l.src = sr; l.corner = co; for (float& x : l.pts) v >> x; int gx = 1, gy = 1; if (v >> gx >> gy && gx >= 1 && gy >= 1 && gx <= 16 && gy <= 16) { l.gx = gx; l.gy = gy; l.wp.assign(size_t(2 * (gx + 1) * (gy + 1)), 0); for (float& x : l.wp) v >> x; int bz = 0; if (v >> bz) l.bez = bz; if (gx == 1 && gy == 1) l.wp.clear(); } }
     l.on = on; l.soft = so; l.bbg = bb; l.lock = lk; l.solo = sl; V.back().sl.push_back(l); return true; }
   if (line.rfind("sn|", 0) == 0) { if (V.empty()) return true; const size_t a = line.find('|', 3); if (a == std::string::npos) return true; V.back().ndi = line[3] == '1' && openOuts; V.back().ndiNm = line.substr(a + 1); return true; }
   if (line.rfind("mk|", 0) == 0) { if (V.empty()) return true; SMask m; std::istringstream v(line.substr(3)); int on = 1, kp = 1; v >> on >> kp >> m.shape; for (float& x : m.c) v >> x; m.on = on; m.keep = kp; V.back().mk.push_back(m); return true; }
@@ -1504,7 +1506,7 @@ void uiClip() {
   if (ImGui::CollapsingHeader("Видео", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox("Убрать видео", &C.noV);
     pct("Прозрачность", &C.op);
-    ImGui::Combo("Наложение", &C.blend, kBlendClip, 7);
+    ImGui::Combo("Наложение", &C.blend, kBlendClip, kBlendN + 1);
     if (!isGen && !isNdi) ImGui::Combo("Размер", &C.fit, kFit, 4);
     xfUI(C.xf);
   }
@@ -1519,7 +1521,7 @@ void uiLayer() {
   Layer& L = A.layers[A.selL];
   char nm[128]; snprintf(nm, sizeof nm, "%s", L.name.c_str()); if (ImGui::InputText("Имя", nm, sizeof nm)) L.name = nm;
   if (ImGui::CollapsingHeader("Слой", ImGuiTreeNodeFlags_DefaultOpen)) {
-    pct("Прозрачность##l", &L.op); ImGui::Combo("Наложение##l", &L.blend, kBlend, 6);
+    pct("Прозрачность##l", &L.op); ImGui::Combo("Наложение##l", &L.blend, kBlend, kBlendN);
     ImGui::Checkbox("Обход", &L.bypass); ImGui::SameLine(); ImGui::Checkbox("Соло", &L.solo); ImGui::SameLine(); ImGui::Checkbox("Без звука", &L.mute);
   }
   if (ImGui::CollapsingHeader("Аудио##l", ImGuiTreeNodeFlags_DefaultOpen)) pct("Громкость##l", &L.vol, 2);
@@ -1707,8 +1709,8 @@ int warpEdit(ImDrawList* dl, ImVec2 p0, float k, Slice& l, ImU32 col, const char
 void cornersFromRect(const float* r, float* pts) { const float a = r[4] * 3.14159265f / 180, cs = std::cos(a), sn = std::sin(a), w = r[2] / 2, h = r[3] / 2; const float X[4] = {-w, w, w, -w}, Y[4] = {-h, -h, h, h};
   for (int i = 0; i < 4; i++) { pts[i * 2] = r[0] + cs * X[i] - sn * Y[i]; pts[i * 2 + 1] = r[1] + sn * X[i] + cs * Y[i]; } }
 /** Имя источника среза. */
-std::string srcName(int s) { if (s == -1) return "Композиция"; if (s == 62) return "Превью"; if (s >= 0 && s < (int)A.layers.size()) return "Слой: " + A.layers[size_t(s)].name; if (s <= -10 && -10 - s < (int)SCR.size()) return "Экран: " + SCR[size_t(-10 - s)].name; return "Композиция"; }
-ID3D11ShaderResourceView* srcTex(int s) { if (s >= 0 && s < 64) { if (s == 62 && !A.pvHas) return nullptr; return A.comp.capSrv(s); } if (s <= -10) return SRUN.srvAt(size_t(-10 - s)); return A.comp.outSrv(); }
+std::string srcName(int s) { if (s == -1) return "Композиция"; if (s == 62) return "Превью"; if (s == 63) return "Выбранный слой"; if (s >= 0 && s < (int)A.layers.size()) return "Слой: " + A.layers[size_t(s)].name; if (s <= -10 && -10 - s < (int)SCR.size()) return "Экран: " + SCR[size_t(-10 - s)].name; return "Композиция"; }
+ID3D11ShaderResourceView* srcTex(int s) { if (s == 63) s = A.selL >= 0 && A.selL < 60 ? A.selL : -1; if (s >= 0 && s < 64) { if (s == 62 && !A.pvHas) return nullptr; return A.comp.capSrv(s); } if (s <= -10) return SRUN.srvAt(size_t(-10 - s)); return A.comp.outSrv(); }
 /** Поле предпросмотра: картинка W×H вписана в область; возвращает левый верхний угол и масштаб. */
 void previewBox(const char* title, ImTextureID tex, int W, int H, ImVec2 sz, ImVec2& p0, float& k) {
   ImGui::BeginGroup(); ImGui::TextDisabled("%s — %d×%d", title, W, H);
@@ -2305,7 +2307,7 @@ void uiAdvOut() {
         checkbox("lock", ImVec2(a.x + 186, a.y + 5), &l.lock, 18); text(ImVec2(a.x + 210, a.y), ImVec2(a.x + 320, a.y + 28), "Заблокирован", F.f13, C(0xcfd5de), 0); ImGui::Dummy(ImVec2(10, 32)); }
       if (o::tab == 0) { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Источник", F.f13, C(0xe6e6e6), 0);
         if (selectBox("srcb", ImVec2(a.x + 98, a.y + 2), ImVec2(ImGui::GetContentRegionAvail().x - 98, 26), srcName(l.src).c_str(), F.f13, 0x1b1f26, 0x2a2f38)) ImGui::OpenPopup("srcp");
-        if (ui::MenuSt ms; ImGui::BeginPopup("srcp")) { if (ui::mItem("Композиция", nullptr, l.src == -1)) l.src = -1; ImGui::Separator(); ui::mHead("Слои");
+        if (ui::MenuSt ms; ImGui::BeginPopup("srcp")) { if (ui::mItem("Композиция", nullptr, l.src == -1)) l.src = -1; ImGui::Separator(); ui::mHead("Слои"); if (ui::mItem("Выбранный слой", nullptr, l.src == 63)) l.src = 63;
           for (int li = 0; li < (int)A.layers.size() && li < 60; li++) if (ui::mItem(A.layers[size_t(li)].name.c_str(), nullptr, l.src == li)) l.src = li;
           ImGui::Separator(); if (ui::mItem("Превью", nullptr, l.src == 62)) l.src = 62;
           if (SCR.size() > 1) { ImGui::Separator(); ui::mHead("Экраны"); for (int k2 = 0; k2 < (int)SCR.size(); k2++) if (k2 != selS && ui::mItem(SCR[size_t(k2)].name.c_str(), nullptr, l.src == -10 - k2)) l.src = -10 - k2; }
@@ -2315,11 +2317,13 @@ void uiAdvOut() {
         if (l.corner) { o::head("Углы на экране"); static const char* cn[4] = {"Левый верх", "Правый верх", "Правый низ", "Левый низ"};
           for (int c = 0; c < 4; c++) { char lx[40], ly[40]; snprintf(lx, sizeof lx, "%s, X", cn[c]); snprintf(ly, sizeof ly, "%s, Y", cn[c]); if (o::num(lx, &l.pts[c * 2], 1, -16384, 16384)) scrDirty = true; if (o::num(ly, &l.pts[c * 2 + 1], 1, -16384, 16384)) scrDirty = true; }
           if (o::btns({"Как прямоугольник"}, &hit)) { cornersFromRect(l.out, l.pts); l.gx = l.gy = 1; l.wp.clear(); scrDirty = true; }
-          o::head("Деформация (Warping)"); int gx = l.gx, gy = l.gy; float fx = float(gx), fy = float(gy);
-          if (o::num("Деления по X", &fx, 1, 1, 16)) gx = std::clamp(int(fx + .5f), 1, 16); if (o::num("Деления по Y", &fy, 1, 1, 16)) gy = std::clamp(int(fy + .5f), 1, 16);
+          o::head("Деформация (Warping)"); int gx = l.gx, gy = l.gy; float fx = float(gx - 1), fy = float(gy - 1);  // как Resolume: подразделения, 0 — только углы
+          { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Точки", F.f13, C(0xe6e6e6), 0); int pm = l.bez; static const char* pn[] = {"Прямые (Linear)", "Плавные (Bezier)"};
+            ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 2)); ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x); if (ImGui::Combo("##pm", &pm, pn, 2)) { l.bez = pm; scrDirty = true; } ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 32)); ImGui::Dummy(ImVec2(1, 0)); }
+          if (o::num("Подразд. X", &fx, 1, 0, 15)) gx = std::clamp(int(fx + .5f), 0, 15) + 1; if (o::num("Подразд. Y", &fy, 1, 0, 15)) gy = std::clamp(int(fy + .5f), 0, 15) + 1;
           if (gx != l.gx || gy != l.gy) { l.gx = gx; l.gy = gy; if (gx > 1 || gy > 1) warpFromCorners(l); else l.wp.clear(); scrDirty = true; }
           if ((l.gx > 1 || l.gy > 1) && o::btns({"Сбросить сетку"}, &hit)) { warpFromCorners(l); scrDirty = true; }
-          ImGui::PushStyleColor(ImGuiCol_Text, V(0x8a919c)); ImGui::TextWrapped("Деления больше 1 — на слайсе появляется сетка: тяни любую точку, чтобы обогнуть колонну, угол или купол."); ImGui::PopStyleColor(); } }
+          ImGui::PushStyleColor(ImGuiCol_Text, V(0x8a919c)); ImGui::TextWrapped("Подразделения больше 0 — на слайсе появляется сетка: тяни любую точку, чтобы обогнуть колонну, угол или купол. «Плавные» — сетка гнётся кривой."); ImGui::PopStyleColor(); } }
       if (!(o::tab == 1 && l.corner)) {
       o::head(o::tab == 0 ? "Область входа" : "Область выхода");
       o::num("X (центр)", &r[0], 1, -16384, 16384); o::num("Y (центр)", &r[1], 1, -16384, 16384);
@@ -2543,7 +2547,7 @@ void layerMenu(int li) {
   ImGui::Separator();
   if (mItem("Заблокировать содержимое", nullptr, L.lock)) L.lock = !L.lock;
   ImGui::Separator();
-  if (mMenu("Режим наложения")) { for (int k = 0; k < 6; k++) if (mItem(kBlend[k], nullptr, L.blend == k)) L.blend = k; ImGui::EndMenu(); }
+  if (mMenu("Режим наложения")) { for (int k = 0; k < kBlendN; k++) { if (k == 6 || k == 18) ImGui::Separator(); if (mItem(kBlend[k], nullptr, L.blend == k)) L.blend = k; } ImGui::EndMenu(); }
   colorRow(L.color);
 }
 void colMenu(int c) {
@@ -2806,7 +2810,7 @@ void prefsDefaults() {
   prefsHd("Транспорт новых клипов"); { const char* n[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"}; ImGui::SetNextItemWidth(260); if (ImGui::Combo("##dtm", &gDefTmode, n, 3)) saveSettings(); }
   prefsHd("Стиль запуска новых клипов"); { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; ImGui::SetNextItemWidth(260); ImGui::Combo("##dt", &A.cmp.deftrig, n, 3); }
   prefsHd("Цель новых клипов"); { const char* n[] = {"Свой слой", "Выбранный слой", "Свободный слой"}; ImGui::SetNextItemWidth(260); ImGui::Combo("##dg", &A.cmp.deftgt, n, 3); }
-  prefsHd("Наложение новых слоёв"); { ImGui::SetNextItemWidth(260); if (ImGui::Combo("##db", &defBlend, kBlend, 6)) saveSettings(); }
+  prefsHd("Наложение новых слоёв"); { ImGui::SetNextItemWidth(260); if (ImGui::Combo("##db", &defBlend, kBlend, kBlendN)) saveSettings(); }
   prefsHd("Переход новых слоёв"); { const char* n[] = {"Резкий", "Плавный"}; ImGui::SetNextItemWidth(160); if (ImGui::Combo("##dtr", &defTrans, n, 2)) saveSettings(); ImGui::SameLine(); float ms = defTdur * 1000; ImGui::SetNextItemWidth(220); if (ImGui::SliderFloat("##dtd", &ms, 0, 5000, "%.0f мс")) defTdur = ms / 1000; if (ImGui::IsItemDeactivatedAfterEdit()) saveSettings(); }
 }
 void prefsReg() {
@@ -3320,7 +3324,9 @@ void utBuild() {
   // режим наложения слоя реально работает: красный снизу + зелёный сверху «Добавить» = жёлтый
   utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); solid(A.layers[2].cell(6), 1, 0, 0); solid(A.layers[0].cell(6), 0, 1, 0); A.layers[0].blend = 1; A.layers[0].trans = 0; A.layers[2].trans = 0; A.trigger(2, 6); A.trigger(0, 6); }, 30);
   utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int r = -1, g = -1, b = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; b = q[2]; }
-    char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_слоя_добавить", r > 200 && g > 200 && b < 60, t); A.layers[0].blend = 0; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = Clip(); A.layers[2].cell(6) = Clip(); }, 2);
+    char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_слоя_добавить", r > 200 && g > 200 && b < 60, t); A.layers[0].blend = 9; }, 10);
+  utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int r = -1, g = -1, b = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; b = q[2]; }
+    char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_новые_режимы_resolume", r < 60 && g < 60 && b < 60, t); A.layers[0].blend = 0; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = Clip(); A.layers[2].cell(6) = Clip(); }, 2);
   // деформация сеткой (Warping): 3×2 деления, точка сдвигается, сохраняется и уходит в движок
   utDo([] { Screen S = newScreen(1); Slice& l = S.sl[0]; l.corner = true; cornersFromRect(l.out, l.pts); l.gx = 3; l.gy = 2; warpFromCorners(l); l.wp[2 * 5] += 40;
     std::vector<Screen> V; std::istringstream in(scrText({S})); std::string line; while (std::getline(in, line)) scrParse(line, V, false);
