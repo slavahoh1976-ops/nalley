@@ -167,6 +167,7 @@ int gDefTmode = 0, gDefTrig = 0, gDefTgt = 0;
 constexpr int EXTC = 99999, EXTP = 99998;  // «чужой» клип в слое (цель «Выбранный слой») и он же в уходящем переходе  // «По умолчанию»: транспорт и стиль запуска новых клипов
 struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор с текстом (cgen.hpp) */ std::string ndi, cam /* камера DirectShow */; int rtr = -1 /* маршрутизатор: 0 слой, 1 ячейка, 2 композиция */, rtL = 0, rtC = 0; PVals gv; AnMap an; std::vector<std::string> gtx; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = -1 /*−1 — авторазмер слоя*/, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
   std::string name, tcv = "00:00:00:00"; bool tcOn = false; uint32_t color = 0; bool igncol = false, pers = false; int trig = gDefTrig /*0 обычный, 1 пианино, 2 переключатель*/; int ap = 0, aploops = 1, apt = -1 /*«Выбрать клип»: колонка*/, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = gDefTmode /*0 таймлайн, 1 BPM-синхро, 2 таймкод*/, beats = 16 /*BPM-синхро: клип растягивается на столько ударов*/, snap = 0 /*Beat Snap: 0 решает композиция, 1 нет, 2 удар, 3 такт*/, tgt = gDefTgt /*цель: 0 свой слой, 1 выбранный слой*/; std::string tco = "00:00:00:00" /*таймкод начала клипа (режим «Таймкод»)*/, thumbF /*своя миниатюра (PNG 160×90), «Миниатюра → Из текущего кадра»*/; ms::Trim trim /*обрезка: начало, конец, вырезы — секунды файла*/; float len = 10; bool chm[4] = {true, true, true, true};
+  int tcTol = 2; bool tcFree = false;  // плейбек по ТС: допуск пропадания ТС, кадров; ТС пропал — клип идёт дальше
   bool empty() const { return media < 0 && gen < 0 && cgen < 0 && ndi.empty() && cam.empty() && rtr < 0; } };
 // настройки «По умолчанию», «Общие», «Видео» (окно «Настройки»)
 int prefZoom = 0 /*масштаб интерфейса, %; 0 — как в Windows*/, evDone = 0; float uiScale = 1;
@@ -197,6 +198,7 @@ std::string nextName(const std::string& base, const std::vector<std::string>& us
 }
 Group* grpById(int id) { for (auto& g : GROUPS) if (g.id == id) return &g; return nullptr; }
 struct Layer {
+  bool tcPlay = false, tcBefore = false, tcStarted = false;  // плейбек по ТС: идёт ли, время ещё не пришло, ТС уже приходил в этом клипе
   bool cmpct = false;  // «Свернуть в строку» (.cmp 1.0.x): строка 26 px
   std::string name; float op = 1, vol = 1, mst = 1, pan = 0; bool amute = false; int apDir = 0, apLoops = 1, maskMode = 0, xab = 0 /*0 — нет, 1 — A, 2 — B*/, autosize = 0, beat = 0; bool apLoop = true; bool mute = false, bypass = false, solo = false; int blend = 0; Xf xf; int trans = 1; float tdur = 0.5f;
   std::vector<std::vector<Clip>> dk;  // ячейки: по декам, в деке — по колонкам
@@ -214,7 +216,7 @@ void anBases(); std::string anSave(const char* who, int code, const AnMap& m); b
 struct Comp { std::string notes; AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
 
 double trimSpan(double full, const ms::Trim& t) { const double a = std::max(0.0, std::min(full, t.inS)), b = t.outS > 0 ? std::max(a, std::min(full, t.outS)) : full; double sp = 0, cur = a; auto cs = t.cuts; std::sort(cs.begin(), cs.end()); for (auto& c : cs) { const double x0 = std::max(cur, std::min(b, c.first)), x1 = std::max(x0, std::min(b, c.second)); sp += x0 - cur; cur = std::max(cur, x1); } sp += std::max(0.0, b - cur); return std::max(0.04, sp); }  // как отрезки в trimMap
-double tcNow(); bool tcRunning(); double tcFpsV(); extern std::atomic<double> metroOff;
+double tcNow(); bool tcRunning(); double tcFpsV(); bool tcClockSrc() /*источник — часы ПК, всегда идёт*/; extern std::atomic<double> metroOff;
 /** Выход OSC (oscOut 1.0.x): что запущено — пульту, чтобы горели кнопки. */
 bool oscOutOn = false; std::string oscOutHost = "127.0.0.1"; int oscOutPort = 7001; long long oscOutN = 0;
 void oscOut(const std::string& addr, float v) {
@@ -228,6 +230,7 @@ struct App {
   bool warp = false; std::string adapter;
   cg::Renderer cgr; bool cgrOk = false; struct CgSrc { int g; PVals v; std::vector<std::string> t; }; std::map<int, CgSrc> cgMap; std::map<int, int> imgMap;  // слой → картинка
   struct Snap { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; bool has = false; };
+  std::map<long long, int> rtRun; std::map<int, int> rtHid;  // маршрутизатор «ячейка»: свой скрытый плеер клипа этой ячейки (без звука) → снимок
   struct RtSrc { int mode, L, C; }; std::map<int, RtSrc> rtMap; std::map<int, int> idLayer; std::set<int> rtNeedL; bool rtNeedComp = false; std::map<int, Snap> snapL; Snap snapComp;
   /** Копия кадра в свою текстуру — снимок для маршрутизатора (слой этого кадра или прошлого, прошлый кадр композиции). */
   bool snapTo(ID3D11ShaderResourceView* v, Snap& S) {
@@ -525,6 +528,8 @@ struct App {
     rtMap.clear(); imgMap.clear(); idLayer.clear(); rtNeedL.clear(); rtNeedComp = false;
     const bool anyGSolo = std::any_of(GROUPS.begin(), GROUPS.end(), [](const Group& g) { return g.solo; });
     const bool anySolo = std::any_of(layers.begin(), layers.end(), [](const Layer& L) { return L.solo; });
+    std::vector<std::pair<int, int>> rtT; for (auto& L2 : layers) if (L2.active >= 0) { const Clip& C2 = L2.at(L2.deck, L2.active); if (C2.rtr == 1) rtT.push_back({C2.rtL, C2.rtC}); }
+    rtHid.clear();
     pvId = 0; pvLive = 0; for (int i = (int)layers.size() - 1; i >= 0; i--) {
       Layer& L = layers[i];
       if (L.prevId && L.tStart >= 0 && now - L.tStart > L.ftd + 0.05) { L.prevId = 0; L.prevCol = -1; }
@@ -547,7 +552,7 @@ struct App {
           c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H);
         } else if (C.cgen >= 0 && C.cgen < cg::N) {  // генератор с текстом: картинку рисует Direct2D (движку — «Пусто»)
           const cg::GDef& G = cg::kG[C.cgen]; if ((int)C.gv.size() != G.np * 4) C.gv = defVals(G.par, G.np); if ((int)C.gtx.size() != G.np) C.gtx = cg::defText(C.cgen);
-          c.kind = 2; c.gen = "Пусто"; c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24; c.play = C.dir != 0 || C.tmode == 2; c.rate = std::max(0.0001, double(cmp.speed) * clipRate(C)); if (C.tmode == 2) { c.play = tcRunning(); c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
+          c.kind = 2; c.gen = "Пусто"; c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24; c.play = C.dir != 0 || C.tmode == 2; c.rate = std::max(0.0001, double(cmp.speed) * clipRate(C)); if (C.tmode == 2) { c.play = L.tcPlay; c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
           if (C.cgen == cg::MASK) { const cg::Dims dd = cg::dims(C.gv.data()); fitRect(dd.W, dd.H, fitOf(C, L), c.q); c.sw = dd.W; c.sh = dd.H; }
           else { c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H); }
           cgMap[id] = {C.cgen, C.gv, C.gtx};
@@ -555,21 +560,22 @@ struct App {
         } else if (C.gen >= 0 && C.gen < m2::kGenN) {  // генератор шейдером: кадр размером с композицию
           if ((int)C.gv.size() != m2::kGen[C.gen].np * 4) C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           c.kind = 2; c.gen = m2::kGen[C.gen].n; genUni(C.gen, C.gv, c.gP, c.gC0, c.gC1); c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24;
-          c.play = C.dir != 0; c.rate = std::max(0.0, double(cmp.speed) * clipRate(C)); if (c.rate <= 0) { c.play = false; c.rate = 1; } if ((C.loop == 3 || C.loop == 1) && id == L.curId && layerPos(L) >= clipLen(C)) c.play = false;  // «один раз»: генератор встаёт в конце if (C.tmode == 2) { c.play = tcRunning(); c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
+          c.play = C.dir != 0; c.rate = std::max(0.0, double(cmp.speed) * clipRate(C)); if (c.rate <= 0) { c.play = false; c.rate = 1; } if ((C.loop == 3 || C.loop == 1) && id == L.curId && layerPos(L) >= clipLen(C)) c.play = false;  // «один раз»: генератор встаёт в конце if (C.tmode == 2) { c.play = L.tcPlay; c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
           c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H);
         } else if (auto mi = byId(C.media); mi && mi->img) {  // картинка: часы как у генератора, кадр — своя текстура (imgMap)
           if (!mi->ready || mi->w <= 0) return; c.kind = 2; c.gen = "Пусто"; c.sw = mi->w; c.sh = mi->h; c.vfps = 60; c.vcount = 60 * 3600 * 24;
-          c.play = C.dir != 0; c.rate = std::max(0.0001, double(cmp.speed) * clipRate(C)); if (C.tmode == 2) { c.play = tcRunning(); c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
+          c.play = C.dir != 0; c.rate = std::max(0.0001, double(cmp.speed) * clipRate(C)); if (C.tmode == 2) { c.play = L.tcPlay; c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
           fitRect(mi->w, mi->h, fitOf(C, L), c.q); imgMap[id] = C.media; sig += "I" + std::to_string(C.media) + ";";
         } else {
           m = byId(C.media);
           if (!m || !m->ready || !m->err.empty() || m->w <= 0) return;
           c.path = u8(m->path); c.kind = m->own ? 0 : 4; c.sw = m->w; c.sh = m->h; c.vfps = m->fps; c.vcount = std::max(1, int(m->dur * m->fps + 0.5));
-          const double rate = C.tmode == 2 ? 1.0 : double(cmp.speed) * clipRate(C) * C.dir; c.play = C.tmode == 2 ? tcRunning() : std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop == 3 ? 1 : C.loop; c.trim = C.trim;  // «один раз и стоп» — движку как «один раз»
+          const double rate = C.tmode == 2 ? 1.0 : double(cmp.speed) * clipRate(C) * C.dir; c.play = C.tmode == 2 ? L.tcPlay : std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop == 3 ? 1 : C.loop; c.trim = C.trim;  // «один раз и стоп» — движку как «один раз»
           if (setPos) { c.setPos = true; c.pos = C.tmode == 2 ? tcTarget(C, m->dur) : L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * clipRate(C), m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, (C.trim.on() ? trimSpan(m->dur, C.trim) : m->dur) - 0.04) : 0; }
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
-        c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
+        c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab));
+        if (C.tmode == 2 && id == L.curId && L.tcBefore) c.alpha = 0;  // плейбек по ТС: время клипа ещё не пришло — его не видно c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
         // наплыв внутри слоя: старый клип держится целиком, новый проявляется поверх — яркость ровная, нижние слои не просвечивают (как Resolume);
         // уход в пустоту (слой гасят) — старый гаснет
         { const int vf = fadeDir < 0 && L.active >= 0 && L.curId ? 0 : fadeDir; if (vf) { c.fadeDir = vf; c.fadeT0 = L.tStart; c.fadeDur = L.ftd; c.fadeCurve = 1; } }
@@ -582,7 +588,7 @@ struct App {
         if (setPos) sig += "P";
         sig += ";";
         list.push_back(c);
-        if (m && !m->wav.empty() && id != pvId) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan)); auds.push_back(a); }
+        if (m && !m->wav.empty() && id != pvId && !rtHid.count(id)) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan)); auds.push_back(a); }
       };
       if (L.fadeWait) {  // наплыв начинается, когда у нового клипа есть первый кадр (видео через ffmpeg открывается не сразу) — иначе часть наплыва пропадает рывком
         bool ready = now - L.fadeAsk > 1.5 || L.active < 0; if (!ready) { const Clip& NC = L.at(L.deck, L.active); if (NC.media < 0 || isImg(NC)) ready = true; else { auto it = cl.find(L.curId); ms::LayerClock k; ready = it != cl.end() && it->second.has && core.clock(L.curId, k) && k.armed; } }
@@ -593,6 +599,10 @@ struct App {
       if (i == selL && selC >= 0 && selC < COLS && !L.cell(selC).empty()) {
         if (L.isLive(selC) && L.curId && !hidden) { pvLive = L.curId; }
         else { const long long key = ((long long)VDECK * 1000 + i) * 1000 + selC; if (key != pvKey || !pvRun) { pvKey = key; pvRun = nextId++; pvNeedPos = true; } pvId = pvRun; add(pvId, VDECK, selC, 0, pvNeedPos); pvNeedPos = false; } }
+      // маршрутизатор «слой + колонка»: клип этой ячейки не в эфире — играет скрытно (без звука), маршрутизатор берёт его кадр
+      for (auto& tg : rtT) { if (tg.first != i || tg.second < 0 || tg.second >= COLS || L.at(L.deck, tg.second).empty() || (L.isLive(tg.second) && L.curId && !hidden)) continue;
+        const long long key = ((long long)L.deck * 1000 + i) * 1000 + tg.second; int& rid = rtRun[key]; const bool fresh = !rid; if (fresh) rid = nextId++;
+        if (rtHid.count(rid)) continue; rtHid[rid] = 100000 + i * 1000 + tg.second; add(rid, L.deck, tg.second, 0, fresh); }
       L.needPos = false; L.seekPos = -1; L.syncSeek = false;
     }
     { std::vector<ms::FxItem> cf; for (auto& f : cmp.fx) { ms::FxItem e; if (fxItem(f, e)) cf.push_back(e); } cfx.swap(cf); }
@@ -647,7 +657,7 @@ struct App {
         else if (rtMap.count(c.id)) {  // маршрутизатор: готовый снимок (во весь кадр композиции)
           const RtSrc& R = rtMap[c.id]; Snap* S = nullptr;
           if (R.mode == 2) S = &snapComp;
-          else if (R.L >= 0 && R.L < (int)layers.size() && (R.mode == 0 || layers[R.L].isLive(R.C))) { auto it = snapL.find(R.L); if (it != snapL.end()) S = &it->second; }
+          else if (R.L >= 0 && R.L < (int)layers.size()) { const int key = R.mode == 0 || layers[R.L].isLive(R.C) ? R.L : 100000 + R.L * 1000 + R.C; auto it = snapL.find(key); if (it != snapL.end()) S = &it->second; }  // ячейка не в эфире — кадр её скрытого плеера
           if (!S || !S->has) return; gsrc = S->srv.Get();
         }
         else if (imgMap.count(c.id)) { auto m = byId(imgMap[c.id]); gsrc = m ? imgSrv(*m) : nullptr; if (!gsrc) return; }
@@ -662,6 +672,7 @@ struct App {
       const ms::EngineCore::Draw* pvDraw = nullptr;
       for (auto& d : draws) {
         const auto& c = d.L->cfg;
+        { auto rh = rtHid.find(c.id); if (rh != rtHid.end()) { snapLayer(d, rh->second, t, beats); continue; } }  // скрытый плеер маршрутизатора — только снимок, не в эфир
         if (pvId && c.id == pvId) { pvDraw = &d; continue; }  // скрытый плеер превью — не в эфир
         if (pvLive && c.id == pvLive) pvDraw = &d;
         { auto li = idLayer.find(c.id); const int lix = li == idLayer.end() ? -1 : li->second;
@@ -689,10 +700,20 @@ struct App {
   /** Позиция клипа 0..1 (для полоски в ячейке). */
   /** Синхронизация колонки (как 1.0.x): клипы колонки идут от общего времени запуска; ушёл больше чем на 2 кадра — подтягиваем. */
   /** Клипы в режиме «Таймкод»: кадр идёт за таймкодом — перемотали таймкод, клип перемотался; ушёл больше чем на 2 кадра — подтягиваем. */
-  void stepTcClips() { const double fps = tcFpsV();
-    for (auto& L : layers) { if (L.active < 0 || !L.curId || L.needPos) continue; Clip& C = L.at(L.deck, L.active); if (C.tmode != 2 || C.empty()) continue;
-      const double len = clipLen(C), p = posOf(L.curId); if (p < 0 || len <= 0) continue; double d = std::fabs(p * len - tcTarget(C, len)); if (C.loop == 0) d = std::min(d, len - d);
-      if (d > 2.0 / fps && core.now() > L.syncCool) { L.needPos = true; L.syncCool = core.now() + 0.25; } } }
+  /** Плейбек по ТС: до времени клипа — пусто; ТС идёт — клип идёт ровно (подгонка только при расхождении больше допуска, не чаще раза в секунду);
+   *  ТС пропал дольше допуска — клип встаёт на кадре ТС, а в режиме «идёт дальше» продолжает. */
+  double tcLastV = -1, tcLastChg = -10;
+  void stepTcClips() { const double fps = std::max(1.0, tcFpsV()), now = core.now(), v = tcNow(); if (std::fabs(v - tcLastV) > 1e-6) { tcLastV = v; tcLastChg = now; }
+    for (auto& L : layers) { if (L.active < 0 || !L.curId) continue; Clip& C = L.at(L.deck, L.active); if (C.tmode != 2 || C.empty()) continue;
+      const int tol = std::max(1, C.tcTol); const bool alive = tcClockSrc() || (now - tcLastChg) <= (tol + 1.0) / fps;
+      const double start = std::max(0.0, tcx::parse(C.tco, fps)); const bool before = v < start - 0.5 / fps;
+      bool play = before ? false : alive ? true : (C.tcFree && L.tcStarted);
+      if (before) L.tcStarted = false; else if (alive) L.tcStarted = true;
+      if (L.tcBefore != before) L.tcBefore = before;
+      if (L.tcPlay != play) { L.tcPlay = play; if (!play && !before) { L.needPos = true; L.syncCool = now + 1.0; } else if (play && alive) { L.needPos = true; L.syncCool = now + 1.0; } continue; }  // встал — точно на кадр ТС; пошёл — с кадра ТС
+      if (!play || !alive || L.needPos) continue; const double len = clipLen(C), p = posOf(L.curId); if (p < 0 || len <= 0) continue;
+      double d = std::fabs(p * len - tcTarget(C, len)); if (C.loop == 0) d = std::min(d, len - d);
+      if (d > std::max(2.0, double(tol)) / fps && now > L.syncCool) { L.needPos = true; L.syncCool = now + 1.0; } } }
   void stepColSync() { stepTcClips();
     if (csync.col < 0) return; if (!prefColSync) { csync.col = -1; return; } const double el = (core.now() - csync.t0) * cmp.speed; int n = 0;
     for (auto& L : layers) { if (L.active != csync.col || L.deck != csync.deck || !L.curId || L.prevId) continue; Clip& C = L.at(L.deck, L.active); n++;
@@ -732,7 +753,7 @@ struct App {
       Layer& LL = const_cast<Layer&>(L);
       for (int dI = 0; dI < (int)DECKS.size(); dI++) for (int c0 = 0; c0 < COLS; c0++) { const Clip& C = LL.at(dI, c0); const int c = dI * 1000 + c0; std::string src;
         if (!C.cam.empty()) src = "cam:" + C.cam; else if (C.rtr >= 0) src = "rtr:" + std::to_string(C.rtr) + "," + std::to_string(C.rtL) + "," + std::to_string(C.rtC); else if (C.cgen >= 0) src = std::string("cgen:") + cg::kG[C.cgen].n; else if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
-        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << " " << C.color << " " << C.igncol << " " << C.pers << " " << C.trig << " " << C.beats << " " << C.snap << " " << C.tgt << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "|" << C.tco << "|" << C.thumbF << "|" << C.trim.inS << " " << C.trim.outS << [&] { std::string j; for (auto& c2 : C.trim.cuts) j += " " + std::to_string(c2.first) + ":" + std::to_string(c2.second); return j; }() << "\n";
+        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << " " << C.color << " " << C.igncol << " " << C.pers << " " << C.trig << " " << C.beats << " " << C.snap << " " << C.tgt << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "|" << C.tco << "|" << C.thumbF << "|" << C.trim.inS << " " << C.trim.outS << [&] { std::string j; for (auto& c2 : C.trim.cuts) j += " " + std::to_string(c2.first) + ":" + std::to_string(c2.second); return j; }() << "|" << C.tcTol << " " << C.tcFree << "\n";
         fxSave(o, "c", c, C.fx); o << anSave("c", c, C.an); for (size_t i = 0; i < C.fx.size(); i++) o << anSave(("cf" + std::to_string(i)).c_str(), c, C.fx[i].an); }
     }
     return o.str();
@@ -764,7 +785,7 @@ struct App {
       else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0, ig = 0, lk = 0, fi = 0, fs = 0, cp = 0; unsigned lc = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d %d %d %u %d %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so, &L.grp, &ig, &lc, &lk, &fi, &fs, &cp); L.cmpct = cp; L.igncol = ig; L.color = lc; L.lock = lk; L.first = fi; L.fstart = fs; L.fit(); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
       else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int cv = atoi(v[1].c_str()), dI = cv / 1000, col = cv % 1000; if (col < 0 || col >= COLS || dI < 0 || dI >= (int)DECKS.size()) continue; Clip C; int na = 0, nv = 0;
         int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1, cig = 0, cpe = 0; unsigned cc = 0; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d %d %u %d %d %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3, &C.apt, &cc, &cig, &cpe, &C.trig, &C.beats, &C.snap, &C.tgt); C.tgt = C.tgt ? 1 : 0; C.snap = std::max(0, std::min(3, C.snap)); C.beats = std::max(1, std::min(4096, C.beats)); C.tmode = std::max(0, std::min(2, C.tmode)); C.color = cc; C.igncol = cig; C.pers = cpe;
-        C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7]; if (v.size() >= 10 && !v[9].empty()) C.tco = v[9]; if (v.size() >= 11) C.thumbF = v[10]; if (v.size() >= 12) { std::istringstream ti(v[11]); ti >> C.trim.inS >> C.trim.outS; std::string cut; while (ti >> cut) { double x0 = 0, x1 = 0; if (sscanf(cut.c_str(), "%lf:%lf", &x0, &x1) == 2 && x1 > x0) C.trim.cuts.push_back({x0, x1}); } }
+        C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7]; if (v.size() >= 10 && !v[9].empty()) C.tco = v[9]; if (v.size() >= 11) C.thumbF = v[10]; if (v.size() >= 12) { std::istringstream ti(v[11]); ti >> C.trim.inS >> C.trim.outS; std::string cut; while (ti >> cut) { double x0 = 0, x1 = 0; if (sscanf(cut.c_str(), "%lf:%lf", &x0, &x1) == 2 && x1 > x0) C.trim.cuts.push_back({x0, x1}); } } if (v.size() >= 13) { int fr = 0; if (sscanf(v[12].c_str(), "%d %d", &C.tcTol, &fr) >= 1) { C.tcTol = std::max(1, std::min(250, C.tcTol)); C.tcFree = fr; } }
         if (v[2].rfind("cam:", 0) == 0) C.cam = v[2].substr(4);
         else if (v[2].rfind("rtr:", 0) == 0) { sscanf(v[2].c_str() + 4, "%d,%d,%d", &C.rtr, &C.rtL, &C.rtC); C.rtr = std::max(0, std::min(2, C.rtr)); }
         else if (v[2].rfind("cgen:", 0) == 0) { C.cgen = cg::byName(v[2].substr(5)); if (C.cgen < 0) continue; C.gv = defVals(cg::kG[C.cgen].par, cg::kG[C.cgen].np); C.gtx = cg::defText(C.cgen);
@@ -995,6 +1016,7 @@ double tcNow() {
   if (TCS.src == 1) { SYSTEMTIME st; GetLocalTime(&st); return st.wHour * 3600.0 + st.wMinute * 60 + st.wSecond + st.wMilliseconds / 1000.0; }
   return TCS.base + (TCS.run ? tcx::nowS() - TCS.t0 : 0);
 }
+bool tcClockSrc() { return TCS.src == 1; }
 bool tcRunning() { return TCS.src == 1 || (tcExt() ? XC.live() && !XC.hold : TCS.run); }
 std::string tcStr(double t) { return tcx::fmt(t, tcFpsV()); }
 /** Запуск по таймкоду: колонки (и колонки групп) и клипы, чьё время пройдено с прошлого кадра (как tcTick 1.0.x). */
@@ -3142,6 +3164,15 @@ void utBuild() {
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double d = m ? m->dur : 0, p = A.posOf(A.layers[2].curId) * d, want = std::fmod(std::max(0.0, tcNow() - 9), d);
     char b[96]; snprintf(b, sizeof b, "перемотали TC назад: клип %.3f, нужно %.3f", p, want); utCheck("транспорт_таймкод_перемотка", std::fabs(p - want) < 0.1, b);
     A.layers[2].cell(4).tmode = 0; A.stopLayer(2); TCS.base = 0; TCS.run = false; });
+  // плейбек по ТС: время ещё не пришло — клипа не видно; ТС пропал в режиме «идёт дальше» — клип играет
+  static double fr0 = -1; static int befLum = -1;
+  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); TCS.base = 10; TCS.t0 = tcx::nowS(); TCS.run = true; Clip& K = A.layers[2].cell(4); K.tmode = 2; K.tco = "00:00:30:00"; K.loop = 0; K.tcFree = true; A.layers[2].trans = 0; A.trigger(2, 4); }, 20);
+  utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; befLum = 0; if (px.size() >= size_t(W) * H * 4) for (int k = 0; k < 9; k++) { const uint8_t* q = &px[(size_t(H * (k / 3 + 1) / 4) * W + W * (k % 3 + 1) / 4) * 4]; befLum = std::max(befLum, int(q[0]) + q[1] + q[2]); }
+    TCS.base = 31; TCS.t0 = tcx::nowS(); }, 20);
+  utDo([] { TCS.base = tcNow(); TCS.run = false; }, 20);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); fr0 = m ? A.posOf(A.layers[2].curId) * m->dur : -1; }, 15);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double p = m ? A.posOf(A.layers[2].curId) * m->dur : -1; char b[96]; snprintf(b, sizeof b, "до начала яркость %d; ТС пропал: было %.3f, стало %.3f", befLum, fr0, p);
+    utCheck("тс_до_начала_пусто_и_идёт_дальше", befLum < 20 && p > fr0 + 0.05, b); Clip& K = A.layers[2].cell(4); K.tmode = 0; K.tcFree = false; A.stopLayer(2); TCS.base = 0; TCS.run = false; }, 2);
   // режимы цикла: «один раз и убрать» — слой гаснет, «один раз и стоп» — стоит на последнем кадре
   utDo([] { Layer& L = A.layers[2]; L.trans = 0; Clip& K = L.cell(4); K.tmode = 0; K.speed = 4; K.loop = 1; A.trigger(2, 4); }, 70);
   utDo([] { utCheck("цикл_один_раз_и_убрать", A.layers[2].active < 0, std::to_string(A.layers[2].active)); Clip& K = A.layers[2].cell(4); K.loop = 3; A.trigger(2, 4); }, 70);
@@ -3239,6 +3270,11 @@ void utBuild() {
   utDo([] { Clip& K = A.layers[2].cell(5); K.trim.inS = 1.0; K.trim.outS = 2.0; tr2Min = 1e9; tr2Max = -1; }, 25);
   for (int i = 0; i < 40; i++) utDo([] { auto m = A.byId(h264Id); if (!m || A.layers[2].active != 5) return; const double t = A.posOf(A.layers[2].curId) * m->dur; tr2Min = std::min(tr2Min, t); tr2Max = std::max(tr2Max, t); }, 0);
   utDo([] { char b[96]; snprintf(b, sizeof b, "мин %.2f, макс %.2f", tr2Min, tr2Max); utCheck("обрезка_на_ходу_h264", tr2Min >= 0.95 && tr2Max <= 2.05 && tr2Max > tr2Min, b); A.layers[2].cell(5) = Clip(); A.stopLayer(2); }, 2);
+  // маршрутизатор «ячейка: слой и колонка»: клип ячейки не запущен — всё равно виден через маршрутизатор
+  utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); solid(A.layers[0].cell(6), 0, 1, 0); Clip& K = A.layers[1].cell(6); K = Clip(); K.rtr = 1; K.rtL = 0; K.rtC = 6; A.layers[1].trans = 0; A.trigger(1, 6); }, 25);
+  utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int g = -1, r = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; }
+    char t[96]; snprintf(t, sizeof t, "центр R%d G%d, слой 1 в эфире: %d", r, g, A.layers[0].active); utCheck("маршрутизатор_ячейка", g > 200 && r < 40 && A.layers[0].active < 0, t);
+    A.stopLayer(1); A.layers[1].cell(6) = Clip(); A.layers[0].cell(6) = Clip(); }, 2);
   // колесо над сеткой клипов прокручивает её (слои не влезают — вверх/вниз, иначе — по колонкам), как таймлайн
   static float wh0 = 0;
   utDo([] { ui::gridScrollReset = 1; utMouse(utCell(0, 2)); }, 4);

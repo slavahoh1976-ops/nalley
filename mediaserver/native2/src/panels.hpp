@@ -128,11 +128,11 @@ inline void camRows(Clip& K) {
   if (A.ffmpeg.empty()) pp::note("нет ffmpeg — камера недоступна");
 }
 inline void routerRows(Clip& K) {
-  static const char* kSrc[] = {"Слой", "Ячейка клипа", "Композиция (прошлый кадр)"};
+  static const char* kSrc[] = {"Слой (что в нём играет)", "Ячейка: слой и колонка", "Композиция (прошлый кадр)"};
   pp::select("Источник", &K.rtr, kSrc, 3);
   if (K.rtr != 2) { std::vector<const char*> o; for (auto& L : A.layers) o.push_back(L.name.c_str()); if (!o.empty()) { K.rtL = std::max(0, std::min((int)o.size() - 1, K.rtL)); pp::select("Слой", &K.rtL, o.data(), (int)o.size()); } }
   if (K.rtr == 1) { float c = float(K.rtC + 1); if (pp::number("Колонка №", &c, 1, 1, float(COLS), "%g")) K.rtC = std::max(0, std::min(COLS - 1, int(c) - 1));
-    if (K.rtL < (int)A.layers.size() && !A.layers[K.rtL].isLive(K.rtC)) pp::note("ячейка покажется, когда её клип в эфире"); }
+    if (K.rtL < (int)A.layers.size()) pp::note(A.layers[K.rtL].cell(K.rtC).empty() ? "в этой ячейке нет клипа" : A.layers[K.rtL].isLive(K.rtC) ? "клип ячейки в эфире — берётся его кадр" : "клип ячейки играет скрытно (без звука) — его кадр здесь"); }
 }
 /** Размер клипа: подогнанный по режиму (без своего масштаба) и исходный. */
 inline void fitBox(const Clip& K, const Layer& L, Media* m, float& bw, float& bh, float& nw, float& nh) {
@@ -293,7 +293,10 @@ inline void clip() {
     if (button("curo", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const bool same = K.tco == K.tcv; K.tco = tcStr(tcNow()); if (same) K.tcv = K.tco; }
     if (button("fromv", ImVec2(a.x + pp::LW + 178, a.y + 1), ImVec2(86, 22), "из запуска", t)) K.tco = K.tcv; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Взять таймкод из «Запуск по таймкоду» (%s)", K.tcv.c_str());
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
-    pp::note("Кадр клипа идёт за таймкодом: на этом времени — начало клипа."); pp::note("Перемотали таймкод — клип перемотался, стоит таймкод — стоит кадр."); }
+    { float tl = float(K.tcTol); pp::nextDef = 2; if (pp::number("Допуск, кадров", &tl, 1, 1, 250, "%.0f")) K.tcTol = std::max(1, int(tl + .5f)); }
+    { static const char* fm[] = {"Клип стоит", "Клип идёт дальше"}; int f = K.tcFree ? 1 : 0; if (pp::select("ТС пропал", &f, fm, 2)) K.tcFree = f == 1; }
+    pp::note("До времени начала клипа не видно. ТС идёт — клип идёт, стоит — клип стоит на его кадре.");
+    pp::note("Допуск — сколько кадров ТС может пропасть, а клип не встанет. «Идёт дальше» — ТС начался и пропал, клип играет сам."); }
   if (pp::section("tcs", "Запуск по таймкоду")) {
     pp::check("Включить", &K.tcOn);
     ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Таймкод");

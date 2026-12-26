@@ -147,6 +147,21 @@ static const PDef gp10[] = {{"sp","Шаг, px",8.f,256.f,1.f,48.f,'n',"","",fals
 static const PDef gp11[] = {{"n","Линий",1.f,60.f,1.f,12.f,'n',"","",false},{"amp","Амплитуда, px",0.f,400.f,1.f,60.f,'n',"","",false},{"fr","Частота",0.2f,10.f,0.1f,2.f,'n',"","",false},{"lw","Толщина, px",1.f,40.f,1.f,4.f,'n',"","",false},{"col","Цвет",0.f,0.f,0.f,0.f,'c',"#00e0ff","",false},{"bg","Фон",0.f,0.f,0.f,0.f,'c',"#000000","",false},{"tr","Прозрачный фон (альфа)",0.f,0.f,0.f,1.f,'b',"","",false}};
 static const PDef gp12[] = {{"sc","Зерно, px",1.f,32.f,1.f,4.f,'n',"","",false}};
 static const PDef gp16[] = {{}};
+static const PDef fxx0[] = {{"n","Копий",1.f,16.f,1.f,4.f,'n',"","",false},{"rad","Радиус",0.f,100.f,1.f,30.f,'p',"","",false},{"sc","Размер",5.f,100.f,1.f,35.f,'p',"","",false},{"sp","Вращение",-200.f,200.f,1.f,0.f,'p',"","",false},{"ang","Поворот",-180.f,180.f,1.f,0.f,'d',"","",false}};
+static const PDef fxx1[] = {{"cy","Циклов",0.25f,8.f,0.25f,1.f,'n',"","",false},{"ph","Сдвиг оттенка",0.f,360.f,1.f,0.f,'d',"","",false},{"sp","Скорость",-200.f,200.f,1.f,0.f,'p',"","",false},{"mx","Смешивание",0.f,100.f,1.f,100.f,'p',"","",false}};
+static const PDef fxx2[] = {{"sp","Скорость",-200.f,200.f,1.f,30.f,'p',"","",false}};
+static const PDef fxx3[] = {{"th","Порог",0.f,100.f,1.f,20.f,'p',"","",false},{"sf","Мягкость",0.f,50.f,1.f,5.f,'p',"","",false},{"inv","Инверсия",0.f,1.f,1.f,0.f,'b',"","",false}};
+static const PDef fxx4[] = {{"x","Центр X",-100.f,100.f,1.f,0.f,'p',"","",false},{"y","Центр Y",-100.f,100.f,1.f,0.f,'p',"","",false},{"sc","Масштаб",10.f,400.f,1.f,100.f,'p',"","",false}};
+static const PDef fxx5[] = {{"n","Секторов",2.f,32.f,1.f,6.f,'n',"","",false},{"rt","Поворот",-180.f,180.f,1.f,0.f,'d',"","",false},{"zm","Масштаб",10.f,400.f,1.f,100.f,'p',"","",false},{"sp","Вращение",-200.f,200.f,1.f,0.f,'p',"","",false}};
+static const PDef fxx6[] = {{"x","Позиция X",-100.f,100.f,1.f,0.f,'p',"","",false},{"y","Позиция Y",-100.f,100.f,1.f,0.f,'p',"","",false},{"sc","Масштаб",0.f,400.f,1.f,100.f,'p',"","",false},{"rt","Поворот",-180.f,180.f,1.f,0.f,'d',"","",false},{"sx","Масштаб X",0.f,400.f,1.f,100.f,'p',"","",false},{"sy","Масштаб Y",0.f,400.f,1.f,100.f,'p',"","",false}};
+static const PDef fxx7[] = {{"a","Сила",0.f,100.f,1.f,30.f,'p',"","",false},{"col","Цветной",0.f,1.f,1.f,0.f,'b',"","",false},{"sz","Зерно, px",1.f,32.f,1.f,1.f,'n',"","",false}};
+static const PDef fxx8[] = {{"sz","Размер точки",2.f,64.f,1.f,10.f,'n',"","",false},{"ang","Угол",-90.f,90.f,1.f,45.f,'d',"","",false},{"col","Цветные точки",0.f,1.f,1.f,0.f,'b',"","",false}};
+static const PDef fxx9[] = {{"rx","Наклон X",-89.f,89.f,1.f,30.f,'d',"","",false},{"ry","Поворот Y",-89.f,89.f,1.f,0.f,'d',"","",false},{"rz","Поворот Z",-180.f,180.f,1.f,0.f,'d',"","",false},{"ds","Отдаление",10.f,400.f,1.f,100.f,'p',"","",false},{"tile","Повтор",0.f,1.f,1.f,0.f,'b',"","",false},{"sp","Вращение Z",-200.f,200.f,1.f,0.f,'p',"","",false}};
+static const PDef fxx10[] = {{"sp","Вращение",-200.f,200.f,1.f,10.f,'p',"","",false},{"ang","Угол",-180.f,180.f,1.f,0.f,'d',"","",false},{"rd","Ширина",5.f,100.f,1.f,60.f,'p',"","",false},{"tl","Наклон",-90.f,90.f,1.f,0.f,'d',"","",false},{"rep","Повторов",1.f,8.f,1.f,1.f,'n',"","",false}};
+static const PDef fxx11[] = {{"sz","Размер",5.f,100.f,1.f,60.f,'p',"","",false},{"n","Шипов",1.f,64.f,1.f,16.f,'n',"","",false},{"ln","Длина шипов",0.f,100.f,1.f,30.f,'p',"","",false},{"sp","Пульс",-200.f,200.f,1.f,20.f,'p',"","",false},{"rt","Вращение",-200.f,200.f,1.f,10.f,'p',"","",false}};
+static const PDef fxx12[] = {{"tl","Наклон",-90.f,90.f,1.f,30.f,'d',"","",false},{"sp","Вращение",-200.f,200.f,1.f,15.f,'p',"","",false},{"th","Толщина",5.f,90.f,1.f,40.f,'p',"","",false},{"rep","Повторов",1.f,8.f,1.f,2.f,'n',"","",false}};
+static const PDef fxx13[] = {{"h","Высота",0.f,100.f,1.f,40.f,'p',"","",false},{"cam","Камера выше",0.f,100.f,1.f,30.f,'p',"","",false},{"tl","Наклон",-30.f,60.f,1.f,15.f,'d',"","",false},{"sp","Полёт",-200.f,200.f,1.f,20.f,'p',"","",false}};
+static const PDef fxx14[] = {{"pr","Загиб",0.f,100.f,1.f,30.f,'p',"","",false},{"ang","Направление",-180.f,180.f,1.f,-135.f,'d',"","",false},{"rd","Радиус",5.f,100.f,1.f,40.f,'p',"","",false}};
 static const FxDef kFx[] = {
  {"bc","=bc","Яркость и контраст","Bright.Contrast","",false,false,false,2,fxp0,"Ярче\tb=140\nКонтрастнее\tc=160"},
  {"sat","=sat","Насыщенность","Saturation","",false,false,false,1,fxp1,""},
@@ -278,8 +293,23 @@ static const FxDef kFx[] = {
  {"n_chrome","n_chrome","Хром","Chrome","",true,false,false,11,fxp127,""},
  {"n_glitter","n_glitter","Блёстки","Glitter","",true,false,false,11,fxp128,""},
  {"n_sweep","n_sweep","Световой проход","Light Sweep","",true,false,false,11,fxp129,""},
- {"n_mirror","n_mirror","Отражение на полу","Floor Reflection","",true,false,false,10,fxp130,""}};
-constexpr int kFxN = 131;
+ {"n_mirror","n_mirror","Отражение на полу","Floor Reflection","",true,false,false,10,fxp130,""},
+ {"x3_cloner","x3_cloner","Клонирование","Cloner","",false,false,false,5,fxx0,""},
+ {"x3_colorama","x3_colorama","Колорама","Colorama","",false,false,false,4,fxx1,""},
+ {"x3_infzoom","x3_infzoom","Бесконечный зум","Infinite Zoom","",false,false,false,1,fxx2,""},
+ {"x3_lumakey","x3_lumakey","Ключ по яркости","Luma Key","",false,false,false,3,fxx3,""},
+ {"x3_mirrorquad","x3_mirrorquad","Зеркало на четыре","Mirror Quad","",false,false,false,3,fxx4,""},
+ {"x3_polarkal","x3_polarkal","Полярный калейдоскоп","Polar Kaleido","",false,false,false,4,fxx5,""},
+ {"x3_transform2d","x3_transform2d","Трансформация","Transform","",false,false,false,6,fxx6,""},
+ {"x3_noise","x3_noise","Шум","Noise","",false,false,false,3,fxx7,""},
+ {"x3_dotscreen","x3_dotscreen","Точечный растр","Dot Screen","",false,false,false,3,fxx8,""},
+ {"x3_plane3d","x3_plane3d","Плоскость 3D","3D Plane","",false,false,false,6,fxx9,""},
+ {"x3_cylinder","x3_cylinder","Цилиндр 3D","3D Cylinder","",false,false,false,5,fxx10,""},
+ {"x3_stingy","x3_stingy","Колючая сфера 3D","Stingy Sphere","",false,false,false,5,fxx11,""},
+ {"x3_torus","x3_torus","Тор 3D","3D Torus","",false,false,false,4,fxx12,""},
+ {"x3_terrain","x3_terrain","Рельеф 3D","3D Terrain","",false,false,false,4,fxx13,""},
+ {"x3_pagecurl","x3_pagecurl","Загиб страницы 3D","Page Curl","",false,false,false,3,fxx14,""}};
+constexpr int kFxN = 146;
 static const GenDef kGen[] = {
  {"Цветные полосы","Тест",0,gp2,""},
  {"Бегущая линия","Тест",3,gp3,""},
