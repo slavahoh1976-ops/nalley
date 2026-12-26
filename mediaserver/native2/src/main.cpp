@@ -133,12 +133,12 @@ std::vector<std::pair<std::string, std::string>> presetsOf(const m2::FxDef& D) {
 int fxByKey(const std::string& k) { for (int i = 0; i < m2::kFxN; i++) if (k == m2::kFx[i].k) return i; return -1; }
 int genByName(const std::string& n) { for (int i = 0; i < m2::kGenN; i++) if (n == m2::kGen[i].n) return i; return -1; }
 int fxSeq = 1;
-struct FxInst { int def = 0; std::string id; PVals v; AnMap an; bool on = true; float sm[4] = {0, 0, 1, 0}; bool smInit = false;
+struct FxInst { int def = 0; std::string id; PVals v; AnMap an; bool on = true; float mix = 1 /*сила эффекта 0..1*/; float sm[4] = {0, 0, 1, 0}; bool smInit = false;
   static FxInst make(int d) { FxInst f; f.def = d; f.id = "n" + std::to_string(fxSeq++); f.v = defVals(m2::kFx[d].par, m2::kFx[d].np); return f; } };
 /** Параметры → описание для движка (как GLX.eng программы 1.0.x: числа по порядку, вариант — номер, флажок — 0/1, цвета — C0, C1). */
 bool fxItem(FxInst& f, ms::FxItem& e) {
   if (!f.on || f.def < 0 || f.def >= m2::kFxN) return false;
-  const m2::FxDef& D = m2::kFx[f.def]; e = ms::FxItem(); e.k = D.key; e.id = f.id; e.st = D.st; e.notch = D.notch; e.diff = D.diff; e.sim = D.sim; e.KC = 1;
+  const m2::FxDef& D = m2::kFx[f.def]; e = ms::FxItem(); e.k = D.key; e.id = f.id; e.st = D.st; e.notch = D.notch; e.diff = D.diff; e.sim = D.sim; e.KC = 1; e.mix = std::max(0.f, std::min(1.f, f.mix));
   int pi = 0, ci = 0; float val[16] = {0};
   for (int i = 0; i < D.np; i++) { const m2::PDef& q = D.par[i]; const float* x = &f.v[size_t(i) * 4]; const std::string id = q.id;
     if (id == "tl") e.tl = x[0]; else if (id == "gw") e.gw = x[0]; else if (id == "kc") e.KC = std::max(0.f, x[0]) / 100; else if (id == "on") e.on = x[0] > 0.5f; else if (id == "n") e.n = std::max(1, int(x[0]));
@@ -577,7 +577,7 @@ struct App {
         for (auto* ch : {&C.fx, &L.fx}) for (auto& f : *ch) { ms::FxItem e; if (fxItem(f, e)) { e.id = f.id + "_" + std::to_string(id); c.fx.push_back(e); } }
         char b[512]; snprintf(b, sizeof b, "%d|%s|%s|%.4f|%d|%.4f|%d|%d|%d|%.4f,%.4f,%.4f,%.4f,%.2f,%.2f|%.3f|%.1f,%.1f,%.1f,%.1f|", c.id, c.path.c_str(), c.gen.c_str(), c.alpha, c.bm, c.rate, c.play, c.loop, fadeDir, c.inv[0], c.inv[1], c.inv[2], c.inv[3], c.inv[4], c.inv[5], c.fadeT0, c.q[0], c.q[1], c.q[2], c.q[3]); sig += b;  // размер кадра (режим ⤢) — тоже в подписи, иначе у играющего клипа не меняется
         for (int k = 0; k < 8; k++) { snprintf(b, sizeof b, "%g,", c.gP[k]); sig += b; } for (int k = 0; k < 4; k++) { snprintf(b, sizeof b, "%g,%g,", c.gC0[k], c.gC1[k]); sig += b; }
-        for (auto& e : c.fx) { sig += e.k + ":"; for (float v : e.P) { snprintf(b, sizeof b, "%g,", v); sig += b; } for (int k = 0; k < 4; k++) { snprintf(b, sizeof b, "%g,%g,", e.C0[k], e.C1[k]); sig += b; } snprintf(b, sizeof b, "%g,%g,%g,%d,%d,%d;", e.KC, e.tl, e.gw, e.on, e.n, e.effOnly); sig += b; }
+        for (auto& e : c.fx) { sig += e.k + ":"; for (float v : e.P) { snprintf(b, sizeof b, "%g,", v); sig += b; } for (int k = 0; k < 4; k++) { snprintf(b, sizeof b, "%g,%g,", e.C0[k], e.C1[k]); sig += b; } snprintf(b, sizeof b, "%g,%g,%g,%d,%d,%d,%g;", e.KC, e.tl, e.gw, e.on, e.n, e.effOnly, e.mix); sig += b; }
         if (setPos) sig += "P";
         sig += ";";
         list.push_back(c);
@@ -713,7 +713,7 @@ struct App {
   static std::string valStr(const PVals& v) { std::string r; char b[32]; for (float x : v) { snprintf(b, sizeof b, "%g ", x); r += b; } return r; }
   static PVals valRead(const std::string& s) { PVals v; std::istringstream in(s); float x; while (in >> x) v.push_back(x); return v; }
   static void fxSave(std::ostringstream& o, const char* who, int col, const std::vector<FxInst>& ch) {
-    for (auto& f : ch) o << "fx|" << who << "|" << col << "|" << m2::kFx[f.def].k << "|" << f.on << "|" << valStr(f.v) << "\n"; }
+    for (auto& f : ch) o << "fx|" << who << "|" << col << "|" << m2::kFx[f.def].k << "|" << f.on << "|" << valStr(f.v) << "|" << f.mix << "\n"; }
   std::string serialize() {
     anBases();
     std::ostringstream o; o << "MS2 1\n";
@@ -780,7 +780,7 @@ struct App {
         else if (!ls.empty()) { Layer& L = ls.back(); if (w == "l") m = &L.an; else if (w.rfind("lf", 0) == 0) { if (fi >= 0 && fi < (int)L.fx.size()) m = &L.fx[size_t(fi)].an; }
           else { L.fit(); const int dI = cv / 1000, col = cv % 1000; if (dI >= 0 && dI < (int)DECKS.size() && col >= 0 && col < COLS) { Clip& K = L.at(dI, col); if (w == "c") m = &K.an; else if (w.rfind("cf", 0) == 0 && fi >= 0 && fi < (int)K.fx.size()) m = &K.fx[size_t(fi)].an; } } }
         if (m) (*m)[v[3]] = a; }
-      else if (v[0] == "fx" && v.size() >= 6) { const int d = fxByKey(v[3]); if (d < 0) continue; FxInst fi = FxInst::make(d); fi.on = v[4] == "1"; PVals x = valRead(v[5]); if (x.size() == fi.v.size()) fi.v = x;
+      else if (v[0] == "fx" && v.size() >= 6) { const int d = fxByKey(v[3]); if (d < 0) continue; FxInst fi = FxInst::make(d); fi.on = v[4] == "1"; PVals x = valRead(v[5]); if (x.size() == fi.v.size()) fi.v = x; if (v.size() >= 7 && !v[6].empty()) fi.mix = std::max(0.f, std::min(1.f, float(atof(v[6].c_str()))));
         if (v[1] == "s") c2.fx.push_back(fi); else if (ls.empty()) continue; else if (v[1] == "l") ls.back().fx.push_back(fi); else { const int cv = atoi(v[2].c_str()), dI = cv / 1000, col = cv % 1000; ls.back().fit(); if (col >= 0 && col < COLS && dI < (int)DECKS.size()) ls.back().at(dI, col).fx.push_back(fi); } }
     }
     if (ls.empty()) { COLS = oCols; COLM = oColm; DECKS = oDecks; GROUPS = oGroups; return false; }
@@ -1069,6 +1069,7 @@ struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats
 bool viewTcl = false;  // «Вид → Таймлайн таймкода»
 std::string audioDevId;
 std::string gDock;  // расположение панелей (ui::dockSave)
+std::vector<std::wstring> FDIRS; std::wstring fCur;  // блок «Файлы»: папки с видео (как Resolume) и открытая сейчас
 /** Экраны в текст и обратно — для настроек и пресетов «Расширенного выхода». */
 std::string scrText(const std::vector<Screen>& V) { std::ostringstream o;
   auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
@@ -1098,7 +1099,7 @@ void saveSettings() {
     o << "tc|" << TCS.src << " " << TCS.fps << " " << TCS.artPort << "|" << nm0(TCS.mtcDev) << "|" << nm0(TCS.ltcDev) << "|" << nm0(TCS.artIp) << "|" << nm0(TCS.artFrom) << "\n"; }
   for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
   o << scrText(SCR);
-  o << "dock|" << gDock << "\n";
+  o << "dock|" << gDock << "\n"; for (auto& d : FDIRS) o << "fdir|" << u8(d) << "\n"; if (!fCur.empty()) o << "fcur|" << u8(fCur) << "\n";
   const std::string s = o.str(); FILE* f = _wfopen((dataDir() + L"settings.txt").c_str(), L"wb"); if (f) { fwrite(s.data(), 1, s.size(), f); fclose(f); }
 }
 void loadSettings(bool openOuts) {
@@ -1116,6 +1117,8 @@ void loadSettings(bool openOuts) {
       if (v.size() >= 5) { sscanf(v[0].c_str(), "%d %d %d", &TCS.src, &TCS.fps, &TCS.artPort); TCS.src = std::max(0, std::min(4, TCS.src)); TCS.fps = std::max(0, std::min(2, TCS.fps)); if (TCS.artPort <= 0 || TCS.artPort > 65535) TCS.artPort = 6454; TCS.mtcDev = v[1]; TCS.ltcDev = v[2]; TCS.artIp = v[3]; TCS.artFrom = v[4]; } }
     else if (scrParse(line, SCR, openOuts)) {}
     else if (line.rfind("dock|", 0) == 0) gDock = line.substr(5);
+    else if (line.rfind("fdir|", 0) == 0) { const std::wstring d = wd(line.substr(5)); if (!d.empty() && std::find(FDIRS.begin(), FDIRS.end(), d) == FDIRS.end()) FDIRS.push_back(d); }
+    else if (line.rfind("fcur|", 0) == 0) fCur = wd(line.substr(5));
     else if (openOuts && line.rfind("out|", 0) == 0) { RECT r; if (sscanf(line.c_str() + 4, "%ld %ld %ld %ld", &r.left, &r.top, &r.right, &r.bottom) == 4) for (auto& m : ms) if (EqualRect(&m.r, &r) && !m.primary) OUTS.open(m); } }
 }
 
@@ -2071,6 +2074,7 @@ void shortcutsTick() {
 }
 bool bindKeyUsed(ImGuiKey k) { for (auto& b : BINDS) if (b.in == 0 && b.code == k) return true; return false; }
 #include "ui_frame.hpp"
+namespace ui { std::wstring pickFolder(); }
 #include "panels.hpp"
 
 // ───────── «Расширенный выход» — как в 1.0.x: весь экран, слева дерево экранов, в центре поле (вход / выход), справа свойства ─────────
@@ -3078,8 +3082,8 @@ void utBuild() {
   // 2) маска LED-экрана (генератор с текстом)
   utDo([] { brw::scrollTo = "Маска LED"; }, 8);
   utDrag([] { return utItem("Маска LED"); }, [] { return utCell(1, 3); });
-  utDo([] { utCheck("источник_маска_в_ячейку", A.layers[1].cell(3).cgen == cg::MASK); ui::tabRB = 2; }, 20);
-  // 3) файл из «Файлов» в ячейку
+  utDo([] { utCheck("источник_маска_в_ячейку", A.layers[1].cell(3).cgen == cg::MASK); FDIRS = {A.stDir}; fCur = A.stDir; ui::tabRB = 2; }, 20);
+  // 3) файл из «Файлов» (папка с видео, как Resolume) в ячейку
   utDrag([] { return utItem("a_hap"); }, [] { return utCell(2, 4); });
   utDo([] { utCheck("файл_из_браузера_в_ячейку", A.layers[2].cell(4).media >= 0); ui::tabRB = 3; }, 20);
   // 4) эффект на клип
@@ -3218,6 +3222,15 @@ void utBuild() {
   utClick([] { for (auto& r : colRects) if (r.c == emptyCol) return ImVec2((r.a.x + r.b.x) / 2, (r.a.y + r.b.y) / 2); return ImVec2(-1, -1); });
   utDo([] { bool any = false; for (auto& L : A.layers) any |= L.active >= 0; char t[64]; snprintf(t, sizeof t, "колонка %d, слоёв в эфире %d, превью %d", emptyCol + 1, int(any), int(A.pvHas));
     utCheck("пустая_колонка_гасит_и_превью", emptyCol >= 0 && !any && !A.pvHas, t); }, 2);
+  // сила эффекта: инверсия красного — 0 % красный, 50 % серый, 100 % бирюзовый
+  static int mixPx[3][3];
+  auto ctrPx = [](int k) { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; if (px.size() >= size_t(W) * H * 4) for (int c = 0; c < 3; c++) mixPx[k][c] = px[(size_t(H / 2) * W + W / 2) * 4 + c]; };
+  utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); solid(A.layers[0].cell(2), 1, 0, 0); A.layers[0].trans = 0; A.trigger(0, 2); const int d = fxByKey("inv"); A.cmp.fx.clear(); if (d >= 0) addFx(A.cmp.fx, d, -1); if (!A.cmp.fx.empty()) A.cmp.fx[0].mix = 0; }, 15);
+  utDo([=] { ctrPx(0); if (!A.cmp.fx.empty()) A.cmp.fx[0].mix = 0.5f; }, 10);
+  utDo([=] { ctrPx(1); if (!A.cmp.fx.empty()) A.cmp.fx[0].mix = 1; }, 10);
+  utDo([=] { ctrPx(2); char t[128]; snprintf(t, sizeof t, "0%%: %d,%d,%d · 50%%: %d,%d,%d · 100%%: %d,%d,%d", mixPx[0][0], mixPx[0][1], mixPx[0][2], mixPx[1][0], mixPx[1][1], mixPx[1][2], mixPx[2][0], mixPx[2][1], mixPx[2][2]);
+    const bool ok = mixPx[0][0] > 200 && mixPx[0][1] < 40 && std::abs(mixPx[1][0] - 128) < 30 && std::abs(mixPx[1][1] - 128) < 30 && mixPx[2][0] < 40 && mixPx[2][1] > 200;
+    utCheck("сила_эффекта", ok, t); A.cmp.fx.clear(); A.stopLayer(0); }, 2);
   // колесо над сеткой клипов прокручивает её (слои не влезают — вверх/вниз, иначе — по колонкам), как таймлайн
   static float wh0 = 0;
   utDo([] { ui::gridScrollReset = 1; utMouse(utCell(0, 2)); }, 4);

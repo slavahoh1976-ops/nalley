@@ -60,7 +60,8 @@ inline void fxChain(const char* id, std::vector<FxInst>& ch) {
       if (button("u", ImVec2(x, a.y + 1), ImVec2(22, 22), "▲", s)) up = i; x -= 26;
       checkbox("on", ImVec2(x, a.y + 3), &f.on, 18);
       if (D.notch) text(ImVec2(x - 60, a.y), ImVec2(x - 6, b.y), "Notch", F.f11, C(0xff8a3d), 2); });
-    if (open) { if (!f.on) ImGui::BeginDisabled(); { pp::AnScope as(&f.an, "", "-"); params(D.par, D.np, f.v); } if (!f.on) ImGui::EndDisabled(); }
+    if (open) { if (!f.on) ImGui::BeginDisabled(); pp::nextDef = 1; pp::slider("Сила", &f.mix, 0, 1, "%.0f%%", 100, false);  // 0 — без эффекта, 100 — полностью (как Opacity эффекта в Resolume)
+      { pp::AnScope as(&f.an, "", "-"); params(D.par, D.np, f.v); } if (!f.on) ImGui::EndDisabled(); }
     ImGui::PopID(); }
   if (del >= 0) ch.erase(ch.begin() + del); else if (up > 0) std::swap(ch[up], ch[up - 1]);
   ImGui::PopID();
@@ -441,8 +442,51 @@ inline void putCgenCell(int li, int col, int k) { if (li < 0 || li >= (int)A.lay
 inline int freeCell(int li) { if (li < 0 || li >= (int)A.layers.size()) return -1; if (A.selC >= 0 && A.layers[li].cell(A.selC).empty()) return A.selC; for (int c = 0; c < COLS; c++) if (A.layers[li].cell(c).empty()) return c; return -1; }
 inline void brBg() { const ImVec2 a = ImGui::GetWindowPos(), s = ImGui::GetWindowSize(); ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + s.x, a.y + s.y), C(brw::BRBG)); }
 
+/** «Файлы» как в Resolume: указываешь папку с видео — видно её содержимое (подпапки, видео, картинки); файл тянешь на ячейку или двойной щелчок. */
+inline bool mediaExt(const std::wstring& n) { const size_t d = n.find_last_of(L'.'); if (d == std::wstring::npos) return false; std::wstring e = n.substr(d + 1); CharLowerBuffW(&e[0], DWORD(e.size()));
+  for (const wchar_t* x : {L"mov", L"mp4", L"avi", L"mkv", L"webm", L"mxf", L"m4v", L"png", L"jpg", L"jpeg", L"bmp", L"gif", L"tif", L"tiff", L"webp"}) if (e == x) return true; return false; }
+struct FEnt { std::wstring name; bool dir; long long size; };
+inline std::vector<FEnt> listDir(const std::wstring& d) { std::vector<FEnt> v; WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((d + L"\\*").c_str(), &fd); if (h == INVALID_HANDLE_VALUE) return v;
+  do { const std::wstring n = fd.cFileName; if (n == L"." || n == L".." || (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM))) continue; const bool dir = fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+    if (dir || mediaExt(n)) v.push_back({n, dir, (long long)fd.nFileSizeLow + ((long long)fd.nFileSizeHigh << 32)}); } while (FindNextFileW(h, &fd)); FindClose(h);
+  std::sort(v.begin(), v.end(), [](const FEnt& a, const FEnt& b) { if (a.dir != b.dir) return a.dir; return ruLess(u8(a.name).c_str(), u8(b.name).c_str()); }); return v; }
+inline void putFileCell(int li, int c, const std::wstring& path) { if (li < 0 || li >= (int)A.layers.size() || c < 0) return; Clip& K = A.layers[size_t(li)].cell(c); K = Clip(); K.media = A.addFile(path); A.selL = li; A.selC = c; }
 inline void files() {
-  static char q[96] = ""; static bool grid = false; brBg();
+  static int mode = 0;  // 0 — папки, 1 — уже в композиции
+  if (mode == 0) { brBg(); const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x;
+    BtnStyle sb = ui::bs(F.f12, PAN2, INK); BtnStyle sbo = sb; sbo.bg = ACC; sbo.fg = 0xffffff;
+    if (button("fm0", ImVec2(a.x + 8, a.y + 8), ImVec2(80, 26), "Папки", sbo)) mode = 0; if (button("fm1", ImVec2(a.x + 92, a.y + 8), ImVec2(130, 26), "В композиции", sb)) mode = 1;
+    if (fCur.empty() && !FDIRS.empty()) fCur = FDIRS[0];
+    // строка папки: выбор из своих папок, «+ папка», убрать, вверх
+    std::string cur = fCur.empty() ? "Папка не выбрана" : u8(fCur); { const size_t s2 = cur.find_last_of("\\/"); if (s2 != std::string::npos && s2 + 1 < cur.size()) cur = cur.substr(s2 + 1); }
+    if (selectBox("fdir", ImVec2(a.x + 8, a.y + 40), ImVec2(w - 120, 28), cur.c_str(), F.f13)) ImGui::OpenPopup("fdirp");
+    if (ImGui::IsItemHovered() && !fCur.empty()) ImGui::SetTooltip("%s", u8(fCur).c_str());
+    if (ui::MenuSt ms; ImGui::BeginPopup("fdirp")) { ui::mHead("Мои папки"); for (auto& d : FDIRS) if (ui::mItem(u8(d).c_str(), nullptr, fCur.rfind(d, 0) == 0)) fCur = d;
+      if (FDIRS.empty()) ImGui::TextDisabled("        пока нет — «+ Папка»"); ImGui::Separator();
+      if (ui::mItem("Добавить папку…")) { const std::wstring d = ui::pickFolder(); if (!d.empty()) { if (std::find(FDIRS.begin(), FDIRS.end(), d) == FDIRS.end()) FDIRS.push_back(d); fCur = d; saveSettings(); } }
+      std::wstring root; for (auto& d : FDIRS) if (fCur.rfind(d, 0) == 0) root = d;
+      if (ui::mItem("Убрать папку из списка", nullptr, false, root.empty() ? "папка не выбрана" : nullptr)) { FDIRS.erase(std::remove(FDIRS.begin(), FDIRS.end(), root), FDIRS.end()); fCur = FDIRS.empty() ? L"" : FDIRS[0]; saveSettings(); }
+      if (ui::mItem("Открыть в Проводнике", nullptr, false, fCur.empty() ? "папка не выбрана" : nullptr)) ShellExecuteW(nullptr, L"open", fCur.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      ImGui::EndPopup(); }
+    BtnStyle pb = ui::bs(F.f12, PAN2, INK); if (button("fadd", ImVec2(a.x + w - 108, a.y + 40), ImVec2(70, 28), "+ Папка", pb)) { const std::wstring d = ui::pickFolder(); if (!d.empty()) { if (std::find(FDIRS.begin(), FDIRS.end(), d) == FDIRS.end()) FDIRS.push_back(d); fCur = d; saveSettings(); } }
+    bool atRoot = fCur.empty(); for (auto& d : FDIRS) if (fCur == d) atRoot = true;
+    if (button("fup", ImVec2(a.x + w - 34, a.y + 40), ImVec2(28, 28), "↑", pb) && !atRoot) { const size_t s2 = fCur.find_last_of(L"\\/"); if (s2 != std::wstring::npos) fCur = fCur.substr(0, s2); saveSettings(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Папка выше");
+    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 76)); brw::beginList("fdl");
+    static std::wstring lastDir; static std::vector<FEnt> ents; static double lastT = -10; if (lastDir != fCur || ImGui::GetTime() - lastT > 3) { ents = fCur.empty() ? std::vector<FEnt>() : listDir(fCur); lastDir = fCur; lastT = ImGui::GetTime(); }  // раз в 3 с — свежие файлы
+    static std::wstring selF; int shown = 0; std::wstring goDir;
+    for (auto& e : ents) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str());
+      std::shared_ptr<Media> m = A.byPath(full); std::string info; if (e.dir) info = "папка"; else if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; }
+      const int hit = brw::listItem("fe", m ? A.thumbTex(*m) : nullptr, e.dir ? "▸" : nullptr, u8(e.name).c_str(), info.c_str(), selF == full);
+      if (hit) selF = full; if (hit == 2) { if (e.dir) goDir = full; else { const int c = freeCell(A.selL); if (c >= 0) putFileCell(A.selL, c, full); } }
+      if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
+      ImGui::PopID(); shown++; }
+    if (!goDir.empty()) { fCur = goDir; saveSettings(); }
+    if (!shown) brw::empty(fCur.empty() ? "Укажи папку с видео: «+ Папка». Файлы из неё тяни на ячейки." : "В папке нет видео и картинок");
+    brw::endList(); return; }
+  { const ImVec2 a0 = ImGui::GetCursorScreenPos(); BtnStyle sb = ui::bs(F.f12, PAN2, INK); BtnStyle sbo = sb; sbo.bg = ACC; sbo.fg = 0xffffff; brBg();
+    if (button("fm0b", ImVec2(a0.x + 8, a0.y + 8), ImVec2(80, 26), "Папки", sb)) mode = 0; if (button("fm1b", ImVec2(a0.x + 92, a0.y + 8), ImVec2(130, 26), "В композиции", sbo)) mode = 1; ImGui::SetCursorScreenPos(ImVec2(a0.x, a0.y + 40)); }
+  static char q[96] = ""; static bool grid = false;
   const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x;
   const int r = brw::searchBar("fs", q, sizeof q, a, w, true, grid); if (r == 1) openFiles(); if (r == 2) grid = !grid;
   ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 47)); brw::beginList("fl");

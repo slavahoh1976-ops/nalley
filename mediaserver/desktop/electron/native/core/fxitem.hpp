@@ -46,6 +46,7 @@ struct FxItem {
   bool on = false;      // заморозка: включена
   int n = 1;            // стоп-кадр: каждые n кадров
   bool sim = false;
+  float mix = 1;        // сила эффекта 0..1: результат смешивается с картинкой до эффекта (как Opacity эффекта в Resolume)
 };
 
 }  // namespace ms

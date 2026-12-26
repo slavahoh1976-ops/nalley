@@ -403,6 +403,11 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     return stage_output;
 }
 )FX"},
+  {"_mx", "post", R"FX(cbuffer UB : register(b0) { float2 R; float t; float B; float Bi; float ri; float KC; float pad0; float4 P[8]; float4 C0; float4 C1; };
+Texture2D<float4> T : register(t0); SamplerState sT : register(s0);
+Texture2D<float4> H : register(t1); SamplerState sH : register(s1);
+float4 main(float2 uv : TEXCOORD0) : SV_Target0 { return lerp(H.SampleLevel(sH, uv, 0.0f), T.SampleLevel(sT, uv, 0.0f), saturate(P[0].x)); }  // сила эффекта: до эффекта → эффект
+)FX"},
   {"_cb", "post", R"FX(cbuffer UB : register(b0)
 {
     float2 _168_R : packoffset(c0);

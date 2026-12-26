@@ -103,6 +103,7 @@ inline void cellDrops(Layer& L, int li, int c) {
   { Group* G = L.grp ? grpById(L.grp) : nullptr; if (L.lock || (G && G->lock)) return; }  // слой или группа закрыты — бросать нельзя (как в 1.0.x)
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { K = Clip(); K.media = *(const int*)p->Data; A.selL = li; A.selC = c; }
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FPATH")) { K = Clip(); K.media = A.addFile(wd((const char*)p->Data)); A.selL = li; A.selC = c; }  // файл из папки (блок «Файлы»)
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CAM")) { K = Clip(); K.cam = (const char*)p->Data; A.selL = li; A.selC = c; }
     if (ImGui::AcceptDragDropPayload("RTR")) { K = Clip(); K.rtr = 0; K.rtL = li > 0 ? li - 1 : std::min(1, (int)A.layers.size() - 1); A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("NDI")) { K = Clip(); K.ndi = (const char*)p->Data; A.selL = li; A.selC = c; }
@@ -736,6 +737,9 @@ inline void frame() {
     dockReset = false; ImGui::DockBuilderRemoveNode(ds); ImGui::DockBuilderAddNode(ds, ImGuiDockNodeFlags_DockSpace); ImGui::DockBuilderSetNodeSize(ds, ImVec2(x1 - x0, y1 - y0));
     ImGuiID L, R, LT, LB, LBl, LBr, RT, RB; ImGui::DockBuilderSplitNode(ds, ImGuiDir_Left, LY.colL, &L, &R);
     ImGui::DockBuilderSplitNode(L, ImGuiDir_Up, LY.topL, &LT, &LB); ImGui::DockBuilderSplitNode(LB, ImGuiDir_Left, LY.monL, &LBl, &LBr); ImGui::DockBuilderSplitNode(R, ImGuiDir_Up, LY.topR, &RT, &RB);
+    { const float TW = x1 - x0, TH = y1 - y0, lw2 = std::floor(TW * LY.colL), lt2 = std::floor(TH * LY.topL), rt2 = std::floor(TH * LY.topR), mw2 = std::floor(lw2 * LY.monL);  // размеры областей — явно, как было
+      ImGui::DockBuilderSetNodeSize(L, ImVec2(lw2, TH)); ImGui::DockBuilderSetNodeSize(R, ImVec2(TW - lw2, TH)); ImGui::DockBuilderSetNodeSize(LT, ImVec2(lw2, lt2)); ImGui::DockBuilderSetNodeSize(LB, ImVec2(lw2, TH - lt2));
+      ImGui::DockBuilderSetNodeSize(LBl, ImVec2(mw2, TH - lt2)); ImGui::DockBuilderSetNodeSize(LBr, ImVec2(lw2 - mw2, TH - lt2)); ImGui::DockBuilderSetNodeSize(RT, ImVec2(TW - lw2, rt2)); ImGui::DockBuilderSetNodeSize(RB, ImVec2(TW - lw2, TH - rt2)); }
     ImGui::DockBuilderDockWindow(panelWin(P_GRID).c_str(), LT); ImGui::DockBuilderDockWindow(panelWin(P_MONC).c_str(), LBl); ImGui::DockBuilderDockWindow(panelWin(P_MONP).c_str(), LBr); ImGui::DockBuilderDockWindow(panelWin(P_CLIP).c_str(), RT);
     for (int k : kOrdRB) ImGui::DockBuilderDockWindow(panelWin(P_RB0 + k).c_str(), RB); ImGui::DockBuilderFinish(ds); focusP = P_RB0 + tabRB; }
   ImGui::DockSpace(ds, ImVec2(x1 - x0, y1 - y0), ImGuiDockNodeFlags_NoWindowMenuButton);

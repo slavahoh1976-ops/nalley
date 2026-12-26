@@ -136,8 +136,9 @@ float4 main(float2 uv : TEXCOORD0) : SV_Target { float4 c = T.SampleLevel(S, flo
         ub.P[7][0] = 1; draw(bl, fb_[2].srv.Get(), nullptr, s.h, ub);
         draw(pr, cur->srv.Get(), s.h.srv.Get(), *out, u);
       } else draw(pr, cur->srv.Get(), nullptr, *out, u);
-      if (e.notch) { Rt* dst = &fb_[2]; post(e, *out, *dst, s, cur->srv.Get()); std::swap(fb_[2], *out); cur = out; }
-      else cur = out;
+      if (e.notch) { Rt* dst = &fb_[2]; post(e, *out, *dst, s, cur->srv.Get()); std::swap(fb_[2], *out); }
+      if (e.mix < 0.999f) { if (ID3D11PixelShader* mx = ps("_mx")) { draw(mx, out->srv.Get(), cur->srv.Get(), fb_[2], pf(std::max(0.f, e.mix))); std::swap(fb_[2], *out); } }  // сила эффекта
+      cur = out;
       k = (cur == &fb_[0]) ? 1 : 0;
     }
     passRtv(flip_.Get(), cur->srv.Get(), nullptr, res_.rtv.Get(), W, H, pf(0, pm ? 1.f : 0.f), nullptr);  // обратно сверху вниз
