@@ -148,8 +148,10 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   cellDrops(L, li, c);
-  if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }  // DMX/OSC: правый щелчок — ярлык сразу
-  if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
+  if (ImGui::IsItemClicked(1)) { colPropOpen = false; if (learnMode >= 3 && has) { A.selL = li; A.selC = c; learnPick(0, li, c); createBindHere(); }
+    else if (has && !learnMode) A.triggerQ(li, c);  // как Resolume: правый щелчок по картинке клипа — тоже запуск; меню — на подписи
+    else if (learnMode < 3) { A.selL = li; A.selC = c; ImGui::OpenPopup("cm"); } }
+  if (MenuSt ms; ImGui::BeginPopup("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
   if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }
@@ -563,6 +565,7 @@ inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
   const int mi = comp ? 0 : 1, ms = gMonSrc[mi];
   if (ms == -1) src = A.comp.outSrv(); else if (ms == -2) src = previewSrv(W, H);
   else if (ms >= 0) src = ms < (int)A.layers.size() ? A.comp.capSrv(ms) : nullptr;
+  else if (ms == -3) src = A.selL >= 0 && A.selL < (int)A.layers.size() ? A.comp.capSrv(A.selL) : nullptr;  // выбранный слой
   else if (ms <= -10 && -10 - ms < (int)SCR.size()) { src = SRUN.srvAt(size_t(-10 - ms)); W = SCR[size_t(-10 - ms)].w; H = SCR[size_t(-10 - ms)].h; }
   if (gMonChk[mi]) { DL()->PushClipRect(ca, cb, true); for (float yy = ca.y; yy < cb.y; yy += 10) for (float xx = ca.x; xx < cb.x; xx += 10) if ((int((xx - ca.x) / 10) + int((yy - ca.y) / 10)) % 2) DL()->AddRectFilled(ImVec2(xx, yy), ImVec2(xx + 10, yy + 10), C(0x2a2a2a)); DL()->PopClipRect(); }
   if (src) { const float k = std::min((cb.x - ca.x - 2) / W, (cb.y - ca.y - 2) / H); const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2, (ca.y + cb.y - sz.y) / 2);
@@ -581,10 +584,12 @@ inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
   if (button(comp ? "mgc" : "mgp", ImVec2(pb.x - 26, pa.y), ImVec2(26, 22), "⚙", g)) ImGui::OpenPopup(pid);
   if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup(pid);  // правый щелчок по картинке — то же меню
   if (MenuSt mst; ImGui::BeginPopup(pid)) { int& v = gMonSrc[mi]; mHead("Монитор");
-    if (mItem("Композиция", nullptr, v == -1)) v = -1; if (mItem("Превью", nullptr, v == -2)) v = -2;
+    if (mItem("Композиция", nullptr, v == -1)) v = -1; if (mItem("Превью (выбранный клип)", nullptr, v == -2)) v = -2;
     for (int k = 0; k < (int)SCR.size(); k++) if (mItem(("Выход · " + SCR[size_t(k)].name).c_str(), nullptr, v == -10 - k)) v = -10 - k;
-    ImGui::Separator(); mHead("Слои"); for (int k = (int)A.layers.size() - 1; k >= 0; k--) if (k < 60 && mItem(A.layers[size_t(k)].name.c_str(), nullptr, v == k)) v = k;
-    ImGui::Separator(); if (mItem("Шахматный фон (прозрачность)", nullptr, gMonChk[mi])) gMonChk[mi] = !gMonChk[mi];
+    ImGui::Separator(); mHead("Слои"); if (mItem("Выбранный слой", nullptr, v == -3)) v = -3; for (int k = (int)A.layers.size() - 1; k >= 0; k--) if (k < 60 && mItem(A.layers[size_t(k)].name.c_str(), nullptr, v == k)) v = k;
+    ImGui::Separator(); mHead("Кроссфейдер"); if (mItem("Результат", nullptr, false)) v = -1; mItem("Шина A", nullptr, false, "скоро"); mItem("Шина B", nullptr, false, "скоро");
+    ImGui::Separator(); if (mItem("Снимок", "Ctrl+Alt+P")) snapshot(); if (mItem("Копировать картинку")) copyImage(src);
+    ImGui::Separator(); if (mItem("Фон: шахматка", nullptr, gMonChk[mi])) gMonChk[mi] = true; if (mItem("Фон: чёрный", nullptr, !gMonChk[mi])) gMonChk[mi] = false;
     ImGui::EndPopup(); }
 }
 
@@ -761,6 +766,11 @@ inline void frame() {
       ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0, 0)); drawPanel(p, a, ImVec2(a.x + av.x, a.y + av.y)); ImGui::PopStyleColor(); }
     panelWasVis[p] = vis; ImGui::End(); }
   ImGui::PopStyleColor(); ImGui::PopStyleVar();
+  // режим ярлыков (как Resolume): весь интерфейс затянут цветом режима, кроме панели «Ярлыки»
+  if (learnMode) { const uint32_t lc = learnColor(); const ImU32 tint = (ImU32(lc >> 16 & 255)) | (ImU32(lc >> 8 & 255) << 8) | (ImU32(lc & 255) << 16) | (ImU32(70) << 24); ImDrawList* fg = ImGui::GetForegroundDrawList();
+    ImRect sp(0, 0, 0, 0); if (ImGuiWindow* w = ImGui::FindWindowByName(panelWin(P_RB0 + 10).c_str())) if (w->Active || w->WasActive) sp = w->Rect();
+    const ImVec2 A0(o.x, top), A1(o.x + W, bot); if (sp.GetWidth() <= 0) fg->AddRectFilled(A0, A1, tint);
+    else { fg->AddRectFilled(A0, ImVec2(A1.x, sp.Min.y), tint); fg->AddRectFilled(ImVec2(A0.x, sp.Max.y), A1, tint); fg->AddRectFilled(ImVec2(A0.x, sp.Min.y), ImVec2(sp.Min.x, sp.Max.y), tint); fg->AddRectFilled(ImVec2(sp.Max.x, sp.Min.y), ImVec2(A1.x, sp.Max.y), tint); } }
   footer(ImVec2(o.x, bot), W);
   menuBar(ImVec2(o.x, o.y + 29), W);  // последним — выпадающие меню поверх всего
   ImGui::End();

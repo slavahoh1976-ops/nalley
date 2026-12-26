@@ -18,7 +18,8 @@ namespace ms {
 struct ScrSlice {
   float in[5] = {0};     // cx, cy, w, h, поворот°
   float out[5] = {0};    // cx, cy, w, h, поворот°
-  std::vector<float> pts;  // 8 чисел: четыре угла (лв, пв, пн, лн) — трапеция
+  std::vector<float> pts;  // 8 чисел: четыре угла (лв, пв, пн, лн) — трапеция; или сетка деформации: 2·(gx+1)·(gy+1) чисел, по строкам сверху вниз
+  int gx = 1, gy = 1;     // деления сетки деформации (Subdivisions X, Y, как Resolume)
   int flip = 0;          // 1 — по горизонтали, 2 — по вертикали, 3 — оба
   bool soft = false; float sf[5] = {0, 0, 0, 0, 1};  // мягкие края: слева, справа, сверху, снизу (%), гамма
   bool bbg = false, fast = true;
@@ -152,6 +153,13 @@ class ScreenRun {
       ID3D11ShaderResourceView* comp = (sl.src >= 0 && caps && size_t(sl.src) < caps->size() && (*caps)[sl.src]) ? (*caps)[sl.src] : comp0;
       if (sl.src <= -10) { const size_t k = size_t(-10 - sl.src); comp = (k != slot && k < rt_.size() && rt_[k].srv) ? rt_[k].srv.Get() : nullptr; if (!comp) continue; }  // другой экран (готовый в этом кадре или прошлом)
       std::vector<V> v;
+      if ((sl.gx > 1 || sl.gy > 1) && sl.pts.size() >= size_t(2 * (sl.gx + 1) * (sl.gy + 1))) {  // сетка деформации: каждая клетка — своя трапеция, внутри 4×4 (Linear)
+        const int nx = sl.gx, ny = sl.gy; auto G = [&](int i, int j) { const float* P = &sl.pts[size_t(2 * (j * (nx + 1) + i))]; return std::pair<float, float>(P[0], P[1]); };
+        for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) { auto a0 = G(i, j), a1 = G(i + 1, j), a2 = G(i + 1, j + 1), a3 = G(i, j + 1);
+          auto bl = [&](float u, float w) { const float tx = a0.first + (a1.first - a0.first) * u, ty = a0.second + (a1.second - a0.second) * u, bx = a3.first + (a2.first - a3.first) * u, by = a3.second + (a2.second - a3.second) * u;
+            return V{tx + (bx - tx) * w, ty + (by - ty) * w, (i + u) / float(nx), (j + w) / float(ny)}; };
+          for (int q = 0; q < 4; q++) for (int r = 0; r < 4; r++) { const float u0 = q / 4.f, u1 = (q + 1) / 4.f, w0 = r / 4.f, w1 = (r + 1) / 4.f; V A = bl(u0, w0), B = bl(u1, w0), Cc = bl(u1, w1), D = bl(u0, w1); v.insert(v.end(), {A, B, Cc, A, Cc, D}); } }
+      } else
       if (sl.pts.size() >= 8) {  // трапеция: сетка 8×8, в каждой клетке два треугольника (как warp)
         auto bl = [&](float u, float w) { const float* P = sl.pts.data();
           float tx = P[0] + (P[2] - P[0]) * u, ty = P[1] + (P[3] - P[1]) * u, bx = P[6] + (P[4] - P[6]) * u, by = P[7] + (P[5] - P[7]) * u;
