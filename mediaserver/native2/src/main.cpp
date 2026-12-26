@@ -34,6 +34,9 @@
 #include "backends/imgui_impl_win32.h"
 #include "backends/imgui_impl_dx11.h"
 #include "skin.hpp"
+#ifndef MS2_VERSION
+#define MS2_VERSION "dev"
+#endif
 
 #include "core/d3dcomp.hpp"
 #include "core/engine_core.hpp"
@@ -155,7 +158,7 @@ const char* kFit[] = {"Вписать", "Заполнить", "Растянут�
 const char* kLoop[] = {"По кругу", "Один раз", "Туда-обратно"};
 constexpr int COLS = 8;
 struct Layer {
-  std::string name; float op = 1, vol = 1, mst = 1; bool amute = false; bool mute = false, bypass = false, solo = false; int blend = 0; Xf xf; int trans = 1; float tdur = 0.6f;
+  std::string name; float op = 1, vol = 1, mst = 1; bool amute = false; bool mute = false, bypass = false, solo = false; int blend = 0; Xf xf; int trans = 1; float tdur = 0.5f;
   Clip cells[COLS]; int active = -1; std::vector<FxInst> fx;
   int curId = 0, prevId = 0; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
@@ -228,6 +231,7 @@ struct App {
 
   // ── запуск ──
   void trigger(int li, int col) {
+    curCol = col;
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
     if (col < 0 || L.cells[col].empty()) { stopLayer(li); return; }
     const double t = core.now();
@@ -1173,6 +1177,51 @@ void selftestStep() {
   }
 }
 
+// ───────── миниатюры генераторов, превью клипа, живой кадр слоя ─────────
+struct RtTex { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
+bool makeRt(RtTex& r, int w, int h) {
+  if (r.t && r.w == w && r.h == h) return true; r = RtTex();
+  D3D11_TEXTURE2D_DESC d = {}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+  if (FAILED(A.dev->CreateTexture2D(&d, nullptr, &r.t))) return false; A.dev->CreateRenderTargetView(r.t.Get(), nullptr, &r.rtv); A.dev->CreateShaderResourceView(r.t.Get(), nullptr, &r.srv); r.w = w; r.h = h; return true;
+}
+/** Картинку src — в текстуру r целиком (тем же шейдером, что выход на экран). */
+void blitTo(ID3D11ShaderResourceView* src, RtTex& r) {
+  if (!src || !OUTS.ok || !r.rtv) return; ID3D11DeviceContext* c = A.ctx.Get(); ID3D11RenderTargetView* rt = r.rtv.Get(); const float k[4] = {0, 0, 0, 1};
+  c->OMSetRenderTargets(1, &rt, nullptr); c->ClearRenderTargetView(rt, k); D3D11_VIEWPORT vp = {0, 0, float(r.w), float(r.h), 0, 1}; c->RSSetViewports(1, &vp);
+  c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); c->VSSetShader(OUTS.vs.Get(), nullptr, 0); c->PSSetShader(OUTS.ps.Get(), nullptr, 0);
+  c->PSSetShaderResources(0, 1, &src); ID3D11SamplerState* ss = OUTS.smp.Get(); c->PSSetSamplers(0, 1, &ss); c->OMSetBlendState(nullptr, nullptr, 0xffffffff); c->RSSetState(nullptr); c->Draw(3, 0);
+  ID3D11ShaderResourceView* nul = nullptr; c->PSSetShaderResources(0, 1, &nul);
+}
+std::map<std::string, RtTex> genThumbs; int thumbBudgetFrame = -1, thumbBudget = 0;
+ID3D11ShaderResourceView* genThumbSrv(const Clip& K) {
+  if (K.gen < 0 || K.gen >= m2::kGenN || !A.fxOk) return nullptr;
+  std::string key = std::to_string(K.gen) + "|"; char b[24]; for (float v : K.gv) { snprintf(b, sizeof b, "%g,", v); key += b; }
+  auto it = genThumbs.find(key); if (it != genThumbs.end()) return it->second.srv.Get();
+  const int fr = ImGui::GetFrameCount(); if (thumbBudgetFrame != fr) { thumbBudgetFrame = fr; thumbBudget = 2; } if (thumbBudget-- <= 0) return nullptr;
+  PVals gv = K.gv; if ((int)gv.size() != m2::kGen[K.gen].np * 4) gv = defVals(m2::kGen[K.gen].par, m2::kGen[K.gen].np);
+  float P[8], C0[4], C1[4]; genUni(K.gen, gv, P, C0, C1);
+  ID3D11ShaderResourceView* src = A.fx.gen(m2::kGen[K.gen].n, P, C0, C1, 1.5, A.cmp.W, A.cmp.H); if (!src) return nullptr;
+  RtTex& r = genThumbs[key]; if (!makeRt(r, 320, 180)) return nullptr; blitTo(src, r); return r.srv.Get();
+}
+RtTex previewRt;
+/** Кадр выбранного клипа для монитора превью: играет — живой кадр движка; генератор — рисуется сейчас; иначе — миниатюра. */
+ID3D11ShaderResourceView* previewSrv(int& W, int& H) {
+  if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0) return nullptr;
+  Layer& L = A.layers[A.selL]; Clip& K = L.cells[A.selC]; if (K.empty()) return nullptr;
+  if (K.gen >= 0 && A.fxOk) { PVals gv = K.gv; if ((int)gv.size() != m2::kGen[K.gen].np * 4) gv = defVals(m2::kGen[K.gen].par, m2::kGen[K.gen].np);
+    float P[8], C0[4], C1[4]; genUni(K.gen, gv, P, C0, C1); ID3D11ShaderResourceView* src = A.fx.gen(m2::kGen[K.gen].n, P, C0, C1, ImGui::GetTime(), A.cmp.W, A.cmp.H);
+    if (src && makeRt(previewRt, std::min(A.cmp.W, 1280), std::max(1, std::min(A.cmp.W, 1280) * A.cmp.H / A.cmp.W))) { blitTo(src, previewRt); W = A.cmp.W; H = A.cmp.H; return previewRt.srv.Get(); } }
+  if (L.active == A.selC && L.curId) { auto it = A.cl.find(L.curId); if (it != A.cl.end() && it->second.has) { W = it->second.color.w > 0 ? it->second.color.w : A.cmp.W; H = it->second.color.h > 0 ? it->second.color.h : A.cmp.H; return it->second.color.srv.Get(); } }
+  if (K.media >= 0) if (auto m = A.byId(K.media)) if (auto t = A.thumbTex(*m)) { W = TW; H = TH; return t; }
+  return nullptr;
+}
+/** Живой кадр слоя (столбец превью в сетке). */
+ID3D11ShaderResourceView* liveSrv(Layer& L) {
+  if (L.active < 0) return nullptr; Clip& K = L.cells[L.active];
+  if (K.gen >= 0) return genThumbSrv(K);
+  if (L.curId) { auto it = A.cl.find(L.curId); if (it != A.cl.end() && it->second.has) return it->second.color.srv.Get(); }
+  return nullptr;
+}
 #include "ui_frame.hpp"
 namespace ui {
 void menuItems(int i) {

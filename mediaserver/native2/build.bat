@@ -4,7 +4,8 @@ setlocal
 set N=..\desktop\electron\native
 set I=imgui
 if not exist out mkdir out
-cl /nologo /O2 /EHsc /std:c++17 /utf-8 /MT /DUNICODE /D_UNICODE /DNDEBUG /I %I% /I %N% ^
+set /p VER=<VERSION
+cl /nologo /O2 /EHsc /std:c++17 /utf-8 /MT /DUNICODE /D_UNICODE /DNDEBUG /DMS2_VERSION=\"%VER%\" /I %I% /I %N% ^
   src\main.cpp %I%\imgui.cpp %I%\imgui_draw.cpp %I%\imgui_tables.cpp %I%\imgui_widgets.cpp ^
   %I%\backends\imgui_impl_win32.cpp %I%\backends\imgui_impl_dx11.cpp ^
   /Fo:out\ /Fe:out\Mediaserver2.exe ^

@@ -69,7 +69,7 @@ inline ImU32 C_(uint32_t c) { return C(c); }
 /** Миниатюра клипа в прямоугольнике (видео — кадр, генератор — его цвет и имя, NDI — значок). */
 inline void clipThumb(Clip& K, ImVec2 a, ImVec2 b) {
   if (K.media >= 0) { if (auto m = A.byId(K.media)) if (auto t = A.thumbTex(*m)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } }
-  else if (K.gen >= 0) { DL()->AddRectFilledMultiColor(a, b, C_(0x2a3a64), C_(0x3a2a64), C_(0x1a2440), C_(0x241a40)); text(a, b, "◆", F.f18, C(0x8fb8ff, .8f)); }
+  else if (K.gen >= 0) { if (auto t = genThumbSrv(K)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } DL()->AddRectFilled(a, b, C(SLOTF)); }
   else if (!K.ndi.empty()) { DL()->AddRectFilledMultiColor(a, b, C_(0x3c1846), C_(0x5a1e64), C_(0x281232), C_(0x1e0e26)); text(a, b, "NDI", F.f13b, C(0xe696ff)); }
 }
 inline std::string clipName(const Clip& K) {
@@ -142,7 +142,7 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   ImGui::PushID(1000 + li);
   const ImVec2 b(a.x + COL1, a.y + ROWL); DL()->AddRectFilled(a, b, C(PAN), 6); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6);
   const ImVec2 la(a.x + 3, a.y + 3), lb(a.x + 121, a.y + 42); DL()->AddRectFilled(la, lb, C(0x000000), 4);
-  if (L.active >= 0) { DL()->PushClipRect(la, lb, true); clipThumb(L.cells[L.active], la, lb); DL()->PopClipRect(); }
+  if (L.active >= 0) { DL()->PushClipRect(la, lb, true); if (auto t = liveSrv(L)) DL()->AddImage((ImTextureID)(intptr_t)t, la, lb); else clipThumb(L.cells[L.active], la, lb); DL()->PopClipRect(); }
   DL()->AddRect(la, lb, C(LINE), 4);
   BtnStyle tq; tq.f = F.f95b; tq.r = 5; tq.onBg = FX;
   if (button("tr", ImVec2(a.x + 3, a.y + 44), ImVec2(47, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
@@ -267,7 +267,7 @@ inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
   ID3D11ShaderResourceView* src = nullptr; int W = A.cmp.W, H = A.cmp.H;
   Clip* sc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 ? &A.layers[A.selL].cells[A.selC] : nullptr;
   if (comp) src = A.comp.outSrv();
-  else if (sc && sc->media >= 0) { if (auto m = A.byId(sc->media)) { src = A.thumbTex(*m); W = TW; H = TH; } }
+  else src = previewSrv(W, H);
   if (src) { const float k = std::min((cb.x - ca.x - 2) / W, (cb.y - ca.y - 2) / H); const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2, (ca.y + cb.y - sz.y) / 2);
     DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); }
   else if (!comp && sc && !sc->empty()) { DL()->PushClipRect(ca, cb, true); clipThumb(*sc, ca, cb); DL()->PopClipRect(); }
@@ -289,7 +289,7 @@ inline void titleBar(ImVec2 a, float w) {
   std::string nm = A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1));
   { const size_t d = nm.rfind(".ms2"); if (d != std::string::npos) nm.resize(d); }
   char t[256]; snprintf(t, sizeof t, "Медиасервер — %s (%d×%d)", nm.c_str(), A.cmp.W, A.cmp.H); text(a, b, t, F.f12, C(MUTE), 1);
-  static std::string ver = [] { std::string v = "v0.0"; FILE* f = _wfopen((exeDir() + L"VERSION").c_str(), L"rb"); if (f) { char s[32] = {0}; fread(s, 1, 31, f); fclose(f); v = "v" + std::string(s); while (!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' ')) v.pop_back(); } return v; }();
+  static std::string ver = std::string("v") + MS2_VERSION;
   const float vw = textSize(F.f11b, ver.c_str()).x + 18; const ImVec2 p(b.x - 8 - vw, a.y + 5), q(b.x - 8, a.y + 24);
   DL()->AddRectFilled(p, q, C(0x131b2b), 6); DL()->AddRect(p, q, C(0x283548), 6); text(p, q, ver.c_str(), F.f11b, C(0x94a3b8), 1);
 }
@@ -318,7 +318,7 @@ inline void footer(ImVec2 a, float w) {
     if (val && *val) { text(ImVec2(x, y0), ImVec2(x + 400, y1), val, F.f12m, C(INK), 0); x += textSize(F.f12m, val).x + (post && *post ? 4 : 0); }
     if (post && *post) { text(ImVec2(x, y0), ImVec2(x + 400, y1), post, F.f12, C(MUTE), 0); x += textSize(F.f12, post).x; }
     x += 18; };
-  static std::string ver = [] { std::string v; FILE* f = _wfopen((exeDir() + L"VERSION").c_str(), L"rb"); if (f) { char s[32] = {0}; fread(s, 1, 31, f); fclose(f); v = s; while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back(); } return "Медиасервер 2 · v" + v; }();
+  static std::string ver = std::string("Медиасервер · v") + MS2_VERSION;
   seg(ver.c_str(), nullptr, nullptr);
   SYSTEMTIME st; GetLocalTime(&st); char clk[16]; snprintf(clk, sizeof clk, "%02d:%02d", st.wHour, st.wMinute); seg(clk, nullptr, nullptr);
   char res[32]; snprintf(res, sizeof res, "%d×%d", A.cmp.W, A.cmp.H); seg("Композиция", res, nullptr);
