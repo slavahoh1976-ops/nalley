@@ -71,12 +71,18 @@ inline void clipThumb(Clip& K, ImVec2 a, ImVec2 b) {
   if (K.media >= 0) { if (auto m = A.byId(K.media)) if (auto t = A.thumbTex(*m)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } }
   else if (K.gen >= 0 || K.cgen >= 0) { if (auto t = genThumbSrv(K)) { DL()->AddImage((ImTextureID)(intptr_t)t, a, b); return; } DL()->AddRectFilled(a, b, C(SLOTF)); }
   else if (!K.ndi.empty()) { DL()->AddRectFilledMultiColor(a, b, C_(0x3c1846), C_(0x5a1e64), C_(0x281232), C_(0x1e0e26)); text(a, b, "NDI", F.f13b, C(0xe696ff)); }
+  else if (!K.cam.empty()) { DL()->AddRectFilledMultiColor(a, b, C_(0x123a2c), C_(0x1a5a40), C_(0x0e2a20), C_(0x0a1e18)); text(a, b, "● КАМЕРА", F.f12b, C(0x6af0c8)); }
+  else if (K.rtr >= 0) { DL()->AddRectFilledMultiColor(a, b, C_(0x14304e), C_(0x1d4a78), C_(0x10243a), C_(0x0c1a2c)); text(a, b, "⇄ МАРШРУТ", F.f12b, C(0x8cc4ff)); }
 }
 inline std::string clipName(const Clip& K) {
   if (K.media >= 0) { if (auto m = A.byId(K.media)) { std::string n = m->name; const size_t d = n.find_last_of('.'); return d == std::string::npos ? n : n.substr(0, d); } }
   if (K.cgen >= 0) return cg::kG[K.cgen].n;
   if (K.gen >= 0) return m2::kGen[K.gen].n;
   if (!K.ndi.empty()) return K.ndi;
+  if (!K.cam.empty()) return K.cam;
+  if (K.rtr == 2) return "Маршрут: композиция";
+  if (K.rtr >= 0 && K.rtL < (int)A.layers.size()) return "Маршрут: " + A.layers[K.rtL].name + (K.rtr == 1 ? " · кол. " + std::to_string(K.rtC + 1) : "");
+  if (K.rtr >= 0) return "Видеомаршрутизатор";
   return {};
 }
 void genDrop(int li, int c, int g, int preset);
@@ -85,6 +91,8 @@ inline void cellDrops(Layer& L, int li, int c) {
   Clip& K = L.cells[c];
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { K = Clip(); K.media = *(const int*)p->Data; A.selL = li; A.selC = c; }
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CAM")) { K = Clip(); K.cam = (const char*)p->Data; A.selL = li; A.selC = c; }
+    if (ImGui::AcceptDragDropPayload("RTR")) { K = Clip(); K.rtr = 0; K.rtL = li > 0 ? li - 1 : std::min(1, (int)A.layers.size() - 1); A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("NDI")) { K = Clip(); K.ndi = (const char*)p->Data; A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CGEN")) { cgenDrop(li, c, *(const int*)p->Data); }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GENP")) { const int* d = (const int*)p->Data; genDrop(li, c, d[0], d[1]); }

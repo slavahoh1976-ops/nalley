@@ -110,6 +110,25 @@ inline void maskRows(Clip& K) {
   showRow("Разрешение (1-я строка)", res, &s1); showRow("Название (2-я строка)", nullptr, &s2, &K.gtx[10]); showRow("Размеры (3-я строка)", d.m.c_str(), &s3);
   P(7) = s1; P(8) = s2; P(9) = s3;
 }
+/** Камеры DirectShow: список ищется в фоне (ffmpeg -list_devices), раз в 10 с, пока нужен. */
+inline std::vector<std::string> camList(bool* busyOut = nullptr) {
+  static std::vector<std::string> list; static double lastT = -100; static std::atomic<bool> busy{false}; static std::mutex lm;
+  const double t = ImGui::GetTime(); if (t - lastT > 10 && !busy) { lastT = t; busy = true; std::wstring ff = wd(A.ffmpeg); std::thread([ff] { auto l = listCams(ff); { std::lock_guard<std::mutex> g(lm); list = l; } busy = false; }).detach(); }
+  if (busyOut) *busyOut = busy; std::lock_guard<std::mutex> g(lm); return list;
+}
+inline void camRows(Clip& K) {
+  auto l = camList(); if (std::find(l.begin(), l.end(), K.cam) == l.end()) l.insert(l.begin(), K.cam);
+  std::vector<const char*> o; for (auto& x : l) o.push_back(x.c_str()); int k = 0; for (int i = 0; i < (int)l.size(); i++) if (l[i] == K.cam) k = i;
+  if (pp::select("Устройство", &k, o.data(), (int)o.size())) K.cam = l[size_t(k)];
+  if (A.ffmpeg.empty()) pp::note("нет ffmpeg — камера недоступна");
+}
+inline void routerRows(Clip& K) {
+  static const char* kSrc[] = {"Слой", "Ячейка клипа", "Композиция (прошлый кадр)"};
+  pp::select("Источник", &K.rtr, kSrc, 3);
+  if (K.rtr != 2) { std::vector<const char*> o; for (auto& L : A.layers) o.push_back(L.name.c_str()); if (!o.empty()) { K.rtL = std::max(0, std::min((int)o.size() - 1, K.rtL)); pp::select("Слой", &K.rtL, o.data(), (int)o.size()); } }
+  if (K.rtr == 1) { float c = float(K.rtC + 1); if (pp::number("Колонка №", &c, 1, 1, float(COLS), "%g")) K.rtC = std::max(0, std::min(COLS - 1, int(c) - 1));
+    if (K.rtL < (int)A.layers.size() && A.layers[K.rtL].active != K.rtC) pp::note("ячейка покажется, когда её клип в эфире"); }
+}
 // ───────── Клип ─────────
 inline const char* kLoopN[] = {"⟲ Цикл", "→ Один раз", "⇄ Туда-обратно"};
 inline const char* kApN[] = {"Решает слой", "Нет", "Следующий клип", "Предыдущий клип", "Случайный клип", "Выбрать клип"};
@@ -136,7 +155,7 @@ inline void clip() {
   begin("Клип");
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0 || A.layers[A.selL].cells[A.selC].empty()) { dropHint("Выберите клип в сетке — щелчок по подписи ячейки"); end(); return; }
   Layer& L = A.layers[A.selL]; Clip& K = L.cells[A.selC]; auto m = K.media >= 0 ? A.byId(K.media) : nullptr;
-  const bool live = L.active == A.selC, isGen = K.gen >= 0 || K.cgen >= 0, isNdi = !K.ndi.empty();
+  const bool live = L.active == A.selC, isGen = K.gen >= 0 || K.cgen >= 0 || K.rtr >= 0, isNdi = !K.ndi.empty() || !K.cam.empty();
   // шапка (.chead 34 px): картинка клипа фоном, имя, «в эфире»
   { ImVec2 a, b; pp::rowRect(34, a, b); DL()->AddRectFilled(a, b, C(0x000000));
     ID3D11ShaderResourceView* t = isGen ? genThumbSrv(K) : (m ? A.thumbTex(*m) : nullptr);
@@ -209,7 +228,9 @@ inline void clip() {
       if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / std::max(1.f, nw);
       if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / std::max(1.f, nh);
       pp::select("Наложение", &K.blend, kBlendClip, 7);
-      if (isGen) params(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv);
+      if (K.gen >= 0) params(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv);
+      if (K.rtr >= 0) routerRows(K);
+      if (!K.cam.empty()) camRows(K);
       if (K.cgen == cg::MASK) maskRows(K); else if (K.cgen >= 0) params(cg::kG[K.cgen].par, cg::kG[K.cgen].np, K.gv, &K.gtx);
       if (m && m->audio) volRow(&K.vol);
     }
@@ -399,6 +420,18 @@ inline void sources() {
       if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("NDI", n.c_str(), n.size() + 1); ImGui::Text("● NDI %s", n.c_str()); ImGui::EndDragDropSource(); }
       if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.ndi = n; A.selC = c; } }
       ImGui::PopID(); }
+    { bool cb = false; auto cams = camList(&cb); bool copen = st->GetBool(ImGui::GetID("camopen"), true);
+      brw::node("camroot", "Камера (захват)", A.ffmpeg.empty() ? "нет ffmpeg" : cams.empty() ? (cb ? "поиск…" : "камер нет") : "перетащи камеру в ячейку", 1, !cams.empty(), &copen);
+      st->SetBool(ImGui::GetID("camopen"), copen);
+      if (copen) for (auto& n : cams) { ImGui::PushID(("cam" + n).c_str()); bool dd = false; const int h = brw::node("n", n.c_str(), nullptr, 2, false, &dd);
+        if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("CAM", n.c_str(), n.size() + 1); ImGui::Text("● %s", n.c_str()); ImGui::EndDragDropSource(); }
+        if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.cam = n; A.selC = c; } }
+        ImGui::PopID(); } }
+  }
+  if (lq.empty() || lowerU8("Видеомаршрутизатор").find(lq) != std::string::npos) if (brw::category("route", "МАРШРУТИЗАЦИЯ", -1)) {
+    bool dd = false; const int h = brw::node("rtr", "Видеомаршрутизатор", nullptr, 1, false, &dd);
+    if (ImGui::BeginDragDropSource()) { int z = 0; ImGui::SetDragDropPayload("RTR", &z, sizeof z); ImGui::Text("⇄ Видеомаршрутизатор"); ImGui::EndDragDropSource(); }
+    if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.rtr = 0; K.rtL = A.selL > 0 ? A.selL - 1 : std::min(1, (int)A.layers.size() - 1); A.selC = c; } }
   }
   brw::endList();
 }
