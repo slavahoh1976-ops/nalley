@@ -891,7 +891,8 @@ std::vector<Screen> SCR; int selS = 0, selSl = 0; bool scrPanelVis = false; ms::
 ms::ScrDesc scrDesc(const Screen& S) {
   ms::ScrDesc d; d.w = S.w; d.h = S.h; d.on = S.on; d.op = S.op;
   bool anySolo = false; for (auto& l : S.sl) anySolo |= l.on && l.solo;
-  for (auto& l : S.sl) { if (!l.on || (anySolo && !l.solo)) continue; ms::ScrSlice x;  // «соло» как в Resolume: на выходе только такие слайсы for (int i = 0; i < 5; i++) { x.in[i] = l.in[i]; x.out[i] = l.out[i]; } x.flip = l.flip; x.soft = l.soft; for (int i = 0; i < 5; i++) x.sf[i] = l.sf[i];
+  // «соло» как в Resolume: на выходе только такие слайсы
+  for (auto& l : S.sl) { if (!l.on || (anySolo && !l.solo)) continue; ms::ScrSlice x; for (int i = 0; i < 5; i++) { x.in[i] = l.in[i]; x.out[i] = l.out[i]; } x.flip = l.flip; x.soft = l.soft; for (int i = 0; i < 5; i++) x.sf[i] = l.sf[i];
     x.bbg = l.bbg; x.br = l.br; x.ct = l.ct; for (int i = 0; i < 3; i++) x.rgb[i] = l.rgb[i]; x.fast = l.in[4] == 0 && !l.flip && !l.soft; d.slices.push_back(x); }
   for (auto& m : S.mk) { if (!m.on) continue; ms::ScrMask x; x.keep = m.keep; x.shape = m.shape; for (int i = 0; i < 5; i++) x.c[i] = m.c[i]; d.masks.push_back(x); }
   return d;
@@ -1059,6 +1060,7 @@ bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) retu
 struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false, bar = false; } VW;  // «Вид» (S.V 1.0.x)
 bool viewTcl = false;  // «Вид → Таймлайн таймкода»
 std::string audioDevId;
+std::string gDock;  // расположение панелей (ui::dockSave)
 /** Экраны в текст и обратно — для настроек и пресетов «Расширенного выхода». */
 std::string scrText(const std::vector<Screen>& V) { std::ostringstream o;
   auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
@@ -1088,6 +1090,7 @@ void saveSettings() {
     o << "tc|" << TCS.src << " " << TCS.fps << " " << TCS.artPort << "|" << nm0(TCS.mtcDev) << "|" << nm0(TCS.ltcDev) << "|" << nm0(TCS.artIp) << "|" << nm0(TCS.artFrom) << "\n"; }
   for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
   o << scrText(SCR);
+  o << "dock|" << gDock << "\n";
   const std::string s = o.str(); FILE* f = _wfopen((dataDir() + L"settings.txt").c_str(), L"wb"); if (f) { fwrite(s.data(), 1, s.size(), f); fclose(f); }
 }
 void loadSettings(bool openOuts) {
@@ -1104,6 +1107,7 @@ void loadSettings(bool openOuts) {
     else if (line.rfind("tc|", 0) == 0) { std::vector<std::string> v; size_t p0 = 3, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
       if (v.size() >= 5) { sscanf(v[0].c_str(), "%d %d %d", &TCS.src, &TCS.fps, &TCS.artPort); TCS.src = std::max(0, std::min(4, TCS.src)); TCS.fps = std::max(0, std::min(2, TCS.fps)); if (TCS.artPort <= 0 || TCS.artPort > 65535) TCS.artPort = 6454; TCS.mtcDev = v[1]; TCS.ltcDev = v[2]; TCS.artIp = v[3]; TCS.artFrom = v[4]; } }
     else if (scrParse(line, SCR, openOuts)) {}
+    else if (line.rfind("dock|", 0) == 0) gDock = line.substr(5);
     else if (openOuts && line.rfind("out|", 0) == 0) { RECT r; if (sscanf(line.c_str() + 4, "%ld %ld %ld %ld", &r.left, &r.top, &r.right, &r.bottom) == 4) for (auto& m : ms) if (EqualRect(&m.r, &r) && !m.primary) OUTS.open(m); } }
 }
 
@@ -2872,6 +2876,7 @@ void menuItems(int i) {
       if (mItem("Заметки", nullptr, tabRB == 9)) tabRB = 9; if (mItem("SMPTE (таймкод)", nullptr, tabRB == 8)) tabRB = 8; mItem("Монитор композиции", nullptr, true); mItem("Монитор превью", nullptr, true); mItem("Мониторы в панелях", nullptr, false, NS);
       ImGui::Separator(); mHead("Панели браузера");
       { const char* n[] = {"Композиции", "Эффекты", "Файлы", "Запись", "Рендер", "Слайсы", "Источники"}; const int t[] = {5, 3, 2, 7, -1, 6, 4}; for (int k = 0; k < 7; k++) { if (t[k] < 0) { mItem(n[k], nullptr, false, NS); continue; } if (mItem(n[k], nullptr, tabRB == t[k])) tabRB = t[k]; } }
+      ImGui::Separator(); if (mItem("Сбросить расположение панелей")) { ui::dockDefault(); ui::LY = ui::Layout(); ui::lastTabRB = -1; ui::dockDirty = true; A.status = "Панели — как по умолчанию"; }
       ImGui::Separator(); if (mMenu("Язык")) { mItem("Русский", nullptr, true); mItem("English", nullptr, false, NS); ImGui::EndMenu(); }
       ImGui::Separator(); if (mMenu("Раскладка")) { mItem("Стандартная", nullptr, true); ImGui::EndMenu(); }
       break; }
@@ -3111,6 +3116,11 @@ void utBuild() {
     oscOutOn = true; oscOutHost = "127.0.0.1"; oscOutPort = 7099; A.triggerColumn(2); }, 6);
   utDo([] { char b[512]; std::string got; int n; while ((n = recv(oscT, b, sizeof b, 0)) > 0) got += std::string(b, strnlen(b, size_t(n))) + " "; closesocket(oscT); oscOutOn = false;
     utCheck("osc_выход_колонка", got.find("/composition/columns/3/connect") != std::string::npos, got); for (int i = 0; i < 3; i++) A.stopLayer(i); }, 2);
+  // панели перетаскиваются за вкладку (как Resolume): «Слой» — в область монитора превью
+  utDo([] { ui::dockDefault(); ui::tabRB = 1; }, 6);
+  utDrag([] { return ui::tabRc[ui::P_RB0 + 1].GetCenter(); }, [] { return ui::slotRc[2].GetCenter(); });
+  utDo([] { int where = -1; for (int k = 0; k < 5; k++) for (int p : ui::DK[k].p) if (p == ui::P_RB0 + 1) where = k; const bool cur = where == 2 && ui::DK[2].p[size_t(ui::DK[2].cur)] == ui::P_RB0 + 1;
+    char b[64]; snprintf(b, sizeof b, "область %d, открыта %d", where, cur); utCheck("панель_перетаскивается", where == 2 && cur, b); ui::dockDefault(); ui::lastTabRB = -1; ui::dockDirty = true; }, 4);
   // «Расширенный выход»: соло, блокировка и пресеты сохраняются; дублирование и удаление слайса
   utDo([] { const auto keep = SCR; const std::string keepP = ao::preset; std::string info; bool ok = true;
     Screen S = newScreen(1); S.sl.push_back(S.sl[0]); S.sl[1].name = "Второй"; S.sl[1].solo = true; S.sl[0].lock = true; ok &= scrDesc(S).slices.size() == 1; info += "соло " + std::to_string(scrDesc(S).slices.size());
@@ -3220,7 +3230,12 @@ void shotStepFn() {
       if (shotFrame == 97) shot(L"14-vyhod-menu-sreza.png");
       if (shotFrame == 99) ao::ctxForce = ao::CX_FIELD;
       if (shotFrame == 105) shot(L"15-vyhod-menu-polya.png");
-      if (shotFrame > 107) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 107) { ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true); }
+      if (shotFrame == 108) { ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false); pnl::advOpen = false; ui::dockDefault(); auto mv = [](int p, int to) { for (auto& d : ui::DK) { auto it = std::find(d.p.begin(), d.p.end(), p); if (it != d.p.end()) { d.p.erase(it); d.cur = 0; } } ui::DK[to].p.push_back(p); ui::DK[to].cur = (int)ui::DK[to].p.size() - 1; };
+        mv(ui::P_RB0 + 8, 3); mv(ui::P_RB0 + 9, 1); ui::lastTabRB = ui::tabRB; }
+      if (shotFrame == 114) shot(L"16-paneli-peretaskivanie.png");
+      if (shotFrame == 115) { ui::dockDefault(); ui::lastTabRB = -1; }
+      if (shotFrame > 117) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 

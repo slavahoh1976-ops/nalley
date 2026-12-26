@@ -637,6 +637,59 @@ void bodyRB(int tab, ImVec2 a, ImVec2 b);   // композиция, слой, �
 inline const char* kTabsRB[] = {"Композиция", "Слой", "Файлы", "Эффекты", "Источники", "Композиции", "Слайсы", "SMPTE", "Заметки", "Запись", "Ярлыки"};  // порядок как в 1.0.x; «Ярлыки» — только в режиме назначения (как Resolume)
 inline const int kOrdRB[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 7, 10};  // вкладка на экране → номер панели (7 — «Запись»)
 inline void bodyRBd(int d, ImVec2 a, ImVec2 b) { bodyRB(kOrdRB[d], a, b); }
+// ───────── перетаскиваемые панели (как Resolume): вкладку тянут в любую из пяти областей или меняют порядок ─────────
+enum { P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 };  // P_RB0 + i — панель i правого нижнего блока (kTabsRB)
+inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; return p < P_RB0 ? n[p] : kTabsRB[p - P_RB0]; }
+inline bool panelVisible(int p) { return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
+struct Dock { std::vector<int> p; int cur = 0; };
+inline Dock DK[5];  // 0 — слева сверху, 1 и 2 — слева снизу, 3 — справа сверху, 4 — справа снизу
+inline void dockDefault() { DK[0] = {{P_GRID}, 0}; DK[1] = {{P_MONC}, 0}; DK[2] = {{P_MONP}, 0}; DK[3] = {{P_CLIP}, 0}; DK[4] = {{}, 0}; for (int i : kOrdRB) DK[4].p.push_back(P_RB0 + i); }
+inline bool dockOk() { int seen[P_RB0 + 11] = {}; for (auto& d : DK) for (int p : d.p) { if (p < 0 || p >= P_RB0 + 11 || seen[p]) return false; seen[p] = 1; } for (int k : seen) if (!k) return false; return true; }
+inline std::string dockSave() { std::string s; for (int i = 0; i < 5; i++) { if (i) s += ';'; for (size_t k = 0; k < DK[i].p.size(); k++) { if (k) s += ','; s += std::to_string(DK[i].p[k]); } } return s; }
+inline void dockLoad(const std::string& s) { size_t a = 0; for (int i = 0; i < 5; i++) { const size_t e = s.find(';', a); const std::string part = s.substr(a, e == std::string::npos ? std::string::npos : e - a); DK[i] = {};
+    size_t q = 0; while (q < part.size()) { const size_t c = part.find(',', q); const std::string t = part.substr(q, c == std::string::npos ? std::string::npos : c - q); if (!t.empty()) DK[i].p.push_back(atoi(t.c_str())); if (c == std::string::npos) break; q = c + 1; }
+    if (e == std::string::npos) { for (int j = i + 1; j < 5; j++) DK[j] = {}; break; } a = e + 1; }
+  if (!dockOk()) dockDefault(); }
+inline void showPanel(int p) { for (auto& d : DK) for (size_t k = 0; k < d.p.size(); k++) if (d.p[k] == p) d.cur = int(k); }
+inline int lastTabRB = -1; inline bool dockDirty = false; inline ImRect tabRc[P_RB0 + 11], slotRc[5];  // где вкладки и области (для проверок)
+void drawPanel(int p, ImVec2 a, ImVec2 b);
+inline void dockSlot(int s, ImVec2 a, ImVec2 b) {
+  panelFrame(a, b); Dock& D = DK[s]; ImGui::PushID(s + 7100); slotRc[s] = ImRect(a, b);
+  std::vector<int> vis; for (size_t k = 0; k < D.p.size(); k++) if (panelVisible(D.p[k])) vis.push_back(int(k));
+  if (!vis.empty() && (D.cur < 0 || D.cur >= (int)D.p.size() || !panelVisible(D.p[size_t(D.cur)]))) D.cur = vis[0];
+  // вкладки: не влезли — кнопка «»» со списком; выбранная видна всегда
+  const float W = b.x - a.x - 2, more = 26; std::vector<float> tw; float tot = 0; for (int k : vis) { tw.push_back(textSize(F.f12m, panelName(D.p[size_t(k)])).x + 20); tot += tw.back(); }
+  std::vector<int> shown; std::vector<int> hidden; { float x = 0; const float lim = tot > W ? W - more : W; for (size_t i = 0; i < vis.size(); i++) { if (x + tw[i] <= lim) { shown.push_back(int(i)); x += tw[i]; } else hidden.push_back(int(i)); }
+    int ci = -1; for (size_t i = 0; i < vis.size(); i++) if (vis[i] == D.cur) ci = int(i);
+    if (ci >= 0 && std::find(shown.begin(), shown.end(), ci) == shown.end()) { while (!shown.empty() && x + tw[size_t(ci)] > lim) { x -= tw[size_t(shown.back())]; hidden.insert(hidden.begin(), shown.back()); shown.pop_back(); } shown.push_back(ci); hidden.erase(std::find(hidden.begin(), hidden.end(), ci)); } }
+  std::vector<std::pair<float, float>> tabX;  // где лежат вкладки (для вставки при перетаскивании)
+  float x = a.x + 1; const float ty = a.y + 1;
+  for (int i : shown) { const int k = vis[size_t(i)], p = D.p[size_t(k)]; const ImVec2 tp(x, ty), tq(x + tw[size_t(i)], ty + 26); tabX.push_back({tp.x, tq.x}); tabRc[p] = ImRect(tp, tq);
+    ImGui::SetCursorScreenPos(tp); ImGui::PushID(p); if (ImGui::InvisibleButton("##t", ImVec2(tq.x - tp.x, 26))) { D.cur = k; if (p >= P_RB0) { tabRB = p - P_RB0; lastTabRB = tabRB; } else lastTabRB = -1; }
+    const bool hov = ImGui::IsItemHovered();
+    if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers)) { ImGui::SetDragDropPayload("MS2PANEL", &p, sizeof p); ImGui::TextUnformatted(panelName(p)); ImGui::EndDragDropSource(); }
+    ImGui::PopID();
+    if (k == D.cur) { DL()->AddRectFilled(tp, tq, C(PAN2)); DL()->AddRectFilled(ImVec2(tp.x, tq.y - 2), tq, C(ACC)); }
+    text(tp, ImVec2(tq.x, tq.y - 1), panelName(p), F.f12m, C(k == D.cur || hov ? INK : MUTE), 1); x = tq.x; }
+  if (!hidden.empty()) { const ImVec2 mp(a.x + 1 + W - more, ty); if (button("more", mp, ImVec2(more, 26), "»", bs(F.f13))) ImGui::OpenPopup("dkmore");
+    if (MenuSt ms; ImGui::BeginPopup("dkmore")) { for (int i : hidden) { const int k = vis[size_t(i)], p = D.p[size_t(k)]; if (mItem(panelName(p))) { D.cur = k; if (p >= P_RB0) { tabRB = p - P_RB0; lastTabRB = tabRB; } } } ImGui::EndPopup(); } }
+  // приём перетаскиваемой вкладки: на полосу вкладок — в это место, на тело — в конец
+  if (const ImGuiPayload* pl = ImGui::GetDragDropPayload(); pl && pl->IsDataType("MS2PANEL")) {
+    if (ImGui::BeginDragDropTargetCustom(ImRect(a, b), ImGui::GetID("drop"))) {
+      const float mx = ImGui::GetIO().MousePos.x; const bool onStrip = ImGui::GetIO().MousePos.y < a.y + 28;
+      int at = (int)D.p.size(); if (onStrip) { for (size_t i = 0; i < tabX.size(); i++) if (mx < (tabX[i].first + tabX[i].second) / 2) { at = vis[size_t(shown[i])]; break; } }
+      if (onStrip) { float lx = tabX.empty() ? a.x + 2 : tabX.back().second; for (size_t i = 0; i < tabX.size(); i++) if (vis[size_t(shown[i])] == at) { lx = tabX[i].first; break; } DL()->AddRectFilled(ImVec2(lx - 1, a.y + 2), ImVec2(lx + 2, a.y + 26), C(ACC)); }
+      else DL()->AddRectFilled(ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1), IM_COL32(74, 144, 232, 40));
+      if (const ImGuiPayload* got = ImGui::AcceptDragDropPayload("MS2PANEL", ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) { const int p = *(const int*)got->Data;
+        for (int s2 = 0; s2 < 5; s2++) { auto& v = DK[s2].p; for (size_t k = 0; k < v.size(); k++) if (v[k] == p) { if (s2 == s && int(k) < at) at--; v.erase(v.begin() + long(k)); if (DK[s2].cur >= (int)v.size()) DK[s2].cur = std::max(0, (int)v.size() - 1); break; } }
+        at = std::max(0, std::min(at, (int)D.p.size())); D.p.insert(D.p.begin() + at, p); D.cur = at; if (p >= P_RB0) { tabRB = p - P_RB0; lastTabRB = tabRB; } dockDirty = true; }
+      ImGui::EndDragDropTarget(); } }
+  ImGui::PopID();
+  const ImVec2 ba(a.x + 1, a.y + 28), bb(b.x - 1, b.y - 1);
+  if (vis.empty()) { text(ba, bb, "Перетащи сюда вкладку панели", F.f12, C(MUTE), 1); return; }
+  ImGui::PushID(D.p[size_t(D.cur)] + 7200); drawPanel(D.p[size_t(D.cur)], ba, bb); ImGui::PopID();
+}
+void drawPanel(int p, ImVec2 a, ImVec2 b) { if (p == P_GRID) gridPanel(a, b); else if (p == P_MONC) monitor(a, b, true); else if (p == P_MONP) monitor(a, b, false); else if (p == P_CLIP) bodyRT(0, a, b); else bodyRB(p - P_RB0, a, b); }
 inline void stack(const char* id, ImVec2 a, ImVec2 b, const char* const* names, int n, int& cur, void (*body)(int, ImVec2, ImVec2)) {
   panelFrame(a, b); ImGui::PushID(id); cur = tabs("tabs", ImVec2(a.x + 1, a.y + 1), b.x - a.x - 2, names, n, cur); ImGui::PopID();
   body(cur, ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1));
@@ -655,18 +708,18 @@ inline void frame() {
   const float x0 = o.x + 6, x1 = o.x + W - 6, y0 = top, y1 = bot - 6;
   const float lw = std::floor((x1 - x0 - 6) * LY.colL), lx1 = x0 + lw, rx0 = lx1 + 6;
   const float lth = std::floor((y1 - y0 - 6) * LY.topL), rth = std::floor((y1 - y0 - 6) * LY.topR);
-  // сетка клипов
-  { const ImVec2 a(x0, y0), b(lx1, y0 + lth); panelFrame(a, b); static int t = 0; const char* nm[] = {"Сетка клипов"}; t = tabs("tg", ImVec2(a.x + 1, a.y + 1), b.x - a.x - 2, nm, 1, t);
-    gridPanel(ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1)); }
-  // мониторы
-  { const float mw = std::floor((lw - 6) * LY.monL), my0 = y0 + lth + 6;
-    static int tc = 0, tp = 0; const char* nc[] = {"Монитор композиции"}; const char* np[] = {"Монитор превью"};
-    ImVec2 a(x0, my0), b(x0 + mw, y1); panelFrame(a, b); tc = tabs("tmc", ImVec2(a.x + 1, a.y + 1), b.x - a.x - 2, nc, 1, tc); monitor(ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1), true);
-    a = ImVec2(x0 + mw + 6, my0); b = ImVec2(lx1, y1); panelFrame(a, b); tp = tabs("tmp", ImVec2(a.x + 1, a.y + 1), b.x - a.x - 2, np, 1, tp); monitor(ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1), false);
-    splitter("spm", ImVec2(x0 + mw, my0), ImVec2(6, y1 - my0), true, LY.monL, lw - 6); }
-  // правая колонка: клип и вкладки
-  { static int t = 0; const char* nm[] = {"Клип"}; stack("rt", ImVec2(rx0, y0), ImVec2(x1, y0 + rth), nm, 1, t, bodyRT);
-    { const int nT = learnMode ? 11 : 10; if (!learnMode && tabRB == 10) tabRB = 0; int d = 0; for (int i = 0; i < nT; i++) if (kOrdRB[i] == tabRB) d = i; stack("rb", ImVec2(rx0, y0 + rth + 6), ImVec2(x1, y1), kTabsRB, nT, d, bodyRBd); tabRB = kOrdRB[d]; } }
+  // панели по областям (перетаскиваются за вкладку)
+  { static bool once = false; if (!once) { once = true; if (!gDock.empty()) dockLoad(gDock); else dockDefault(); } }
+  if (dockDirty) { dockDirty = false; gDock = dockSave(); saveSettings(); }
+  if (!learnMode && tabRB == 10) tabRB = 0;
+  if (tabRB != lastTabRB) { showPanel(P_RB0 + tabRB); lastTabRB = tabRB; }  // кто-то сменил вкладку (щёлкнул слой, «Показать в браузере» …)
+  const float mw = std::floor((lw - 6) * LY.monL), my0 = y0 + lth + 6;
+  dockSlot(0, ImVec2(x0, y0), ImVec2(lx1, y0 + lth));
+  dockSlot(1, ImVec2(x0, my0), ImVec2(x0 + mw, y1));
+  dockSlot(2, ImVec2(x0 + mw + 6, my0), ImVec2(lx1, y1));
+  splitter("spm", ImVec2(x0 + mw, my0), ImVec2(6, y1 - my0), true, LY.monL, lw - 6);
+  dockSlot(3, ImVec2(rx0, y0), ImVec2(x1, y0 + rth));
+  dockSlot(4, ImVec2(rx0, y0 + rth + 6), ImVec2(x1, y1));
   splitter("spc", ImVec2(lx1, y0), ImVec2(6, y1 - y0), true, LY.colL, x1 - x0 - 6);
   splitter("spl", ImVec2(x0, y0 + lth), ImVec2(lw, 6), false, LY.topL, y1 - y0 - 6);
   splitter("spr", ImVec2(rx0, y0 + rth), ImVec2(x1 - rx0, 6), false, LY.topR, y1 - y0 - 6);
