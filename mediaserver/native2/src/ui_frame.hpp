@@ -7,7 +7,7 @@ using namespace sk;
 
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
 struct Layout { float colL = 0.6669f, topL = 0.6303f, topR = 0.5351f, monL = 0.5f; };
-void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c);
+void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c); void menuItems(int i);
 
 /** Оформление меню как .ctx 1.0.x: тёмная панель, скругление 8, рамка, отступы, шрифт 13. */
 struct MenuSt { MenuSt() { ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1b1e24)); ImGui::PushStyleColor(ImGuiCol_Border, V(0x2c313a)); ImGui::PushStyleColor(ImGuiCol_HeaderHovered, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Header, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Separator, V(0x2c313a));
@@ -177,7 +177,9 @@ inline void layerHead(Layer& L, int li, ImVec2 a) {
 /** Столбец превью и транспорта слоя (.lv 124×88): сейчас в эфире, переход, кнопки, позиция. */
 inline void layerLive(Layer& L, int li, ImVec2 a) {
   ImGui::PushID(1000 + li);
-  const ImVec2 b(a.x + COL1, a.y + ROWL); DL()->AddRectFilled(a, b, C(PAN), 6); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6);
+  const ImVec2 b(a.x + COL1, a.y + ROWL);
+  if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && !ImGui::IsAnyItemHovered() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { A.selL = li; ImGui::OpenPopup("lctx2"); }  // правый клик по колонке «в эфире» — меню «Слой», как в 1.0.x
+  if (MenuSt ms; ImGui::BeginPopup("lctx2")) { layerMenu(li); ImGui::EndPopup(); } DL()->AddRectFilled(a, b, C(PAN), 6); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6);
   const ImVec2 la(a.x + 3, a.y + 3), lb(a.x + 121, a.y + 42); DL()->AddRectFilled(la, lb, C(0x000000), 4);
   if (L.active >= 0) { DL()->PushClipRect(la, lb, true); if (auto t = liveSrv(L)) DL()->AddImage((ImTextureID)(intptr_t)t, la, lb); else clipThumb(L.live(), la, lb); DL()->PopClipRect(); }
   DL()->AddRect(la, lb, C(LINE), 4);
@@ -273,6 +275,9 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     // строка композиции (.ch2 260×52) и управление колонками (.ctr 124×52)
     const ImVec2 c0(fx + GX, y); DL()->AddRectFilled(c0, ImVec2(c0.x + COL0, y + ROWC), C(PAN2), 5);
     text(ImVec2(c0.x + 5, y), ImVec2(c0.x + 60, y + ROWC), "Композиция", F.f12b, C(INK), 0);
+    ImGui::SetCursorScreenPos(c0); ImGui::InvisibleButton("cmpn", ImVec2(60, ROWC)); if (ImGui::IsItemClicked(0)) { A.selL = -1; A.selC = -1; tabRB = 0; } if (ImGui::IsItemClicked(1)) ImGui::OpenPopup("cmpctx");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Свойства композиции · правый клик — меню «Композиция»");
+    if (MenuSt ms; ImGui::BeginPopup("cmpctx")) { menuItems(1); ImGui::EndPopup(); }
     if (button("clrall", ImVec2(c0.x + 64, y + 12), ImVec2(26, 28), "✕", bs(F.f13))) for (int i = 0; i < nl; i++) A.stopLayer(i);
     if (button("bo", ImVec2(c0.x + 95, y + 12), ImVec2(24, 28), "B", bs(F.f13), A.blackout)) A.blackout = !A.blackout;
     hfader("cm", ImVec2(c0.x + 123, y + 14), A.cmp.master, 1.f, "M", CHIPM, 0xcfd5de);
