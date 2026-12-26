@@ -802,7 +802,7 @@ const char* kTcSrc[] = {"Внутр. TC", "Часы ПК", "MTC (MIDI)", "LTC (�
 double tcFpsV() { return TCS.fps == 0 ? 24 : TCS.fps == 1 ? 25 : 30; }
 bool tcExt() { return TCS.src >= 2; }
 void tcApply() {
-  ART.stop(); MTCI.stop(); LIN.stop(); XC.reset(); tcErr.clear(); tcLast = -1;
+  ART.stop(); MTCI.stop(); LIN.stop(); XC.reset(); tcErr.clear(); tcLast = -1; ART.clk = &XC; MTCI.clk = &XC;
   if (TCS.src == 2 && !MTCI.start(TCS.mtcDev)) tcErr = "MTC: " + MTCI.err;
   if (TCS.src == 3) { LIN.now = tcx::nowS; LIN.wantLtc = true; if (!LIN.start(TCS.ltcDev)) tcErr = "LTC: " + LIN.err; }
   if (TCS.src == 4 && !ART.start(TCS.artIp, TCS.artPort, TCS.artFrom)) { std::lock_guard<std::mutex> l(ART.m); tcErr = "Art-Net: " + ART.err; }
