@@ -539,6 +539,14 @@ inline void footer(ImVec2 a, float w) {
     const char* eng = A.warp ? "программно" : "видеокарта"; text(ImVec2(x, y0), ImVec2(x + 200, y1), eng, F.f12m, C(INK), 0); x += textSize(F.f12m, eng).x + 4;
     text(ImVec2(x, y0), ImVec2(x + 200, y1), "·", F.f12, C(MUTE), 0); x += 10; seg(nullptr, ms, "мс"); }
   char fps[16]; snprintf(fps, sizeof fps, "%.0f", ImGui::GetIO().Framerate); seg("выдача", fps, "к/с");
+  // как в 1.0.x: частота экрана, самый длинный кадр за 2 с («рывок»), пропуски кадров и скачки таймкода с запуска
+  { static int hz = 0; static double hzT = -10; if (ImGui::GetTime() - hzT > 5) { DEVMODEW dm = {}; dm.dmSize = sizeof dm; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm)) hz = int(dm.dmDisplayFrequency); hzT = ImGui::GetTime(); }
+    static double win[2] = {0, 0}, winT = 0; static long long skips = 0; const double dt = ImGui::GetIO().DeltaTime; if (ImGui::GetTime() - winT > 2) { win[0] = win[1]; win[1] = 0; winT = ImGui::GetTime(); } win[1] = std::max(win[1], dt);
+    if (hz > 0 && ImGui::GetFrameCount() > 120 && dt > 1.5 / hz) skips += std::max(1LL, (long long)std::floor(dt * hz - 0.5));
+    char t[16]; if (hz > 0) { snprintf(t, sizeof t, "%d", hz); seg("экран", t, "Гц"); }
+    snprintf(t, sizeof t, "%.0f", std::max(win[0], win[1]) * 1000); seg("рывок", t, "мс");
+    snprintf(t, sizeof t, "%lld", skips); seg("видео пропуск", t, nullptr);
+    snprintf(t, sizeof t, "%d", XC.jumps); seg("ТС пропуск", t, nullptr); }
   seg("звук", A.aout.running() ? A.aout.dev.c_str() : "—", nullptr);
   char on[16]; snprintf(on, sizeof on, "%d", (int)OUTS.wins.size()); seg("выход", OUTS.wins.empty() ? "—" : on, nullptr);
   if (REC.on) seg(nullptr, "● запись", nullptr);
@@ -551,7 +559,9 @@ inline void footer(ImVec2 a, float w) {
 void bodyLB(int tab, ImVec2 a, ImVec2 b);   // монитор композиции / превью
 void bodyRT(int tab, ImVec2 a, ImVec2 b);   // клип
 void bodyRB(int tab, ImVec2 a, ImVec2 b);   // композиция, слой, файлы, эффекты, источники, …
-inline const char* kTabsRB[] = {"Композиция", "Слой", "Файлы", "Эффекты", "Источники", "Композиции", "Слайсы", "Запись"};
+inline const char* kTabsRB[] = {"Композиция", "Слой", "Файлы", "Эффекты", "Источники", "Композиции", "Слайсы", "SMPTE", "Заметки", "Запись"};  // порядок как в 1.0.x
+inline const int kOrdRB[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 7};  // вкладка на экране → номер панели (7 — «Запись»)
+inline void bodyRBd(int d, ImVec2 a, ImVec2 b) { bodyRB(kOrdRB[d], a, b); }
 inline void stack(const char* id, ImVec2 a, ImVec2 b, const char* const* names, int n, int& cur, void (*body)(int, ImVec2, ImVec2)) {
   panelFrame(a, b); ImGui::PushID(id); cur = tabs("tabs", ImVec2(a.x + 1, a.y + 1), b.x - a.x - 2, names, n, cur); ImGui::PopID();
   body(cur, ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1));
@@ -581,7 +591,7 @@ inline void frame() {
     splitter("spm", ImVec2(x0 + mw, my0), ImVec2(6, y1 - my0), true, LY.monL, lw - 6); }
   // правая колонка: клип и вкладки
   { static int t = 0; const char* nm[] = {"Клип"}; stack("rt", ImVec2(rx0, y0), ImVec2(x1, y0 + rth), nm, 1, t, bodyRT);
-    stack("rb", ImVec2(rx0, y0 + rth + 6), ImVec2(x1, y1), kTabsRB, 8, tabRB, bodyRB); }
+    { int d = 0; for (int i = 0; i < 10; i++) if (kOrdRB[i] == tabRB) d = i; stack("rb", ImVec2(rx0, y0 + rth + 6), ImVec2(x1, y1), kTabsRB, 10, d, bodyRBd); tabRB = kOrdRB[d]; } }
   splitter("spc", ImVec2(lx1, y0), ImVec2(6, y1 - y0), true, LY.colL, x1 - x0 - 6);
   splitter("spl", ImVec2(x0, y0 + lth), ImVec2(lw, 6), false, LY.topL, y1 - y0 - 6);
   splitter("spr", ImVec2(rx0, y0 + rth), ImVec2(x1 - rx0, 6), false, LY.topR, y1 - y0 - 6);

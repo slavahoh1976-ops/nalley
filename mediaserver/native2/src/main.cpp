@@ -163,8 +163,9 @@ void genUni(int g, const PVals& v, float P[8], float C0[4], float C1[4]) {
     if (q.t == 'c') { float* C = ci == 0 ? C0 : ci == 1 ? C1 : nullptr; if (C) { C[0] = x[0]; C[1] = x[1]; C[2] = x[2]; C[3] = 1; } ci++; } else if (pi < 8) P[pi++] = x[0]; }
 }
 
+int gDefTmode = 0, gDefTrig = 0;  // «По умолчанию»: транспорт и стиль запуска новых клипов
 struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор с текстом (cgen.hpp) */ std::string ndi, cam /* камера DirectShow */; int rtr = -1 /* маршрутизатор: 0 слой, 1 ячейка, 2 композиция */, rtL = 0, rtC = 0; PVals gv; AnMap an; std::vector<std::string> gtx; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = -1 /*−1 — авторазмер слоя*/, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
-  std::string name, tcv = "00:00:00:00"; bool tcOn = false; uint32_t color = 0; bool igncol = false, pers = false; int trig = 0 /*0 обычный, 1 пианино, 2 переключатель*/; int ap = 0, aploops = 1, apt = -1 /*«Выбрать клип»: колонка*/, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = 0; float len = 10; bool chm[4] = {true, true, true, true};
+  std::string name, tcv = "00:00:00:00"; bool tcOn = false; uint32_t color = 0; bool igncol = false, pers = false; int trig = gDefTrig /*0 обычный, 1 пианино, 2 переключатель*/; int ap = 0, aploops = 1, apt = -1 /*«Выбрать клип»: колонка*/, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = gDefTmode /*0 таймлайн, 1 BPM-синхро, 2 таймкод*/, beats = 16 /*BPM-синхро: клип растягивается на столько ударов*/; std::string tco = "00:00:00:00" /*таймкод начала клипа (режим «Таймкод»)*/; float len = 10; bool chm[4] = {true, true, true, true};
   bool empty() const { return media < 0 && gen < 0 && cgen < 0 && ndi.empty() && cam.empty() && rtr < 0; } };
 // настройки «По умолчанию», «Общие», «Видео» (окно «Настройки»)
 int prefZoom = 0 /*масштаб интерфейса, %; 0 — как в Windows*/, evDone = 0; float uiScale = 1;
@@ -207,8 +208,9 @@ struct Layer {
   bool syncSeek = false; double syncCool = 0; int curId = 0, prevId = 0; float ftd = 0.5f /*длительность идущего перехода*/; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
 void anBases(); std::string anSave(const char* who, int code, const AnMap& m); bool anRead(const std::vector<std::string>& v, Anim& a);
-struct Comp { AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
+struct Comp { std::string notes; AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
 
+double tcNow(); bool tcRunning(); double tcFpsV();
 struct App {
   HWND hwnd = nullptr; ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv;
   bool warp = false; std::string adapter;
@@ -239,8 +241,13 @@ struct App {
   double capAt = -1; int capCol = -1;
   static bool liveSrc(const Clip& C) { return !C.ndi.empty() || !C.cam.empty() || C.rtr >= 0; }
   /** Длительность прохода клипа, с (по часам клипа, без скорости): видео — длина файла, генератор — «Цикл, с». */
+  /** Скорость клипа по режиму транспорта (rateOf 1.0.x): таймлайн — «Скорость»; BPM-синхро — проход клипа ровно за N ударов при BPM композиции; таймкод — 1. */
+  double clipRate(const Clip& C) { if (C.tmode == 1) { const double L = clipLen(C); return L > 0 ? L / (std::max(1, C.beats) * 60.0 / std::max(1.f, cmp.bpm)) : C.speed; } if (C.tmode == 2) return 1; return C.speed; }
+  /** Режим «Таймкод»: где должен стоять клип — от «Начала клипа» по текущему таймкоду (tcPos 1.0.x). */
+  double tcTarget(const Clip& C, double len) { double p = std::max(0.0, tcNow() - std::max(0.0, tcx::parse(C.tco, tcFpsV()))); if (len <= 0) return p; return C.loop == 0 ? std::fmod(p, len) : std::min(p, len - 0.001); }
   double clipLen(const Clip& C) { if (liveSrc(C)) return 0; if (C.media >= 0) { auto m = byId(C.media); return m && m->ready ? m->dur : 0; } return std::max(0.1f, C.len); }
-  double clipRate(const Clip& C) { return std::max(1e-4, std::fabs(double(cmp.speed) * C.speed)); }
+  /** Действующая скорость прохода (для автопилота и кругов): скорость композиции × скорость клипа по режиму транспорта. */
+  double effRate(const Clip& C) { return std::max(1e-4, std::fabs(double(cmp.speed) * clipRate(C))); }
   /** Позиция слоя по часам движка, с (−1 — нет часов). */
   double layerPos(const Layer& L) { ms::LayerClock k; if (!L.curId || !core.clock(L.curId, k)) return -1; return k.play ? k.pos0 + (core.now() - k.t0) * k.rate : k.pos0; }
   int apOf(const Layer& L, const Clip& C) const { const int a = C.ap == 0 ? (L.apDir == 1 ? 2 : L.apDir == -1 ? 3 : L.apDir == 2 ? 4 : 1) : C.ap; return a; }  // 1 нет, 2 след., 3 пред., 4 случ., 5 выбрать
@@ -265,7 +272,7 @@ struct App {
   void capPlan(int c) {
     capAt = -1; capCol = -1; if (cmp.apDir == 0) return;
     std::vector<int> cols; for (int k = 0; k < COLS; k++) for (auto& L : layers) if (!L.cell(k).empty()) { cols.push_back(k); break; } if (cols.empty()) return;
-    auto dur = [&](int li) -> double { const Clip& C = layers[size_t(li)].cell(c); if (C.empty()) return -1; const double l = clipLen(C); return l > 0 ? l / clipRate(C) : -1; };
+    auto dur = [&](int li) -> double { const Clip& C = layers[size_t(li)].cell(c); if (C.empty()) return -1; const double l = clipLen(C); return l > 0 ? l / effRate(C) : -1; };
     double D = -1; if (cmp.apLead > 0) { const int li = (int)layers.size() - cmp.apLead; if (li >= 0 && li < (int)layers.size()) D = dur(li); }
     if (D < 0) for (int i = 0; i < (int)layers.size(); i++) { const double d = dur(i); if (d < 0) continue; D = D < 0 ? d : cmp.apDur == 1 ? std::min(D, d) : std::max(D, d); }
     if (D <= 0) return; const int ix = int(std::find(cols.begin(), cols.end(), c) - cols.begin()); int t = -1;
@@ -483,7 +490,7 @@ struct App {
           c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H);
         } else if (C.cgen >= 0 && C.cgen < cg::N) {  // генератор с текстом: картинку рисует Direct2D (движку — «Пусто»)
           const cg::GDef& G = cg::kG[C.cgen]; if ((int)C.gv.size() != G.np * 4) C.gv = defVals(G.par, G.np); if ((int)C.gtx.size() != G.np) C.gtx = cg::defText(C.cgen);
-          c.kind = 2; c.gen = "Пусто"; c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24; c.play = true; c.rate = std::max(0.0001, double(cmp.speed) * C.speed);
+          c.kind = 2; c.gen = "Пусто"; c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24; c.play = C.dir != 0 || C.tmode == 2; c.rate = std::max(0.0001, double(cmp.speed) * clipRate(C)); if (C.tmode == 2) { c.play = tcRunning(); c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
           if (C.cgen == cg::MASK) { const cg::Dims dd = cg::dims(C.gv.data()); fitRect(dd.W, dd.H, fitOf(C, L), c.q); c.sw = dd.W; c.sh = dd.H; }
           else { c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H); }
           cgMap[id] = {C.cgen, C.gv, C.gtx};
@@ -491,14 +498,14 @@ struct App {
         } else if (C.gen >= 0 && C.gen < m2::kGenN) {  // генератор шейдером: кадр размером с композицию
           if ((int)C.gv.size() != m2::kGen[C.gen].np * 4) C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           c.kind = 2; c.gen = m2::kGen[C.gen].n; genUni(C.gen, C.gv, c.gP, c.gC0, c.gC1); c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24;
-          c.play = true; c.rate = std::max(0.0, double(cmp.speed) * C.speed); if (c.rate <= 0) { c.play = false; c.rate = 1; }
+          c.play = C.dir != 0; c.rate = std::max(0.0, double(cmp.speed) * clipRate(C)); if (c.rate <= 0) { c.play = false; c.rate = 1; } if (C.tmode == 2) { c.play = tcRunning(); c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
           c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H);
         } else {
           m = byId(C.media);
           if (!m || !m->ready || !m->err.empty() || m->w <= 0) return;
           c.path = u8(m->path); c.kind = m->own ? 0 : 4; c.sw = m->w; c.sh = m->h; c.vfps = m->fps; c.vcount = std::max(1, int(m->dur * m->fps + 0.5));
-          const double rate = double(cmp.speed) * C.speed * C.dir; c.play = std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop;
-          if (setPos) { c.setPos = true; c.pos = L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * C.speed, m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
+          const double rate = C.tmode == 2 ? 1.0 : double(cmp.speed) * clipRate(C) * C.dir; c.play = C.tmode == 2 ? tcRunning() : std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop;
+          if (setPos) { c.setPos = true; c.pos = C.tmode == 2 ? tcTarget(C, m->dur) : L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * clipRate(C), m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
@@ -596,11 +603,16 @@ struct App {
   }
   /** Позиция клипа 0..1 (для полоски в ячейке). */
   /** Синхронизация колонки (как 1.0.x): клипы колонки идут от общего времени запуска; ушёл больше чем на 2 кадра — подтягиваем. */
-  void stepColSync() {
+  /** Клипы в режиме «Таймкод»: кадр идёт за таймкодом — перемотали таймкод, клип перемотался; ушёл больше чем на 2 кадра — подтягиваем. */
+  void stepTcClips() { const double fps = tcFpsV();
+    for (auto& L : layers) { if (L.active < 0 || !L.curId || L.needPos) continue; Clip& C = L.at(L.deck, L.active); if (C.tmode != 2 || C.empty()) continue;
+      const double len = clipLen(C), p = posOf(L.curId); if (p < 0 || len <= 0) continue; double d = std::fabs(p * len - tcTarget(C, len)); if (C.loop == 0) d = std::min(d, len - d);
+      if (d > 2.0 / fps && core.now() > L.syncCool) { L.needPos = true; L.syncCool = core.now() + 0.25; } } }
+  void stepColSync() { stepTcClips();
     if (csync.col < 0) return; if (!prefColSync) { csync.col = -1; return; } const double el = (core.now() - csync.t0) * cmp.speed; int n = 0;
     for (auto& L : layers) { if (L.active != csync.col || L.deck != csync.deck || !L.curId || L.prevId) continue; Clip& C = L.at(L.deck, L.active); n++;
-      if (C.media < 0 || C.dir <= 0 || C.loop != 0) continue; auto m = byId(C.media); if (!m || m->dur <= 0) continue;
-      const double r = C.speed, tgt = std::fmod(el * r, m->dur), p = posOf(L.curId); if (p < 0) continue;
+      if (C.media < 0 || C.dir <= 0 || C.loop != 0 || C.tmode == 2) continue; auto m = byId(C.media); if (!m || m->dur <= 0) continue;
+      const double r = clipRate(C), tgt = std::fmod(el * r, m->dur), p = posOf(L.curId); if (p < 0) continue;
       double d = std::fabs(p * m->dur - tgt); d = std::min(d, m->dur - d); if (d > 2.0 / std::max(1.0, double(m->fps)) && core.now() > L.syncCool) { L.syncSeek = true; L.needPos = true; L.syncCool = core.now() + 0.5; } }  // позиция — в момент применения (render), потом полсекунды не трогаем: без дёрганья
     if (!n) csync.col = -1; }
   /** Доля прохода клипа 0…1. Генератор, текст, маршрутизатор: часы движка идут без длины — делим на «Цикл, с» (как в 1.0.x), иначе шкала прыгает. */
@@ -620,6 +632,7 @@ struct App {
     anBases();
     std::ostringstream o; o << "MS2 1\n";
     auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r' || ch == '\x1e') ch = ' '; return x; };
+    { std::string n = cmp.notes; for (auto& ch : n) if (ch == '\n') ch = '\x1e'; else if (ch == '\r' || ch == '|') ch = ' '; if (!n.empty()) o << "notes|" << n << "\n"; }
     o << "cols|" << COLS << "\n"; for (int c = 0; c < (int)COLM.size(); c++) { if (!COLM[size_t(c)].name.empty()) o << "colname|" << c << "|" << nm(COLM[size_t(c)].name) << "\n"; { const ColM& M = COLM[size_t(c)]; if (M.color || M.sync || M.clearEmpty || M.trans || M.bpm > 0 || M.autoS > 0) o << "colp|" << c << "|" << M.color << " " << M.sync << " " << M.clearEmpty << " " << M.trans << " " << M.tdur << " " << M.bpm << " " << M.autoS << "\n"; } if (COLM[size_t(c)].tc) o << "coltc|" << c << "|" << nm(COLM[size_t(c)].tcv) << "\n"; }
     o << "decks|"; for (auto& d : DECKS) o << nm(d) << "\x1e"; o << "\n";
     for (auto& g : GROUPS) o << "group|" << g.id << "|" << nm(g.name) << "|" << g.op << " " << g.mst << " " << g.blend << " " << g.byp << " " << g.solo << " " << g.cl << " " << g.igncol << " " << g.lock << " " << g.color << "\n";
@@ -632,7 +645,7 @@ struct App {
       Layer& LL = const_cast<Layer&>(L);
       for (int dI = 0; dI < (int)DECKS.size(); dI++) for (int c0 = 0; c0 < COLS; c0++) { const Clip& C = LL.at(dI, c0); const int c = dI * 1000 + c0; std::string src;
         if (!C.cam.empty()) src = "cam:" + C.cam; else if (C.rtr >= 0) src = "rtr:" + std::to_string(C.rtr) + "," + std::to_string(C.rtL) + "," + std::to_string(C.rtC); else if (C.cgen >= 0) src = std::string("cgen:") + cg::kG[C.cgen].n; else if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
-        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << " " << C.color << " " << C.igncol << " " << C.pers << " " << C.trig << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "\n";
+        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << " " << C.apt << " " << C.color << " " << C.igncol << " " << C.pers << " " << C.trig << " " << C.beats << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "|" << C.tco << "\n";
         fxSave(o, "c", c, C.fx); o << anSave("c", c, C.an); for (size_t i = 0; i < C.fx.size(); i++) o << anSave(("cf" + std::to_string(i)).c_str(), c, C.fx[i].an); }
     }
     return o.str();
@@ -652,6 +665,7 @@ struct App {
     while (std::getline(in, line)) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
       auto v = split(line); if (v.empty()) continue;
+      if (v[0] == "notes" && v.size() >= 2) { std::string n = v[1]; for (size_t k = 2; k < v.size(); k++) n += " " + v[k]; for (auto& ch : n) if (ch == '\x1e') ch = '\n'; cmp.notes = n; }
       if (v[0] == "cols" && v.size() >= 2) { COLS = std::max(1, std::min(200, atoi(v[1].c_str()))); COLM.assign(size_t(COLS), ColM()); }
       else if (v[0] == "colp" && v.size() >= 3) { const int c = atoi(v[1].c_str()); if (c >= 0 && c < (int)COLM.size()) { ColM& M = COLM[size_t(c)]; unsigned cc = 0; int sy = 0, ce = 0; sscanf(v[2].c_str(), "%u %d %d %d %f %f %f", &cc, &sy, &ce, &M.trans, &M.tdur, &M.bpm, &M.autoS); M.color = cc; M.sync = sy; M.clearEmpty = ce; } }
       else if (v[0] == "deckc" && v.size() >= 3) DECKC[atoi(v[1].c_str())] = (uint32_t)strtoul(v[2].c_str(), nullptr, 10);
@@ -662,8 +676,8 @@ struct App {
       else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al); c2.apLoop = al; } xfRead(v[2], c2.xf); }
       else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0, ig = 0, lk = 0, fi = 0, fs = 0; unsigned lc = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d %d %d %u %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so, &L.grp, &ig, &lc, &lk, &fi, &fs); L.igncol = ig; L.color = lc; L.lock = lk; L.first = fi; L.fstart = fs; L.fit(); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
       else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int cv = atoi(v[1].c_str()), dI = cv / 1000, col = cv % 1000; if (col < 0 || col >= COLS || dI < 0 || dI >= (int)DECKS.size()) continue; Clip C; int na = 0, nv = 0;
-        int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1, cig = 0, cpe = 0; unsigned cc = 0; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d %d %u %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3, &C.apt, &cc, &cig, &cpe, &C.trig); C.color = cc; C.igncol = cig; C.pers = cpe;
-        C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7];
+        int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1, cig = 0, cpe = 0; unsigned cc = 0; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d %d %u %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3, &C.apt, &cc, &cig, &cpe, &C.trig, &C.beats); C.beats = std::max(1, std::min(4096, C.beats)); C.tmode = std::max(0, std::min(2, C.tmode)); C.color = cc; C.igncol = cig; C.pers = cpe;
+        C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7]; if (v.size() >= 10 && !v[9].empty()) C.tco = v[9];
         if (v[2].rfind("cam:", 0) == 0) C.cam = v[2].substr(4);
         else if (v[2].rfind("rtr:", 0) == 0) { sscanf(v[2].c_str() + 4, "%d,%d,%d", &C.rtr, &C.rtL, &C.rtC); C.rtr = std::max(0, std::min(2, C.rtr)); }
         else if (v[2].rfind("cgen:", 0) == 0) { C.cgen = cg::byName(v[2].substr(5)); if (C.cgen < 0) continue; C.gv = defVals(cg::kG[C.cgen].par, cg::kG[C.cgen].np); C.gtx = cg::defText(C.cgen);
@@ -961,7 +975,7 @@ void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
   { auto nm0 = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
     o << "osc|" << oscOn << " " << oscPort << "\n";
-    o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << "|" << nm0(fftDev) << "\n";
+    o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
     for (auto& d : DMXI) o << "dmx|" << d.proto << " " << d.net << " " << d.sub << " " << d.uni << " " << d.off << " " << d.on << "\n";
     for (auto& b : BINDS) o << "bind|" << b.in << " " << b.code << " " << b.ch << " " << b.tg << " " << b.li << " " << b.col << " " << b.mn << " " << b.mx << "|" << nm0(b.osc) << "|" << nm0(b.key) << "\n";
     o << "tc|" << TCS.src << " " << TCS.fps << " " << TCS.artPort << "|" << nm0(TCS.mtcDev) << "|" << nm0(TCS.ltcDev) << "|" << nm0(TCS.artIp) << "|" << nm0(TCS.artFrom) << "\n"; }
@@ -979,7 +993,7 @@ void loadSettings(bool openOuts) {
   while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
     else if (line.rfind("dmx|", 0) == 0) { DmxIn d; int on = 1; sscanf(line.c_str() + 4, "%d %d %d %d %d %d", &d.proto, &d.net, &d.sub, &d.uni, &d.off, &on); d.on = on; DMXI.push_back(d); dmxApply(); }
-    else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
+    else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
     else if (line.rfind("osc|", 0) == 0) { int on = 1; sscanf(line.c_str() + 4, "%d %d", &on, &oscPort); oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
     else if (line.rfind("bind|", 0) == 0) { std::vector<std::string> v; size_t p0 = 5, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
       if (v.size() >= 3) { Bind b; sscanf(v[0].c_str(), "%d %d %d %d %d %d %f %f", &b.in, &b.code, &b.ch, &b.tg, &b.li, &b.col, &b.mn, &b.mx); b.osc = v[1]; b.key = v[2]; BINDS.push_back(b); } }
@@ -2331,6 +2345,7 @@ void prefsMedia() {
   prefsHd("Медиатека"); ImGui::Text("Файлов: %d", (int)A.media.size());
 }
 void prefsDefaults() {
+  prefsHd("Транспорт новых клипов"); { const char* n[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"}; ImGui::SetNextItemWidth(260); if (ImGui::Combo("##dtm", &gDefTmode, n, 3)) saveSettings(); }
   prefsHd("Стиль запуска новых клипов"); { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; ImGui::SetNextItemWidth(260); ImGui::Combo("##dt", &A.cmp.deftrig, n, 3); }
   prefsHd("Цель новых клипов"); { const char* n[] = {"Свой слой", "Выбранный слой"}; ImGui::SetNextItemWidth(260); ImGui::Combo("##dg", &A.cmp.deftgt, n, 2); }
   prefsHd("Наложение новых слоёв"); { ImGui::SetNextItemWidth(260); if (ImGui::Combo("##db", &defBlend, kBlend, 6)) saveSettings(); }
@@ -2478,10 +2493,35 @@ void compsList() {
   if (!n) ImGui::TextDisabled("Сохранённых композиций нет — «Композиция → Сохранить как…»");
   pend();
 }
+/** Вкладка «SMPTE» (как renderSmpte 1.0.x): крупный таймкод, сигнал, источник, сколько клипов и колонок завязано на TC. */
+void smptePanel() {
+  ImGui::Dummy(ImVec2(0, 6)); const float w = ImGui::GetContentRegionAvail().x - 20; ImGui::SetCursorPosX(10);
+  { const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + w, p.y + 58); DL()->AddRectFilled(p, q, C(0x000000), 6); ImGui::PushFont(sk::F.mono15, 34); const std::string t = tcStr(tcNow()); const ImVec2 ts = ImGui::CalcTextSize(t.c_str());
+    DL()->AddText(ImVec2(p.x + (w - ts.x) / 2, p.y + (58 - ts.y) / 2), C(0xe8f3ff), t.c_str()); ImGui::PopFont(); ImGui::Dummy(ImVec2(w, 58)); }
+  { const bool x = tcExt(), on = x ? XC.live() : tcRunning(); std::string tx; char b[96];
+    if (x) { if (on) { snprintf(b, sizeof b, "Сигнал есть · %.0f к/с%s", XC.fps, XC.hold ? " · стоп (позиция)" : ""); tx = b; } else tx = tcErr.empty() ? "Нет сигнала" : tcErr; }
+    else { snprintf(b, sizeof b, "%s · %.0f к/с", on ? "Идёт" : "Стоит", tcFpsV()); tx = b; }
+    const float tw = textSize(sk::F.f12, tx.c_str()).x + 14; const ImVec2 p = ImGui::GetCursorScreenPos(); const float x0 = p.x + 10 + (w - tw) / 2;
+    DL()->AddCircleFilled(ImVec2(x0 + 4, p.y + 15), 4, C(on ? 0x2fd67a : x && !tcErr.empty() ? 0xff4d5e : 0x444444)); text(ImVec2(x0 + 14, p.y + 6), ImVec2(x0 + tw + 4, p.y + 24), tx.c_str(), sk::F.f12, C(0x8a9099), 0); ImGui::Dummy(ImVec2(w, 32)); }
+  { static const char* nm[] = {"Внутренний", "Часы ПК", "MTC (MIDI)", "LTC (аудиовход)", "Art-Net TC"}; int k = TCS.src; if (pp::select("Источник", &k, nm, 5) && k != TCS.src) { TCS.src = k; saveSettings(); } }
+  int nc = 0, nk = 0, ncol = 0; for (auto& L : A.layers) for (auto& d : L.dk) for (auto& K : d) { if (K.empty()) continue; if (K.tmode == 2) nc++; if (K.tcOn) nk++; } for (int c = 0; c < COLS && c < (int)COLM.size(); c++) if (COLM[size_t(c)].tc) ncol++;
+  ImGui::Dummy(ImVec2(0, 4)); ImGui::SetCursorPosX(10); ImGui::TextColored(ImVec4(.55f, .58f, .62f, 1), "Клипов ведёт таймкод: %d · клипов запускается по TC: %d · колонок по TC: %d", nc, nk, ncol);
+  ImGui::SetCursorPosX(10); ImGui::TextColored(ImVec4(.55f, .58f, .62f, 1), "Режим «Таймкод (SMPTE)» включается в свойствах клипа → Транспорт.");
+}
+/** Вкладка «Заметки»: текст к композиции, сохраняется вместе с ней. */
+void notesPanel() {
+  const ImVec2 av = ImGui::GetContentRegionAvail(); ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 10));
+  static std::vector<char> buf; static const std::string* src = nullptr; static std::string last;
+  if (last != A.cmp.notes || buf.empty()) { buf.assign(A.cmp.notes.begin(), A.cmp.notes.end()); buf.resize(buf.size() + 8192, 0); last = A.cmp.notes; } (void)src;
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  if (ImGui::InputTextMultiline("##notes", buf.data(), buf.size(), av)) { A.cmp.notes = buf.data(); last = A.cmp.notes; if (strlen(buf.data()) + 1024 > buf.size()) buf.resize(buf.size() + 8192, 0); }
+  if (!buf[0] && !ImGui::IsItemActive()) DL()->AddText(ImVec2(p.x + 10, p.y + 10), C(0x5a606a), "Заметки к композиции: порядок номеров, кто на пульте, особенности площадки…");
+  ImGui::PopStyleVar(); ImGui::PopStyleColor();
+}
 void bodyRB(int tab, ImVec2 a, ImVec2 b) {
   ImGui::SetCursorScreenPos(a); ImGui::BeginChild("rb", ImVec2(b.x - a.x, b.y - a.y), 0, ImGuiWindowFlags_NoBackground);
   switch (tab) { case 0: pnl::comp(); break; case 1: pnl::layer(); break; case 2: pnl::files(); break; case 3: pnl::effects(); break; case 4: pnl::sources(); break;
-    case 5: pnl::comps(); break; case 6: pnl::slices(); break; case 7: uiRecord(); break; }
+    case 5: pnl::comps(); break; case 6: pnl::slices(); break; case 7: uiRecord(); break; case 8: smptePanel(); break; case 9: notesPanel(); break; }
   ImGui::EndChild();
 }
 }  // namespace ui
@@ -2570,6 +2610,24 @@ void utBuild() {
   utDo([] { utCheck("пустая_ячейка_гасит_слой", A.layers[0].active < 0, std::to_string(A.layers[0].active)); A.selL = 2; A.selC = 4; A.trigger(1, 2); }, 20);
   utClick([] { return utCell(1, 2); });
   utDo([] { utCheck("щелчок_по_клипу_не_меняет_превью", A.selL == 2 && A.selC == 4, std::to_string(A.selL) + "," + std::to_string(A.selC)); A.stopLayer(1); });
+  // BPM-синхро: клип на 4 удара при 120 BPM = 2 с на проход, т. е. скорость ×2 для клипа 4 с
+  static double bp0 = 0, bt0 = 0;
+  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); Layer& L = A.layers[2]; L.trans = 0; Clip& K = L.cell(4); K.tmode = 1; K.beats = 4; K.speed = 1; A.cmp.bpm = 120; A.trigger(2, 4); }, 15);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); bp0 = m ? A.posOf(A.layers[2].curId) * m->dur : 0; bt0 = A.core.now(); }, 8);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double d = m ? m->dur : 0; double p1 = A.posOf(A.layers[2].curId) * d, dp = p1 - bp0; if (dp < 0) dp += d; const double r = dp / std::max(1e-3, A.core.now() - bt0);
+    char b[80]; snprintf(b, sizeof b, "скорость %.2f (нужно 2.00 при длине %.2f с)", r, d); utCheck("транспорт_bpm", d > 0 && std::fabs(r - 2) < 0.25, b); A.layers[2].cell(4).tmode = 0; A.stopLayer(2); });
+  // Таймкод: начало клипа 00:00:09:00, таймкод 00:00:10:00 и идёт — клип на ~1 с; таймкод встал — кадр стоит
+  utDo([] { TCS.src = 0; tcApply(); TCS.fps = 1; TCS.base = 10; TCS.t0 = tcx::nowS(); TCS.run = true; Clip& K = A.layers[2].cell(4); K.tmode = 2; K.tco = "00:00:09:00"; K.loop = 0; A.trigger(2, 4); }, 15);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double d = m ? m->dur : 0, p = A.posOf(A.layers[2].curId) * d, want = std::fmod(tcNow() - 9, d);
+    char b[96]; snprintf(b, sizeof b, "клип %.3f с, таймкод велит %.3f с", p, want); utCheck("транспорт_таймкод_идёт", d > 0 && std::fabs(p - want) < 0.15, b);
+    TCS.base = tcNow(); TCS.run = false; bp0 = -1; }, 10);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); bp0 = m ? A.posOf(A.layers[2].curId) * m->dur : 0; }, 10);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double p = m ? A.posOf(A.layers[2].curId) * m->dur : 0; char b[64]; snprintf(b, sizeof b, "было %.3f, стало %.3f", bp0, p);
+    utCheck("транспорт_таймкод_стоит", std::fabs(p - bp0) < 0.02, b); });
+  utDo([] { TCS.base = 2; TCS.t0 = tcx::nowS(); }, 12);
+  utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double d = m ? m->dur : 0, p = A.posOf(A.layers[2].curId) * d, want = std::fmod(std::max(0.0, tcNow() - 9), d);
+    char b[96]; snprintf(b, sizeof b, "перемотали TC назад: клип %.3f, нужно %.3f", p, want); utCheck("транспорт_таймкод_перемотка", std::fabs(p - want) < 0.1, b);
+    A.layers[2].cell(4).tmode = 0; A.stopLayer(2); TCS.base = 0; TCS.run = false; });
   // синхронизация колонки: один клип «убежал» — его подтягивают к общему времени
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const int md = A.layers[2].cell(4).media; for (int i = 0; i < 2; i++) { Clip& K = A.layers[size_t(i)].cell(5); K = Clip(); K.media = md; A.layers[size_t(i)].trans = 0; } prefColSync = true; COLM[5].sync = true; A.triggerColumn(5); }, 40);
   utDo([] { Layer& L = A.layers[0]; auto m = A.byId(L.cell(5).media); L.seekPos = m ? m->dur * 0.5 : 1; L.needPos = true; }, 30);
@@ -2674,7 +2732,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; A.stepBlackout(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { ImGuiIO& io = ImGui::GetIO(); const float s = uiS(); uiScale = s;  // масштаб интерфейса: всё окно — в логических точках, мышь делим, кадр рисуется в полном разрешении
       if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(evDone, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }

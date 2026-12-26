@@ -225,12 +225,26 @@ inline void clip() {
       if (ImGui::BeginPopup("loopp")) { for (int i = 0; i < 3; i++) if (ImGui::MenuItem(kLoopN[i], nullptr, K.loop == i)) K.loop = i; ImGui::EndPopup(); }
       selectBox("mode", ImVec2(b.x - 10 - w2, a.y + 2), ImVec2(w2, 28), "⊢ Обычный", F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xdddddd);
       ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
-    pp::slider("Скорость", &K.speed, 0, 4);
-    { const double dur = m ? m->dur : K.len; float d = float(dur / std::max(0.01f, K.speed)); int ex = -1;
-      if (pp::number("Длительность", &d, 0.1f, 0.05f, 36000, "%.2f с", false, {"/2", "×2"}, &ex)) K.speed = float(dur / std::max(0.05f, d));
-      if (ex == 0) K.speed *= 2; else if (ex == 1) K.speed /= 2; }
+    if (K.tmode == 0) {  // таймлайн: скорость и длительность прохода
+      pp::slider("Скорость", &K.speed, 0, 4);
+      { const double dur = m ? m->dur : K.len; float d = float(dur / std::max(0.01f, K.speed)); int ex = -1;
+        if (pp::number("Длительность", &d, 0.1f, 0.05f, 36000, "%.2f с", false, {"/2", "×2"}, &ex)) K.speed = float(dur / std::max(0.05f, d));
+        if (ex == 0) K.speed *= 2; else if (ex == 1) K.speed /= 2; } }
+    else if (K.tmode == 1) {  // BPM-синхро: клип растягивается на N ударов
+      float bt = float(K.beats); int ex = -1; if (pp::number("Удары", &bt, 1, 1, 4096, "%.0f", false, {"/2", "×2"}, &ex)) K.beats = std::max(1, int(bt + .5f));
+      if (ex == 0) K.beats = std::max(1, (K.beats + 1) / 2); else if (ex == 1) K.beats = std::min(4096, K.beats * 2);
+      char nt[96]; snprintf(nt, sizeof nt, "Клип растягивается на %d ударов при %.0f BPM.", K.beats, A.cmp.bpm); pp::note(nt); }
     if (isGen) pp::number("Цикл, с", &K.len, 1, 0.1f, 3600, "%g");
   }
+  if (K.tmode == 2 && !isNdi && pp::section("tco", "Ведёт таймкод")) {  // кадр клипа идёт за таймкодом
+    ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Начало клипа");
+    char buf[32]; snprintf(buf, sizeof buf, "%s", K.tco.c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + pp::LW, a.y + 1)); ImGui::SetNextItemWidth(104);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3)); ImGui::PushFont(F.mono11, F.mono11->LegacySize);
+    if (ImGui::InputText("##tco", buf, sizeof buf)) K.tco = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
+    BtnStyle t; t.bg = 0xFFFFFFFF; t.bd = 0xFFFFFFFF; t.fg = pp::RLAB; t.f = F.f13;
+    if (button("curo", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) K.tco = tcStr(tcNow());
+    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
+    pp::note("Кадр клипа идёт за таймкодом: на этом времени — начало клипа."); pp::note("Перемотали таймкод — клип перемотался, стоит таймкод — стоит кадр."); }
   if (pp::section("tcs", "Запуск по таймкоду")) {
     pp::check("Включить", &K.tcOn);
     ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Таймкод");
