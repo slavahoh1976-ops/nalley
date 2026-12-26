@@ -111,7 +111,8 @@ inline void cellDrops(Layer& L, int li, int c) {
 /** Ячейка (.slot 112×88: картинка 110×66, подпись 20 px; играет — рамка 2 px и подпись красные). */
 inline uint32_t mixC(uint32_t a, uint32_t b, float k) { auto ch = [&](int sh) { return uint32_t(((a >> sh) & 255) * k + ((b >> sh) & 255) * (1 - k) + .5f) << sh; }; return ch(16) | ch(8) | ch(0); }
 inline void slot(Layer& L, int li, int c, ImVec2 a) {
-  cellRects.push_back({a, ImVec2(a.x + CW, a.y + CH), li, c});
+  { const ImVec2 cm = DL()->GetClipRectMin(), cx = DL()->GetClipRectMax(); const ImVec2 ra(std::max(a.x, cm.x), std::max(a.y, cm.y)), rb(std::min(a.x + CW, cx.x), std::min(a.y + CH, cx.y));
+    if (rb.x - ra.x > 8 && rb.y - ra.y > 8) cellRects.push_back({ra, rb, li, c}); }  // только видимая часть ячейки: бросок файла из Проводника не уходит в спрятанную
   Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c;
   const ImVec2 b(a.x + CW, a.y + CH); const float bw = on ? 2.f : 1.f;
   DL()->AddRectFilled(a, b, C(SLOT), 6);

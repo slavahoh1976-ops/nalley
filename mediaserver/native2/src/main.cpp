@@ -2313,7 +2313,7 @@ void uiPrefs() {
   int& sec = ui::prefsTab; sec = std::max(0, std::min(9, sec));
   ImGui::SetNextWindowSize(ImVec2(940, 660), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(.5f, .5f));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0x1c / 255.f, 0x1e / 255.f, 0x22 / 255.f, 1)); ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4(0xe9 / 255.f, 0xed / 255.f, 0xf2 / 255.f, 1)); ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0xe9 / 255.f, 0xed / 255.f, 0xf2 / 255.f, 1));
-  ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0x26 / 255.f, 0x29 / 255.f, 0x2e / 255.f, 1)); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0x26 / 255.f, 0x29 / 255.f, 0x2e / 255.f, 1)); ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0)); ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0x33 / 255.f, 0x37 / 255.f, 0x3e / 255.f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0x40 / 255.f, 0x45 / 255.f, 0x4d / 255.f, 1)); ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0x2e / 255.f, 0x32 / 255.f, 0x38 / 255.f, 1));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 6)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 5)); ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4);
   ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.07f, .07f, .07f, 1)); const bool open = ImGui::Begin("Настройки", &ui::prefsOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking); ImGui::PopStyleColor();
   if (open) { ImGui::PushFont(sk::F.f13, sk::F.f13->LegacySize);
@@ -2328,7 +2328,7 @@ void uiPrefs() {
       ImGui::PushFont(sk::F.f18b, 22); dl->AddText(ImVec2(b.x + 26, b.y + 16), IM_COL32_WHITE, nav[sec]); ImGui::PopFont(); ImGui::Dummy(ImVec2(bw, 58));
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26, 16)); ImGui::BeginChild("pb", ImVec2(bw, av.y - 58), ImGuiChildFlags_AlwaysUseWindowPadding); body[sec](); ImGui::Dummy(ImVec2(0, 12)); ImGui::EndChild(); ImGui::PopStyleVar(); }
     ImGui::EndGroup(); ImGui::PopFont(); }
-  ImGui::End(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(5);
+  ImGui::End(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(8);
 }
 /** Окно «Ярлыки»: назначение (клавиатура, MIDI, OSC), список, удаление, OSC-вход. */
 void uiBinds() {
@@ -2500,13 +2500,13 @@ void utBuild() {
   utDrag([] { const int d = fxByKey("invrgb"); return utItem(d >= 0 ? m2::kFx[d].n : "Инверсия"); }, [] { return utCell(0, 3); });
   utDo([] { utCheck("эффект_на_клип", !A.layers[0].cell(3).fx.empty(), std::to_string(A.layers[0].cell(3).fx.size())); });
   // 5) файл из Проводника на ячейку (WM_DROPFILES с точкой броска)
-  utDo([] { ImVec2 p = utCell(1, 5); std::wstring f; { WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((A.stDir + L"\\*.mp4").c_str(), &fd); if (h != INVALID_HANDLE_VALUE) { f = A.stDir + L"\\" + fd.cFileName; FindClose(h); } }
+  utDo([] { ImVec2 p = utCell(1, 2); std::wstring f; { WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((A.stDir + L"\\*.mp4").c_str(), &fd); if (h != INVALID_HANDLE_VALUE) { f = A.stDir + L"\\" + fd.cFileName; FindClose(h); } }
     const size_t sz = sizeof(DROPFILES) + (f.size() + 2) * sizeof(wchar_t); HGLOBAL g = GlobalAlloc(GHND, sz); DROPFILES* df = (DROPFILES*)GlobalLock(g); df->pFiles = sizeof(DROPFILES); df->pt.x = LONG(p.x); df->pt.y = LONG(p.y); df->fNC = FALSE; df->fWide = TRUE;
     memcpy((char*)df + sizeof(DROPFILES), f.c_str(), f.size() * sizeof(wchar_t)); GlobalUnlock(g); SendMessageW(A.hwnd, WM_DROPFILES, (WPARAM)g, 0); }, 10);
-  utDo([] { utCheck("файл_из_проводника_в_ячейку", A.layers[1].cell(5).media >= 0); });
+  utDo([] { utCheck("файл_из_проводника_в_ячейку", A.layers[1].cell(2).media >= 0); });
   // 6) перенос клипа из ячейки в ячейку
-  utDrag([] { return utCell(0, 3); }, [] { return utCell(0, 6); });
-  utDo([] { utCheck("перенос_клипа", A.layers[0].cell(6).gen >= 0 && A.layers[0].cell(3).empty(), "кадров/с " + std::to_string(int(ImGui::GetIO().Framerate)) + " · в 3: " + std::to_string(A.layers[0].cell(3).gen) + " · в 6: " + std::to_string(A.layers[0].cell(6).gen)); });
+  utDrag([] { return utCell(0, 3); }, [] { return utCell(0, 1); });
+  utDo([] { utCheck("перенос_клипа", A.layers[0].cell(1).gen >= 0 && A.layers[0].cell(3).empty(), "кадров/с " + std::to_string(int(ImGui::GetIO().Framerate)) + " · в 3: " + std::to_string(A.layers[0].cell(3).gen) + " · в 1: " + std::to_string(A.layers[0].cell(1).gen)); });
   // 7) щелчок по клипу — запуск
   utClick([] { return utCell(2, 4); });
   utDo([] { utCheck("щелчок_запуск", A.layers[2].active == 4, std::to_string(A.layers[2].active)); }, 10);
