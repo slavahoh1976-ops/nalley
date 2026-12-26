@@ -7,7 +7,10 @@
 #include "anim.hpp"
 
 namespace pp {
-inline float nextDef = NAN;  // значение по умолчанию следующего ползунка (параметры эффектов и генераторов)
+inline float nextDef = NAN; inline float nextDefC[3] = {NAN, NAN, NAN};  // значение по умолчанию следующего поля / цвета (эффекты, генераторы)
+/** По умолчанию для числа по подписи (resetParam 1.0.x); NAN — не сбрасывать. */
+inline float numDef(const char* l, float mn, float mx) { const std::string s = l; struct D { const char* k; float v; } ds[] = {{"Цикл, с", 10}, {"Повторов", 1}, {"Повторов клипа", 1}, {"Удары", 16}, {"Начало, с", 0}, {"Позиция X", 0}, {"Позиция Y", 0}, {"Длительность, с", 0.5f}, {"Время, с", 0.5f}, {"Дальше через, с", 0}, {"BPM колонки", 0}, {"Колонка №", 1}};
+  for (auto& d : ds) if (s == d.k) return std::max(mn, std::min(mx, d.v)); if (s == "Конец, с") return mx; return NAN; }  // значение по умолчанию следующего ползунка (параметры эффектов и генераторов)
 /** По умолчанию для ползунка без явного значения — как resetParam 1.0.x: прозрачность, мастер, громкость, скорость, масштаб — 1 (100 %), остальное — 0. */
 inline float defFor(const char* l, float mn, float mx) { const std::string s = l; for (const char* k : {"Прозрачность", "Мастер", "Громкость", "Скорость", "Масштаб", "Гамма"}) if (s.rfind(k, 0) == 0) return std::max(mn, std::min(mx, 1.f)); return std::max(mn, std::min(mx, 0.f)); }
 inline AnMap* curAn = nullptr; inline const char* anPre = "";  // приставка ключа (параметры генератора — «g:»)   // анимации объекта, чьи строки сейчас рисуются (nullptr — ⚙ нет)
@@ -62,8 +65,9 @@ inline bool editNumber(const char* id, ImVec2 a, ImVec2 b, float* v, float scale
   ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 1)); ImGui::SetNextItemWidth(b.x - a.x); ImGui::SetKeyboardFocusHere();
   static char buf[32]; static ImGuiID bufFor = 0; if (bufFor != key) { snprintf(buf, sizeof buf, "%g", *v * scale); bufFor = key; }
   ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x0c0c0c)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3));
-  bool done = ImGui::InputText(id, buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CharsScientific);
+  bool done = ImGui::InputText(id, buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);  // цифры, точка или запятая
   ImGui::PopStyleVar(); ImGui::PopStyleColor();
+  if (!done && ImGui::IsItemDeactivatedAfterEdit() && !ImGui::IsKeyPressed(ImGuiKey_Escape)) done = true;  // ушёл щелчком — значение принимается
   if (done) { std::string t = buf; for (auto& ch : t) if (ch == ',') ch = '.'; *v = std::max(mn, std::min(mx, float(atof(t.c_str())) / scale)); }
   if (done || ImGui::IsItemDeactivated()) { st->SetBool(key, false); bufFor = 0; }
   return done;
@@ -165,11 +169,14 @@ inline bool number(const char* l, float* v, float step, float mn, float mx, cons
     char t[48]; snprintf(t, sizeof t, fmt, *v); for (char* p = t; *p; p++) if (*p == '.') *p = ',';
     text(va, vb, t, F.f12, C(RVAL), 0, 6);
     ImGui::SetCursorScreenPos(va); ImGui::InvisibleButton("##val", ImVec2(vw, RH - 1));
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) ImGui::GetStateStorage()->SetBool(ImGui::GetID("##ed"), true);
+    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
+    if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 3)) ImGui::GetStateStorage()->SetBool(ImGui::GetID("##ed"), true);  // щелчок — ввод цифрами (тянуть — менять мышью)
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 3)) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseDelta.x * step * 0.25f)); ch = true; }
     if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * step)); ch = true; }
   }
   ch |= pmButtons(ImVec2(vb.x, a.y + 1), v, step, mn, mx, extra, extraHit);
+  { const float dv = std::isnan(nextDef) ? numDef(l, mn, mx) : nextDef; nextDef = NAN;  // правый щелчок по строке — по умолчанию
+    if (!std::isnan(dv) && ImGui::IsMouseHoveringRect(a, ImVec2(vb.x, b.y)) && ImGui::IsMouseClicked(1) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { *v = dv; ch = true; } }
   ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); return ch;
 }
 /** Выбор (.pr.w + select): на всю ширину справа от подписи. */
@@ -178,11 +185,14 @@ inline bool select(const char* l, int* v, const char* const* opts, int n) {
   const int k = std::max(0, std::min(n - 1, *v));
   if (selectBox("##s", ImVec2(a.x + LW, a.y + 1), ImVec2(b.x - a.x - LW, RH - 2), opts[k], F.f12, 0xFFFFFFFF, 0xFFFFFFFF, RVAL)) ImGui::OpenPopup("##p");
   if (ImGui::BeginPopup("##p")) { for (int i = 0; i < n; i++) if (ImGui::MenuItem(opts[i], nullptr, i == k)) { *v = i; ch = true; } ImGui::EndPopup(); }
+  { const int dv = std::isnan(nextDef) ? 0 : int(nextDef); nextDef = NAN; if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { *v = std::max(0, std::min(n - 1, dv)); ch = true; } }  // правый щелчок — первый вариант (или по умолчанию)
   ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); return ch;
 }
 inline bool check(const char* l, bool* v) {
   ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); label(a, b, l); ImGui::PushID(l);
-  const bool c = checkbox("##c", ImVec2(a.x + LW + 6, a.y + 3), v); ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); return c;
+  bool c = checkbox("##c", ImVec2(a.x + LW + 6, a.y + 3), v);
+  if (!std::isnan(nextDef) && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1)) { *v = nextDef > 0.5f; c = true; } nextDef = NAN;
+  ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); return c;
 }
 inline bool textField(const char* l, std::string& s) {
   ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); label(a, b, l); ImGui::PushID(l);
@@ -194,7 +204,8 @@ inline bool textField(const char* l, std::string& s) {
 inline bool color(const char* l, float* rgb) {
   ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); label(a, b, l); ImGui::PushID(l);
   ImGui::SetCursorScreenPos(ImVec2(a.x + LW + 6, a.y + 3)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
-  const bool c = ImGui::ColorEdit3("##c", rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel); ImGui::PopStyleVar();
+  bool c = ImGui::ColorEdit3("##c", rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel); ImGui::PopStyleVar();
+  if (!std::isnan(nextDefC[0]) && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { for (int i = 0; i < 3; i++) rgb[i] = nextDefC[i]; c = true; } nextDefC[0] = NAN;
   char hex[16]; snprintf(hex, sizeof hex, "#%02x%02x%02x", int(rgb[0] * 255 + .5f), int(rgb[1] * 255 + .5f), int(rgb[2] * 255 + .5f)); text(ImVec2(a.x + LW + 34, a.y), b, hex, F.f12, C(RVAL), 0);
   ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); return c;
 }

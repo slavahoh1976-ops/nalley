@@ -41,7 +41,7 @@ inline void hfader(const char* id, ImVec2 a, float& v, float vmax, const char* l
   ImGui::SetCursorScreenPos(a); ImGui::PushID(id); ImGui::InvisibleButton("##h", ImVec2(64, 24));
   if (ImGui::IsItemActive()) v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseDelta.x / 42.f * vmax));
   if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseWheel * vmax * 0.02f));
-  if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) v = vmax == 1.f ? 1.f : 1.f;
+  if (ImGui::IsItemHovered() && (ImGui::IsMouseDoubleClicked(0) || ImGui::IsMouseClicked(1))) v = 1.f;  // двойной или правый щелчок — 100 %
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %.0f %%", lab[0] == 'M' ? "Мастер композиции" : "Скорость композиции", v * 100);
   ImGui::PopID();
   const float x = a.x + (v / vmax) * 42; const ImVec2 p(x, a.y + 2), q(x + 22, a.y + 22);
@@ -58,6 +58,7 @@ inline bool vfader(const char* id, ImVec2 a, float& v, const char* lab, uint32_t
   if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 2)) v = std::max(0.f, std::min(1.f, v - ImGui::GetIO().MouseDelta.y / 68.f));
   if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) v = std::max(0.f, std::min(1.f, v + ImGui::GetIO().MouseWheel * 0.02f));
   if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 2)) clicked = true;
+  if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) v = 1;  // правый щелчок — 100 %
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %.0f %%", lab[0] == 'M' ? "Мастер слоя" : lab[0] == 'A' ? "Громкость слоя (щелчок — выкл/вкл звук)" : "Видео: прозрачность (щелчок — выкл/вкл видео)", v * 100);
   ImGui::PopID();
   const float y = a.y + (1 - v) * 68; const ImVec2 p(a.x, y), q(a.x + 26, y + 20);
@@ -144,12 +145,12 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
   else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
-  if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }
   cellDrops(L, li, c);
   if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
   if (MenuSt ms; ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
+  if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }  // тащить — только за подпись (как 1.0.x): картинка запускает
   cellDrops(L, li, c);
   ImGui::PopID();
   DL()->AddRectFilled(ta, tb, C(has ? SLOTF : SLOT));
@@ -185,7 +186,7 @@ inline void layerHeadC(Layer& L, int li, ImVec2 a) {
   if (button("lx", ImVec2(x, a.y), ImVec2(26, 26), "✕", bs(F.f13))) A.stopLayer(li); x += 27;
   if (button("byp", ImVec2(x, a.y), ImVec2(26, 26), "B", b11, L.bypass)) L.bypass = !L.bypass; x += 27;
   if (button("solo", ImVec2(x, a.y), ImVec2(26, 26), "S", b11, L.solo)) L.solo = !L.solo; x += 27;
-  { const ImVec2 f0(x + 3, a.y + 1); const ImVec2 f1(f0.x + 64, f0.y + 24); rect(f0, f1, FAD, 4); ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("op", ImVec2(64, 24));
+  { const ImVec2 f0(x + 3, a.y + 1); const ImVec2 f1(f0.x + 64, f0.y + 24); rect(f0, f1, FAD, 4); ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("op", ImVec2(64, 24)); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) L.op = 1;
     if (ImGui::IsItemActive()) L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseDelta.x / 42.f)); if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseWheel * 0.02f));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Прозрачность слоя: %.0f %%", L.op * 100);
     const float kx = f0.x + L.op * 42; DL()->AddRectFilled(ImVec2(kx, f0.y + 2), ImVec2(kx + 22, f1.y - 2), C(CHIPV), 3); text(ImVec2(kx, f0.y + 2), ImVec2(kx + 22, f1.y - 2), "V", F.f10b, C(0xffffff)); }
@@ -243,7 +244,9 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
     ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("td", ImVec2(44, 17));
     if (ImGui::IsItemActive()) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseDelta.x * 0.01f));
     if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseWheel * 0.1f));
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Длительность перехода, с (тянуть или колесо)");
+    if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 3)) ImGui::OpenPopup("tdin");  // щелчок — ввести цифрами
+    if (ImGui::BeginPopup("tdin")) { ImGui::SetNextItemWidth(90); if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); float v = L.tdur; if (ImGui::InputFloat("с##tdv", &v, 0, 0, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue)) { L.tdur = std::max(0.f, std::min(10.f, v)); ImGui::CloseCurrentPopup(); } ImGui::EndPopup(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Длительность перехода, с: щелчок — ввести цифрами, тянуть или колесо");
     char t[16]; snprintf(t, sizeof t, "%.1f", L.tdur); text(p, q, t, F.mono11, C(MUTE), 2, 0, 5);
     text(ImVec2(q.x, p.y), ImVec2(q.x + 23, q.y), "с", F.f11, C(MUTE), 0, 4); }
   BtnStyle t10 = bs(F.f10); const char* lab[5] = {"⏮", "◀", "❚❚", "▶", "⏭"};
@@ -280,7 +283,7 @@ inline void groupHead(Group& g, ImVec2 a) {
   { const size_t n = A.grpLayers(g.id).size(); char t[8]; snprintf(t, sizeof t, "%d", int(n)); text(ImVec2(b.x - 28, y), ImVec2(b.x - 6, y + 24), t, F.f11, C(MUTE), 2); }
   // фейдер прозрачности группы (во всю ширину, 20 px)
   const ImVec2 f0(a.x + 9, a.y + 32), f1(b.x - 6, a.y + 52); DL()->AddRectFilled(f0, f1, C(FAD), 4);
-  ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("gop", ImVec2(f1.x - f0.x, f1.y - f0.y));
+  ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("gop", ImVec2(f1.x - f0.x, f1.y - f0.y)); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) g.op = 1;
   const float tw = f1.x - f0.x - 22;
   if (ImGui::IsItemActive()) g.op = std::max(0.f, std::min(1.f, (ImGui::GetIO().MousePos.x - f0.x - 11) / tw));
   if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) g.op = std::max(0.f, std::min(1.f, g.op + ImGui::GetIO().MouseWheel * 0.02f));
@@ -305,13 +308,13 @@ inline void groupCol(Group& g, int c, ImVec2 p) {
   snprintf(id, sizeof id, "gcp%d_%d", g.id, c); button(id, ImVec2(p.x, p.y + ROWG - 22), ImVec2(CW, 20), "⚙ свойства", bs(F.f10, PAN, MUTE));
 }
 // ───────── таймлайн таймкода под сеткой (#tcl 1.0.x): метки колонок и клипов с запуском по TC, курсор, прокрутка, масштаб ─────────
-struct TlMark { int k /*0 колонка, 1 клип*/, c, li; double t; std::string name, sub; uint32_t col; };
+struct TlMark { int k /*0 колонка, 1 клип*/, c, li; double t; std::string name, sub; uint32_t col; int key() const { return k * 10000000 + (li + 1) * 10000 + c; } };
 inline std::vector<TlMark> tlMarks() { std::vector<TlMark> o; const double fps = tcFpsV();
   for (int c = 0; c < COLS && c < (int)COLM.size(); c++) if (COLM[size_t(c)].tc) { const double v = tcx::parse(COLM[size_t(c)].tcv, fps); if (v >= 0) o.push_back({0, c, -1, v, colName(c), "", COLM[size_t(c)].color ? COLM[size_t(c)].color : 0xffe14a}); }
   for (int li = 0; li < (int)A.layers.size(); li++) for (int c = 0; c < COLS; c++) { const Clip& K = A.layers[size_t(li)].cell(c); if (!K.empty() && K.tcOn) { const double v = tcx::parse(K.tcv, fps); if (v >= 0) o.push_back({1, c, li, v, clipName(K), A.layers[size_t(li)].name, K.color ? K.color : A.layers[size_t(li)].color ? A.layers[size_t(li)].color : 0x3ad29f}); } }
   std::sort(o.begin(), o.end(), [](const TlMark& x, const TlMark& y) { return x.t < y.t; }); return o; }
 inline bool tclShown() { return viewTcl || !tlMarks().empty(); }
-struct TlState { double s = 0, span = 120, user = -100; bool fit = true; int dragMk = -1; bool panning = false, moved = false; float x0 = 0; double s0 = 0; } TL;
+struct TlState { double s = 0, span = 120, user = -100; bool fit = true; int dragMk = -1; float grab = 0; bool panning = false, moved = false; float x0 = 0; double s0 = 0; } TL;
 inline void tlFit() { auto ms = tlMarks(); const double now = tcNow(); if (ms.empty()) { TL.s = std::max(0.0, now - 20); TL.span = 120; return; }
   const double a = std::min(now, ms.front().t), b = std::max(now, ms.back().t), sp = std::max(30.0, (b - a) * 1.25); TL.s = std::max(0.0, a - sp * .1); TL.span = sp; }
 inline std::string tlLab(double t, double st) { t = std::max(0.0, t); const int h = int(t / 3600), m = int(t / 60) % 60, sc = int(std::fmod(t, 60)); char b[24];
@@ -355,12 +358,12 @@ inline void tcLine(ImVec2 a, ImVec2 b) {
     const float nw = std::min(200.f, textSize(F.f11, m.name.c_str()).x), tw = textSize(F.mono11, tv.c_str()).x, lw = 2 + 5 + nw + 6 + tw + 6; const float ly = ba.y + (m.k ? 36 : 16);
     const ImVec2 la(x, ly), lb(x + lw, ly + 18); DL()->AddRectFilled(la, lb, C(mixC(m.col, 0x111111, .28f)), 4, ImDrawFlags_RoundCornersRight); DL()->AddRectFilled(la, ImVec2(x + 2, lb.y), C(m.col));
     text(ImVec2(x + 7, ly), ImVec2(x + 7 + nw, lb.y), m.name.c_str(), F.f11, C(0xffffff), 0); text(ImVec2(x + 13 + nw, ly), ImVec2(lb.x, lb.y), tv.c_str(), F.mono11, C(0xffe14a), 0);
-    ImGui::SetCursorScreenPos(la); ImGui::PushID(i); ImGui::InvisibleButton("mk", ImVec2(lw, 18), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+    ImGui::SetCursorScreenPos(la); ImGui::PushID(m.key()); ImGui::InvisibleButton("mk", ImVec2(lw, 18), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW); ImGui::SetTooltip("%s%s — %s", m.k ? "Клип · " : "Колонка · ", (m.k ? m.sub + " · " + m.name : m.name).c_str(), tcStr(m.t).c_str()); }
-    if (ImGui::IsItemActivated() && ImGui::IsMouseDown(0)) { TL.dragMk = i; TL.moved = false; TL.x0 = mx; }
-    if (TL.dragMk == i && ImGui::IsItemActive()) { if (std::fabs(mx - TL.x0) > 3) TL.moved = true; if (TL.moved) tlSetMark(m, T(mx)); }
-    if (TL.dragMk == i && ImGui::IsItemDeactivated()) { if (!TL.moved) { if (m.k == 0) { colSel = m.c; colPropOpen = true; } else { A.selL = m.li; A.selC = m.c; colPropOpen = false; } } TL.dragMk = -1; }
-    if (ImGui::IsItemClicked(1)) { menuMk = i; menuT = m.t; ImGui::OpenPopup("tlm"); }
+    if (ImGui::IsItemActivated() && ImGui::IsMouseDown(0)) { TL.dragMk = m.key(); TL.moved = false; TL.x0 = mx; TL.grab = mx - x; }
+    if (TL.dragMk == m.key() && ImGui::IsItemActive()) { if (std::fabs(mx - TL.x0) > 3) TL.moved = true; if (TL.moved) tlSetMark(m, T(mx - TL.grab)); }  // за саму метку (по ключу), не за номер в списке — не перескакивает на соседнюю
+    if (TL.dragMk == m.key() && ImGui::IsItemDeactivated()) { if (!TL.moved) { if (m.k == 0) { colSel = m.c; colPropOpen = true; } else { A.selL = m.li; A.selC = m.c; colPropOpen = false; } } TL.dragMk = -1; }
+    if (ImGui::IsItemClicked(1)) { menuMk = m.key(); menuT = m.t; ImGui::OpenPopup("tlm"); }
     ImGui::PopID(); }
   // курсор текущего таймкода
   { const float x = X(now); if (x >= ba.x && x <= bb.x) { DL()->AddRectFilled(ImVec2(x - 3, ba.y), ImVec2(x + 3, bb.y), IM_COL32(255, 59, 59, 50)); DL()->AddRectFilled(ImVec2(x - 1, ba.y), ImVec2(x + 1, bb.y), C(0xff3b3b)); } }
@@ -372,7 +375,8 @@ inline void tcLine(ImVec2 a, ImVec2 b) {
     if (ImGui::IsItemActive()) { TL.s = std::max(0.0, (ImGui::GetIO().MousePos.x - sa.x) / w * tot - TL.span / 2); TL.user = ImGui::GetTime(); }
     DL()->AddRectFilled(ImVec2(tx, sa.y), ImVec2(std::min(sb.x, tx + tw), sb.y), C(sh ? 0x56606e : 0x3a414c), 4); }
   if (MenuSt mst; ImGui::BeginPopup("tlm")) {
-    if (menuMk >= 0 && menuMk < (int)ms.size()) { const TlMark m = ms[size_t(menuMk)]; mHead(tcStr(m.t).c_str());
+    const TlMark* mm = nullptr; for (auto& x : ms) if (x.key() == menuMk) mm = &x;
+    if (menuMk >= 0 && mm) { const TlMark m = *mm; mHead(tcStr(m.t).c_str());
       if (mItem("Перемотать сюда")) tlSeek(m.t);
       if (mItem("Запустить сейчас")) { if (m.k == 0) A.triggerColumn(m.c); else A.trigger(m.li, m.c); }
       if (mItem("Задать таймкод…")) { if (m.k == 0) { const int c = m.c; askName("Таймкод колонки (ЧЧ:ММ:СС:КК)", COLM[size_t(c)].tcv, [c](const std::string& v) { if (c < (int)COLM.size() && tcx::parse(v, tcFpsV()) >= 0) COLM[size_t(c)].tcv = v; }); }

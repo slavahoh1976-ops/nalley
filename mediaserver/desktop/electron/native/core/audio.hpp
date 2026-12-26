@@ -13,6 +13,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <algorithm>
 #ifdef _WIN32
 #include <windows.h>
 #include <mmdeviceapi.h>
@@ -24,7 +25,19 @@
 namespace ms {
 
 /** Часы слоя для звука: то же время, по которому движок выбирает кадр. */
-struct LayerClock { double pos0 = 0, t0 = 0, rate = 1; bool play = true, armed = true; int loop = 0; double dur = 0; };
+/** Обрезка клипа: начало и конец (с) и вырезанные куски в середине. Пусто (inS ≤ 0, outS ≤ 0, без вырезов) — клип целиком, как раньше. */
+struct Trim { double inS = 0, outS = 0; std::vector<std::pair<double, double>> cuts; bool on() const { return inS > 0 || outS > 0 || !cuts.empty(); } };
+/** Время клипа p (с, по часам слоя) → время в файле с учётом обрезки, вырезов и режима цикла (0 круг, 1 один раз, 2 туда-обратно). mute — за краем «один раз». */
+inline double trimMap(double p, double full, int loop, const Trim& tr, bool* mute = nullptr) {
+  const double a = std::max(0.0, std::min(full, tr.inS)), b = tr.outS > 0 ? std::max(a, std::min(full, tr.outS)) : full;
+  std::vector<std::pair<double, double>> seg; double cur = a;
+  { auto cs = tr.cuts; std::sort(cs.begin(), cs.end()); for (auto& c : cs) { const double x0 = std::max(cur, std::min(b, c.first)), x1 = std::max(x0, std::min(b, c.second)); if (x0 > cur) seg.push_back({cur, x0}); cur = std::max(cur, x1); } if (b > cur) seg.push_back({cur, b}); }
+  double span = 0; for (auto& s : seg) span += s.second - s.first; if (span <= 1e-6) return a;
+  if (loop == 0) { p = std::fmod(p, span); if (p < 0) p += span; }
+  else if (loop == 2) { const double per = 2 * span; double r = std::fmod(p, per); if (r < 0) r += per; p = r < span ? r : per - r; }
+  else { if (mute && (p < 0 || p >= span)) *mute = true; p = std::max(0.0, std::min(span - 1e-4, p)); }
+  for (auto& s : seg) { const double l = s.second - s.first; if (p < l) return s.first + p; p -= l; } return seg.back().second - 1e-4; }
+struct LayerClock { double pos0 = 0, t0 = 0, rate = 1; bool play = true, armed = true; int loop = 0; double dur = 0; Trim trim; };
 
 struct Wav {
   std::vector<int16_t> s;  // чередование каналов
@@ -103,7 +116,8 @@ class AudioMix {
         double p = c.pos0 + (t0 - c.t0) * c.rate;
         for (int i = 0; i < n; i++, p += dp) {
           double q = p; bool mute = false;
-          if (dur > 0) {
+          if (dur > 0 && c.trim.on()) q = trimMap(q, dur, c.loop, c.trim, &mute);  // обрезка и вырезы — как у картинки
+          else if (dur > 0) {
             if (c.loop == 0) { q = std::fmod(q, dur); if (q < 0) q += dur; }
             else if (c.loop == 2) { const double per = 2 * dur; double r = std::fmod(q, per); if (r < 0) r += per; q = r < dur ? r : per - r; }
             else if (q < 0 || q >= dur) mute = true;

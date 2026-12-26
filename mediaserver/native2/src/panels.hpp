@@ -32,12 +32,14 @@ inline bool params(const m2::PDef* par, int np, PVals& v, std::vector<std::strin
   bool ch = false; if ((int)v.size() != np * 4) { v = defVals(par, np); ch = true; }
   if (tx && (int)tx->size() != np) tx->resize(size_t(np));
   for (int i = 0; i < np; i++) { const m2::PDef& q = par[i]; float* x = &v[size_t(i) * 4]; ImGui::PushID(i);
+    pp::nextDef = q.def;  // правый щелчок по любому полю эффекта/генератора — значение по умолчанию
+    if (q.t == 'c') { unsigned cc = 0; if (q.sdef && sscanf(q.sdef[0] == '#' ? q.sdef + 1 : q.sdef, "%x", &cc) == 1) { pp::nextDefC[0] = ((cc >> 16) & 255) / 255.f; pp::nextDefC[1] = ((cc >> 8) & 255) / 255.f; pp::nextDefC[2] = (cc & 255) / 255.f; } pp::nextDef = NAN; }
     switch (q.t) {
       case 'c': ch |= pp::color(q.l, x); break;
-      case 't': if (tx) ch |= pp::textField(q.l, (*tx)[size_t(i)]); break;
+      case 't': pp::nextDef = NAN; if (tx) ch |= pp::textField(q.l, (*tx)[size_t(i)]); break;
       case 'b': { bool b = x[0] > 0.5f; if (pp::check(q.l, &b)) { x[0] = b ? 1.f : 0.f; ch = true; } break; }
       case 's': { auto o = splitOpt(q.opt); std::vector<const char*> nm; for (auto& e : o) nm.push_back(e.second.c_str()); int k = int(x[0]); if (!nm.empty() && pp::select(q.l, &k, nm.data(), (int)nm.size())) { x[0] = float(k); ch = true; } break; }
-      default: { const float mn = q.mn < q.mx ? q.mn : -1e6f, mx = q.mn < q.mx ? q.mx : 1e6f; pp::nextDef = q.def;
+      default: { const float mn = q.mn < q.mx ? q.mn : -1e6f, mx = q.mn < q.mx ? q.mx : 1e6f;
         if (q.t == 'p') ch |= pp::slider(q.l, x, mn, mx, "%.0f%%", 1);
         else if (q.t == 'd') ch |= pp::slider(q.l, x, mn, mx, "%.0f°", 1);
         else if (q.mn < q.mx && q.mx - q.mn <= 2000) ch |= pp::slider(q.l, x, mn, mx, q.step < 1 ? "%.2f" : "%.0f", 1);
@@ -212,9 +214,36 @@ inline void clip() {
   // Транспорт
   if (!isNdi && pp::section("tr", "Транспорт", true, pp::RSH, [&](ImVec2 a, ImVec2 b) { headerSelect(a, b, "tmode", &K.tmode, kTmN, 3); })) {
     { ImVec2 a, b; pp::rowRect(31, a, b); DL()->AddRectFilled(a, b, C(pp::RROW));
-      const ImVec2 ta(a.x + 12, a.y + 16), tb(b.x - 12, a.y + 26); DL()->AddRectFilled(ta, tb, C(0x3a3a3a)); DL()->AddRectFilled(ta, tb, C(0x4a4a4a));
-      DL()->AddTriangleFilled(ImVec2(ta.x - 5, tb.y + 4), ImVec2(ta.x + 5, tb.y + 4), ImVec2(ta.x, ta.y + 1), C(0x4a90e8)); DL()->AddTriangleFilled(ImVec2(tb.x - 5, tb.y + 4), ImVec2(tb.x + 5, tb.y + 4), ImVec2(tb.x, ta.y + 1), C(0x4a90e8));
-      const double ps = live ? A.posOf(L.curId) : 0; const double dur = m && !m->img ? m->dur : K.len; const float px = ta.x + float((tb.x - ta.x) * std::max(0.0, ps));
+      const ImVec2 ta(a.x + 12, a.y + 16), tb(b.x - 12, a.y + 26); const float W = tb.x - ta.x;
+      const bool canTrim = m && !m->img && m->dur > 0; const double full = canTrim ? m->dur : K.len;
+      auto X = [&](double t) { return ta.x + float(W * std::max(0.0, std::min(1.0, t / std::max(1e-6, full)))); };
+      const double inS = canTrim ? std::max(0.0, std::min(full, K.trim.inS)) : 0, outS = canTrim && K.trim.outS > 0 ? std::max(inS, std::min(full, K.trim.outS)) : full;
+      DL()->AddRectFilled(ta, tb, C(0x2c2c2c)); DL()->AddRectFilled(ImVec2(X(inS), ta.y), ImVec2(X(outS), tb.y), C(0x4a4a4a));  // играет только между началом и концом
+      if (canTrim) for (auto& c2 : K.trim.cuts) { const float x0 = X(c2.first), x1 = X(c2.second); DL()->AddRectFilled(ImVec2(x0, ta.y), ImVec2(x1, tb.y), C(0x6a2630));
+        for (float hx = x0 - 10; hx < x1; hx += 5) DL()->AddLine(ImVec2(std::max(x0, hx), tb.y - std::max(0.f, x0 - hx)), ImVec2(std::min(x1, hx + 10), ta.y + std::max(0.f, hx + 10 - x1)), C(0x9a3a46)); }  // вырез — штриховка
+      // начало и конец — тянуть треугольники (как in/out 1.0.x)
+      static int drag = 0; const float mx = ImGui::GetIO().MousePos.x; auto TT = [&](float x) { return std::max(0.0, std::min(full, double(x - ta.x) / W * full)); };
+      if (canTrim) for (int e = 0; e < 2; e++) { const float x = X(e ? outS : inS); ImGui::SetCursorScreenPos(ImVec2(x - 7, ta.y - 2)); ImGui::PushID(e + 7100); ImGui::InvisibleButton("trh", ImVec2(14, 16));
+          if (ImGui::IsItemHovered() || ImGui::IsItemActive()) { ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW); ImGui::SetTooltip("%s: %.2f с — тяни", e ? "Конец клипа" : "Начало клипа", e ? outS : inS); }
+          if (ImGui::IsItemActivated()) drag = e + 1; if (ImGui::IsItemActive() && drag == e + 1) { const double v = TT(mx); if (e) K.trim.outS = std::max(inS + 0.05, v) >= full - 1e-3 ? 0 : std::max(inS + 0.05, v); else K.trim.inS = std::min(outS - 0.05, v) <= 1e-3 ? 0 : std::min(outS - 0.05, v); }
+          if (ImGui::IsItemDeactivated()) drag = 0; ImGui::PopID(); }
+      DL()->AddTriangleFilled(ImVec2(X(inS) - 5, tb.y + 4), ImVec2(X(inS) + 5, tb.y + 4), ImVec2(X(inS), ta.y + 1), C(0x4a90e8)); DL()->AddTriangleFilled(ImVec2(X(outS) - 5, tb.y + 4), ImVec2(X(outS) + 5, tb.y + 4), ImVec2(X(outS), ta.y + 1), C(0x4a90e8));
+      // щелчок по шкале — перемотка (в эфире), правый — меню обрезки
+      { ImGui::SetCursorScreenPos(ImVec2(ta.x, a.y)); ImGui::SetNextItemAllowOverlap(); ImGui::InvisibleButton("trbar", ImVec2(W, tb.y - a.y + 2), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+        static double menuT = 0; if (ImGui::IsItemClicked(1)) { menuT = TT(mx); ImGui::OpenPopup("trm"); }
+        if (ImGui::IsItemActive() && ImGui::IsMouseDown(0) && live && !drag) { const double ft = TT(mx); double ct = 0;  // время файла → время клипа (с учётом обрезки и вырезов)
+          if (canTrim && K.trim.on()) { double acc = 0, cur = inS; auto cs = K.trim.cuts; std::sort(cs.begin(), cs.end()); bool done = false;
+            for (auto& c2 : cs) { const double x0 = std::max(cur, std::min(outS, c2.first)), x1 = std::max(x0, std::min(outS, c2.second)); if (ft < x0) { ct = acc + std::max(0.0, ft - cur); done = true; break; } acc += x0 - cur; cur = std::max(cur, x1); if (ft < cur) { ct = acc; done = true; break; } }
+            if (!done) ct = acc + std::max(0.0, std::min(outS, ft) - cur); }
+          else ct = ft;
+          L.seekPos = ct; L.needPos = true; }
+        if (ui::MenuSt ms; ImGui::BeginPopup("trm")) { char h[48]; snprintf(h, sizeof h, "Время %.2f с", menuT); ui::mHead(h);
+          if (ui::mItem("Начало отсюда", nullptr, false, canTrim ? nullptr : "только у видео")) K.trim.inS = std::min(menuT, outS - 0.05);
+          if (ui::mItem("Конец здесь", nullptr, false, canTrim ? nullptr : "только у видео")) K.trim.outS = std::max(menuT, inS + 0.05);
+          if (ui::mItem("Вырезать кусок отсюда (1 с)", nullptr, false, canTrim ? nullptr : "только у видео")) K.trim.cuts.push_back({menuT, std::min(outS, menuT + 1.0)});
+          ImGui::Separator(); if (ui::mItem("Убрать вырезы", nullptr, false, K.trim.cuts.empty() ? "вырезов нет" : nullptr)) K.trim.cuts.clear();
+          if (ui::mItem("Сбросить обрезку", nullptr, false, K.trim.on() ? nullptr : "обрезки нет")) K.trim = ms::Trim(); ImGui::EndPopup(); } }
+      const double ps = live ? A.posOf(L.curId) : 0; const double dur = full; const float px = ta.x + float((tb.x - ta.x) * std::max(0.0, ps));
       DL()->AddRectFilled(ImVec2(px - 7, a.y), ImVec2(px + 7, a.y + 10), C(pp::RGR), 2); DL()->AddTriangleFilled(ImVec2(px - 7, a.y + 10), ImVec2(px + 7, a.y + 10), ImVec2(px, a.y + 16), C(pp::RGR));
       const double t = std::max(0.0, ps) * dur; char tl[16]; snprintf(tl, sizeof tl, "%02d.%02d", int(t), int((t - int(t)) * 100)); text(ImVec2(b.x - 60, a.y), ImVec2(b.x - 10, a.y + 15), tl, F.f11, C(0xaaaaaa), 2); }
     { ImVec2 a, b; pp::rowRect(32, a, b); rowBgT(a, b);
@@ -238,6 +267,18 @@ inline void clip() {
       if (ex == 0) K.beats = std::max(1, (K.beats + 1) / 2); else if (ex == 1) K.beats = std::min(4096, K.beats * 2);
       char nt[96]; snprintf(nt, sizeof nt, "Клип растягивается на %d ударов при %.0f BPM.", K.beats, A.cmp.bpm); pp::note(nt); }
     if (isGen || (m && m->img)) pp::number("Цикл, с", &K.len, 1, 0.1f, 3600, "%g");
+    if (m && !m->img && m->dur > 0) {  // обрезка: начало, конец, вырезы в середине
+      float fi = float(K.trim.inS), fo = float(K.trim.outS > 0 ? K.trim.outS : m->dur); int ex = -1;
+      if (pp::number("Начало, с", &fi, 0.04f, 0, float(m->dur), "%.2f", false, {"тек."}, &ex)) K.trim.inS = std::max(0.f, std::min(fo - 0.05f, fi)); if (ex == 0 && live) { K.trim.inS = std::max(0.0, std::min(double(fo) - 0.05, A.posOf(L.curId) * m->dur)); }
+      ex = -1; if (pp::number("Конец, с", &fo, 0.04f, 0, float(m->dur), "%.2f", false, {"тек."}, &ex)) K.trim.outS = fo >= m->dur - 1e-3 ? 0 : std::max(float(K.trim.inS) + 0.05f, fo); if (ex == 0 && live) { K.trim.outS = std::max(K.trim.inS + 0.05, A.posOf(L.curId) * m->dur); }
+      int del = -1; for (size_t k = 0; k < K.trim.cuts.size(); k++) { ImGui::PushID(int(k) + 9300); auto& c2 = K.trim.cuts[k]; float x0 = float(c2.first), x1 = float(c2.second); char lb[32]; snprintf(lb, sizeof lb, "Вырез %d: с", int(k) + 1);
+        ex = -1; if (pp::number(lb, &x0, 0.04f, 0, float(m->dur), "%.2f", false, {"✕"}, &ex)) c2.first = std::min(double(x0), c2.second - 0.04); if (ex == 0) del = int(k);
+        if (pp::number("   по", &x1, 0.04f, 0, float(m->dur), "%.2f")) c2.second = std::max(double(x1), c2.first + 0.04); ImGui::PopID(); }
+      if (del >= 0) K.trim.cuts.erase(K.trim.cuts.begin() + del);
+      { ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); BtnStyle t; t.bg = 0xFFFFFFFF; t.bd = 0xFFFFFFFF; t.fg = pp::RLAB; t.f = F.f12;
+        if (button("addcut", ImVec2(a.x + pp::LW, a.y + 1), ImVec2(150, 22), "+ Вырезать участок", t)) { const double at = live ? A.posOf(L.curId) * m->dur : (K.trim.inS + (K.trim.outS > 0 ? K.trim.outS : m->dur)) / 2; K.trim.cuts.push_back({at, std::min(m->dur, at + 1.0)}); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Кусок в 1 с с текущего места (или из середины) — дальше поправь числа или правый щелчок по шкале");
+        ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); } }
   }
   if (K.tmode == 2 && !isNdi && pp::section("tco", "Ведёт таймкод")) {  // кадр клипа идёт за таймкодом
     ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Начало клипа");
@@ -273,8 +314,11 @@ inline void clip() {
     std::string kindS = isGen ? "генератор" : isNdi ? "приём NDI" : m ? (m->img ? "картинка " + m->codec : m->codec) + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)) : "";
     text(ImVec2(th2.x + 8, a.y + 23), ImVec2(b.x - 110, a.y + 40), kindS.c_str(), F.f11, C(0xb8c9e4), 0);
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
-    if (button("fit", ImVec2(b.x - 66, a.y + 3), ImVec2(26, 20), "⤢", x)) ImGui::OpenPopup("fitm");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Размер клипа: %s", fitLabel(K, L).c_str());
+    if (button("fit", ImVec2(b.x - 66, a.y + 3), ImVec2(26, 20), "⤢", x)) {  // как раньше: щелчок — следующий режим по кругу; правый — окно режимов
+      static const int cyc[] = {4, 5, 2, 3}; static const char* cn[] = {"Вписать по горизонтали", "Вписать по вертикали", "Растянуть", "Реальный размер"}; int i = -1; for (int k = 0; k < 4; k++) if (!fitManual(K) && K.fit == cyc[k]) i = k;
+      i = (i + 1) % 4; K.fit = cyc[i]; K.xf.scw = K.xf.sch = 1; float bw, bh, nw, nh; fitBox(K, L, m.get(), bw, bh, nw, nh); char t[96]; snprintf(t, sizeof t, "Размер клипа: %s — %.0f×%.0f", cn[i], bw, bh); A.status = t; }
+    if (ImGui::IsItemClicked(1)) ImGui::OpenPopup("fitm");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Размер клипа: %s\nЩелчок — следующий режим, правый — все режимы", fitLabel(K, L).c_str());
     fitMenu(K, L, m.get());
     if (button("del", ImVec2(b.x - 32, a.y + 3), ImVec2(26, 20), "✕", x)) { if (live) A.stopLayer(A.selL); K = Clip(); end(); return; }
     const char* ch[4] = {"R", "G", "B", "A"};

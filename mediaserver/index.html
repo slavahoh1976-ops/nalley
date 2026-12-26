@@ -2697,7 +2697,7 @@ function renderClip(){
     ${!isLive(m)?SEC('cap','Автопилот',SEL('clip','ap','Действие',[['layer','Решает слой'],['none','Нет'],['next','Следующий клип'],['prev','Предыдущий клип'],['random','Случайный клип'],['pick','Выбрать клип']])+(c.ap==='pick'?SEL('clip','apt','Клип',[['','— выбери —'],...G()[S.selC[0]].map((x,i)=>x&&x!==c?[String(i),(i+1)+' · '+x.name]:null).filter(Boolean)]):'')+NUM('clip','aploops','Повторов',1)):''}
     ${SEC('ctrn','Переход',SEL('clip','trans','Тип',[['layer','Решает слой'],['fade','Плавный'],['cut','Резкий']])+((c.trans||'layer')==='fade'?NUM('clip','tdur','Длительность, мс',50,c.tdur??L.tdur):''))}
     <div class="sec srcb${open.csrc===false?' cl':''}"><div class="sh"><button type="button" class="tg" data-sec="csrc"><i style="background-image:url(${c.thumb||m.thumb||''})"></i><span><b>${esc(m.name)}</b><em>${esc(info)}</em></span></button>
-      <span class="x2"><button type="button" data-src="fit" title="Размер клипа: ${esc(fitLabel(c,m,L))}" aria-label="Размер клипа">⤢</button><button type="button" data-src="del" title="Удалить клип" aria-label="Удалить клип">✕</button>
+      <span class="x2"><button type="button" data-src="fit" title="Размер клипа: ${esc(fitLabel(c,m,L))} · щелчок — следующий режим, правый — все режимы" aria-label="Размер клипа">⤢</button><button type="button" data-src="del" title="Удалить клип" aria-label="Удалить клип">✕</button>
       <span class="rgba">${'RGBA'.split('').map((k,i)=>`<button type="button" data-chn="${i}" class="${c.ch[i]==='1'?'on':''}" aria-label="Канал ${k}">${k}</button>`).join('')}</span></span></div>
       <div class="sb">${R('clip','op','Прозрачность',0,100,1,'pct',100)}${NUM('clip','w','Ширина',1,c.w||Math.round(clipR(c,nw,nh,S.comp.w,S.comp.h,L)[2]))}${NUM('clip','h','Высота',1,c.h||Math.round(clipR(c,nw,nh,S.comp.w,S.comp.h,L)[3]))}
       ${SEL('clip','blend','Наложение',[['layer','Решает слой'],...BLENDS])}
@@ -2817,7 +2817,7 @@ bottom.addEventListener('click',e=>{
     if(a==='add'&&s){c.cues.push(posOf(s));c.cues.sort((p,q)=>p-q)}else if(a==='go')seek(c.cues[+i]);else if(a==='del')c.cues.splice(+i,1);renderClip();return}
   const ch=e.target.closest('[data-chn]');if(ch&&c){const i=+ch.dataset.chn;c.ch=c.ch.slice(0,i)+(c.ch[i]==='1'?'0':'1')+c.ch.slice(i+1);renderClip();return}
   const sr=e.target.closest('[data-src]');if(sr&&c){const a=sr.dataset.src;
-    if(a==='fit'){fitMenu(e);return}else if(a==='auto'){c.w=0;c.h=0}else if(a==='del'){delClip(S.selC[0],S.selC[1]);return}renderClip();return}
+    if(a==='fit'){const M=[['fitw','Вписать по горизонтали'],['fith','Вписать по вертикали'],['stretch','Растянуть'],['orig','Реальный размер']],i=((c.fitStep??-1)+1)%4;c.fitStep=i;resizeClip(M[i][0]);renderClip();toast('Размер клипа: '+M[i][1]+' — '+c.w+'×'+c.h);return}  /* как раньше; правый щелчок — окно режимов */else if(a==='auto'){c.w=0;c.h=0}else if(a==='del'){delClip(S.selC[0],S.selC[1]);return}renderClip();return}
 });
 bottom.addEventListener('change',e=>{
   const t=e.target;
@@ -3578,6 +3578,7 @@ document.addEventListener('contextmenu',e=>{
   if(t.closest('#ctx')){e.preventDefault();return}
   {const dt=t.closest('.dk-tab,.dk-fh');if(dt)return panelMenu(e,dt.dataset.pid)}
   if(t.closest('#tclb'))return tlMenu(e);
+  if(t.closest('[data-src="fit"]')){e.preventDefault();return fitMenu(e)}
   if(t.matches('input[type=text],input[type=search],textarea')||t.closest('dialog'))return;
   if(t.closest('#ao')){const pr=t.closest('.pr'),inp=pr?.querySelector('input[data-k]');if(inp&&!/text|search/.test(inp.type)){e.preventDefault();resetParam(inp);return}
     const it=t.closest('[data-sel]');if(it){const[k,a,b]=it.dataset.sel.split(':');AO.sel={t:k,sc:+a,id:+b};aoRender();return openCtx(e,[{t:'Дублировать',a:aoDup},{t:'Удалить',a:aoDel}])}e.preventDefault();return}

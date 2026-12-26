@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include "fonts.hpp"
+#include "font_hoh.hpp"
 
 namespace cg {
 using Microsoft::WRL::ComPtr;
@@ -80,12 +81,13 @@ class Renderer {
       ComPtr<IDWriteFontSetBuilder1> sb; dw_->CreateFontSetBuilder(&sb);
       auto add = [&](const void* p, size_t n) { ComPtr<IDWriteFontFile> f; if (SUCCEEDED(ld->CreateInMemoryFontFileReference(dw_.Get(), p, UINT32(n), nullptr, &f))) sb->AddFontFile(f.Get()); };
       add(fontdata::onest700lat, sizeof(fontdata::onest700lat)); add(fontdata::onest700cyr, sizeof(fontdata::onest700cyr)); add(fontdata::onest500lat, sizeof(fontdata::onest500lat)); add(fontdata::onest500cyr, sizeof(fontdata::onest500cyr));
-      add(fontdata::mono700, sizeof(fontdata::mono700)); add(fontdata::mono400, sizeof(fontdata::mono400));
+      add(fontdata::mono700, sizeof(fontdata::mono700)); add(fontdata::mono400, sizeof(fontdata::mono400)); add(fontdata::hohsans, sizeof(fontdata::hohsans));
       ComPtr<IDWriteFontSet> set; if (SUCCEEDED(sb->CreateFontSet(&set))) dw_->CreateFontCollectionFromFontSet(set.Get(), &own_);
       loader_ = ld; }
     // шрифт маски — как LED_FONT программы: Gill Sans, Gill Sans MT, PT Sans, Onest, Calibri
     ComPtr<IDWriteFontCollection> sys; static_cast<IDWriteFactory*>(dw_.Get())->GetSystemFontCollection(sys.GetAddressOf(), FALSE);
-    for (const wchar_t* f : {L"Gill Sans", L"Gill Sans MT", L"PT Sans"}) { UINT32 i; BOOL ex = FALSE; if (sys && SUCCEEDED(sys->FindFamilyName(f, &i, &ex)) && ex) { ledFont_ = f; break; } }
+    ledFont_ = L"HohSans";  // подписи маски — Gill Sans; есть в системе (Gill Sans, Gill Sans MT — ставится с Office) — он, иначе встроенный HohSans в стиле Gill Sans (сам Gill Sans встроить нельзя — лицензия)
+    for (const wchar_t* f : {L"Gill Sans", L"Gill Sans MT"}) { UINT32 i; BOOL ex = FALSE; if (sys && SUCCEEDED(sys->FindFamilyName(f, &i, &ex)) && ex) { ledFont_ = f; break; } }
     return true;
   }
   /** Нарисовать генератор g с параметрами (v, txt) в момент t (с) размером W×H; возвращает SRV (готовая картинка не перерисовывается). */
@@ -125,7 +127,7 @@ class Renderer {
   ComPtr<ID2D1SolidColorBrush> brushHex(uint32_t rgb, float a = 1) { return brush(((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f, a); }
   ComPtr<ID2D1SolidColorBrush> brushV(const float* c, float a = 1) { return brush(c[0], c[1], c[2], a); }
   ComPtr<IDWriteTextFormat> fmt(const wchar_t* fam, DWRITE_FONT_WEIGHT w, float px, DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_CENTER) {
-    ComPtr<IDWriteTextFormat> f; IDWriteFontCollection* col = (wcscmp(fam, L"Onest") == 0 || wcscmp(fam, L"JetBrains Mono") == 0) ? own_.Get() : nullptr;
+    ComPtr<IDWriteTextFormat> f; IDWriteFontCollection* col = (wcscmp(fam, L"Onest") == 0 || wcscmp(fam, L"JetBrains Mono") == 0 || wcscmp(fam, L"HohSans") == 0) ? own_.Get() : nullptr;
     dw_->CreateTextFormat(fam, col, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, std::max(1.f, px), L"ru-ru", &f);
     if (f) { f->SetTextAlignment(al); f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); } return f;
   }

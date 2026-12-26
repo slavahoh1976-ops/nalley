@@ -24,8 +24,8 @@ struct LayerCfg {
   int cap = -1;  // kind 5: источник — снимок № cap (−2 — прошлый кадр композиции)
   bool hasTf = false, tfComp = false; float tf[3][10] = {};  // положение слоя числами (композиция, слой, клип): tx ty ax ay rot sc scw sch rx ry — движок строит матрицу сам
   std::vector<ParAnim> an;
-  int fadeDir = 0; double fadeT0 = 0, fadeDur = 0;  // наплыв по часам движка: +1 — появление, −1 — уход; начало и длительность, с
-  float alphaAt(double t) const { if (!fadeDir || fadeDur <= 0) return alpha; double k = (t - fadeT0) / fadeDur; k = k < 0 ? 0 : k > 1 ? 1 : k; return float(alpha * (fadeDir > 0 ? k : 1 - k)); }
+  int fadeDir = 0, fadeCurve = 0 /*0 — линейно (1.0.x), 1 — мягко (медленно в начале и в конце)*/; double fadeT0 = 0, fadeDur = 0;  // наплыв по часам движка: +1 — появление, −1 — уход; начало и длительность, с
+  float alphaAt(double t) const { if (!fadeDir || fadeDur <= 0) return alpha; double k = (t - fadeT0) / fadeDur; k = k < 0 ? 0 : k > 1 ? 1 : k; if (fadeCurve) k = k * k * (3 - 2 * k); return float(alpha * (fadeDir > 0 ? k : 1 - k)); }
   int id = 0;
   std::string path;
   bool play = true;
@@ -33,6 +33,7 @@ struct LayerCfg {
   double pos = 0;        // секунды
   double rate = 1;       // скорость, < 0 — назад
   int loop = 0;          // 0 — по кругу, 1 — один раз (стоп на краю), 2 — туда-обратно
+  Trim trim;             // обрезка клипа: начало, конец, вырезы (секунды файла)
   float inv[6] = {1, 0, 0, 1, 0, 0};  // обратная матрица слоя (как DOMMatrix)
   float q[4] = {0, 0, 1, 1};          // прямоугольник клипа в координатах слоя
   float alpha = 1;
@@ -94,6 +95,7 @@ struct ELayer {
   }
   int indexAt(double p) const {
     if (count <= 0) return 0;
+    if (cfg.trim.on() && fps > 0) { const double full = count / fps; const double q = trimMap(p, full, cfg.loop, cfg.trim); return int(std::max(0LL, std::min((long long)count - 1, (long long)std::floor(q * fps + 1e-6)))); }
     long long i = (long long)std::floor(p * fps + 1e-6);
     if (cfg.loop == 1) return int(std::max(0LL, std::min((long long)count - 1, i)));
     if (cfg.loop == 2 && count > 1) {
@@ -150,7 +152,7 @@ class EngineCore {
   void publishClocks() {
     std::map<int, LayerClock> c;
     { std::lock_guard<std::mutex> l(m_);
-      for (auto& kv : layers_) { const ELayer& L = *kv.second; LayerClock k; k.pos0 = L.pos0; k.t0 = L.t0; k.rate = L.rate; k.play = L.play; k.armed = L.armed; k.loop = L.cfg.loop; k.dur = L.fps > 0 ? L.count / L.fps : 0; c[kv.first] = k; } }
+      for (auto& kv : layers_) { const ELayer& L = *kv.second; LayerClock k; k.pos0 = L.pos0; k.t0 = L.t0; k.rate = L.rate; k.play = L.play; k.armed = L.armed; k.loop = L.cfg.loop; k.trim = L.cfg.trim; k.dur = L.fps > 0 ? L.count / L.fps : 0; c[kv.first] = k; } }
     std::lock_guard<std::mutex> l(cm_); clk_.swap(c);
   }
   bool clock(int id, LayerClock& c) { std::lock_guard<std::mutex> l(cm_); auto it = clk_.find(id); if (it == clk_.end()) return false; c = it->second; return true; }
