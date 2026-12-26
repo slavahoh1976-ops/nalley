@@ -127,7 +127,7 @@ inline void routerRows(Clip& K) {
   pp::select("Источник", &K.rtr, kSrc, 3);
   if (K.rtr != 2) { std::vector<const char*> o; for (auto& L : A.layers) o.push_back(L.name.c_str()); if (!o.empty()) { K.rtL = std::max(0, std::min((int)o.size() - 1, K.rtL)); pp::select("Слой", &K.rtL, o.data(), (int)o.size()); } }
   if (K.rtr == 1) { float c = float(K.rtC + 1); if (pp::number("Колонка №", &c, 1, 1, float(COLS), "%g")) K.rtC = std::max(0, std::min(COLS - 1, int(c) - 1));
-    if (K.rtL < (int)A.layers.size() && A.layers[K.rtL].active != K.rtC) pp::note("ячейка покажется, когда её клип в эфире"); }
+    if (K.rtL < (int)A.layers.size() && !A.layers[K.rtL].isLive(K.rtC)) pp::note("ячейка покажется, когда её клип в эфире"); }
 }
 // ───────── Клип ─────────
 inline const char* kLoopN[] = {"⟲ Цикл", "→ Один раз", "⇄ Туда-обратно"};
@@ -153,9 +153,9 @@ inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, s
 inline void panRow(float* v) { char f[32]; if (std::fabs(*v) < 0.005f) snprintf(f, sizeof f, "центр"); else snprintf(f, sizeof f, "%s %.0f%%%%", *v < 0 ? "Л" : "П", std::fabs(*v) * 100); pp::slider("Панорама", v, -1, 1, f, 1); }
 inline void clip() {
   begin("Клип");
-  if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0 || A.layers[A.selL].cells[A.selC].empty()) { dropHint("Выберите клип в сетке — щелчок по подписи ячейки"); end(); return; }
-  Layer& L = A.layers[A.selL]; Clip& K = L.cells[A.selC]; auto m = K.media >= 0 ? A.byId(K.media) : nullptr;
-  const bool live = L.active == A.selC, isGen = K.gen >= 0 || K.cgen >= 0 || K.rtr >= 0, isNdi = !K.ndi.empty() || !K.cam.empty();
+  if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0 || A.layers[A.selL].cell(A.selC).empty()) { dropHint("Выберите клип в сетке — щелчок по подписи ячейки"); end(); return; }
+  Layer& L = A.layers[A.selL]; Clip& K = L.cell(A.selC); auto m = K.media >= 0 ? A.byId(K.media) : nullptr;
+  const bool live = L.isLive(A.selC), isGen = K.gen >= 0 || K.cgen >= 0 || K.rtr >= 0, isNdi = !K.ndi.empty() || !K.cam.empty();
   // шапка (.chead 34 px): картинка клипа фоном, имя, «в эфире»
   { ImVec2 a, b; pp::rowRect(34, a, b); DL()->AddRectFilled(a, b, C(0x000000));
     ID3D11ShaderResourceView* t = isGen ? genThumbSrv(K) : (m ? A.thumbTex(*m) : nullptr);
@@ -330,10 +330,10 @@ inline void applyGenPreset(int g, int preset, PVals& v) {
       if (P.t == 'c') hexTo(val.c_str(), x); else if (P.t == 's') { auto o = splitOpt(P.opt); for (size_t k = 0; k < o.size(); k++) if (o[k].first == val) x[0] = float(k); }
       else if (P.t == 'b') x[0] = val == "true" ? 1.f : 0.f; else x[0] = float(atof(val.c_str())); } }
 }
-inline void putGenCell(int li, int col, int g, int preset) { if (li < 0 || li >= (int)A.layers.size() || col < 0) return; Clip& K = A.layers[li].cells[col]; K = Clip(); K.gen = g; applyGenPreset(g, preset, K.gv);
+inline void putGenCell(int li, int col, int g, int preset) { if (li < 0 || li >= (int)A.layers.size() || col < 0) return; Clip& K = A.layers[li].cell(col); K = Clip(); K.gen = g; applyGenPreset(g, preset, K.gv);
   if (preset >= 0) { auto pr = splitOpt(m2::kGen[g].pre); if (preset < (int)pr.size()) K.name = pr[preset].first; } A.selL = li; A.selC = col; }
-inline void putCgenCell(int li, int col, int k) { if (li < 0 || li >= (int)A.layers.size() || col < 0) return; Clip& K = A.layers[li].cells[col]; K = Clip(); K.cgen = k; K.gv = defVals(cg::kG[k].par, cg::kG[k].np); K.gtx = cg::defText(k); A.selL = li; A.selC = col; }
-inline int freeCell(int li) { if (li < 0 || li >= (int)A.layers.size()) return -1; if (A.selC >= 0 && A.layers[li].cells[A.selC].empty()) return A.selC; for (int c = 0; c < COLS; c++) if (A.layers[li].cells[c].empty()) return c; return -1; }
+inline void putCgenCell(int li, int col, int k) { if (li < 0 || li >= (int)A.layers.size() || col < 0) return; Clip& K = A.layers[li].cell(col); K = Clip(); K.cgen = k; K.gv = defVals(cg::kG[k].par, cg::kG[k].np); K.gtx = cg::defText(k); A.selL = li; A.selC = col; }
+inline int freeCell(int li) { if (li < 0 || li >= (int)A.layers.size()) return -1; if (A.selC >= 0 && A.layers[li].cell(A.selC).empty()) return A.selC; for (int c = 0; c < COLS; c++) if (A.layers[li].cell(c).empty()) return c; return -1; }
 inline void brBg() { const ImVec2 a = ImGui::GetWindowPos(), s = ImGui::GetWindowSize(); ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + s.x, a.y + s.y), C(brw::BRBG)); }
 
 inline void files() {
@@ -353,7 +353,7 @@ inline void files() {
     else hit = brw::listItem("li", A.thumbTex(*m), nullptr, nm.c_str(), info.c_str(), selM == m->id);
     if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("MEDIA", &m->id, sizeof(int)); ImGui::TextUnformatted(m->name.c_str()); ImGui::EndDragDropSource(); }
     if (hit) selM = m->id;
-    if (hit == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.media = m->id; A.selC = c; } }
+    if (hit == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cell(c); K = Clip(); K.media = m->id; A.selC = c; } }
     ImGui::PopID(); shown++; }
   if (!shown) brw::empty(lq.empty() ? "Перетащи сюда видео (HAP, DXV, ProRes, H.264…) и картинки или нажми +." : "Ничего не найдено");
   brw::endList();
@@ -363,7 +363,7 @@ inline void effects() {
   if (brw::searchBar("es", q, sizeof q, a, w) == 1) ImGui::OpenPopup("fxadd2");
   ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 47)); brw::beginList("el");
   const std::string lq = lowerU8(q);
-  auto target = []() -> std::vector<FxInst>* { if (A.selL >= 0 && A.selL < (int)A.layers.size()) { if (A.selC >= 0 && !A.layers[A.selL].cells[A.selC].empty()) return &A.layers[A.selL].cells[A.selC].fx; return &A.layers[A.selL].fx; } return &A.cmp.fx; };
+  auto target = []() -> std::vector<FxInst>* { if (A.selL >= 0 && A.selL < (int)A.layers.size()) { if (A.selC >= 0 && !A.layers[A.selL].cell(A.selC).empty()) return &A.layers[A.selL].cell(A.selC).fx; return &A.layers[A.selL].fx; } return &A.cmp.fx; };
   for (int grp = 0; grp < 2; grp++) {
     std::vector<int> ids; for (int i = 0; i < m2::kFxN; i++) if (m2::kFx[i].notch == (grp == 1)) ids.push_back(i);
     std::sort(ids.begin(), ids.end(), [](int x, int y) { return ruLess(m2::kFx[x].n, m2::kFx[y].n); });
@@ -418,20 +418,20 @@ inline void sources() {
     st->SetBool(ImGui::GetID("ndiopen"), nopen); if (!nopen) cp.clear();
     for (auto& n : cp) { ImGui::PushID(n.c_str()); const int h = brw::node("n", n.c_str(), nullptr, 2, false, &dummy);
       if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("NDI", n.c_str(), n.size() + 1); ImGui::Text("● NDI %s", n.c_str()); ImGui::EndDragDropSource(); }
-      if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.ndi = n; A.selC = c; } }
+      if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cell(c); K = Clip(); K.ndi = n; A.selC = c; } }
       ImGui::PopID(); }
     { bool cb = false; auto cams = camList(&cb); bool copen = st->GetBool(ImGui::GetID("camopen"), true);
       brw::node("camroot", "Камера (захват)", A.ffmpeg.empty() ? "нет ffmpeg" : cams.empty() ? (cb ? "поиск…" : "камер нет") : "перетащи камеру в ячейку", 1, !cams.empty(), &copen);
       st->SetBool(ImGui::GetID("camopen"), copen);
       if (copen) for (auto& n : cams) { ImGui::PushID(("cam" + n).c_str()); bool dd = false; const int h = brw::node("n", n.c_str(), nullptr, 2, false, &dd);
         if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("CAM", n.c_str(), n.size() + 1); ImGui::Text("● %s", n.c_str()); ImGui::EndDragDropSource(); }
-        if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.cam = n; A.selC = c; } }
+        if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cell(c); K = Clip(); K.cam = n; A.selC = c; } }
         ImGui::PopID(); } }
   }
   if (lq.empty() || lowerU8("Видеомаршрутизатор").find(lq) != std::string::npos) if (brw::category("route", "МАРШРУТИЗАЦИЯ", -1)) {
     bool dd = false; const int h = brw::node("rtr", "Видеомаршрутизатор", nullptr, 1, false, &dd);
     if (ImGui::BeginDragDropSource()) { int z = 0; ImGui::SetDragDropPayload("RTR", &z, sizeof z); ImGui::Text("⇄ Видеомаршрутизатор"); ImGui::EndDragDropSource(); }
-    if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cells[c]; K = Clip(); K.rtr = 0; K.rtL = A.selL > 0 ? A.selL - 1 : std::min(1, (int)A.layers.size() - 1); A.selC = c; } }
+    if (h == 2) { const int c = freeCell(A.selL); if (c >= 0) { Clip& K = A.layers[A.selL].cell(c); K = Clip(); K.rtr = 0; K.rtL = A.selL > 0 ? A.selL - 1 : std::min(1, (int)A.layers.size() - 1); A.selC = c; } }
   }
   brw::endList();
 }

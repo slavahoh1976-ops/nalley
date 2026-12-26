@@ -7,8 +7,9 @@ using namespace sk;
 
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
 struct Layout { float colL = 0.6669f, topL = 0.6303f, topR = 0.5351f, monL = 0.5f; };
+void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu();
 inline Layout LY;
-inline int tabLB = 0, tabRT = 0, tabRB = 0;  // выбранные вкладки стопок
+inline int tabLB = 0, tabRT = 0, tabRB = 0; inline int colSel = 0;  // выбранные вкладки стопок
 inline float gridH = -1;                     // высота области сетки (как .top программы; −1 — по месту)
 
 /** Разделитель: тянуть мышью — меняет долю. */
@@ -60,7 +61,8 @@ inline bool vfader(const char* id, ImVec2 a, float& v, const char* lab, uint32_t
 }
 
 // ───────── сетка клипов ─────────
-constexpr float GX = 6, ROWC = 52, ROWL = 88, GAP = 4, COL0 = 260, COL1 = 124, CW = 112, CH = 88;
+constexpr float GX = 6, ROWC = 52, ROWL = 88, ROWG = 58, GAP = 4, COL0 = 260, COL1 = 124, CW = 112, CH = 88;
+constexpr uint32_t GRPC = 0x8a7dff;  // цвет группы по умолчанию (как --gc 1.0.x)
 inline float colX(int c) { return GX + COL0 + GAP + COL1 + GAP + c * (CW + GAP); }
 inline void blendMenu(int& v, bool clip) {
   if (ImGui::BeginPopup("blend")) { const int n = clip ? 7 : 6; for (int i = 0; i < n; i++) if (ImGui::MenuItem(clip ? kBlendClip[i] : kBlend[i], nullptr, v == i)) v = i; ImGui::EndPopup(); }
@@ -88,7 +90,7 @@ inline std::string clipName(const Clip& K) {
 void genDrop(int li, int c, int g, int preset);
 void cgenDrop(int li, int c, int k);
 inline void cellDrops(Layer& L, int li, int c) {
-  Clip& K = L.cells[c];
+  Clip& K = L.cell(c);
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { K = Clip(); K.media = *(const int*)p->Data; A.selL = li; A.selC = c; }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CAM")) { K = Clip(); K.cam = (const char*)p->Data; A.selL = li; A.selC = c; }
@@ -97,12 +99,12 @@ inline void cellDrops(Layer& L, int li, int c) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CGEN")) { cgenDrop(li, c, *(const int*)p->Data); }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GENP")) { const int* d = (const int*)p->Data; genDrop(li, c, d[0], d[1]); }
     if (!K.empty()) if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FX")) { const FxDrag* d = (const FxDrag*)p->Data; addFx(K.fx, d->def, d->preset); A.selL = li; A.selC = c; }
-    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CELL")) { const int* s = (const int*)p->Data; if (s[0] != li || s[1] != c) { Clip t = A.layers[s[0]].cells[s[1]]; if (ImGui::GetIO().KeyCtrl) K = t; else { A.layers[s[0]].cells[s[1]] = K; K = t; } A.selL = li; A.selC = c; } }
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CELL")) { const int* s = (const int*)p->Data; if (s[0] != li || s[1] != c) { Clip t = A.layers[s[0]].cell(s[1]); if (ImGui::GetIO().KeyCtrl) K = t; else { A.layers[s[0]].cell(s[1]) = K; K = t; } A.selL = li; A.selC = c; } }
     ImGui::EndDragDropTarget(); }
 }
 /** Ячейка (.slot 112×88: картинка 110×66, подпись 20 px; играет — рамка 2 px и подпись красные). */
 inline void slot(Layer& L, int li, int c, ImVec2 a) {
-  Clip& K = L.cells[c]; const bool has = !K.empty(), on = L.active == c, sel = A.selL == li && A.selC == c;
+  Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c;
   const ImVec2 b(a.x + CW, a.y + CH); const float bw = on ? 2.f : 1.f;
   DL()->AddRectFilled(a, b, C(SLOT), 6);
   const ImVec2 ta(a.x + bw, a.y + bw), tb(b.x - bw, a.y + bw + (on ? 64 : 66)), na(a.x + bw, tb.y), nb(b.x - bw, b.y - bw);
@@ -142,9 +144,12 @@ inline void layerHead(Layer& L, int li, ImVec2 a) {
   if (vfader("v", ImVec2(a.x + 234, a.y), L.op, "V", CHIPV, 0xffffff, false, 0, 0, L.bypass)) L.bypass = !L.bypass;
   const ImVec2 n0(a.x, a.y + 66), n1(a.x + 173, a.y + 88);
   ImGui::SetCursorScreenPos(n0); ImGui::InvisibleButton("ln", ImVec2(173 - 24, 22));
-  if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = -1; tabRB = 1; }
+  if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = -1; A.selG = 0; tabRB = 1; }
+  if (ImGui::IsItemClicked(1)) { A.selL = li; ImGui::OpenPopup("lctx"); }
+  if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) askName("Имя слоя", L.name, [li](const std::string& n) { if (li < (int)A.layers.size()) A.layers[size_t(li)].name = n; });
+  if (ImGui::BeginPopup("lctx")) { layerMenu(li); ImGui::EndPopup(); }
   DL()->AddRectFilled(n0, n1, C(sel ? SELG : PAN2), 4);
-  text(n0, n1, L.name.c_str(), F.f12b, C(sel ? 0x04130c : INK), 0, 8, 26);
+  text(n0, n1, ((L.maskMode ? "◐ " : "") + L.name).c_str(), F.f12b, C(sel ? 0x04130c : INK), 0, 8, 26);
   button("lcmp", ImVec2(a.x + 151, a.y + 68), ImVec2(20, 18), "−", [] { BtnStyle s; s.f = F.f14b; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = INK; s.r = 3; return s; }());
   DL()->AddRectFilled(ImVec2(a.x + 151, a.y + 68), ImVec2(a.x + 171, a.y + 86), IM_COL32(0, 0, 0, 64), 3);
   ImGui::PopID();
@@ -154,7 +159,7 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   ImGui::PushID(1000 + li);
   const ImVec2 b(a.x + COL1, a.y + ROWL); DL()->AddRectFilled(a, b, C(PAN), 6); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6);
   const ImVec2 la(a.x + 3, a.y + 3), lb(a.x + 121, a.y + 42); DL()->AddRectFilled(la, lb, C(0x000000), 4);
-  if (L.active >= 0) { DL()->PushClipRect(la, lb, true); if (auto t = liveSrv(L)) DL()->AddImage((ImTextureID)(intptr_t)t, la, lb); else clipThumb(L.cells[L.active], la, lb); DL()->PopClipRect(); }
+  if (L.active >= 0) { DL()->PushClipRect(la, lb, true); if (auto t = liveSrv(L)) DL()->AddImage((ImTextureID)(intptr_t)t, la, lb); else clipThumb(L.live(), la, lb); DL()->PopClipRect(); }
   DL()->AddRect(la, lb, C(LINE), 4);
   BtnStyle tq; tq.f = F.f95b; tq.r = 5; tq.onBg = FX;
   if (button("tr", ImVec2(a.x + 3, a.y + 44), ImVec2(47, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
@@ -166,23 +171,74 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
     char t[16]; snprintf(t, sizeof t, "%.1f", L.tdur); text(p, q, t, F.mono11, C(MUTE), 2, 0, 5);
     text(ImVec2(q.x, p.y), ImVec2(q.x + 23, q.y), "с", F.f11, C(MUTE), 0, 4); }
   BtnStyle t10 = bs(F.f10); const char* lab[5] = {"⏮", "◀", "❚❚", "▶", "⏭"};
-  Clip* cur = L.active >= 0 ? &L.cells[L.active] : nullptr;
+  Clip* cur = L.active >= 0 ? &L.live() : nullptr;
   for (int k = 0; k < 5; k++) { const bool on = cur && ((k == 1 && cur->dir < 0) || (k == 2 && cur->dir == 0) || (k == 3 && cur->dir > 0));
     char id[8]; snprintf(id, sizeof id, "t%d", k);
     if (button(id, ImVec2(a.x + 3 + k * 24, a.y + 63), ImVec2(22, 16), lab[k], t10, on) && cur) {
       if (k == 0) L.needPos = true; else if (k == 1) cur->dir = -1; else if (k == 2) cur->dir = 0; else if (k == 3) cur->dir = 1;
-      else { for (int c = L.active + 1; c < COLS; c++) if (!L.cells[c].empty()) { A.trigger(li, c); break; } } } }
+      else { for (int c = L.active + 1; c < COLS; c++) if (!L.cell(c).empty()) { A.trigger(li, c); break; } } } }
   const ImVec2 pa(a.x + 3, a.y + 81), pb(a.x + 121, a.y + 85); DL()->AddRectFilled(pa, pb, C(0x0d0f12), 3);
   if (L.active >= 0) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(pa, ImVec2(pa.x + float(118 * ps), pb.y), C(ACC), 3); }
   ImGui::PopID();
 }
 void toolBar(ImVec2 a, ImVec2 b);
+inline uint32_t mixC(uint32_t a, uint32_t b, float k) { auto ch = [&](int sh) { return uint32_t(((a >> sh) & 255) * k + ((b >> sh) & 255) * (1 - k) + .5f) << sh; }; return ch(16) | ch(8) | ch(0); }
+/** Строка группы (.gh2): ▾, ✕, B, S, имя, под ними фейдер прозрачности; во втором столбце — наложение группы. */
+inline void groupHead(Group& g, ImVec2 a) {
+  ImGui::PushID(g.id + 900000); const bool sel = A.selG == g.id;
+  const ImVec2 b(a.x + COL0, a.y + ROWG); DL()->AddRectFilled(a, b, C(mixC(GRPC, PAN2, .22f)), 5); DL()->AddRectFilled(a, ImVec2(a.x + 4, b.y), C(GRPC), 2);
+  if (sel) DL()->AddRect(a, b, C(GRPC), 5);
+  BtnStyle s = bs(F.f12b, 0xFFFFFFFF, INK); s.bd = 0xFFFFFFFF; BtnStyle on = s;
+  float x = a.x + 9; const float y = a.y + 4;
+  if (button("fold", ImVec2(x, y), ImVec2(22, 24), g.cl ? "▸" : "▾", s)) g.cl = !g.cl; x += 24;
+  if (button("clr", ImVec2(x, y), ImVec2(22, 24), "✕", s)) for (int i : A.grpLayers(g.id)) A.stopLayer(i); x += 24;
+  BtnStyle bb = bs(F.f12b); bb.onBg = ACC; bb.onFg = 0xffffff;
+  if (button("byp", ImVec2(x, y), ImVec2(24, 24), "B", bb, g.byp)) g.byp = !g.byp; x += 27;
+  if (button("solo", ImVec2(x, y), ImVec2(24, 24), "S", bb, g.solo)) g.solo = !g.solo; x += 29;
+  ImGui::SetCursorScreenPos(ImVec2(x, y)); ImGui::InvisibleButton("gn", ImVec2(b.x - 6 - x, 24));
+  if (ImGui::IsItemClicked(0)) { A.selG = g.id; for (int i : A.grpLayers(g.id)) { A.selL = i; break; } }
+  if (ImGui::IsItemClicked(1)) { A.selG = g.id; ImGui::OpenPopup("gmenu"); }
+  if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) { const int id = g.id; askName("Имя группы", g.name, [id](const std::string& n) { if (Group* G = grpById(id)) G->name = n; }); }
+  if (ImGui::BeginPopup("gmenu")) { groupMenu(); ImGui::EndPopup(); }
+  text(ImVec2(x, y), ImVec2(b.x - 30, y + 24), ("▦ " + g.name).c_str(), F.f12b, C(INK), 0);
+  { const size_t n = A.grpLayers(g.id).size(); char t[8]; snprintf(t, sizeof t, "%d", int(n)); text(ImVec2(b.x - 28, y), ImVec2(b.x - 6, y + 24), t, F.f11, C(MUTE), 2); }
+  // фейдер прозрачности группы (во всю ширину, 20 px)
+  const ImVec2 f0(a.x + 9, a.y + 32), f1(b.x - 6, a.y + 52); DL()->AddRectFilled(f0, f1, C(FAD), 4);
+  ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("gop", ImVec2(f1.x - f0.x, f1.y - f0.y));
+  const float tw = f1.x - f0.x - 22;
+  if (ImGui::IsItemActive()) g.op = std::max(0.f, std::min(1.f, (ImGui::GetIO().MousePos.x - f0.x - 11) / tw));
+  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) g.op = std::max(0.f, std::min(1.f, g.op + ImGui::GetIO().MouseWheel * 0.02f));
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Прозрачность группы: %.0f %%", g.op * 100);
+  const float kx = f0.x + g.op * tw; DL()->AddRectFilled(ImVec2(kx, f0.y + 1), ImVec2(kx + 22, f1.y - 1), C(CHIPV), 3); text(ImVec2(kx, f0.y), ImVec2(kx + 22, f1.y), "V", F.f10b, C(0xffffff));
+  ImGui::PopID();
+}
+inline void groupBlend(Group& g, ImVec2 a) {
+  ImGui::PushID(g.id + 910000);
+  DL()->AddRectFilled(a, ImVec2(a.x + COL1, a.y + ROWG), C(mixC(GRPC, PAN2, .12f)), 5);
+  if (selectBox("gbl", ImVec2(a.x + 4, a.y + 4), ImVec2(COL1 - 8, 26), kBlend[std::max(0, std::min(5, g.blend))], F.f12)) ImGui::OpenPopup("blend");
+  blendMenu(g.blend, false); ImGui::PopID();
+}
+/** Колонки группы (.gcol): запуск колонки только в слоях группы; «⚙ свойства» под ней. */
+inline void groupCol(Group& g, int c, ImVec2 p) {
+  int has = 0, on = 0; for (int i : A.grpLayers(g.id)) { if (!A.layers[size_t(i)].cell(c).empty()) has++; if (A.layers[size_t(i)].isLive(c)) on++; }
+  BtnStyle st = bs(F.f11, mixC(GRPC, PAN2, has && on == has ? .45f : .14f), has ? INK : MUTE); st.bd = mixC(GRPC, PAN2, .45f); st.r = 5;
+  char id[24]; snprintf(id, sizeof id, "gc%d_%d", g.id, c);
+  const std::string nm = colName(c) + (has ? "" : " ·");
+  if (button(id, p, ImVec2(CW, ROWG - 24), nm.c_str(), st, false)) A.grpColumn(g.id, c);
+  if (on && on < has) DL()->AddRect(p, ImVec2(p.x + CW, p.y + ROWG - 24), C(GRPC), 5, 0, 1.5f);
+  snprintf(id, sizeof id, "gcp%d_%d", g.id, c); button(id, ImVec2(p.x, p.y + ROWG - 22), ImVec2(CW, 20), "⚙ свойства", bs(F.f10, PAN, MUTE));
+}
 inline void gridPanel(ImVec2 a, ImVec2 b) {
   const float toolH = 44, splitH = 8;
   const float areaH = (gridH > 0 ? std::min(gridH, b.y - a.y - toolH - splitH) : b.y - a.y - toolH - splitH);
   const ImVec2 ga(a.x, a.y), gb(b.x, a.y + areaH);
   const int nl = (int)A.layers.size();
-  const float contentW = colX(COLS) + 28 + GX, contentH = GX + ROWC + GAP + nl * (ROWL + GAP) + 18 + GX;
+  struct Row { int kind, idx; float y, h; }; std::vector<Row> rows;  // 0 — слой, 1 — группа
+  { float y = 0; for (int li = 0; li < nl; li++) { const int g = A.layers[size_t(li)].grp; Group* G = grpById(g);
+      if (G && (li == 0 || A.layers[size_t(li - 1)].grp != g)) { rows.push_back({1, g, y, ROWG}); y += ROWG + GAP; }
+      if (G && G->cl) continue; rows.push_back({0, li, y, ROWL}); y += ROWL + GAP; } }
+  const float rowsH = rows.empty() ? 0 : rows.back().y + rows.back().h + GAP;
+  const float contentW = colX(COLS) + 28 + GX, contentH = GX + ROWC + GAP + rowsH + 18 + GX;
   ImGui::SetCursorScreenPos(ga); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10);
   ImGui::BeginChild("grid", ImVec2(gb.x - ga.x, gb.y - ga.y), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground);
   const ImVec2 org = ImGui::GetCursorScreenPos(); const float sx = ImGui::GetScrollX(), sy = ImGui::GetScrollY();
@@ -205,28 +261,42 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     if (button("prev", ImVec2(c1.x + 12, y + 3), ImVec2(24, 22), "⏮", b11)) { int c = A.curCol < 0 ? 0 : (A.curCol + COLS - 1) % COLS; A.triggerColumn(c); }
     if (button("next", ImVec2(c1.x + 38, y + 3), ImVec2(24, 22), "⏭", b11)) { int c = A.curCol < 0 ? 0 : (A.curCol + 1) % COLS; A.triggerColumn(c); }
     if (button("addl", ImVec2(c1.x + 64, y + 3), ImVec2(48, 22), "+ слой", b11)) A.addLayer();
-    auto alld = [&](int d) { for (auto& L : A.layers) if (L.active >= 0) L.cells[L.active].dir = d; };
+    auto alld = [&](int d) { for (auto& L : A.layers) if (L.active >= 0) L.live().dir = d; };
     if (button("cb", ImVec2(c1.x + 20, y + 27), ImVec2(24, 22), "◀", b11)) alld(-1);
     if (button("cp", ImVec2(c1.x + 46, y + 27), ImVec2(32, 22), "❚❚", b11)) alld(0);
     if (button("cf", ImVec2(c1.x + 80, y + 27), ImVec2(24, 22), "▶", b11)) alld(1);
-    for (int li = 0; li < nl; li++) { const float ry = y + ROWC + GAP + li * (ROWL + GAP);
-      layerHead(A.layers[li], li, ImVec2(fx + GX, ry)); layerLive(A.layers[li], li, ImVec2(fx + GX + COL0 + GAP, ry)); }
+    for (auto& r : rows) { const float ry = y + ROWC + GAP + r.y;
+      if (r.kind == 1) { if (Group* G = grpById(r.idx)) { groupHead(*G, ImVec2(fx + GX, ry)); groupBlend(*G, ImVec2(fx + GX + COL0 + GAP, ry)); } continue; }
+      if (A.layers[size_t(r.idx)].grp) DL()->AddRectFilled(ImVec2(fx + GX - 4, ry), ImVec2(fx + GX - 1, ry + ROWL), C(GRPC), 1);
+      layerHead(A.layers[size_t(r.idx)], r.idx, ImVec2(fx + GX, ry)); layerLive(A.layers[size_t(r.idx)], r.idx, ImVec2(fx + GX + COL0 + GAP, ry)); }
   }
   // 2) колонки и ячейки (под липкими столбцами)
   dl->ChannelsSetCurrent(0);
   { const float y = o.y + GX; const float clipL = fx + GX + COL0 + GAP + COL1 + GAP;
     DL()->PushClipRect(ImVec2(clipL, ga.y), ImVec2(gb.x, gb.y), true);
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
-      BtnStyle ch = bs(F.f13m, PAN2, MUTE); ch.onBg = LIVE; char nm[32], id[16]; snprintf(nm, sizeof nm, "Колонка %d", c + 1); snprintf(id, sizeof id, "col%d", c);
-      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm, ch, A.curCol == c)) A.triggerColumn(c);
-        BtnStyle cp = bs(F.f10, PAN, MUTE); snprintf(id, sizeof id, "colp%d", c); button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), "⚙ свойства", cp); } }
-    if (button("addc", ImVec2(o.x + colX(COLS), y), ImVec2(28, ROWC), "+", bs(F.f18, PAN2, MUTE))) {}
-    for (int li = 0; li < nl; li++) { const float ry = y + ROWC + GAP + li * (ROWL + GAP);
-      for (int c = 0; c < COLS; c++) { const float x = o.x + colX(c); if (x + CW < clipL || x > gb.x) continue; ImGui::PushID(li * 100 + c + 50000); slot(A.layers[li], li, c, ImVec2(x, ry)); ImGui::PopID(); } }
+      BtnStyle ch = bs(F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
+      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) A.triggerColumn(c);
+        if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
+        BtnStyle cp = bs(F.f10, PAN, MUTE); snprintf(id, sizeof id, "colp%d", c); if (button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), "⚙ свойства", cp)) { colSel = c; ImGui::OpenPopup("colctx"); } } }
+    if (ImGui::BeginPopup("colctx")) { colMenu(colSel); ImGui::EndPopup(); }
+    if (button("addc", ImVec2(o.x + colX(COLS), y), ImVec2(28, ROWC), "+", bs(F.f18, PAN2, MUTE))) A.insCol(COLS);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Новая колонка");
+    for (auto& r : rows) { const float ry = y + ROWC + GAP + r.y;
+      for (int c = 0; c < COLS; c++) { const float x = o.x + colX(c); if (x + CW < clipL || x > gb.x) continue;
+        if (r.kind == 1) { if (Group* G = grpById(r.idx)) groupCol(*G, c, ImVec2(x, ry)); continue; }
+        ImGui::PushID(r.idx * 1000 + c + 50000); slot(A.layers[size_t(r.idx)], r.idx, c, ImVec2(x, ry)); ImGui::PopID(); } }
     // деки (.decks: «Дека 1» и «+»)
-    const float dy = y + ROWC + GAP + nl * (ROWL + GAP); const float dx = std::max(o.x + colX(0), clipL);
-    BtnStyle dk; dk.f = F.f11b; dk.r = 3; dk.onBg = DECK; dk.onFg = 0x0b1a14; button("deck1", ImVec2(dx, dy), ImVec2(88, 18), "Дека 1", dk, true);
-    BtnStyle da; da.f = F.f11; da.bg = SLOTF; da.bd = 0xFFFFFFFF; da.fg = MUTE; da.r = 3; button("deckadd", ImVec2(dx + 91, dy), ImVec2(20, 18), "+", da);
+    const float dy = y + ROWC + GAP + rowsH; float dx = std::max(o.x + colX(0), clipL);
+    for (int d = 0; d < (int)DECKS.size(); d++) { BtnStyle dk; dk.f = F.f11b; dk.r = 3; dk.onBg = DECK; dk.onFg = 0x0b1a14; dk.bg = SLOTF; dk.fg = INK; dk.bd = 0xFFFFFFFF;
+      ImGui::PushFont(F.f11b, F.f11b->LegacySize); const float w = std::max(88.f, ImGui::CalcTextSize(DECKS[size_t(d)].c_str()).x + 20); ImGui::PopFont();
+      char id[16]; snprintf(id, sizeof id, "deck%d", d); if (button(id, ImVec2(dx, dy), ImVec2(w, 18), DECKS[size_t(d)].c_str(), dk, d == VDECK)) VDECK = d;
+      if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) askName("Имя деки", DECKS[size_t(d)], [d](const std::string& n) { if (d < (int)DECKS.size()) DECKS[size_t(d)] = n; });
+      if (ImGui::IsItemClicked(1)) { VDECK = d; ImGui::OpenPopup("deckctx"); }
+      dx += w + 3; }
+    if (ImGui::BeginPopup("deckctx")) { deckMenu(); ImGui::EndPopup(); }
+    BtnStyle da; da.f = F.f11; da.bg = SLOTF; da.bd = 0xFFFFFFFF; da.fg = MUTE; da.r = 3; if (button("deckadd", ImVec2(dx, dy), ImVec2(20, 18), "+", da)) A.insDeck((int)DECKS.size());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Новая дека");
     DL()->PopClipRect();
   }
   dl->ChannelsMerge();
@@ -250,8 +320,8 @@ void toolBar(ImVec2 a, ImVec2 b) {
     DL()->AddLine(ImVec2(x + 17.5f, y + 18), ImVec2(x + 22, y + 9), C(metro ? 0xffffff : INK), 1.4f);
     text(ImVec2(x + 30, y), ImVec2(x + 98, y + 28), "Метроном", F.f12, C(metro ? 0xffffff : INK), 0); }
   x += 102; BtnStyle s13 = bs(F.f13);
-  if (button("play", ImVec2(x, y), ImVec2(32, 28), "▶", s13)) for (auto& L : A.layers) if (L.active >= 0) L.cells[L.active].dir = 1;
-  x += 36; if (button("pause", ImVec2(x, y), ImVec2(36, 28), "❚❚", s13)) for (auto& L : A.layers) if (L.active >= 0) L.cells[L.active].dir = 0;
+  if (button("play", ImVec2(x, y), ImVec2(32, 28), "▶", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 1;
+  x += 36; if (button("pause", ImVec2(x, y), ImVec2(36, 28), "❚❚", s13)) for (auto& L : A.layers) if (L.active >= 0) L.live().dir = 0;
   x += 40; if (button("stop", ImVec2(x, y), ImVec2(32, 28), "■", s13)) for (int i = 0; i < (int)A.layers.size(); i++) A.stopLayer(i);
   x += 36; BtnStyle u = bs(F.f15, PAN2, 0x5d6470); button("undo", ImVec2(x, y - 2), ImVec2(31, 31), "↶", u); button("redo", ImVec2(x + 33, y - 2), ImVec2(31, 31), "↷", u);
   x += 77;
@@ -277,7 +347,7 @@ inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
   const ImVec2 ca(a.x + 6, a.y + 6), cb(b.x - 6, b.y - 6 - 26);
   DL()->AddRectFilled(ca, cb, C(0x000000), 4);
   ID3D11ShaderResourceView* src = nullptr; int W = A.cmp.W, H = A.cmp.H;
-  Clip* sc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 ? &A.layers[A.selL].cells[A.selC] : nullptr;
+  Clip* sc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 ? &A.layers[A.selL].cell(A.selC) : nullptr;
   if (comp) src = A.comp.outSrv();
   else src = previewSrv(W, H);
   if (src) { const float k = std::min((cb.x - ca.x - 2) / W, (cb.y - ca.y - 2) / H); const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2, (ca.y + cb.y - sz.y) / 2);

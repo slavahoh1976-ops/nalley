@@ -167,10 +167,32 @@ const int kBMeng[] = {0, 5, 2, 1, 3, 4};  // → режим композитор
 const char* kBlendClip[] = {"Решает слой", "Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};
 const char* kFit[] = {"Вписать", "Заполнить", "Растянуть", "Исходный размер"};
 const char* kLoop[] = {"По кругу", "Один раз", "Туда-обратно"};
-constexpr int COLS = 8;
+int COLS = 9;                                   // колонок (как в 1.0.x: 9, можно добавлять)
+int VDECK = 0;                                  // дека, которую показывает сетка
+std::vector<std::string> DECKS = {"Дека 1"};
+struct Group { int id = 0; std::string name; float op = 1, mst = 1; int blend = 0; bool byp = false, solo = false, cl = false, igncol = false; };
+std::vector<Group> GROUPS;
+struct ColM { std::string name; };  // колонка: своё имя (пусто — «Колонка N»)
+std::vector<ColM> COLM(9);
+std::string colName(int c) { return c >= 0 && c < (int)COLM.size() && !COLM[size_t(c)].name.empty() ? COLM[size_t(c)].name : "Колонка " + std::to_string(c + 1); }
+/** Окно «Имя …»: заголовок, текущее имя и что сделать с новым (рисуется в кадре — askNameFrame). */
+std::string askTitle, askBuf; std::function<void(const std::string&)> askDo; bool askOpen = false;
+void askName(const std::string& title, const std::string& cur, std::function<void(const std::string&)> f) { askTitle = title; askBuf = cur; askDo = std::move(f); askOpen = true; }
+std::string nextName(const std::string& base, const std::vector<std::string>& used) {
+  std::string stem = base; int n = 1; size_t k = base.find_last_not_of("0123456789"); if (k != std::string::npos && k + 1 < base.size()) { stem = base.substr(0, k + 1); n = atoi(base.c_str() + k + 1); }
+  for (;; n++) { std::string c = stem + std::to_string(n); if (std::find(used.begin(), used.end(), c) == used.end()) return c; }
+}
+Group* grpById(int id) { for (auto& g : GROUPS) if (g.id == id) return &g; return nullptr; }
 struct Layer {
   std::string name; float op = 1, vol = 1, mst = 1, pan = 0; bool amute = false; int apDir = 0, apLoops = 1, maskMode = 0, xab = 0 /*0 — нет, 1 — A, 2 — B*/, autosize = 0, beat = 0; bool apLoop = true; bool mute = false, bypass = false, solo = false; int blend = 0; Xf xf; int trans = 1; float tdur = 0.5f;
-  Clip cells[COLS]; int active = -1; std::vector<FxInst> fx;
+  std::vector<std::vector<Clip>> dk;  // ячейки: по декам, в деке — по колонкам
+  int active = -1, deck = 0, prevDeck = 0, grp = 0; bool igncol = false; std::vector<FxInst> fx;
+  Layer() { fit(); }
+  void fit() { dk.resize(std::max<size_t>(1, DECKS.size())); for (auto& r : dk) r.resize(size_t(COLS)); }
+  Clip& at(int d, int c) { if (d < 0 || d >= (int)dk.size() || c < 0 || c >= (int)dk[size_t(d)].size()) fit(); static Clip none; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= COLS) { none = Clip(); return none; } return dk[size_t(d)][size_t(c)]; }
+  Clip& cell(int c) { return at(VDECK, c); }            // ячейка видимой деки
+  Clip& live() { return at(deck, active); }             // клип в эфире (его дека)
+  bool isLive(int c) const { return active == c && deck == VDECK; }
   int curId = 0, prevId = 0; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
 struct Comp { int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
@@ -261,20 +283,67 @@ struct App {
   // ── запуск ──
   void trigger(int li, int col) {
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
-    if (col < 0 || L.cells[col].empty()) { stopLayer(li); return; }
+    if (col < 0 || L.cell(col).empty()) { stopLayer(li); return; }
     const double t = core.now();
-    const int ct = L.cells[col].trans; const bool fade = ct == 1 || (ct == 0 && L.trans == 1);
-    if (fade && L.tdur > 0.01f && L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.curId = nextId++; L.tStart = t; }
-    else { if (!L.curId || L.active < 0) L.curId = nextId++; L.prevId = 0; L.tStart = -1; }
-    L.active = col; L.needPos = true; selL = li; selC = col;
+    const int ct = L.cell(col).trans; const bool fade = ct == 1 || (ct == 0 && L.trans == 1);
+    if (fade && L.tdur > 0.01f && L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; L.curId = nextId++; L.tStart = t; }
+    else { if (!L.curId || L.active < 0 || L.deck != VDECK) L.curId = nextId++; L.prevId = 0; L.tStart = -1; }
+    L.active = col; L.deck = VDECK; L.needPos = true; selL = li; selC = col;
   }
   void stopLayer(int li) {
     Layer& L = layers[li]; if (L.active < 0) return;
-    if (L.trans == 1 && L.tdur > 0.01f) { L.prevId = L.curId; L.prevCol = L.active; L.curId = 0; L.tStart = core.now(); }
+    if (L.trans == 1 && L.tdur > 0.01f) { L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; L.curId = 0; L.tStart = core.now(); }
     L.active = -1;
   }
-  void triggerColumn(int col) { curCol = col; for (int i = 0; i < (int)layers.size(); i++) if (!layers[i].cells[col].empty()) trigger(i, col); }
-  void addLayer() { Layer L; L.name = "Слой " + std::to_string(layers.size() + 1); layers.insert(layers.begin(), L); if (selL >= 0) selL++; }
+  void triggerColumn(int col) { curCol = col; for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[i]; const Group* g = grpById(L.grp); if (L.igncol || (g && g->igncol)) continue; if (!L.cell(col).empty()) trigger(i, col); } }
+  /** Колонка группы: запуск только в слоях этой группы. */
+  void grpColumn(int gid, int col) { for (int i = 0; i < (int)layers.size(); i++) if (layers[i].grp == gid && !layers[i].cell(col).empty()) trigger(i, col); }
+  // ── деки (как в 1.0.x: у каждой своя сетка; клипы в эфире играют дальше при смене деки) ──
+  void fitAll() { for (auto& L : layers) L.fit(); if ((int)COLM.size() != COLS) COLM.resize(size_t(COLS)); }
+  void insDeck(int at, const std::string& name = "") { at = std::max(0, std::min((int)DECKS.size(), at)); DECKS.insert(DECKS.begin() + at, name.empty() ? nextName("Дека 1", DECKS) : name);
+    for (auto& L : layers) { L.fit(); L.dk.insert(L.dk.begin() + at, std::vector<Clip>(size_t(COLS))); L.dk.pop_back(); if (L.deck >= at) L.deck++; if (L.prevDeck >= at) L.prevDeck++; } VDECK = at; }
+  void dupDeck() { const int src = VDECK; insDeck(src + 1, nextName(DECKS[size_t(src)], DECKS)); for (auto& L : layers) L.dk[size_t(src + 1)] = L.dk[size_t(src)]; }
+  void rmDeck(int d) { if (DECKS.size() <= 1 || d < 0 || d >= (int)DECKS.size()) return;
+    for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[i]; if (L.active >= 0 && L.deck == d) { L.active = -1; L.curId = 0; } if (L.prevId && L.prevDeck == d) { L.prevId = 0; L.prevCol = -1; } L.fit(); L.dk.erase(L.dk.begin() + d); if (L.deck > d) L.deck--; if (L.prevDeck > d) L.prevDeck--; }
+    DECKS.erase(DECKS.begin() + d); VDECK = std::min(VDECK, (int)DECKS.size() - 1); fitAll(); }
+  void clearDeck() { for (int i = 0; i < (int)layers.size(); i++) { if (layers[i].deck == VDECK) stopLayer(i); layers[i].fit(); for (auto& c : layers[i].dk[size_t(VDECK)]) c = Clip(); } }
+  // ── колонки ──
+  void insCol(int at) { at = std::max(0, std::min(COLS, at)); COLS++; COLM.insert(COLM.begin() + std::min<size_t>(COLM.size(), size_t(at)), ColM());
+    for (auto& L : layers) { for (auto& r : L.dk) r.insert(r.begin() + std::min<size_t>(r.size(), size_t(at)), Clip()); L.fit(); if (L.active >= at) L.active++; if (L.prevCol >= at) L.prevCol++; } if (curCol >= at) curCol++; fitAll(); }
+  void dupCol(int c) { insCol(c + 1); for (auto& L : layers) for (auto& r : L.dk) r[size_t(c + 1)] = r[size_t(c)]; COLM[size_t(c + 1)].name = COLM[size_t(c)].name.empty() ? "" : nextName(COLM[size_t(c)].name, {}); }
+  void rmCol(int c) { if (COLS <= 1 || c < 0 || c >= COLS) return;
+    for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[i]; if (L.active == c) { L.active = -1; L.curId = 0; } if (L.prevCol == c) { L.prevId = 0; L.prevCol = -1; } for (auto& r : L.dk) if (c < (int)r.size()) r.erase(r.begin() + c); if (L.active > c) L.active--; if (L.prevCol > c) L.prevCol--; }
+    COLS--; if (c < (int)COLM.size()) COLM.erase(COLM.begin() + c); if (curCol == c) curCol = -1; else if (curCol > c) curCol--; if (selC >= COLS) selC = COLS - 1; fitAll(); }
+  void clearCol(int c) { for (int i = 0; i < (int)layers.size(); i++) { if (layers[i].isLive(c)) stopLayer(i); layers[i].cell(c) = Clip(); } }
+  // ── слои ──
+  void insLayer(int at) { at = std::max(0, std::min((int)layers.size(), at)); Layer L; std::vector<std::string> nm; for (auto& x : layers) nm.push_back(x.name); L.name = nextName("Слой 1", nm);
+    if (at < (int)layers.size()) L.grp = layers[size_t(at)].grp; else if (at > 0) L.grp = layers[size_t(at - 1)].grp;
+    layers.insert(layers.begin() + at, L); selL = at; tidyGroups(); }
+  void dupLayer(int li) { if (li < 0 || li >= (int)layers.size()) return; Layer L = layers[size_t(li)]; std::vector<std::string> nm; for (auto& x : layers) nm.push_back(x.name); L.name = nextName(L.name, nm); L.active = -1; L.curId = L.prevId = 0; L.prevCol = -1; L.tStart = -1; layers.insert(layers.begin() + li, L); selL = li; }
+  void rmLayer(int li) { if (layers.size() <= 1 || li < 0 || li >= (int)layers.size()) return; layers.erase(layers.begin() + li); selL = std::max(0, std::min(selL, (int)layers.size() - 1)); selC = -1; tidyGroups(); }
+  void clearLayerClips(int li) { if (li < 0 || li >= (int)layers.size()) return; stopLayer(li); for (auto& r : layers[size_t(li)].dk) for (auto& c : r) c = Clip(); }
+  void moveLayer(int from, int to) { if (from < 0 || from >= (int)layers.size()) return; to = std::max(0, std::min((int)layers.size() - 1, to)); if (from == to) return; Layer L = layers[size_t(from)]; layers.erase(layers.begin() + from); layers.insert(layers.begin() + to, L); selL = to; }
+  // ── группы (слои группы идут подряд; строка группы — над верхним) ──
+  std::vector<int> grpLayers(int gid) const { std::vector<int> r; for (int i = 0; i < (int)layers.size(); i++) if (layers[i].grp == gid) r.push_back(i); return r; }
+  void tidyGroups() { GROUPS.erase(std::remove_if(GROUPS.begin(), GROUPS.end(), [&](const Group& g) { return grpLayers(g.id).empty(); }), GROUPS.end()); }
+  int newGroup(const std::string& name = "") { int id = 1; for (auto& g : GROUPS) id = std::max(id, g.id + 1); Group g; g.id = id; std::vector<std::string> nm; for (auto& x : GROUPS) nm.push_back(x.name); g.name = name.empty() ? nextName("Группа 1", nm) : name; GROUPS.push_back(g); return id; }
+  void joinGroup(int li, int gid) { if (li < 0 || li >= (int)layers.size()) return; layers[size_t(li)].grp = 0;
+    if (gid) { auto idx = grpLayers(gid); if (!idx.empty()) { const int top = idx.front(), bot = idx.back(); int at = li; if (li < top - 1) at = top - 1; else if (li > bot + 1) at = bot + 1; if (at != li) { moveLayer(li, li < top ? at : at); li = selL; } } layers[size_t(li)].grp = gid; }
+    tidyGroups(); }
+  void grpNew() { if (selL < 0 || selL >= (int)layers.size()) return; const int g = newGroup(); layers[size_t(selL)].grp = g; selG = g; tidyGroups(); }
+  int curGrp() const { if (grpById(selG)) return selG; return selL >= 0 && selL < (int)layers.size() ? layers[size_t(selL)].grp : 0; }
+  void grpInsert(bool above) { const int g0 = curGrp(); int at; if (g0) { auto idx = grpLayers(g0); at = above ? idx.front() : idx.back() + 1; } else at = above ? selL : selL + 1;
+    Layer L; std::vector<std::string> nm; for (auto& x : layers) nm.push_back(x.name); L.name = nextName("Слой 1", nm); layers.insert(layers.begin() + std::max(0, std::min((int)layers.size(), at)), L); selL = at; layers[size_t(at)].grp = newGroup(); selG = layers[size_t(at)].grp; }
+  void grpAddLayer() { const int g = curGrp(); if (!g) return; auto idx = grpLayers(g); Layer L; std::vector<std::string> nm; for (auto& x : layers) nm.push_back(x.name); L.name = nextName("Слой 1", nm); L.grp = g; layers.insert(layers.begin() + idx.front(), L); selL = idx.front(); }
+  void grpDup() { const int g = curGrp(); Group* G = grpById(g); if (!G) return; auto idx = grpLayers(g); std::vector<std::string> gn; for (auto& x : GROUPS) gn.push_back(x.name); const Group copy = *G; const int ng = newGroup(nextName(copy.name, gn));
+    Group* N = grpById(ng); const int nid = N->id; const std::string nn = N->name; *N = copy; N->id = nid; N->name = nn;
+    std::vector<Layer> add; for (int i : idx) { Layer L = layers[size_t(i)]; L.grp = ng; L.active = -1; L.curId = L.prevId = 0; L.prevCol = -1; L.tStart = -1; add.push_back(L); }
+    layers.insert(layers.begin() + idx.front(), add.begin(), add.end()); selG = ng; }
+  void grpUngroup(bool keep) { const int g = curGrp(); if (!g) return; auto idx = grpLayers(g);
+    if (keep) for (int i : idx) layers[size_t(i)].grp = 0; else { if (idx.size() >= layers.size()) { status = "Нельзя удалить все слои композиции"; return; } for (int k = (int)idx.size() - 1; k >= 0; k--) layers.erase(layers.begin() + idx[size_t(k)]); selL = 0; }
+    tidyGroups(); selG = 0; }
+  int selG = 0;
+  void addLayer() { Layer L; std::vector<std::string> nm; for (auto& x : layers) nm.push_back(x.name); L.name = nextName("Слой 1", nm); layers.insert(layers.begin(), L); if (selL >= 0) selL++; }
 
   // ── матрица слоя (как layerMat программы 1.0.x): центр кадра, затем композиция, слой, клип ──
   void layerInv(const Xf* xs[3], float inv[6]) const {
@@ -300,13 +369,15 @@ struct App {
     const double now = core.now();
     std::vector<ms::LayerCfg> list; std::vector<ms::AudioMix::In> auds; std::string sig;
     rtMap.clear(); idLayer.clear(); rtNeedL.clear(); rtNeedComp = false;
+    const bool anyGSolo = std::any_of(GROUPS.begin(), GROUPS.end(), [](const Group& g) { return g.solo; });
     const bool anySolo = std::any_of(layers.begin(), layers.end(), [](const Layer& L) { return L.solo; });
     for (int i = (int)layers.size() - 1; i >= 0; i--) {
       Layer& L = layers[i];
       if (L.prevId && L.tStart >= 0 && now - L.tStart > L.tdur + 0.05) { L.prevId = 0; L.prevCol = -1; }
-      if (L.bypass || (anySolo && !L.solo)) continue;
-      auto add = [&](int id, int col, int fadeDir, bool setPos) {
-        if (id <= 0 || col < 0) return; Clip& C = L.cells[col]; ms::LayerCfg c; c.id = id;
+      const Group* G = grpById(L.grp); if (L.bypass || (anySolo && !L.solo) || (G && (G->byp || (anyGSolo && !G->solo)))) continue;
+      const float compK = G ? 1.f : cmp.master * cmp.op * (1 - boLevel);
+      auto add = [&](int id, int dkI, int col, int fadeDir, bool setPos) {
+        if (id <= 0 || col < 0) return; Clip& C = L.at(dkI, col); ms::LayerCfg c; c.id = id;
         std::shared_ptr<Media> m;
         idLayer[id] = i;
         if (!C.cam.empty()) {  // камера, карта захвата: живой вход ffmpeg (DirectShow), как в 1.0.x
@@ -340,7 +411,7 @@ struct App {
           if (setPos) { c.setPos = true; c.pos = C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
-        c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * cmp.master * cmp.op * (1 - boLevel) * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
+        c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
         if (fadeDir) { c.fadeDir = fadeDir; c.fadeT0 = L.tStart; c.fadeDur = L.tdur; }
         const Xf* xs[3] = {&cmp.xf, &L.xf, &C.xf}; layerInv(xs, c.inv);
         for (auto* ch : {&C.fx, &L.fx}) for (auto& f : *ch) { ms::FxItem e; if (fxItem(f, e)) { e.id = f.id + "_" + std::to_string(id); c.fx.push_back(e); } }
@@ -352,12 +423,13 @@ struct App {
         list.push_back(c);
         if (m && !m->wav.empty()) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.tdur; auds.push_back(a); }
       };
-      if (L.prevId) add(L.prevId, L.prevCol, -1, false);
-      if (L.active >= 0) add(L.curId, L.active, L.prevId || (L.tStart >= 0 && L.curId) ? 1 : 0, L.needPos);
+      if (L.prevId) add(L.prevId, L.prevDeck, L.prevCol, -1, false);
+      if (L.active >= 0) add(L.curId, L.deck, L.active, L.prevId || (L.tStart >= 0 && L.curId) ? 1 : 0, L.needPos);
       L.needPos = false;
     }
     { std::vector<ms::FxItem> cf; for (auto& f : cmp.fx) { ms::FxItem e; if (fxItem(f, e)) cf.push_back(e); } cfx.swap(cf); }
     for (auto it = cgMap.begin(); it != cgMap.end();) { bool used = false; for (auto& c : list) if (c.id == it->first) { used = true; break; } if (!used) it = cgMap.erase(it); else ++it; }
+    for (auto& L : layers) { sig += "g" + std::to_string(L.grp) + "m" + std::to_string(L.maskMode) + ","; }
     if (sig != lastSig) { lastSig = sig; const std::string e = core.set(list); if (!e.empty()) lastErr = e; core.publishClocks(); }
     amix.set(auds);
   }
@@ -380,8 +452,16 @@ struct App {
     const double beats = t * cmp.bpm / 60.0;
     if (comp.begin(cmp.W, cmp.H)) {
       const float qf[4] = {-cmp.W / 2.f, -cmp.H / 2.f, float(cmp.W), float(cmp.H)};
+      int curG = 0, curLi = -1; bool inMask = false;
+      auto closeLayer = [&] { if (inMask) { comp.maskEnd(std::max(1, std::min(3, layers[size_t(curLi)].maskMode))); inMask = false; } };
+      auto closeGroup = [&] { if (!curG) return; const Group* g = grpById(curG); const float ga = g ? std::min(1.f, g->op * g->mst * cmp.master * cmp.op * (1 - boLevel)) : 1.f; comp.groupEnd(ga, g ? kBMeng[std::max(0, std::min(5, g->blend))] : 0); curG = 0; };
       for (auto& d : draws) {
-        const auto& c = d.L->cfg; const float a = c.alphaAt(t);
+        const auto& c = d.L->cfg;
+        { auto li = idLayer.find(c.id); const int lix = li == idLayer.end() ? -1 : li->second;
+          if (lix != curLi) { closeLayer(); const int g = lix >= 0 && lix < (int)layers.size() ? layers[size_t(lix)].grp : 0;
+            if (g != curG) { closeGroup(); if (g && comp.groupBegin()) curG = g; }
+            curLi = lix; if (lix >= 0 && lix < (int)layers.size() && layers[size_t(lix)].maskMode > 0 && comp.maskBegin()) inMask = true; } }
+        const float a = c.alphaAt(t);
         { auto li = idLayer.find(c.id); if (li != idLayer.end() && rtNeedL.count(li->second) && !rtMap.count(c.id)) snapLayer(d, li->second, t, beats); }
         if (a <= 0.001f) continue;
         ID3D11ShaderResourceView* gsrc = nullptr;
@@ -403,7 +483,7 @@ struct App {
         else if (rtMap.count(c.id)) {  // маршрутизатор: готовый снимок (во весь кадр композиции)
           const RtSrc& R = rtMap[c.id]; Snap* S = nullptr;
           if (R.mode == 2) S = &snapComp;
-          else if (R.L >= 0 && R.L < (int)layers.size() && (R.mode == 0 || layers[R.L].active == R.C)) { auto it = snapL.find(R.L); if (it != snapL.end()) S = &it->second; }
+          else if (R.L >= 0 && R.L < (int)layers.size() && (R.mode == 0 || layers[R.L].isLive(R.C))) { auto it = snapL.find(R.L); if (it != snapL.end()) S = &it->second; }
           if (!S || !S->has) continue; gsrc = S->srv.Get();
         }
         else if (c.kind == 2) { if (!fxOk) continue; gsrc = fx.gen(c.gen, c.gP, c.gC0, c.gC1, d.L->posAt(t), cmp.W, cmp.H); if (!gsrc) continue; }
@@ -414,6 +494,7 @@ struct App {
         ID3D11ShaderResourceView* res = in ? fx.run(in, cmp.W, cmp.H, c.fx, t, beats, true) : nullptr;
         if (res) comp.layerSrv(res, c.inv, qf, a, c.bm);
       }
+      closeLayer(); closeGroup();
       if (!cfx.empty() && fxOk) { ID3D11ShaderResourceView* res = fx.run(comp.base(), cmp.W, cmp.H, cfx, t, beats, true); if (res) comp.replaceBase(res); }
       comp.end(0);
       if (rtNeedComp) snapTo(comp.outSrv(), snapComp);
@@ -433,12 +514,17 @@ struct App {
     for (auto& f : ch) o << "fx|" << who << "|" << col << "|" << m2::kFx[f.def].k << "|" << f.on << "|" << valStr(f.v) << "\n"; }
   bool save(const std::wstring& p) {
     std::ostringstream o; o << "MS2 1\n";
+    auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r' || ch == '\x1e') ch = ' '; return x; };
+    o << "cols|" << COLS << "\n"; for (int c = 0; c < (int)COLM.size(); c++) if (!COLM[size_t(c)].name.empty()) o << "colname|" << c << "|" << nm(COLM[size_t(c)].name) << "\n";
+    o << "decks|"; for (auto& d : DECKS) o << nm(d) << "\x1e"; o << "\n";
+    for (auto& g : GROUPS) o << "group|" << g.id << "|" << nm(g.name) << "|" << g.op << " " << g.mst << " " << g.blend << " " << g.byp << " " << g.solo << " " << g.cl << " " << g.igncol << "\n";
     o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << "|" << xfStr(cmp.xf) << "\n";
     fxSave(o, "s", -1, cmp.fx);
     for (auto& L : layers) {
-      o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << "|" << xfStr(L.xf) << "\n";
+      o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << " " << L.grp << " " << L.igncol << "|" << xfStr(L.xf) << "\n";
       fxSave(o, "l", -1, L.fx);
-      for (int c = 0; c < COLS; c++) { const Clip& C = L.cells[c]; std::string src;
+      Layer& LL = const_cast<Layer&>(L);
+      for (int dI = 0; dI < (int)DECKS.size(); dI++) for (int c0 = 0; c0 < COLS; c0++) { const Clip& C = LL.at(dI, c0); const int c = dI * 1000 + c0; std::string src;
         if (!C.cam.empty()) src = "cam:" + C.cam; else if (C.rtr >= 0) src = "rtr:" + std::to_string(C.rtr) + "," + std::to_string(C.rtL) + "," + std::to_string(C.rtC); else if (C.cgen >= 0) src = std::string("cgen:") + cg::kG[C.cgen].n; else if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
         o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "|" << [&] { std::string j; for (auto& t : C.gtx) { std::string x = t; for (auto& ch : x) if (ch == '|' || ch == '\n') ch = ' '; j += x + "\x1e"; } return j; }() << "\n";
         fxSave(o, "c", c, C.fx); }
@@ -448,14 +534,20 @@ struct App {
   bool load(const std::wstring& p) {
     FILE* f = _wfopen(p.c_str(), L"rb"); if (!f) return false; std::string s; char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f);
     if (s.rfind("MS2", 0) != 0) return false;
+    const int oCols = COLS; const auto oDecks = DECKS; const auto oGroups = GROUPS;
+    const auto oColm = COLM; COLS = 9; COLM.assign(9, ColM()); DECKS = {"Дека 1"}; GROUPS.clear();
     std::vector<Layer> ls; Comp c2; std::istringstream in(s); std::string line;
     auto split = [](const std::string& l) { std::vector<std::string> v; size_t a = 0, k; while ((k = l.find('|', a)) != std::string::npos) { v.push_back(l.substr(a, k - a)); a = k + 1; } v.push_back(l.substr(a)); return v; };
     while (std::getline(in, line)) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
       auto v = split(line); if (v.empty()) continue;
-      if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al); c2.apLoop = al; } xfRead(v[2], c2.xf); }
-      else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
-      else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int col = atoi(v[1].c_str()); if (col < 0 || col >= COLS) continue; Clip C; int na = 0, nv = 0;
+      if (v[0] == "cols" && v.size() >= 2) { COLS = std::max(1, std::min(200, atoi(v[1].c_str()))); COLM.assign(size_t(COLS), ColM()); }
+      else if (v[0] == "colname" && v.size() >= 3) { const int c = atoi(v[1].c_str()); if (c >= 0 && c < (int)COLM.size()) COLM[size_t(c)].name = v[2]; }
+      else if (v[0] == "decks" && v.size() >= 2) { std::vector<std::string> dd; size_t p0 = 0, q0; while ((q0 = v[1].find('\x1e', p0)) != std::string::npos) { dd.push_back(v[1].substr(p0, q0 - p0)); p0 = q0 + 1; } if (!dd.empty()) DECKS = dd; }
+      else if (v[0] == "group" && v.size() >= 4) { Group g; g.id = atoi(v[1].c_str()); g.name = v[2]; int by = 0, so = 0, cl = 0, ig = 0; sscanf(v[3].c_str(), "%f %f %d %d %d %d %d", &g.op, &g.mst, &g.blend, &by, &so, &cl, &ig); g.byp = by; g.solo = so; g.cl = cl; g.igncol = ig; if (g.id > 0) GROUPS.push_back(g); }
+      else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al); c2.apLoop = al; } xfRead(v[2], c2.xf); }
+      else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0, ig = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so, &L.grp, &ig); L.igncol = ig; L.fit(); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
+      else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int cv = atoi(v[1].c_str()), dI = cv / 1000, col = cv % 1000; if (col < 0 || col >= COLS || dI < 0 || dI >= (int)DECKS.size()) continue; Clip C; int na = 0, nv = 0;
         int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3);
         C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7];
         if (v[2].rfind("cam:", 0) == 0) C.cam = v[2].substr(4);
@@ -467,15 +559,16 @@ struct App {
         else if (v[2].rfind("gen:", 0) == 0) { C.gen = genByName(v[2].substr(4)); if (C.gen < 0) continue; C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           if (v.size() >= 6) { PVals g = valRead(v[5]); if (g.size() == C.gv.size()) C.gv = g; } }
         else C.media = addFile(wd(v[2]));
-        ls.back().cells[col] = C; }
+        ls.back().fit(); ls.back().at(dI, col) = C; }
       else if (v[0] == "fx" && v.size() >= 6) { const int d = fxByKey(v[3]); if (d < 0) continue; FxInst fi = FxInst::make(d); fi.on = v[4] == "1"; PVals x = valRead(v[5]); if (x.size() == fi.v.size()) fi.v = x;
-        if (v[1] == "s") c2.fx.push_back(fi); else if (ls.empty()) continue; else if (v[1] == "l") ls.back().fx.push_back(fi); else { const int col = atoi(v[2].c_str()); if (col >= 0 && col < COLS) ls.back().cells[col].fx.push_back(fi); } }
+        if (v[1] == "s") c2.fx.push_back(fi); else if (ls.empty()) continue; else if (v[1] == "l") ls.back().fx.push_back(fi); else { const int cv = atoi(v[2].c_str()), dI = cv / 1000, col = cv % 1000; ls.back().fit(); if (col >= 0 && col < COLS && dI < (int)DECKS.size()) ls.back().at(dI, col).fx.push_back(fi); } }
     }
-    if (ls.empty()) return false;
+    if (ls.empty()) { COLS = oCols; COLM = oColm; DECKS = oDecks; GROUPS = oGroups; return false; }
+    for (auto& L : ls) { L.fit(); if (L.grp && !grpById(L.grp)) L.grp = 0; }
     c2.W = std::max(16, std::min(8192, c2.W)); c2.H = std::max(16, std::min(8192, c2.H));
-    layers = ls; cmp = c2; selL = 0; selC = -1; compPath = p; return true;
+    layers = ls; cmp = c2; selL = 0; selC = -1; VDECK = 0; curCol = -1; compPath = p; return true;
   }
-  void newComp() { layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); }
+  void newComp() { COLM.assign(9, ColM()); COLS = 9; DECKS = {"Дека 1"}; GROUPS.clear(); VDECK = 0; curCol = -1; layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); }
 };
 App A;
 
@@ -869,7 +962,7 @@ void uiGrid() {
       ImGui::SameLine(); ImGui::Checkbox("M", &L.mute); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Без звука");
       for (int c = 0; c < COLS; c++) {
         ImGui::TableSetColumnIndex(c + 1); ImGui::PushID(c);
-        Clip& C = L.cells[c]; auto m = C.media >= 0 ? A.byId(C.media) : nullptr; const bool act = L.active == c, isSel = A.selL == li && A.selC == c;
+        Clip& C = L.cell(c); auto m = C.media >= 0 ? A.byId(C.media) : nullptr; const bool act = L.isLive(c), isSel = A.selL == li && A.selC == c;
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("cell", ImVec2(cw, chh));
         const bool hov = ImGui::IsItemHovered();
@@ -901,11 +994,11 @@ void uiGrid() {
         if (!m && C.gen >= 0 && hov) ImGui::SetTooltip("Генератор «%s»\nЩелчок — запустить, Ctrl+щелчок — выбрать", m2::kGen[C.gen].n);
         if (m && hov) ImGui::SetTooltip("%s\n%s · %dx%d · %.2f к/с · %s%s\nЩелчок — запустить, Ctrl+щелчок — выбрать", m->name.c_str(), m->codec.c_str(), m->w, m->h, m->fps, fmtTime(m->dur).c_str(), m->audio ? " · звук" : "");
         if (ImGui::BeginDragDropTarget()) {
-          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { L.cells[c] = Clip(); L.cells[c].media = *(const int*)p->Data; A.selL = li; A.selC = c; }
-          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("NDI")) { L.cells[c] = Clip(); L.cells[c].ndi = (const char*)p->Data; A.selL = li; A.selC = c; }
-          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GEN")) { L.cells[c] = Clip(); L.cells[c].gen = *(const int*)p->Data; L.cells[c].gv = defVals(m2::kGen[L.cells[c].gen].par, m2::kGen[L.cells[c].gen].np); A.selL = li; A.selC = c; }
+          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("MEDIA")) { L.cell(c) = Clip(); L.cell(c).media = *(const int*)p->Data; A.selL = li; A.selC = c; }
+          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("NDI")) { L.cell(c) = Clip(); L.cell(c).ndi = (const char*)p->Data; A.selL = li; A.selC = c; }
+          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GEN")) { L.cell(c) = Clip(); L.cell(c).gen = *(const int*)p->Data; L.cell(c).gv = defVals(m2::kGen[L.cell(c).gen].par, m2::kGen[L.cell(c).gen].np); A.selL = li; A.selC = c; }
           if (has) if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("FX")) { const FxDrag* d = (const FxDrag*)p->Data; addFx(C.fx, d->def, d->preset); A.selL = li; A.selC = c; ImGui::SetWindowFocus("Клип"); }
-          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CELL")) { const int* s = (const int*)p->Data; if (s[0] != li || s[1] != c) { Clip t = A.layers[s[0]].cells[s[1]]; if (ImGui::GetIO().KeyCtrl) L.cells[c] = t; else { A.layers[s[0]].cells[s[1]] = L.cells[c]; L.cells[c] = t; } } }
+          if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("CELL")) { const int* s = (const int*)p->Data; if (s[0] != li || s[1] != c) { Clip t = A.layers[s[0]].cell(s[1]); if (ImGui::GetIO().KeyCtrl) L.cell(c) = t; else { A.layers[s[0]].cell(s[1]) = L.cell(c); L.cell(c) = t; } } }
           ImGui::EndDragDropTarget(); }
         if (has && ImGui::BeginDragDropSource()) { int s[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s, sizeof s); ImGui::TextUnformatted(m ? m->name.c_str() : !C.ndi.empty() ? C.ndi.c_str() : m2::kGen[C.gen].n); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }
         if (has && ImGui::BeginPopupContextItem("cellmenu")) { if (ImGui::MenuItem("Выбрать")) { A.selL = li; A.selC = c; } if (!C.fx.empty() && ImGui::MenuItem("Убрать эффекты")) C.fx.clear(); if (ImGui::MenuItem("Убрать клип")) { if (act) A.stopLayer(li); C = Clip(); } ImGui::EndPopup(); }
@@ -920,7 +1013,7 @@ void uiGrid() {
 void uiClip() {
   pbegin("Клип");
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0) { ImGui::TextDisabled("Выберите клип в сетке (щелчок или Ctrl+щелчок)"); pend(); return; }
-  Layer& L = A.layers[A.selL]; Clip& C = L.cells[A.selC]; auto m = C.media >= 0 ? A.byId(C.media) : nullptr;
+  Layer& L = A.layers[A.selL]; Clip& C = L.cell(A.selC); auto m = C.media >= 0 ? A.byId(C.media) : nullptr;
   if (C.empty()) { ImGui::TextDisabled("В ячейке нет клипа"); pend(); return; }
   const bool isGen = !m && C.gen >= 0, isNdi = !m && !C.ndi.empty();
   if (isNdi) { ImGui::TextUnformatted(C.ndi.c_str()); ImGui::TextDisabled("приём NDI · %s · колонка %d", L.name.c_str(), A.selC + 1); }
@@ -1010,7 +1103,7 @@ void uiEffects() {
   pbegin("Эффекты");
   static char q[64] = ""; ImGui::SetNextItemWidth(-1); ImGui::InputTextWithHint("##fq", "Поиск", q, sizeof q);
   const std::string lq = lowerU8(q);
-  auto target = []() -> std::vector<FxInst>* { if (A.selL >= 0 && A.selL < (int)A.layers.size()) { if (A.selC >= 0 && !A.layers[A.selL].cells[A.selC].empty()) return &A.layers[A.selL].cells[A.selC].fx; return &A.layers[A.selL].fx; } return &A.cmp.fx; };
+  auto target = []() -> std::vector<FxInst>* { if (A.selL >= 0 && A.selL < (int)A.layers.size()) { if (A.selC >= 0 && !A.layers[A.selL].cell(A.selC).empty()) return &A.layers[A.selL].cell(A.selC).fx; return &A.layers[A.selL].fx; } return &A.cmp.fx; };
   ImGui::BeginChild("fxl");
   for (int grp = 0; grp < 2; grp++) {
     std::vector<int> ids; for (int i = 0; i < m2::kFxN; i++) if (m2::kFx[i].notch == (grp == 1)) ids.push_back(i);
@@ -1047,8 +1140,8 @@ void uiSources() {
     if (!lq.empty() && lowerU8(G.n).find(lq) == std::string::npos) continue;
     ImGui::PushID(i); ImGui::Selectable(G.n);
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && A.selL >= 0 && A.selL < (int)A.layers.size()) {
-      int col = A.selC; if (col < 0) for (int c = 0; c < COLS; c++) if (A.layers[A.selL].cells[c].empty()) { col = c; break; }
-      if (col >= 0) { Clip& C = A.layers[A.selL].cells[col]; C = Clip(); C.gen = i; C.gv = defVals(G.par, G.np); A.selC = col; } }
+      int col = A.selC; if (col < 0) for (int c = 0; c < COLS; c++) if (A.layers[A.selL].cell(c).empty()) { col = c; break; }
+      if (col >= 0) { Clip& C = A.layers[A.selL].cell(col); C = Clip(); C.gen = i; C.gv = defVals(G.par, G.np); A.selC = col; } }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Перетащите в ячейку сетки; двойной щелчок — в выбранную ячейку");
     if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("GEN", &i, sizeof i); ImGui::Text("◆ %s", G.n); ImGui::EndDragDropSource(); }
     ImGui::PopID(); }
@@ -1062,8 +1155,8 @@ void uiSources() {
     else if (cp.empty()) ImGui::TextDisabled(busy ? "поиск…" : "источников нет");
     for (auto& n : cp) { ImGui::PushID(n.c_str()); ImGui::Selectable(n.c_str());
       if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && A.selL >= 0 && A.selL < (int)A.layers.size()) {
-        int col = A.selC; if (col < 0) for (int c = 0; c < COLS; c++) if (A.layers[A.selL].cells[c].empty()) { col = c; break; }
-        if (col >= 0) { Clip& C = A.layers[A.selL].cells[col]; C = Clip(); C.ndi = n; A.selC = col; } }
+        int col = A.selC; if (col < 0) for (int c = 0; c < COLS; c++) if (A.layers[A.selL].cell(c).empty()) { col = c; break; }
+        if (col >= 0) { Clip& C = A.layers[A.selL].cell(col); C = Clip(); C.ndi = n; A.selC = col; } }
       if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("NDI", n.c_str(), n.size() + 1); ImGui::Text("● NDI %s", n.c_str()); ImGui::EndDragDropSource(); }
       ImGui::PopID(); }
   }
@@ -1240,28 +1333,41 @@ void selftestStep() {
   if (A.stPhase == 1) {
     std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; }
     bool all = !l.empty(); for (auto& m : l) all = all && m->ready; if (!all && A.stFrame < 900) return;
-    for (size_t i = 0; i < l.size() && i < A.layers.size(); i++) { A.layers[i].cells[0].media = l[i]->id; A.layers[i].cells[1].media = l[(i + 1) % l.size()]->id; A.layers[i].trans = 1; A.layers[i].tdur = 0.5f; }
+    for (size_t i = 0; i < l.size() && i < A.layers.size(); i++) { A.layers[i].cell(0).media = l[i]->id; A.layers[i].cell(1).media = l[(i + 1) % l.size()]->id; A.layers[i].trans = 1; A.layers[i].tdur = 0.5f; }
     A.triggerColumn(0); A.stPhase = 2; A.stFrame = 0; return;
   }
   std::vector<uint8_t> px; const int W = A.cmp.W, H = A.cmp.H;
   if (A.stPhase == 2 && A.stFrame >= 90) {  // кадр есть → сдвиг клипа верхнего слоя на +400 по X
     A.comp.readback(A.comp.out(), px); long lit = 0, tot = 0; for (size_t i = 0; i < px.size(); i += 4 * 97) { tot++; if (px[i] + px[i + 1] + px[i + 2] > 30) lit++; } lit0 = tot ? double(lit) / tot : 0;
-    for (auto& L : A.layers) L.cells[0].fit = 3;  // исходный размер — чтобы сдвиг был виден
+    for (auto& L : A.layers) L.cell(0).fit = 3;  // исходный размер — чтобы сдвиг был виден
     A.comp.readback(A.comp.out(), px); x0 = meanX(px, W, H);
-    for (auto& L : A.layers) L.cells[0].xf.tx = 400;
+    for (auto& L : A.layers) L.cell(0).xf.tx = 400;
     A.stPhase = 3; A.stFrame = 0; return;
   }
   if (A.stPhase == 3 && A.stFrame >= 30) { A.comp.readback(A.comp.out(), px); x1 = meanX(px, W, H); A.triggerColumn(1); A.stPhase = 4; A.stFrame = 0; return; }  // и наплыв на колонку 2
   static double litAfter = 0; static int red[3] = {0}, inv[3] = {0}, fxFail = -1, chainLit = 0;
   auto center = [&](int* o) { A.comp.readback(A.comp.out(), px); if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; o[0] = q[0]; o[1] = q[1]; o[2] = q[2]; } };
   if (A.stPhase == 4 && A.stFrame >= 60) {
-    const std::wstring p = dataDir() + L"selftest.ms2"; saved = A.save(p); const size_t nl = A.layers.size(); A.newComp(); loaded = A.load(p) && A.layers.size() == nl && A.layers[0].cells[0].xf.tx == 400;
+    const std::wstring p = dataDir() + L"selftest.ms2"; saved = A.save(p); const size_t nl = A.layers.size(); A.newComp(); loaded = A.load(p) && A.layers.size() == nl && A.layers[0].cell(0).xf.tx == 400;
     long lit = 0, tot = 0; A.comp.readback(A.comp.out(), px); for (size_t i = 0; i < px.size(); i += 4 * 97) { tot++; if (px[i] + px[i + 1] + px[i + 2] > 30) lit++; } litAfter = tot ? double(lit) / tot : 0;
     // генератор «Сплошной цвет» красным на весь кадр
-    A.newComp(); const int g = genByName("Сплошной цвет"); if (g >= 0) { Clip& C = A.layers[0].cells[0]; C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = 1; C.gv[i * 4 + 1] = 0; C.gv[i * 4 + 2] = 0; } A.layers[0].trans = 0; A.trigger(0, 0); }
+    A.newComp(); const int g = genByName("Сплошной цвет"); if (g >= 0) { Clip& C = A.layers[0].cell(0); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = 1; C.gv[i * 4 + 1] = 0; C.gv[i * 4 + 2] = 0; } A.layers[0].trans = 0; A.trigger(0, 0); }
     A.stPhase = 5; A.stFrame = 0; return;
   }
-  if (A.stPhase == 5 && A.stFrame >= 20) { center(red);
+  static int mk[3] = {-1, -1, -1}, gr[3] = {-1, -1, -1}; static bool deckKept = false;
+  auto solid = [&](Clip& C, float r, float g2, float b) { const int g = genByName("Сплошной цвет"); C = Clip(); if (g < 0) return; C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np);
+    for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = r; C.gv[i * 4 + 1] = g2; C.gv[i * 4 + 2] = b; } };
+  if (A.stPhase == 5 && A.stFrame >= 20 && A.stFrame < 1000) { center(red);  // маска: внизу красный, сверху чёрный «по яркости» → чёрное
+    for (auto& L : A.layers) L.trans = 0;
+    solid(A.layers[1].cell(0), 1, 0, 0); solid(A.layers[0].cell(0), 0, 0, 0); A.layers[0].maskMode = 2; A.trigger(1, 0); A.trigger(0, 0);
+    A.stPhase = 50; A.stFrame = 0; return; }
+  if (A.stPhase == 50 && A.stFrame >= 15) { center(mk);  // группа (прозрачность 50 %) на новой деке — клип первой деки играет дальше
+    A.layers[0].maskMode = 0; A.stopLayer(0); A.layers[0].cell(0) = Clip(); A.selL = 1; A.grpNew(); if (Group* g = grpById(A.layers[1].grp)) g->op = 0.5f; A.insDeck(1);
+    A.stPhase = 51; A.stFrame = 0; return; }
+  if (A.stPhase == 51 && A.stFrame >= 15) { center(gr); deckKept = A.layers[1].active == 0 && A.layers[1].deck == 0 && VDECK == 1;
+    A.rmDeck(1); A.selG = 0; A.selL = 1; A.grpUngroup(true); A.stopLayer(1); A.layers[1].cell(0) = Clip(); solid(A.layers[0].cell(0), 1, 0, 0); A.trigger(0, 0);
+    A.stPhase = 5; A.stFrame = 1000; return; }
+  if (A.stPhase == 5 && A.stFrame >= 1010) {
     { Screen S; S.name = "проверка"; S.w = 960; S.h = 540; Slice l; l.in[0] = W / 4.f; l.in[1] = H / 2.f; l.in[2] = W / 2.f; l.in[3] = float(H); l.out[0] = 480; l.out[1] = 270; l.out[2] = 960; l.out[3] = 540; S.sl.push_back(l);
       SMask m; m.shape = 1; m.keep = true; m.c[0] = 480; m.c[1] = 270; m.c[2] = 960; m.c[3] = 540; S.mk.push_back(m); SCR.clear(); SCR.push_back(S); selS = 0; } const int d = fxByKey("inv"); if (d >= 0) addFx(A.cmp.fx, d, -1); A.stPhase = 6; A.stFrame = 0; return; }  // инверсия на композиции → бирюзовый
   if (A.stPhase == 6 && A.stFrame >= 10) {
@@ -1270,7 +1376,7 @@ void selftestStep() {
       if (tx && A.comp.readback(tx.Get(), sp) && sp.size() >= size_t(960 * 540 * 4)) { const uint8_t* c = &sp[(size_t(270) * 960 + 480) * 4]; scrC[0] = c[0]; scrC[1] = c[1]; scrC[2] = c[2]; scrCorner = sp[(size_t(3) * 960 + 3) * 4] + sp[(size_t(3) * 960 + 3) * 4 + 1] + sp[(size_t(3) * 960 + 3) * 4 + 2]; } }
     A.cmp.fx.clear();
     // цепочка из нескольких эффектов на клипе (Notch-стиль в том числе) — кадр не должен пропасть
-    for (const char* k : {"blur", "kal", "hue", "posterize"}) { const int d = fxByKey(k); if (d >= 0) addFx(A.layers[0].cells[0].fx, d, -1); }
+    for (const char* k : {"blur", "kal", "hue", "posterize"}) { const int d = fxByKey(k); if (d >= 0) addFx(A.layers[0].cell(0).fx, d, -1); }
     { auto ms = listMonitors(); stMons = (int)ms.size(); if (!ms.empty()) OUTS.open(ms[0]); }  // выход на экран
     A.stPhase = 7; A.stFrame = 0; return;
   }
@@ -1280,7 +1386,7 @@ void selftestStep() {
     A.comp.readback(A.comp.out(), px); for (size_t i = 0; i < px.size(); i += 4 * 97) if (px[i] + px[i + 1] + px[i + 2] > 30) chainLit++;
     outN = (int)OUTS.wins.size(); OUTS.closeAll();
     fxFail = A.fxOk ? A.fx.compileAll() : -1; for (auto& b2 : A.fx.bad) bad += b2 + " ";
-    A.layers[0].cells[0].fx.clear(); A.cmp.fx.clear();  // ровный красный — легко узнать на приёме
+    A.layers[0].cell(0).fx.clear(); A.cmp.fx.clear();  // ровный красный — легко узнать на приёме
     recCodec = 0; recStart(dataDir());
     ndiLib = ms::ndi::Lib::get().ok(); if (ndiLib) { NOUT.start("MS2 selftest", 60); if (SCR.empty()) SCR.push_back(newScreen(1)); SCR[0].ndi = true; SCR[0].ndiNm = "MS2 screen test"; }
     t8 = std::chrono::steady_clock::now(); A.stPhase = 8; A.stFrame = 0; return;
@@ -1301,10 +1407,10 @@ void selftestStep() {
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
     const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30
-      && recFrames > 30 && recBytes > 2000 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
+      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
     char b[3600]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
-      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
-      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
+      "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
+      ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
     const std::string rep = std::string(b) + files + "]}";
     FILE* f = _wfopen(A.stOut.c_str(), L"wb"); if (f) { fwrite(rep.data(), 1, rep.size(), f); fclose(f); }
     PostQuitMessage(0); A.stPhase = 9;
@@ -1352,19 +1458,19 @@ RtTex previewRt;
 /** Кадр выбранного клипа для монитора превью: играет — живой кадр движка; генератор — рисуется сейчас; иначе — миниатюра. */
 ID3D11ShaderResourceView* previewSrv(int& W, int& H) {
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0) return nullptr;
-  Layer& L = A.layers[A.selL]; Clip& K = L.cells[A.selC]; if (K.empty()) return nullptr;
+  Layer& L = A.layers[A.selL]; Clip& K = L.cell(A.selC); if (K.empty()) return nullptr;
   if (K.cgen >= 0 && A.cgrOk) { const cg::GDef& G = cg::kG[K.cgen]; PVals gv = K.gv; if ((int)gv.size() != G.np * 4) gv = defVals(G.par, G.np); std::vector<std::string> gt = K.gtx; if ((int)gt.size() != G.np) gt = cg::defText(K.cgen);
     int ow, oh; if (auto s = A.cgr.draw(K.cgen, gv, gt, ImGui::GetTime(), A.cmp.W, A.cmp.H, ow, oh, "preview")) { W = ow; H = oh; return s; } }
   if (K.gen >= 0 && A.fxOk) { PVals gv = K.gv; if ((int)gv.size() != m2::kGen[K.gen].np * 4) gv = defVals(m2::kGen[K.gen].par, m2::kGen[K.gen].np);
     float P[8], C0[4], C1[4]; genUni(K.gen, gv, P, C0, C1); ID3D11ShaderResourceView* src = A.fx.gen(m2::kGen[K.gen].n, P, C0, C1, ImGui::GetTime(), A.cmp.W, A.cmp.H);
     if (src && makeRt(previewRt, std::min(A.cmp.W, 1280), std::max(1, std::min(A.cmp.W, 1280) * A.cmp.H / A.cmp.W))) { blitTo(src, previewRt); W = A.cmp.W; H = A.cmp.H; return previewRt.srv.Get(); } }
-  if (L.active == A.selC && L.curId) { auto it = A.cl.find(L.curId); if (it != A.cl.end() && it->second.has) { W = it->second.color.w > 0 ? it->second.color.w : A.cmp.W; H = it->second.color.h > 0 ? it->second.color.h : A.cmp.H; return it->second.color.srv.Get(); } }
+  if (L.isLive(A.selC) && L.curId) { auto it = A.cl.find(L.curId); if (it != A.cl.end() && it->second.has) { W = it->second.color.w > 0 ? it->second.color.w : A.cmp.W; H = it->second.color.h > 0 ? it->second.color.h : A.cmp.H; return it->second.color.srv.Get(); } }
   if (K.media >= 0) if (auto m = A.byId(K.media)) if (auto t = A.thumbTex(*m)) { W = TW; H = TH; return t; }
   return nullptr;
 }
 /** Живой кадр слоя (столбец превью в сетке). */
 ID3D11ShaderResourceView* liveSrv(Layer& L) {
-  if (L.active < 0) return nullptr; Clip& K = L.cells[L.active];
+  if (L.active < 0) return nullptr; Clip& K = L.live();
   if (K.gen >= 0 || K.cgen >= 0) return genThumbSrv(K);
   if (L.curId) { auto it = A.cl.find(L.curId); if (it != A.cl.end() && it->second.has) return it->second.color.srv.Get(); }
   return nullptr;
@@ -1373,6 +1479,112 @@ ID3D11ShaderResourceView* liveSrv(Layer& L) {
 #include "panels.hpp"
 namespace ui { void genDrop(int li, int c, int g, int preset) { pnl::putGenCell(li, c, g, preset); } void cgenDrop(int li, int c, int k) { pnl::putCgenCell(li, c, k); } }
 namespace ui {
+// ───────── меню «Дека», «Группа», «Слой», «Колонка», «Клип» (как в 1.0.x) ─────────
+Clip clipBuf; bool clipBufHas = false;
+const char* kMaskN[] = {"Нет", "По альфе", "По яркости", "По яркости, инверсия"};
+void deckMenu() {
+  ImGui::TextDisabled("%s", DECKS[size_t(VDECK)].c_str());
+  for (int d = 0; d < (int)DECKS.size(); d++) if (ImGui::MenuItem(DECKS[size_t(d)].c_str(), d < 9 ? nullptr : nullptr, d == VDECK)) VDECK = d;
+  ImGui::Separator();
+  if (ImGui::MenuItem("Новая", "Ctrl+K")) A.insDeck((int)DECKS.size());
+  if (ImGui::MenuItem("Вставить перед")) A.insDeck(VDECK);
+  if (ImGui::MenuItem("Вставить после")) A.insDeck(VDECK + 1);
+  if (ImGui::MenuItem("Дублировать")) A.dupDeck();
+  if (ImGui::MenuItem("Переименовать")) { const int d = VDECK; askName("Имя деки", DECKS[size_t(d)], [d](const std::string& n) { if (d < (int)DECKS.size()) DECKS[size_t(d)] = n; }); }
+  ImGui::Separator();
+  if (ImGui::MenuItem("Очистить клипы")) A.clearDeck();
+  if (ImGui::MenuItem("Удалить", nullptr, false, DECKS.size() > 1)) A.rmDeck(VDECK);
+}
+void groupMenu() {
+  Group* g = grpById(A.curGrp()); ImGui::TextDisabled("%s", g ? g->name.c_str() : "Группа");
+  if (ImGui::MenuItem("Новая из выбранного слоя", "Ctrl+G")) A.grpNew();
+  if (ImGui::MenuItem("Вставить выше")) A.grpInsert(true);
+  if (ImGui::MenuItem("Вставить ниже")) A.grpInsert(false);
+  if (ImGui::MenuItem("Дублировать", nullptr, false, g)) A.grpDup();
+  if (ImGui::MenuItem("Переименовать", nullptr, false, g)) { const int id = g->id; askName("Имя группы", g->name, [id](const std::string& n) { if (Group* G = grpById(id)) G->name = n; }); }
+  ImGui::Separator();
+  if (ImGui::MenuItem("Очистить клипы", nullptr, false, g)) for (int i : A.grpLayers(g->id)) A.clearLayerClips(i);
+  ImGui::Separator();
+  if (ImGui::MenuItem("Убрать группу, оставить слои", nullptr, false, g)) A.grpUngroup(true);
+  if (ImGui::MenuItem("Убрать группу и слои", nullptr, false, g)) A.grpUngroup(false);
+  if (ImGui::MenuItem("Добавить слой", nullptr, false, g)) A.grpAddLayer();
+  ImGui::Separator();
+  if (g && ImGui::MenuItem("Игнорировать запуск колонкой", nullptr, g->igncol)) g->igncol = !g->igncol;
+}
+void layerMenu(int li) {
+  if (li < 0 || li >= (int)A.layers.size()) return; Layer& L = A.layers[size_t(li)]; ImGui::TextDisabled("%s", L.name.c_str());
+  if (ImGui::MenuItem("Новый", "Ctrl+L")) A.insLayer(0);
+  if (ImGui::MenuItem("Вставить выше")) A.insLayer(li);
+  if (ImGui::MenuItem("Вставить ниже")) A.insLayer(li + 1);
+  if (ImGui::MenuItem("Дублировать")) A.dupLayer(li);
+  if (ImGui::MenuItem("Переименовать")) askName("Имя слоя", L.name, [li](const std::string& n) { if (li < (int)A.layers.size()) A.layers[size_t(li)].name = n; });
+  if (ImGui::MenuItem("Переместить вверх", nullptr, false, li > 0)) A.moveLayer(li, li - 1);
+  if (ImGui::MenuItem("Переместить вниз", nullptr, false, li + 1 < (int)A.layers.size())) A.moveLayer(li, li + 1);
+  ImGui::Separator();
+  if (ImGui::BeginMenu("Кроссфейдер")) { const char* n[] = {"Нет", "Сторона A", "Сторона B"}; for (int k = 0; k < 3; k++) if (ImGui::MenuItem(n[k], nullptr, L.xab == k)) L.xab = k; ImGui::EndMenu(); }
+  ImGui::Separator();
+  if (ImGui::MenuItem("Очистить клипы")) A.clearLayerClips(li);
+  if (ImGui::MenuItem("Удалить", nullptr, false, A.layers.size() > 1)) { A.stopLayer(li); A.rmLayer(li); return; }
+  ImGui::Separator();
+  if (ImGui::BeginMenu("Группа")) {
+    if (ImGui::MenuItem("Без группы", nullptr, !L.grp)) A.joinGroup(li, 0);
+    for (auto& g : GROUPS) { std::string t = "В «" + g.name + "»"; if (ImGui::MenuItem(t.c_str(), nullptr, L.grp == g.id)) A.joinGroup(li, g.id); }
+    ImGui::Separator(); if (ImGui::MenuItem("Новая группа из этого слоя")) { A.selL = li; A.grpNew(); }
+    ImGui::EndMenu(); }
+  ImGui::Separator();
+  if (ImGui::MenuItem("Игнорировать запуск колонкой", nullptr, L.igncol)) L.igncol = !L.igncol;
+  ImGui::Separator();
+  if (ImGui::BeginMenu("Режим маски")) { for (int k = 0; k < 4; k++) if (ImGui::MenuItem(kMaskN[k], nullptr, L.maskMode == k)) L.maskMode = k; ImGui::EndMenu(); }
+  if (ImGui::BeginMenu("Режим наложения")) { for (int k = 0; k < 6; k++) if (ImGui::MenuItem(kBlend[k], nullptr, L.blend == k)) L.blend = k; ImGui::EndMenu(); }
+}
+void colMenu(int c) {
+  if (c < 0 || c >= COLS) c = std::max(0, A.curCol); ImGui::TextDisabled("%s", colName(c).c_str());
+  if (ImGui::MenuItem("Запустить")) A.triggerColumn(c);
+  ImGui::Separator();
+  if (ImGui::MenuItem("Новая", "Ctrl+T")) A.insCol(COLS);
+  if (ImGui::MenuItem("Вставить перед")) A.insCol(c);
+  if (ImGui::MenuItem("Вставить после")) A.insCol(c + 1);
+  if (ImGui::MenuItem("Дублировать")) A.dupCol(c);
+  if (ImGui::MenuItem("Переименовать")) askName("Имя колонки", colName(c), [c](const std::string& n) { if (c < (int)COLM.size()) COLM[size_t(c)].name = n; });
+  ImGui::Separator();
+  if (ImGui::MenuItem("Очистить клипы")) A.clearCol(c);
+  if (ImGui::MenuItem("Удалить", nullptr, false, COLS > 1)) A.rmCol(c);
+  if (ImGui::MenuItem("Удалить все до", nullptr, false, c > 0)) for (int k = 0; k < c; k++) A.rmCol(0);
+  if (ImGui::MenuItem("Удалить все после", nullptr, false, c < COLS - 1)) while (COLS > c + 1) A.rmCol(COLS - 1);
+}
+bool selValid() { return A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 && A.selC < COLS; }
+void clipCopy(bool cut) { if (!selValid() || A.layers[size_t(A.selL)].cell(A.selC).empty()) return; clipBuf = A.layers[size_t(A.selL)].cell(A.selC); clipBufHas = true; if (cut) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); } }
+void clipPaste() { if (!selValid() || !clipBufHas) return; A.layers[size_t(A.selL)].cell(A.selC) = clipBuf; }
+void clipMenu() {
+  const bool has = selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty(); Clip* K = has ? &A.layers[size_t(A.selL)].cell(A.selC) : nullptr;
+  ImGui::TextDisabled("%s", K ? ui::clipName(*K).c_str() : "Клип не выбран");
+  if (ImGui::MenuItem("Запустить", nullptr, false, has)) A.trigger(A.selL, A.selC);
+  if (ImGui::BeginMenu("Размер", has)) { const char* n[] = {"Авто (решает слой)", "Вписать в композицию", "Заполнить композицию", "Растянуть на композицию", "Исходный размер"}; const int v[] = {-1, 0, 1, 2, 3};
+    for (int k = 0; k < 5; k++) if (ImGui::MenuItem(n[k], nullptr, K && K->fit == v[k])) K->fit = v[k]; ImGui::EndMenu(); }
+  ImGui::Separator();
+  if (ImGui::MenuItem("Вырезать", "Ctrl+X", false, has)) clipCopy(true);
+  if (ImGui::MenuItem("Копировать", "Ctrl+C", false, has)) clipCopy(false);
+  if (ImGui::MenuItem("Вставить", "Ctrl+V", false, clipBufHas && selValid())) clipPaste();
+  if (ImGui::MenuItem("Вставить эффекты", nullptr, false, clipBufHas && has)) K->fx = clipBuf.fx;
+  if (ImGui::MenuItem("Переименовать", nullptr, false, has)) { const int l = A.selL, c = A.selC; askName("Имя клипа", K->name.empty() ? ui::clipName(*K) : K->name, [l, c](const std::string& n) { if (l < (int)A.layers.size()) A.layers[size_t(l)].cell(c).name = n; }); }
+  ImGui::Separator();
+  if (ImGui::MenuItem("Убрать эффекты", nullptr, false, has)) K->fx.clear();
+  if (ImGui::MenuItem("Очистить", "Del", false, has)) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); *K = Clip(); }
+}
+/** Окно ввода имени (askName): Enter — принять, Esc — отмена. */
+void askNameFrame() {
+  if (askOpen) { ImGui::OpenPopup("##askname"); askOpen = false; }
+  ImGui::SetNextWindowSize(ImVec2(380, 0)); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(.5f, .5f));
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, sk::V(sk::PAN)); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 14)); ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8);
+  if (ImGui::BeginPopupModal("##askname", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::PushFont(sk::F.f14b, sk::F.f14b->LegacySize); ImGui::TextUnformatted(askTitle.c_str()); ImGui::PopFont(); ImGui::Dummy(ImVec2(0, 4));
+    char b[160]; snprintf(b, sizeof b, "%s", askBuf.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##n", b, sizeof b, ImGuiInputTextFlags_EnterReturnsTrue); askBuf = b; ImGui::Dummy(ImVec2(0, 6));
+    const bool ok = ImGui::Button("OK", ImVec2(80, 0)) || enter; ImGui::SameLine(); const bool no = ImGui::Button("Отмена", ImVec2(80, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    if (ok && !askBuf.empty() && askDo) { askDo(askBuf); askDo = nullptr; ImGui::CloseCurrentPopup(); } else if (no) { askDo = nullptr; ImGui::CloseCurrentPopup(); }
+    ImGui::EndPopup(); }
+  ImGui::PopStyleVar(2); ImGui::PopStyleColor();
+}
 void menuItems(int i) {
   switch (i) {
     case 0:  // Медиасервер
@@ -1390,22 +1602,11 @@ void menuItems(int i) {
       ImGui::Separator(); if (ImGui::MenuItem("Остановить все слои")) for (int k = 0; k < (int)A.layers.size(); k++) A.stopLayer(k);
       if (ImGui::MenuItem("Затемнение", "B", A.blackout)) A.blackout = !A.blackout;
       break;
-    case 2: ImGui::MenuItem("Дека 1", nullptr, true); break;
-    case 3: ImGui::TextDisabled("Группы слоёв — скоро"); break;
-    case 4:  // Слой
-      if (ImGui::MenuItem("Добавить слой")) A.addLayer();
-      if (ImGui::MenuItem("Удалить слой", nullptr, false, A.layers.size() > 1 && A.selL >= 0)) { A.stopLayer(A.selL); A.layers.erase(A.layers.begin() + A.selL); A.selL = std::max(0, A.selL - 1); A.selC = -1; }
-      if (ImGui::MenuItem("Очистить слой", nullptr, false, A.selL >= 0)) A.stopLayer(A.selL);
-      break;
-    case 5:  // Колонка
-      for (int c = 0; c < COLS; c++) { char b[32]; snprintf(b, sizeof b, "Запустить колонку %d", c + 1); if (ImGui::MenuItem(b, nullptr, A.curCol == c)) A.triggerColumn(c); }
-      break;
-    case 6:  // Клип
-      { const bool has = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 && !A.layers[A.selL].cells[A.selC].empty();
-        if (ImGui::MenuItem("Запустить", nullptr, false, has)) A.trigger(A.selL, A.selC);
-        if (ImGui::MenuItem("Убрать эффекты", nullptr, false, has)) A.layers[A.selL].cells[A.selC].fx.clear();
-        if (ImGui::MenuItem("Удалить клип", nullptr, false, has)) { if (A.layers[A.selL].active == A.selC) A.stopLayer(A.selL); A.layers[A.selL].cells[A.selC] = Clip(); } }
-      break;
+    case 2: deckMenu(); break;
+    case 3: groupMenu(); break;
+    case 4: layerMenu(A.selL); break;
+    case 5: colMenu(A.selC >= 0 ? A.selC : A.curCol); break;
+    case 6: clipMenu(); break;
     case 7:  // Выход
       { if (ImGui::MenuItem("Выход на экран", "F", !OUTS.wins.empty())) toggleOutput();
         ImGui::Separator(); ImGui::TextDisabled("Экраны");
@@ -1461,7 +1662,7 @@ bool saveBackbufferPng(const std::wstring& path) {
   WICPixelFormatGUID pf = GUID_WICPixelFormat32bppBGRA; fr->SetPixelFormat(&pf);
   fr->WritePixels(d.Height, d.Width * 4, UINT(px.size()), px.data()); fr->Commit(); enc->Commit(); return true;
 }
-void putGen(int li, int col, const char* name) { const int g = genByName(name); if (g < 0 || li >= (int)A.layers.size()) return; Clip& C = A.layers[li].cells[col]; C = Clip(); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); }
+void putGen(int li, int col, const char* name) { const int g = genByName(name); if (g < 0 || li >= (int)A.layers.size()) return; Clip& C = A.layers[li].cell(col); C = Clip(); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); }
 void shotStepFn() {
   if (!shotMode) return; shotFrame++;
   auto shot = [&](const wchar_t* nm) { shotPending = shotDir + L"\\" + nm; };
@@ -1474,7 +1675,7 @@ void shotStepFn() {
       putGen(0, 0, "Точки"); putGen(0, 1, "Круги"); putGen(0, 2, "Волны"); putGen(0, 4, "Бегущая линия");
       putGen(1, 0, "Плазма"); putGen(1, 1, "Градиент"); putGen(1, 2, "Полосы"); putGen(1, 3, "Шашки");
       putGen(2, 0, "Сплошной цвет"); putGen(2, 1, "Шум"); putGen(2, 2, "Градиент"); putGen(2, 3, "Цветные полосы");
-      for (size_t i = 0; i < l.size() && i < 2; i++) A.layers[2].cells[5 + i].media = l[i]->id;
+      for (size_t i = 0; i < l.size() && i < 2; i++) A.layers[2].cell(5 + i).media = l[i]->id;
       A.layers[1].blend = 2;
       A.triggerColumn(0); A.trigger(2, 2); A.selL = 1; A.selC = 0;
       shotStep = 2; shotFrame = 0; return; }
@@ -1492,8 +1693,9 @@ void shotStepFn() {
     case 7: if (shotFrame == 2) {  // генераторы с текстом и маршрутизатор: сетка внизу, бегущая строка, сверху — уменьшенный маршрут слоя с сеткой
         for (int i = 0; i < 3; i++) A.stopLayer(i);
         pnl::putCgenCell(2, 7, cg::GRID); pnl::putCgenCell(1, 7, cg::TICKER); pnl::putCgenCell(0, 6, cg::MASK);
-        { Clip& R = A.layers[0].cells[7]; R = Clip(); R.rtr = 0; R.rtL = 2; R.xf.sc = 0.35f; R.xf.tx = 560; R.xf.ty = -300; }
-        A.trigger(2, 7); A.trigger(1, 7); A.trigger(0, 7); A.selL = 0; A.selC = 6; ui::tabRB = 4; }
+        { Clip& R = A.layers[0].cell(7); R = Clip(); R.rtr = 0; R.rtL = 2; R.xf.sc = 0.35f; R.xf.tx = 560; R.xf.ty = -300; }
+        A.trigger(2, 7); A.trigger(1, 7); A.trigger(0, 7);
+        A.selL = 1; A.grpNew(); A.joinGroup(2, A.layers[1].grp); A.insDeck(1); VDECK = 0; A.selG = 0; A.selL = 0; A.selC = 6; ui::tabRB = 4; }
       if (shotFrame == 40) shot(L"6-generatory-i-marshrut.png"); if (shotFrame > 41) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
@@ -1543,9 +1745,19 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggleOutput();
       if (ImGui::IsKeyPressed(ImGuiKey_B, false)) A.blackout = !A.blackout;
-      for (int c = 0; c < 8; c++) if (ImGui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + c), false)) A.triggerColumn(c);
+      for (int c = 0; c < 9 && c < COLS; c++) if (ImGui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + c), false)) A.triggerColumn(c);
+      if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ui::selValid()) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); }
     }
-    ui::frame();
+    if (!ImGui::GetIO().WantTextInput) {
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) A.insDeck((int)DECKS.size());
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_L)) A.insLayer(0);
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_T)) A.insCol(COLS);
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_G)) A.grpNew();
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) ui::clipCopy(false);
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X)) ui::clipCopy(true);
+      if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) ui::clipPaste();
+    }
+    ui::frame(); ui::askNameFrame();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
     scrPanelVis = pnl::advOpen;
     if (pnl::advOpen) { ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImVec2(120, 90), ImGuiCond_FirstUseEver);
