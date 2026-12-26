@@ -502,7 +502,9 @@ struct App {
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
-        if (fadeDir) { c.fadeDir = fadeDir; c.fadeT0 = L.tStart; c.fadeDur = L.ftd; }
+        // наплыв внутри слоя: старый клип держится целиком, новый проявляется поверх — яркость ровная, нижние слои не просвечивают (как Resolume);
+        // уход в пустоту (слой гасят) — старый гаснет
+        { const int vf = fadeDir < 0 && L.active >= 0 && L.curId ? 0 : fadeDir; if (vf) { c.fadeDir = vf; c.fadeT0 = L.tStart; c.fadeDur = L.ftd; } }
         const Xf* xs[3] = {&cmp.xf, &L.xf, &C.xf}; layerInv(xs, c.inv);
         for (auto* ch : {&C.fx, &L.fx}) for (auto& f : *ch) { ms::FxItem e; if (fxItem(f, e)) { e.id = f.id + "_" + std::to_string(id); c.fx.push_back(e); } }
         char b[512]; snprintf(b, sizeof b, "%d|%s|%s|%.4f|%d|%.4f|%d|%d|%d|%.4f,%.4f,%.4f,%.4f,%.2f,%.2f|%.3f|", c.id, c.path.c_str(), c.gen.c_str(), c.alpha, c.bm, c.rate, c.play, c.loop, fadeDir, c.inv[0], c.inv[1], c.inv[2], c.inv[3], c.inv[4], c.inv[5], c.fadeT0); sig += b;
@@ -705,6 +707,7 @@ struct App {
   void newComp() { COLM.assign(9, ColM()); COLS = 9; DECKS = {"Дека 1"}; GROUPS.clear(); VDECK = 0; curCol = -1; layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); undoReset(); }
 };
 App A;
+float uiS() { if (prefZoom > 0) return prefZoom / 100.f; return A.hwnd ? std::max(1.f, ImGui_ImplWin32_GetDpiScaleForHwnd(A.hwnd)) : 1.f; }
 
 // ───────── вывод на экраны: окно без рамки на весь монитор, композиция вписана с сохранением пропорций ─────────
 struct Mon { RECT r; std::string name; bool primary; };
@@ -2196,7 +2199,6 @@ void fwAllow() {
 }
 void prefsRow(const char* l) { ImGui::AlignTextToFramePadding(); ImGui::TextColored(ImVec4(0.75f, 0.78f, 0.82f, 1), "%s", l); ImGui::SameLine(190); ImGui::SetNextItemWidth(300); }
 // ───────── «Настройки» как в 1.0.18: слева разделы, справа синяя полоса с названием и строки ─────────
-float uiS() { if (prefZoom > 0) return prefZoom / 100.f; return A.hwnd ? std::max(1.f, ImGui_ImplWin32_GetDpiScaleForHwnd(A.hwnd)) : 1.f; }
 void prefsHd(const char* h) { ImGui::Dummy(ImVec2(0, 4)); ImGui::PushFont(sk::F.f13b, sk::F.f13b->LegacySize); ImGui::TextColored(ImVec4(.9f, .91f, .93f, 1), "%s", h); ImGui::PopFont(); }
 void prefsHint(const char* h) { ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.5f, .53f, .56f, 1)); ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 460); ImGui::TextUnformatted(h); ImGui::PopTextWrapPos(); ImGui::PopStyleColor(); }
 bool prefsCombo(const char* id, std::string& cur, const std::vector<std::pair<std::string, std::string>>& ds, const char* def) {
@@ -2550,8 +2552,8 @@ void utBuild() {
   utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); Layer& L = A.layers[0]; L.trans = 1; L.tdur = 0.5f; solid(L.cell(7), 1, 0, 0); solid(L.cell(8), 0, 0, 1); A.trigger(0, 7); }, 40);
   utDo([] { A.trigger(0, 8); utT0 = tcx::nowS(); utTr.clear(); }, 0);
   for (int i = 0; i < 70; i++) utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; utTr.push_back({int((tcx::nowS() - utT0) * 1000), q[0], q[1], q[2]}); } }, 0);
-  utDo([] { bool mono = true, dark = false; int pr = 999; for (auto& t : utTr) { if (t[1] > pr + 25) mono = false; pr = t[1]; if (t[0] > 60 && t[0] < 450 && t[1] + t[3] < 120) dark = true; }
-    const bool end = !utTr.empty() && utTr.back()[3] > 200 && utTr.back()[1] < 40; std::string s; for (auto& t : utTr) s += std::to_string(t[0]) + ":" + std::to_string(t[1]) + "/" + std::to_string(t[3]) + " ";
+  utDo([] { bool mono = true, dark = false; int pr = 999; for (auto& t : utTr) { if (t[1] > pr + 25) mono = false; pr = t[1]; if (t[1] + t[3] < 225) dark = true; }  // наплыв без провала: красный + синий ≈ 255 на каждом кадре
+    const bool end = !utTr.empty() && utTr.back()[3] > 200 && utTr.back()[1] < 40; std::string s; for (auto& t : utTr) { if (t[0] > 1500) break; s += std::to_string(t[0]) + ":" + std::to_string(t[1]) + "/" + std::to_string(t[3]) + " "; }
     utCheck("переход_плавный", mono && !dark && end, s); });
   // повторный щелчок по играющему клипу: перезапуск без провала в чёрное (генератор и видео через ffmpeg)
   utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); Layer& L = A.layers[0]; L.trans = 1; L.tdur = 0.5f; solid(L.cell(3), 1, 0, 0); A.trigger(0, 3); }, 40);
