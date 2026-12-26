@@ -1481,26 +1481,7 @@ void uiScreens(bool& vis) {
   ImGui::EndChild();
   pend();
 }
-void uiRecord() {
-  pbegin("Запись и NDI");
-  ImGui::SeparatorText("Запись выхода");
-  if (REC.on) ImGui::BeginDisabled(); ImGui::SetNextItemWidth(180); ImGui::Combo("Формат", &recCodec, kRec, 3); if (REC.on) ImGui::EndDisabled();
-  if (!REC.on) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.12f, 0.16f, 1)); if (ImGui::Button("●  Записать", ImVec2(140, 0))) recStart(); ImGui::PopStyleColor(); }
-  else { if (ImGui::Button("■  Стоп", ImVec2(140, 0))) recStop(); ImGui::SameLine(); const double d = A.core.now() - recT0; ImGui::TextColored(ImVec4(1, .35f, .4f, 1), "● %d:%02d  кадров %llu  пропущено %llu", int(d) / 60, int(d) % 60, (unsigned long long)REC.frames.load(), (unsigned long long)REC.dropped.load()); }
-  ImGui::TextDisabled("Папка: %s · %d×%d, 60 к/с, со звуком", u8(recDir()).c_str(), A.cmp.W, A.cmp.H);
-  if (!recLast.empty()) { ImGui::TextDisabled("Последняя: %s", recLast.c_str()); ImGui::SameLine(); if (ImGui::SmallButton("Показать")) ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + wd(recLast) + L"\"").c_str(), nullptr, SW_SHOWNORMAL); }
-  ImGui::SeparatorText("NDI-выход");
-  if (!ms::ndi::Lib::get().ok()) ImGui::TextDisabled("Библиотека NDI не найдена");
-  else {
-    static char nm[128] = ""; if (!nm[0]) snprintf(nm, sizeof nm, "%s", ndiName.c_str());
-    ImGui::SetNextItemWidth(220); if (ImGui::InputText("Имя в сети", nm, sizeof nm, ImGuiInputTextFlags_EnterReturnsTrue) && NOUT.on) { ndiName = nm; NOUT.stop(); NOUT.start(ndiName, 60); }
-    bool on = NOUT.on; if (ImGui::Checkbox("Отдавать композицию со звуком", &on)) { ndiName = nm; if (on) { if (!NOUT.start(ndiName, 60)) A.status = "NDI: " + NOUT.err; } else NOUT.stop(); }
-    if (NOUT.on) ImGui::TextColored(ImVec4(0.9f, 0.6f, 1, 1), "● %s · подключений %d · кадров %llu", NOUT.name.c_str(), NOUT.connections(), (unsigned long long)NOUT.frames.load());
-  }
-  ImGui::SeparatorText("NDI-приём");
-  ImGui::TextDisabled("Источники сети — в браузере «Источники»: перетащите в ячейку сетки.");
-  pend();
-}
+void uiRecord();
 void uiStatus() {
   ImGuiViewport* vp = ImGui::GetMainViewport(); const float h = ImGui::GetFrameHeight();
   ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + vp->WorkSize.y - h)); ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x, h));
@@ -1771,6 +1752,27 @@ void shortcutsTick() {
 bool bindKeyUsed(ImGuiKey k) { for (auto& b : BINDS) if (b.in == 0 && b.code == k) return true; return false; }
 #include "ui_frame.hpp"
 #include "panels.hpp"
+/** Вкладка «Запись» — как .rc 1.0.x: большая кнопка, таймер, формат, строка состояния; ниже — NDI-выход. */
+void uiRecord() {
+  using namespace sk; pnl::begin("Запись");
+  { ImVec2 a, b; pp::rowRect(56, a, b); DL()->AddRectFilled(a, b, C(0x111111));
+    BtnStyle rb; rb.f = F.f14b; rb.r = 4; rb.bg = REC.on ? 0xc62828 : 0x1e1e1e; rb.bd = REC.on ? 0xc62828 : 0x444444; rb.fg = REC.on ? 0xffffff : 0xff5a5a;
+    if (button("rec", ImVec2(a.x + 10, a.y + 8), ImVec2(130, 40), REC.on ? "■ Стоп" : "● Запись", rb)) { if (REC.on) recStop(); else recStart(); }
+    if (REC.on) { const int d = int(A.core.now() - recT0); char t[16]; snprintf(t, sizeof t, "%02d:%02d", d / 60, d % 60); text(ImVec2(a.x + 152, a.y), ImVec2(a.x + 240, b.y), t, F.mono15, C(0xffffff), 0); } }
+  if (REC.on) ImGui::BeginDisabled(); pp::select("Формат", &recCodec, kRec, 3); if (REC.on) ImGui::EndDisabled();
+  { std::string inf = REC.on ? "Кадров: " + std::to_string((long long)REC.frames) : !REC.err.empty() && recLast.empty() ? "Ошибка: " + REC.err : !recLast.empty() ? "Сохранено: " + recLast : "Пишется то, что идёт на выход: композиция с эффектами и звук. Файл — в «Видео → Медиасервер 2».";
+    ImVec2 a, b; pp::rowRect(44, a, b); DL()->AddRectFilled(a, b, C(0x111111)); ImGui::PushClipRect(a, b, true);
+    ImGui::SetCursorScreenPos(ImVec2(a.x + 10, a.y + 6)); ImGui::PushTextWrapPos(b.x - 10); ImGui::PushFont(F.f12, F.f12->LegacySize); ImGui::TextColored(ImVec4(0.6f, 0.67f, 0.67f, 1), "%s", inf.c_str()); ImGui::PopFont(); ImGui::PopTextWrapPos(); ImGui::PopClipRect();
+    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
+  if (!recLast.empty() && !REC.on && pp::buttons("show", {"Показать файл", "Открыть папку"}) >= 0) ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + wd(recLast) + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+  if (pp::section("ndi", "NDI-выход")) {
+    if (!ms::ndi::Lib::get().ok()) pp::note("Библиотека NDI не найдена (Processing.NDI.Lib.x64.dll)");
+    else { static std::string nm; if (nm.empty()) nm = ndiName; if (pp::textField("Имя в сети", nm)) { ndiName = nm; if (NOUT.on) { NOUT.stop(); NOUT.start(ndiName, 60); } }
+      bool on = NOUT.on; if (pp::check("Композиция со звуком", &on)) { ndiName = nm; if (on) { if (!NOUT.start(ndiName, 60)) A.status = "NDI: " + NOUT.err; } else NOUT.stop(); }
+      if (NOUT.on) { char t[160]; snprintf(t, sizeof t, "● «%s» · подключений %d · кадров %llu", NOUT.name.c_str(), NOUT.connections(), (unsigned long long)NOUT.frames.load()); pp::note(t); }
+      pp::note("Экраны — свой NDI-выход в «Расширенном выходе»; приём — «Источники → NDI»."); } }
+  pnl::end();
+}
 namespace ui { void genDrop(int li, int c, int g, int preset) { pnl::putGenCell(li, c, g, preset); } void cgenDrop(int li, int c, int k) { pnl::putCgenCell(li, c, k); } }
 namespace ui {
 // ───────── меню «Дека», «Группа», «Слой», «Колонка», «Клип» (как в 1.0.x) ─────────
@@ -2102,8 +2104,9 @@ void shotStepFn() {
         A.trigger(2, 7); A.trigger(1, 7); A.trigger(0, 7);
         A.selL = 1; A.grpNew(); A.joinGroup(2, A.layers[1].grp); A.insDeck(1); VDECK = 0; A.selG = 0; A.selL = 0; A.selC = 6; ui::tabRB = 4; }
       if (shotFrame == 40) shot(L"6-generatory-i-marshrut.png"); if (shotFrame > 41) { shotStep = 8; shotFrame = 0; } return;
-    case 8: if (shotFrame == 2) { TCS.src = 4; TCS.artIp.clear(); tcApply(); ui::prefsOpen = true; ui::prefsTab = 0; }
-      if (shotFrame == 30) shot(L"7-nastroyki-taymkoda.png"); if (shotFrame > 31) { PostQuitMessage(0); shotStep = 9; } return;
+    case 8: if (shotFrame == 2) { ui::tabRB = 7; } if (shotFrame == 6) shot(L"8-zapis.png");
+      if (shotFrame == 8) { TCS.src = 4; TCS.artIp.clear(); tcApply(); ui::prefsOpen = true; ui::prefsTab = 0; }
+      if (shotFrame == 36) shot(L"7-nastroyki-taymkoda.png"); if (shotFrame > 37) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
