@@ -563,7 +563,8 @@ struct App {
         } else if (C.gen >= 0 && C.gen < m2::kGenN) {  // генератор шейдером: кадр размером с композицию
           if ((int)C.gv.size() != m2::kGen[C.gen].np * 4) C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           c.kind = 2; c.gen = m2::kGen[C.gen].n; genUni(C.gen, C.gv, c.gP, c.gC0, c.gC1); c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24;
-          c.play = C.dir != 0; c.rate = std::max(0.0, double(cmp.speed) * clipRate(C)); if (c.rate <= 0) { c.play = false; c.rate = 1; } if ((C.loop == 3 || C.loop == 1) && id == L.curId && layerPos(L) >= clipLen(C)) c.play = false;  // «один раз»: генератор встаёт в конце if (C.tmode == 2) { c.play = L.tcPlay; c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
+          c.play = C.dir != 0; c.rate = std::max(0.0, double(cmp.speed) * clipRate(C)); if (c.rate <= 0) { c.play = false; c.rate = 1; } if ((C.loop == 3 || C.loop == 1) && id == L.curId && layerPos(L) >= clipLen(C)) c.play = false;  /* «один раз»: генератор встаёт в конце */
+          if (C.tmode == 2) { c.play = L.tcPlay; c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
           c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H);
         } else if (auto mi = byId(C.media); mi && mi->img) {  // картинка: часы как у генератора, кадр — своя текстура (imgMap)
           if (!mi->ready || mi->w <= 0) return; c.kind = 2; c.gen = "Пусто"; c.sw = mi->w; c.sh = mi->h; c.vfps = 60; c.vcount = 60 * 3600 * 24;
@@ -578,7 +579,8 @@ struct App {
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab));
-        if (C.tmode == 2 && id == L.curId && L.tcBefore) c.alpha = 0;  // плейбек по ТС: время клипа ещё не пришло — его не видно c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
+        if (C.tmode == 2 && id == L.curId && L.tcBefore) c.alpha = 0;  /* плейбек по ТС: время клипа ещё не пришло — его не видно */
+        c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
         // наплыв внутри слоя: старый клип держится целиком, новый проявляется поверх — яркость ровная, нижние слои не просвечивают (как Resolume);
         // уход в пустоту (слой гасят) — старый гаснет
         { const int vf = fadeDir < 0 && L.active >= 0 && L.curId ? 0 : fadeDir; if (vf) { c.fadeDir = vf; c.fadeT0 = L.tStart; c.fadeDur = L.ftd; c.fadeCurve = 1; } }
@@ -3315,6 +3317,10 @@ void utBuild() {
     ao::addSlice(1); const Slice& l = SCR[1].sl.back(); const bool slOk = SCR[1].sl.size() == 2 && selSl == 1 && l.in[2] == float(A.cmp.W) && l.out[2] == float(SCR[1].w) && l.name == "Слайс 2";
     char b[96]; snprintf(b, sizeof b, "экранов %d, слайсов %d, имя «%s»", (int)SCR.size(), (int)SCR[1].sl.size(), l.name.c_str()); SCR = keep; selS = s0; selSl = 0; scrDirty = true;
     utCheck("выход_добавить_экран_и_слайс", scrOk && slOk, b); }, 1);
+  // режим наложения слоя реально работает: красный снизу + зелёный сверху «Добавить» = жёлтый
+  utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); solid(A.layers[2].cell(6), 1, 0, 0); solid(A.layers[0].cell(6), 0, 1, 0); A.layers[0].blend = 1; A.layers[0].trans = 0; A.layers[2].trans = 0; A.trigger(2, 6); A.trigger(0, 6); }, 30);
+  utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int r = -1, g = -1, b = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; b = q[2]; }
+    char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_слоя_добавить", r > 200 && g > 200 && b < 60, t); A.layers[0].blend = 0; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = Clip(); A.layers[2].cell(6) = Clip(); }, 2);
   // деформация сеткой (Warping): 3×2 деления, точка сдвигается, сохраняется и уходит в движок
   utDo([] { Screen S = newScreen(1); Slice& l = S.sl[0]; l.corner = true; cornersFromRect(l.out, l.pts); l.gx = 3; l.gy = 2; warpFromCorners(l); l.wp[2 * 5] += 40;
     std::vector<Screen> V; std::istringstream in(scrText({S})); std::string line; while (std::getline(in, line)) scrParse(line, V, false);

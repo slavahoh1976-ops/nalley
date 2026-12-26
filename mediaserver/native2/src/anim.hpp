@@ -18,6 +18,6 @@ inline const char* kAnIcon[] = {"⚙", "◷", "♩", "▸", "≋", "⏱", "∿",
 /** Значение 0..1. t — часы, beat — удары, tc — таймкод (с), pos — позиция клипа 0..1 (<0 — нет), xf — кроссфейдер 0..1, fft — 4 полосы (всё, бас, середина, верх). */
 inline double animValue(const Anim& a, double t, double beat, double tc, double tcT0, double pos, double xf, const float* fft) {
   if (a.mode == 7) return xf;
-  ms::ParAnim p; p.mode = a.mode == 4 ? 4 : a.mode; p.dir = a.dir; p.once = a.once; p.T0 = a.mode == 5 ? tcT0 : a.T0; p.dur = a.mode == 4 ? a.gain : a.dur; p.beats = a.mode == 4 ? (a.band == 0 ? 3 : a.band - 1) : a.beats;  // полосы входа: 0 бас, 1 середина, 2 верх, 3 всё p.esrc = a.esrc; p.env = a.env;
+  ms::ParAnim p; p.mode = a.mode == 4 ? 4 : a.mode; p.dir = a.dir; p.once = a.once; p.T0 = a.mode == 5 ? tcT0 : a.T0; p.dur = a.mode == 4 ? a.gain : a.dur; p.beats = a.mode == 4 ? (a.band == 0 ? 3 : a.band - 1) : a.beats; /* полосы входа: 0 бас, 1 середина, 2 верх, 3 всё */ p.esrc = a.esrc; p.env = a.env;
   return ms::animEval(p, t, beat, tc, pos, fft);
 }
