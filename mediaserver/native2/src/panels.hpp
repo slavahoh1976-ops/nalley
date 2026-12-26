@@ -56,7 +56,7 @@ inline void fxChain(const char* id, std::vector<FxInst>& ch) {
       if (button("u", ImVec2(x, a.y + 1), ImVec2(22, 22), "▲", s)) up = i; x -= 26;
       checkbox("on", ImVec2(x, a.y + 3), &f.on, 18);
       if (D.notch) text(ImVec2(x - 60, a.y), ImVec2(x - 6, b.y), "Notch", F.f11, C(0xff8a3d), 2); });
-    if (open) { if (!f.on) ImGui::BeginDisabled(); { pp::AnScope as(&f.an); params(D.par, D.np, f.v); } if (!f.on) ImGui::EndDisabled(); }
+    if (open) { if (!f.on) ImGui::BeginDisabled(); { pp::AnScope as(&f.an, "", "-"); params(D.par, D.np, f.v); } if (!f.on) ImGui::EndDisabled(); }
     ImGui::PopID(); }
   if (del >= 0) ch.erase(ch.begin() + del); else if (up > 0) std::swap(ch[up], ch[up - 1]);
   ImGui::PopID();
@@ -176,7 +176,7 @@ inline void panRow(float* v) { char f[32]; if (std::fabs(*v) < 0.005f) snprintf(
 inline void clip() {
   begin("Клип");
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0 || A.layers[A.selL].cell(A.selC).empty()) { dropHint("Выберите клип в сетке — щелчок по подписи ячейки"); end(); return; }
-  Layer& L = A.layers[A.selL]; Clip& K = L.cell(A.selC); auto m = K.media >= 0 ? A.byId(K.media) : nullptr; pp::AnScope as0(&K.an);
+  Layer& L = A.layers[A.selL]; Clip& K = L.cell(A.selC); auto m = K.media >= 0 ? A.byId(K.media) : nullptr; pp::AnScope as0(&K.an, "", "c" + std::to_string(A.selL) + "," + std::to_string(A.selC));
   const bool live = L.isLive(A.selC), isGen = K.gen >= 0 || K.cgen >= 0 || K.rtr >= 0, isNdi = !K.ndi.empty() || !K.cam.empty();
   // шапка (.chead 34 px): картинка клипа фоном, имя, «в эфире»
   { ImVec2 a, b; pp::rowRect(34, a, b); DL()->AddRectFilled(a, b, C(0x000000));
@@ -268,7 +268,7 @@ inline void clip() {
 
 // ───────── Слой ─────────
 inline void layer() {
-  begin("Слой"); pp::AnScope as0(&A.layers[size_t(std::max(0, std::min((int)A.layers.size() - 1, A.selL)))].an);
+  begin("Слой"); pp::AnScope as0(&A.layers[size_t(std::max(0, std::min((int)A.layers.size() - 1, A.selL)))].an, "", "l" + std::to_string(std::max(0, A.selL)));
   if (A.selL < 0 || A.selL >= (int)A.layers.size()) { dropHint("Выберите слой"); end(); return; }
   Layer& L = A.layers[A.selL];
   { ImVec2 a, b; pp::rowRect(42, a, b); char buf[128]; snprintf(buf, sizeof buf, "%s", L.name.c_str());
@@ -305,7 +305,7 @@ inline void layer() {
 
 // ───────── Композиция ─────────
 inline void comp() {
-  begin("Композиция"); pp::AnScope as0(&A.cmp.an);
+  begin("Композиция"); pp::AnScope as0(&A.cmp.an, "", "s");
   { ImVec2 a, b; pp::rowRect(40, a, b); std::string nm = A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1)); { const size_t d = nm.rfind(".ms2"); if (d != std::string::npos) nm.resize(d); }
     char t[200]; snprintf(t, sizeof t, "%s (%d×%d)", nm.c_str(), A.cmp.W, A.cmp.H); text(ImVec2(a.x + 8, a.y), b, t, F.f13b, C(0xffffff), 0);
     BtnStyle g; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = 0xdddddd; g.f = F.f15; if (button("cset", ImVec2(b.x - 34, a.y + 8), ImVec2(26, 24), "⚙", g)) ImGui::OpenPopup("csize");

@@ -8,6 +8,7 @@ using namespace sk;
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
 struct Layout { float colL = 0.6669f, topL = 0.6303f, topR = 0.5351f, monL = 0.5f; };
 void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu();
+
 inline Layout LY;
 inline int tabLB = 0, tabRT = 0, tabRB = 0; inline int colSel = 0;  // выбранные вкладки стопок
 inline float gridH = -1;                     // высота области сетки (как .top программы; −1 — по месту)
@@ -110,7 +111,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   const ImVec2 ta(a.x + bw, a.y + bw), tb(b.x - bw, a.y + bw + (on ? 64 : 66)), na(a.x + bw, tb.y), nb(b.x - bw, b.y - bw);
   ImGui::SetCursorScreenPos(ta); ImGui::PushID(c);
   ImGui::InvisibleButton("th", ImVec2(tb.x - ta.x, tb.y - ta.y)); const bool hovT = ImGui::IsItemHovered();
-  if (ImGui::IsItemClicked(0) && has) { if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else A.trigger(li, c); }
+  if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
+  else if (ImGui::IsItemClicked(0) && has) { if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else A.trigger(li, c); }
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }
   cellDrops(L, li, c);
   if (has && ImGui::BeginPopupContextItem("cm")) { if (ImGui::MenuItem("Выбрать")) { A.selL = li; A.selC = c; } if (!K.fx.empty() && ImGui::MenuItem("Убрать эффекты")) K.fx.clear(); if (ImGui::MenuItem("Удалить клип")) { if (on) A.stopLayer(li); K = Clip(); } ImGui::EndPopup(); }
@@ -128,6 +130,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
       const ImVec2 ce(tb.x - 14, ta.y + 14); DL()->AddCircleFilled(ce, 11, IM_COL32(0, 0, 0, 150)); DL()->AddCircle(ce, 11, C(ACC), 0, 1.5f);
       if (fr > 0.001f) { DL()->PathLineTo(ce); DL()->PathArcTo(ce, 8, -IM_PI / 2, -IM_PI / 2 + fr * 2 * IM_PI, 24); DL()->PathFillConvex(C(ACC)); }
       if (ImGui::IsMouseHoveringRect(ImVec2(ce.x - 11, ce.y - 11), ImVec2(ce.x + 11, ce.y + 11))) ImGui::SetTooltip("Автопилот: этот клип запустится следующим"); } }
+  if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? 0xff9a3d : 0x6a4a20), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) text(ImVec2(a.x + 4, a.y + 2), ImVec2(b.x - 4, a.y + 18), bk, F.f10b, C(0xffb15a), 0); }
   const uint32_t bd = on ? LIVE : sel ? ACC : (hovT || hovN) && has ? HOVB : LINE;
   DL()->AddRect(ImVec2(a.x + bw / 2, a.y + bw / 2), ImVec2(b.x - bw / 2, b.y - bw / 2), C(bd), 6, 0, bw);
   if (has && hovT) { if (auto m = K.media >= 0 ? A.byId(K.media) : nullptr) ImGui::SetTooltip("%s\n%s · %dx%d · %.2f к/с · %s", m->name.c_str(), m->codec.c_str(), m->w, m->h, m->fps, fmtTime(m->dur).c_str()); }
@@ -280,7 +283,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     DL()->PushClipRect(ImVec2(clipL, ga.y), ImVec2(gb.x, gb.y), true);
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
       BtnStyle ch = bs(F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
-      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) A.triggerColumn(c);
+      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); else A.triggerColumn(c); }
         if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
         BtnStyle cp = bs(F.f10, PAN, MUTE); snprintf(id, sizeof id, "colp%d", c); if (button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), "⚙ свойства", cp)) { colSel = c; ImGui::OpenPopup("colctx"); } } }
     if (ImGui::BeginPopup("colctx")) { colMenu(colSel); ImGui::EndPopup(); }

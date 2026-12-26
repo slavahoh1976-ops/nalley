@@ -10,7 +10,9 @@ namespace pp {
 inline AnMap* curAn = nullptr; inline const char* anPre = "";  // приставка ключа (параметры генератора — «g:»)   // анимации объекта, чьи строки сейчас рисуются (nullptr — ⚙ нет)
 inline double (*animNow)() = nullptr; inline double (*tcNowF)() = nullptr;
 /** Анимации объекта на время рисования его строк. */
-struct AnScope { AnMap* o; const char* p; explicit AnScope(AnMap* m, const char* pre = "") : o(curAn), p(anPre) { curAn = m; anPre = pre; } ~AnScope() { curAn = o; anPre = p; } };
+inline std::string curPath;          // чей параметр (для ярлыков): «s», «l3», «c3,5»
+inline bool learnOn = false; inline void (*learnParam)(const std::string& key, float mn, float mx) = nullptr; inline std::string learnKey;  // назначение ярлыка: щелчок по ползунку
+struct AnScope { AnMap* o; const char* p; std::string pa; explicit AnScope(AnMap* m, const char* pre = "", const std::string& path = "") : o(curAn), p(anPre), pa(curPath) { curAn = m; anPre = pre; if (!path.empty()) curPath = path; } ~AnScope() { curAn = o; anPre = p; curPath = pa; } };
 using namespace sk;
 constexpr uint32_t RBG = 0x111111, RROW = 0x1a1a1a, RLN = 0x262626, RSH = 0x2a2a2a, RGR = 0x1d3e6e, RAC = 0x6aaeff, RLAB = 0xdddddd, RVAL = 0xeeeeee, RTRI = 0x9a9a9a;
 constexpr float LW = 96, VW = 62, RH = 24;
@@ -68,6 +70,8 @@ void animRow(const char* l, Anim& an, float mn, float mx, const char* fmt, float
 inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt = "%.0f%%", float dispScale = 100, bool anim = true) {
   ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); AnMap* am = anim ? curAn : nullptr; Anim* an = nullptr; const std::string key = std::string(anPre) + l; if (am) { auto it = am->find(key); if (it != am->end()) an = &it->second; }
   label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false;
+  if (learnOn && !curPath.empty()) { const std::string lk = curPath + "|" + anPre + l; const bool sel = lk == learnKey; DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(sel ? 0xff9a3d : 0x6a4a20), 3, 0, sel ? 2.f : 1.f);
+    if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx); }
   if (an) text(ImVec2(a.x + 3, a.y), ImVec2(a.x + 17, b.y), kAnIcon[std::max(1, std::min(7, an->mode))], F.f12b, C(0x4a90e8), 0);
   if (am) { ImGui::SetCursorScreenPos(ImVec2(a.x + 1, a.y)); ImGui::InvisibleButton("##ag", ImVec2(17, RH - 1));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Режим параметра: таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая");

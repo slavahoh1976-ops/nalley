@@ -96,33 +96,64 @@ class ArtRx {
   }
 };
 
-/** MTC: четвертькадровые F1 и полный кадр F0 7F 7F 01 01 (MIDI-вход Windows). */
-class MtcIn {
+/** MIDI-вход: MTC (если clk задан) и события нот/контроллеров в очередь (ярлыки). Один вход Windows открывается один раз. */
+struct MidiEv { int dev, st, d1, d2; };
+class MidiIn {
  public:
-  XClock* clk = nullptr; std::string err, dev; std::atomic<uint64_t> qf{0};
-  ~MtcIn() { stop(); }
+  XClock* clk = nullptr; bool mtc = false; std::string err, dev; int idx = 0; std::atomic<uint64_t> qf{0}, ev{0};
+  std::mutex qm; std::vector<MidiEv> q;
+  ~MidiIn() { stop(); }
   static std::vector<std::string> devices() { std::vector<std::string> r; const UINT n = midiInGetNumDevs(); for (UINT i = 0; i < n; i++) { MIDIINCAPSW c = {}; if (midiInGetDevCapsW(i, &c, sizeof c) == MMSYSERR_NOERROR) { char nm[128]; WideCharToMultiByte(CP_UTF8, 0, c.szPname, -1, nm, sizeof nm, nullptr, nullptr); r.push_back(nm); } } return r; }
-  /** name — имя входа ("" — первый). */
-  bool start(const std::string& name) {
-    stop(); err.clear(); auto ds = devices(); if (ds.empty()) { err = "нет MIDI-входов"; return false; }
-    UINT id = 0; for (UINT i = 0; i < ds.size(); i++) if (ds[i] == name) id = i; dev = ds[id];
-    if (midiInOpen(&h_, id, (DWORD_PTR)&MtcIn::cb, (DWORD_PTR)this, CALLBACK_FUNCTION) != MMSYSERR_NOERROR) { h_ = nullptr; err = "MIDI-вход занят"; return false; }
+  bool start(int id) {
+    stop(); err.clear(); auto ds = devices(); if (id < 0 || id >= (int)ds.size()) { err = "нет MIDI-входа"; return false; } idx = id; dev = ds[size_t(id)];
+    if (midiInOpen(&h_, UINT(id), (DWORD_PTR)&MidiIn::cb, (DWORD_PTR)this, CALLBACK_FUNCTION) != MMSYSERR_NOERROR) { h_ = nullptr; err = "MIDI-вход «" + dev + "» занят другой программой"; return false; }
     sx_.resize(256); hdr_ = {}; hdr_.lpData = sx_.data(); hdr_.dwBufferLength = (DWORD)sx_.size(); midiInPrepareHeader(h_, &hdr_, sizeof hdr_); midiInAddBuffer(h_, &hdr_, sizeof hdr_);
     midiInStart(h_); return true;
   }
   void stop() { if (!h_) return; closing_ = true; midiInStop(h_); midiInReset(h_); midiInUnprepareHeader(h_, &hdr_, sizeof hdr_); midiInClose(h_); h_ = nullptr; closing_ = false; }
   bool on() const { return h_ != nullptr; }
+  std::vector<MidiEv> take() { std::lock_guard<std::mutex> l(qm); std::vector<MidiEv> r; r.swap(q); return r; }
  private:
   HMIDIIN h_ = nullptr; MIDIHDR hdr_ = {}; std::vector<char> sx_; int q_[8] = {0}; int fr_ = 0; std::atomic<bool> closing_{false};
   static void CALLBACK cb(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR) {
-    MtcIn* s = (MtcIn*)inst; if (!s || s->closing_) return;
-    if (msg == MIM_DATA) { const int st = int(p1 & 0xFF), d1 = int((p1 >> 8) & 0x7F); if (st != 0xF1) return; const int n = d1 >> 4, v = d1 & 15; s->q_[n] = v; s->fr_++; s->qf++;
-      if (n == 7 && s->fr_ >= 8) { s->fr_ = 0; const int* Q = s->q_; const int rt = (Q[7] >> 1) & 3; const double fps = kFps[rt];
-        if (s->clk) s->clk->set((Q[6] | (Q[7] & 1) << 4) * 3600.0 + (Q[4] | Q[5] << 4) * 60 + (Q[2] | Q[3] << 4) + ((Q[0] | Q[1] << 4) + 1.75) / std::round(fps), fps); } }
+    MidiIn* s = (MidiIn*)inst; if (!s || s->closing_) return;
+    if (msg == MIM_DATA) { const int st = int(p1 & 0xFF), d1 = int((p1 >> 8) & 0x7F), d2 = int((p1 >> 16) & 0x7F);
+      if (st == 0xF1) { if (!s->mtc || !s->clk) return; const int n = d1 >> 4, v = d1 & 15; s->q_[n] = v; s->fr_++; s->qf++;
+        if (n == 7 && s->fr_ >= 8) { s->fr_ = 0; const int* Q = s->q_; const int rt = (Q[7] >> 1) & 3; const double fps = kFps[rt];
+          s->clk->set((Q[6] | (Q[7] & 1) << 4) * 3600.0 + (Q[4] | Q[5] << 4) * 60 + (Q[2] | Q[3] << 4) + ((Q[0] | Q[1] << 4) + 1.75) / std::round(fps), fps); } return; }
+      const int ty = st & 0xF0; if (ty == 0x80 || ty == 0x90 || ty == 0xB0) { s->ev++; std::lock_guard<std::mutex> l(s->qm); if (s->q.size() < 512) s->q.push_back({s->idx, st, d1, d2}); } }
     else if (msg == MIM_LONGDATA) { MIDIHDR* H = (MIDIHDR*)p1; const unsigned char* d = (const unsigned char*)H->lpData;
-      if (H->dwBytesRecorded >= 10 && d[0] == 0xF0 && d[1] == 0x7F && d[3] == 1 && d[4] == 1) { const int hb = d[5]; const double fps = kFps[(hb >> 5) & 3]; s->fr_ = 0; if (s->clk) s->clk->set((hb & 31) * 3600.0 + d[6] * 60 + d[7] + d[8] / std::round(fps), fps, true); }
+      if (s->mtc && s->clk && H->dwBytesRecorded >= 10 && d[0] == 0xF0 && d[1] == 0x7F && d[3] == 1 && d[4] == 1) { const int hb = d[5]; const double fps = kFps[(hb >> 5) & 3]; s->fr_ = 0; s->clk->set((hb & 31) * 3600.0 + d[6] * 60 + d[7] + d[8] / std::round(fps), fps, true); }
       if (!s->closing_) midiInAddBuffer(h, H, sizeof *H); }
   }
+};
+
+/** Приём OSC (UDP): адрес и числа; сообщения и бандлы. */
+struct OscMsg { std::string addr; std::vector<float> f; std::string from; };
+class OscRx {
+ public:
+  std::mutex m; std::vector<OscMsg> q; std::string err; std::atomic<uint64_t> rx{0}; int port = 0;
+  ~OscRx() { stop(); }
+  bool start(int p) { stop(); err.clear(); WSADATA wd; if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) { err = "сеть"; return false; } wsa_ = true;
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); BOOL on = TRUE; setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&on, sizeof on); DWORD to = 200; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof to);
+    sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons(u_short(p)); a.sin_addr.s_addr = INADDR_ANY;
+    if (bind(s, (sockaddr*)&a, sizeof a) != 0) { closesocket(s); err = "порт " + std::to_string(p) + " занят"; return false; }
+    sock_ = s; port = p; run_ = true; th_ = std::thread([this] { loop(); }); return true; }
+  void stop() { run_ = false; if (th_.joinable()) th_.join(); if (sock_ != INVALID_SOCKET) { closesocket(sock_); sock_ = INVALID_SOCKET; } if (wsa_) { WSACleanup(); wsa_ = false; } port = 0; }
+  bool on() const { return run_; }
+  std::vector<OscMsg> take() { std::lock_guard<std::mutex> l(m); std::vector<OscMsg> r; r.swap(q); return r; }
+ private:
+  SOCKET sock_ = INVALID_SOCKET; std::thread th_; std::atomic<bool> run_{false}; bool wsa_ = false;
+  static size_t pad(size_t n) { return (n + 4) & ~size_t(3); }
+  void parse(const unsigned char* b, size_t n, const std::string& from, int depth) {
+    if (n >= 16 && !memcmp(b, "#bundle", 8) && depth < 4) { size_t p = 16; while (p + 4 <= n) { const uint32_t sz = (b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]; p += 4; if (p + sz > n) break; parse(b + p, sz, from, depth + 1); p += sz; } return; }
+    size_t al = strnlen((const char*)b, n); if (al == 0 || al >= n || b[0] != '/') return; OscMsg m; m.addr.assign((const char*)b, al); m.from = from; size_t p = pad(al);
+    if (p < n && b[p] == ',') { size_t tl = strnlen((const char*)b + p, n - p); std::string tt((const char*)b + p + 1, tl ? tl - 1 : 0); p += pad(tl);
+      for (char t : tt) { if (t == 'f' || t == 'i') { if (p + 4 > n) break; uint32_t u = (b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]; p += 4; float v; if (t == 'f') memcpy(&v, &u, 4); else v = float(int32_t(u)); m.f.push_back(v); }
+        else if (t == 'T') m.f.push_back(1); else if (t == 'F') m.f.push_back(0); else if (t == 's') { size_t sl = strnlen((const char*)b + p, n - p); p += pad(sl); } else break; } }
+    rx++; std::lock_guard<std::mutex> l(m_); (void)0; std::lock_guard<std::mutex> l2(this->m); if (q.size() < 512) q.push_back(std::move(m)); }
+  std::mutex m_;
+  void loop() { unsigned char b[4096]; while (run_) { sockaddr_in f = {}; int fl = sizeof f; const int n = recvfrom(sock_, (char*)b, sizeof b, 0, (sockaddr*)&f, &fl); if (n <= 0) continue; char ip[32]; inet_ntop(AF_INET, &f.sin_addr, ip, sizeof ip); parse(b, size_t(n), ip, 0); } }
 };
 
 inline std::string fmt(double t, double fps) { if (t < 0) t = 0; const int f = int(std::fmod(t, 1.0) * std::round(fps) + 1e-6), ss = int(t) % 60, mm = int(t / 60) % 60, hh = int(t / 3600) % 24; char b[32]; snprintf(b, sizeof b, "%02d:%02d:%02d:%02d", hh, mm, ss, f); return b; }
