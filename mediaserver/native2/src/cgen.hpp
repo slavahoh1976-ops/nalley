@@ -87,7 +87,8 @@ class Renderer {
     // шрифт маски — как LED_FONT программы: Gill Sans, Gill Sans MT, PT Sans, Onest, Calibri
     ComPtr<IDWriteFontCollection> sys; static_cast<IDWriteFactory*>(dw_.Get())->GetSystemFontCollection(sys.GetAddressOf(), FALSE);
     ledFont_ = L"HohSans";  // подписи маски — Gill Sans; есть в системе (Gill Sans, Gill Sans MT — ставится с Office) — он, иначе встроенный HohSans в стиле Gill Sans (сам Gill Sans встроить нельзя — лицензия)
-    for (const wchar_t* f : {L"Gill Sans", L"Gill Sans MT"}) { UINT32 i; BOOL ex = FALSE; if (sys && SUCCEEDED(sys->FindFamilyName(f, &i, &ex)) && ex) { ledFont_ = f; break; } }
+    // как «СРОЧНОЕ ТЗ» (FONT = "LMG Mask HS" — это HohSans Regular): всегда встроенный HohSans, обычное начертание; Gill Sans — только если HohSans не загрузился
+    { UINT32 i; BOOL ex = FALSE; if (!own_ || FAILED(own_->FindFamilyName(L"HohSans", &i, &ex)) || !ex) for (const wchar_t* f : {L"Gill Sans", L"Gill Sans MT"}) { ex = FALSE; if (sys && SUCCEEDED(sys->FindFamilyName(f, &i, &ex)) && ex) { ledFont_ = f; break; } } }
     return true;
   }
   /** Нарисовать генератор g с параметрами (v, txt) в момент t (с) размером W×H; возвращает SRV (готовая картинка не перерисовывается). */
@@ -114,6 +115,9 @@ class Renderer {
   void endFrame() { frame_++; for (auto it = cache_.begin(); it != cache_.end();) { if (frame_ - it->second.used > 600) it = cache_.erase(it); else ++it; } }
 
  private:
+ public:
+  const std::wstring& ledFont() const { return ledFont_; }
+ private:
   ID3D11Device* dev_ = nullptr; ComPtr<ID2D1Factory1> fac_; ComPtr<ID2D1Device> d2dev_; ComPtr<ID2D1DeviceContext> dc_; ComPtr<IDWriteFactory5> dw_; ComPtr<IDWriteFontCollection1> own_;
   ComPtr<IDWriteInMemoryFontFileLoader> loader_; std::wstring ledFont_; std::map<std::string, Tex> cache_; int frame_ = 0;
   bool target(Tex& T, int w, int h) {
@@ -127,7 +131,7 @@ class Renderer {
   ComPtr<ID2D1SolidColorBrush> brushHex(uint32_t rgb, float a = 1) { return brush(((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f, a); }
   ComPtr<ID2D1SolidColorBrush> brushV(const float* c, float a = 1) { return brush(c[0], c[1], c[2], a); }
   ComPtr<IDWriteTextFormat> fmt(const wchar_t* fam, DWRITE_FONT_WEIGHT w, float px, DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_CENTER) {
-    ComPtr<IDWriteTextFormat> f; IDWriteFontCollection* col = (wcscmp(fam, L"Onest") == 0 || wcscmp(fam, L"JetBrains Mono") == 0 || wcscmp(fam, L"HohSans") == 0) ? own_.Get() : nullptr;
+    ComPtr<IDWriteTextFormat> f; IDWriteFontCollection* col = (wcscmp(fam, L"Onest") == 0 || wcscmp(fam, L"JetBrains Mono") == 0 || wcscmp(fam, L"HohSans") == 0) ? own_.Get() : nullptr;  // встроенные шрифты — из своей коллекции
     dw_->CreateTextFormat(fam, col, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, std::max(1.f, px), L"ru-ru", &f);
     if (f) { f->SetTextAlignment(al); f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); } return f;
   }
@@ -150,8 +154,8 @@ class Renderer {
     auto bc = brushV(&v[4]); dc_->DrawRectangle(D2D1::RectF(1, 1, float(w - 1), float(h - 1)), bc.Get(), 2);
     auto bl = brush(47 / 255.f, 125 / 255.f, 1, .7f); dc_->DrawLine(D2D1::Point2F(0, 0), D2D1::Point2F(float(w), float(h)), bl.Get(), 2); dc_->DrawLine(D2D1::Point2F(float(w), 0), D2D1::Point2F(0, float(h)), bl.Get(), 2);
     const float m = float(std::min(w, h)); auto wh = brush(1, 1, 1); dc_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(w / 2.f, h / 2.f), m * .42f, m * .42f), wh.Get(), 3);
-    char t1[64]; snprintf(t1, sizeof t1, "%d×%d", w, h); textAt(t1, w / 2.f, h / 2.f - m * .04f, L"Onest", DWRITE_FONT_WEIGHT_EXTRA_BOLD, std::round(m * .09f), wh.Get());
-    char t2[96]; snprintf(t2, sizeof t2, "кабинеты %d×%d · %d×%d", s, s, (w + s - 1) / s, (h + s - 1) / s); auto gr = brushHex(0x9fb0c2); textAt(t2, w / 2.f, h / 2.f + m * .06f, L"Onest", DWRITE_FONT_WEIGHT_MEDIUM, std::round(m * .035f), gr.Get());
+    char t1[64]; snprintf(t1, sizeof t1, "%d×%d", w, h); textAt(t1, w / 2.f, h / 2.f - m * .04f, ledFont_.c_str(), DWRITE_FONT_WEIGHT_NORMAL, std::round(m * .09f), wh.Get());  // шрифт масок ТЗ
+    char t2[96]; snprintf(t2, sizeof t2, "кабинеты %d×%d · %d×%d", s, s, (w + s - 1) / s, (h + s - 1) / s); auto gr = brushHex(0x9fb0c2); textAt(t2, w / 2.f, h / 2.f + m * .06f, ledFont_.c_str(), DWRITE_FONT_WEIGHT_NORMAL, std::round(m * .035f), gr.Get());
   }
   void mask(const std::vector<float>& v, const std::vector<std::string>& txt) {
     const Dims d = dims(v.data()); auto P = [&](int i) { return v[size_t(i) * 4]; }; const int cb = int(P(0)); const bool own = cb < 0 || cb >= kCabN;

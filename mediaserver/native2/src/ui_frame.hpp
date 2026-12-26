@@ -427,8 +427,8 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     if (VW.spd) hfader("cs", ImVec2(c0.x + 191, y + 14), A.cmp.speed, 4.f, "S", CHIPV, 0xffffff);
     const ImVec2 c1(fx + GX + COL0 + GAP, y); DL()->AddRectFilled(c1, ImVec2(c1.x + COL1, y + ROWC), C(PAN2), 5);
     BtnStyle b11 = bs(F.f11);
-    if (button("prev", ImVec2(c1.x + 12, y + 3), ImVec2(24, 22), "⏮", b11)) { int c = A.curCol < 0 ? 0 : (A.curCol + COLS - 1) % COLS; A.triggerColumn(c); }
-    if (button("next", ImVec2(c1.x + 38, y + 3), ImVec2(24, 22), "⏭", b11)) { int c = A.curCol < 0 ? 0 : (A.curCol + 1) % COLS; A.triggerColumn(c); }
+    if (button("prev", ImVec2(c1.x + 12, y + 3), ImVec2(24, 22), "⏮", b11)) { int c = A.curCol < 0 ? 0 : (A.curCol + COLS - 1) % COLS; A.triggerColumn(c); if (A.selL >= 0) A.selC = c; }
+    if (button("next", ImVec2(c1.x + 38, y + 3), ImVec2(24, 22), "⏭", b11)) { int c = A.curCol < 0 ? 0 : (A.curCol + 1) % COLS; A.triggerColumn(c); if (A.selL >= 0) A.selC = c; }
     if (button("addl", ImVec2(c1.x + 64, y + 3), ImVec2(48, 22), "+ слой", b11)) A.addLayer();
     auto alld = [&](int d) { for (auto& L : A.layers) if (L.active >= 0) L.live().dir = d; };
     if (button("cb", ImVec2(c1.x + 20, y + 27), ImVec2(24, 22), "◀", b11)) alld(-1);
@@ -445,7 +445,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     DL()->PushClipRect(ImVec2(clipL, ga.y), ImVec2(gb.x, gb.y), true);
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
       BtnStyle ch = bs(VW.bigcol ? F.f16 : F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
-      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); A.triggerColumnQ(c); }
+      if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); A.triggerColumnQ(c); if (A.selL >= 0) A.selC = c; }  // превью идёт за колонкой: пустая ячейка — пустое превью
         if (ImGui::IsItemClicked(1)) { colSel = c; if (learnMode >= 3) { learnPick(1, 0, c); createBindHere(); } else ImGui::OpenPopup("colctx"); }
         if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
         if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);
@@ -522,15 +522,13 @@ void toolBar(ImVec2 a, ImVec2 b) {
   x += 40; if (button("stop", ImVec2(x, y), ImVec2(32, 28), "■", s13)) for (int i = 0; i < (int)A.layers.size(); i++) A.stopLayer(i);
   x += 36; BtnStyle u = bs(F.f15, PAN2, 0x5d6470); BtnStyle ua = bs(F.f15, PAN2, INK); if (VW.undo) { if (button("undo", ImVec2(x, y - 2), ImVec2(31, 31), "↶", A.canUndo() ? ua : u)) A.undo(); if (button("redo", ImVec2(x + 33, y - 2), ImVec2(31, 31), "↷", A.canRedo() ? ua : u)) A.redo(); }
   x += 77;
-  { if (selectBox("tcs", ImVec2(x, y), ImVec2(120, 28), kTcSrc[TCS.src], F.f13)) ImGui::OpenPopup("tcsrc");
-    if (ImGui::IsItemHovered() && !tcErr.empty()) ImGui::SetTooltip("%s", tcErr.c_str());
-    if (ImGui::BeginPopup("tcsrc")) { for (int i = 0; i < 5; i++) if (ImGui::MenuItem(kTcSrc[i], nullptr, TCS.src == i)) { TCS.src = i; saveSettings(); }
-      ImGui::Separator(); if (ImGui::MenuItem("Настройки таймкода…")) { prefsOpen = true; prefsTab = 5; } ImGui::EndPopup(); } }
+  // таймкод: здесь только показ; какой и откуда (источник, частота кадров) — в «Настройки → Таймкод» (щелчок открывает их)
+  { BtnStyle tb = bs(F.f13, PAN2, INK); if (button("tcs", ImVec2(x, y), ImVec2(120, 28), (std::string("ТС · ") + kTcSrc[TCS.src]).c_str(), tb)) { prefsOpen = true; prefsTab = 5; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", !tcErr.empty() ? tcErr.c_str() : "Источник и частота таймкода — в «Настройки → Таймкод». Щелчок — открыть."); }
   { const bool ext = tcExt(), live = ext ? XC.live() : tcRunning(); const uint32_t col = ext ? (live ? 0x2fd67a : !tcErr.empty() ? 0xff4d5e : 0x6a5a20) : (live ? 0x2fd67a : 0x444444);
     DL()->AddCircleFilled(ImVec2(x + 132, y + 14), 4, C(col));
     if (ImGui::IsMouseHoveringRect(ImVec2(x + 126, y + 6), ImVec2(x + 138, y + 22))) ImGui::SetTooltip("%s", !tcErr.empty() ? tcErr.c_str() : ext ? (live ? "сигнал таймкода есть" : "сигнала таймкода нет — «Настройки таймкода…»") : (live ? "идёт" : "стоит")); }
-  { static const char* fp[] = {"24", "25", "30"}; if (selectBox("tcf", ImVec2(x + 144, y), ImVec2(51, 28), fp[TCS.fps], F.f13)) ImGui::OpenPopup("tcfps");
-    if (ImGui::BeginPopup("tcfps")) { for (int i = 0; i < 3; i++) if (ImGui::MenuItem(fp[i], nullptr, TCS.fps == i)) TCS.fps = i; ImGui::EndPopup(); } }
+  { static const char* fp[] = {"24", "25", "30"}; text(ImVec2(x + 144, y), ImVec2(x + 195, y + 28), (std::string(fp[std::max(0, std::min(2, TCS.fps))]) + " к/с").c_str(), F.f12, C(MUTE), 1); }
   { const ImVec2 p(x + 199, y), q(p.x + 120, p.y + 27); DL()->AddRectFilled(p, q, C(0x000000), 5); text(p, q, tcStr(tcNow()).c_str(), F.mono15, C(0xffd28a), 1); }
   const bool ext = tcExt();
   if (button("tcp", ImVec2(x + 324, y), ImVec2(30, 28), "▶", s13, tcRunning())) { if (ext) A.status = "Таймкод внешний — пуск и стоп идут от источника"; else if (!TCS.run) { TCS.run = true; TCS.t0 = tcx::nowS(); } }
