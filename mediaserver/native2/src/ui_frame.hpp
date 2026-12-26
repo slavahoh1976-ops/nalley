@@ -462,9 +462,13 @@ void toolBar(ImVec2 a, ImVec2 b) {
   if (button("tcp", ImVec2(x + 324, y), ImVec2(30, 28), "▶", s13, tcRunning())) { if (ext) A.status = "Таймкод внешний — пуск и стоп идут от источника"; else if (!TCS.run) { TCS.run = true; TCS.t0 = tcx::nowS(); } }
   if (button("tcpa", ImVec2(x + 358, y), ImVec2(40, 28), "❚❚", s13)) { if (!ext && TCS.run) { TCS.base += tcx::nowS() - TCS.t0; TCS.run = false; } }
   if (button("tcz", ImVec2(x + 401, y), ImVec2(29, 28), "⟲", s13)) { if (!ext) { TCS.base = 0; TCS.t0 = tcx::nowS(); tcLast = -1; } }
-  const float bx = b.x - 6 - 140; BtnStyle ob = bs(F.f13b, ACC, 0xffffff); ob.bd = ACC; ob.onBg = LIVE;
-  if (button("out", ImVec2(bx, y), ImVec2(140, 28), "Выход на экран (F)", ob, !OUTS.wins.empty())) toggleOutput();
-  if (button("bo2", ImVec2(bx - 117, y), ImVec2(113, 28), "Затемнение (B)", s13, A.blackout)) A.blackout = !A.blackout;
+  // справа: «Затемнение» и «Выход на экран»; узкое окно — короткие подписи, чтобы ничего не наезжало на таймкод
+  const float leftEnd = x + 436, room = b.x - 6 - leftEnd; const bool narrow = room < 262; const float ow = narrow ? 104 : 140, bw = narrow ? 40 : 113;
+  const float bx = b.x - 6 - ow; BtnStyle ob = bs(F.f13b, ACC, 0xffffff); ob.bd = ACC; ob.onBg = LIVE;
+  if (button("out", ImVec2(bx, y), ImVec2(ow, 28), narrow ? "Выход (F)" : "Выход на экран (F)", ob, !OUTS.wins.empty())) toggleOutput();
+  if (narrow && ImGui::IsItemHovered()) ImGui::SetTooltip("Выход на экран (F)");
+  if (button("bo2", ImVec2(bx - bw - 4, y), ImVec2(bw, 28), narrow ? "B" : "Затемнение (B)", s13, A.blackout)) A.blackout = !A.blackout;
+  if (narrow && ImGui::IsItemHovered()) ImGui::SetTooltip("Затемнение (B)");
 }
 
 // ───────── мониторы ─────────

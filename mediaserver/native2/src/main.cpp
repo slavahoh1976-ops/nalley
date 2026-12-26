@@ -204,7 +204,7 @@ struct Layer {
   Clip& cell(int c) { return at(VDECK, c); }            // ячейка видимой деки
   Clip& live() { return at(deck, active); }             // клип в эфире (его дека)
   bool isLive(int c) const { return active == c && deck == VDECK; }
-  int curId = 0, prevId = 0; float ftd = 0.5f /*длительность идущего перехода*/; double tStart = -1; bool needPos = false; int prevCol = -1;
+  bool syncSeek = false; double syncCool = 0; int curId = 0, prevId = 0; float ftd = 0.5f /*длительность идущего перехода*/; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
 void anBases(); std::string anSave(const char* who, int code, const AnMap& m); bool anRead(const std::vector<std::string>& v, Anim& a);
 struct Comp { AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
@@ -498,7 +498,7 @@ struct App {
           if (!m || !m->ready || !m->err.empty() || m->w <= 0) return;
           c.path = u8(m->path); c.kind = m->own ? 0 : 4; c.sw = m->w; c.sh = m->h; c.vfps = m->fps; c.vcount = std::max(1, int(m->dur * m->fps + 0.5));
           const double rate = double(cmp.speed) * C.speed * C.dir; c.play = std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop;
-          if (setPos) { c.setPos = true; c.pos = L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
+          if (setPos) { c.setPos = true; c.pos = L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * C.speed, m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
@@ -517,7 +517,7 @@ struct App {
       };
       if (L.prevId) add(L.prevId, L.prevDeck, L.prevCol, -1, false);
       if (L.active >= 0) add(L.curId, L.deck, L.active, L.prevId || (L.tStart >= 0 && L.curId) ? 1 : 0, L.needPos);
-      L.needPos = false; L.seekPos = -1;
+      L.needPos = false; L.seekPos = -1; L.syncSeek = false;
     }
     { std::vector<ms::FxItem> cf; for (auto& f : cmp.fx) { ms::FxItem e; if (fxItem(f, e)) cf.push_back(e); } cfx.swap(cf); }
     for (auto it = cgMap.begin(); it != cgMap.end();) { bool used = false; for (auto& c : list) if (c.id == it->first) { used = true; break; } if (!used) it = cgMap.erase(it); else ++it; }
@@ -601,7 +601,7 @@ struct App {
     for (auto& L : layers) { if (L.active != csync.col || L.deck != csync.deck || !L.curId || L.prevId) continue; Clip& C = L.at(L.deck, L.active); n++;
       if (C.media < 0 || C.dir <= 0 || C.loop != 0) continue; auto m = byId(C.media); if (!m || m->dur <= 0) continue;
       const double r = C.speed, tgt = std::fmod(el * r, m->dur), p = posOf(L.curId); if (p < 0) continue;
-      double d = std::fabs(p * m->dur - tgt); d = std::min(d, m->dur - d); if (d > 2.0 / std::max(1.0, double(m->fps))) { L.seekPos = tgt; L.needPos = true; } }
+      double d = std::fabs(p * m->dur - tgt); d = std::min(d, m->dur - d); if (d > 2.0 / std::max(1.0, double(m->fps)) && core.now() > L.syncCool) { L.syncSeek = true; L.needPos = true; L.syncCool = core.now() + 0.5; } }  // позиция — в момент применения (render), потом полсекунды не трогаем: без дёрганья
     if (!n) csync.col = -1; }
   /** Доля прохода клипа 0…1. Генератор, текст, маршрутизатор: часы движка идут без длины — делим на «Цикл, с» (как в 1.0.x), иначе шкала прыгает. */
   double posOf(int id) { ms::LayerClock c; if (!id || !core.clock(id, c)) return -1; double dur = c.dur;
