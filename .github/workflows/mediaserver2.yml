@@ -74,6 +74,16 @@ jobs:
         timeout-minutes: 6
         run: |
           $d = "$env:RUNNER_TEMP\clips"; $o = "$env:RUNNER_TEMP\shots"
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public class Res {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)] public struct DM { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string n; public short sv, dv, size, extra; public int fields, x, y, orient, fixedOut; public short color, duplex, yres, tt, collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string form; public short logPx; public int bpp, w, h, flags, freq, icm1, icm2, media, dither, r1, r2, pw, ph; }
+            [DllImport("user32.dll")] public static extern int EnumDisplaySettings(string d, int m, ref DM dm);
+            [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DM dm, int f);
+            public static int Set(int w, int h) { DM dm = new DM(); dm.size = (short)Marshal.SizeOf(dm); EnumDisplaySettings(null, -1, ref dm); dm.w = w; dm.h = h; dm.fields = 0x80000 | 0x100000; return ChangeDisplaySettings(ref dm, 0); }
+          }
+          "@
+          "экран 1920×1080: " + [Res]::Set(1920, 1080)
           $p = Start-Process out/Mediaserver2.exe -ArgumentList "--shot", $d, $o -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); "снимки: время вышло" }
           if (-not (Test-Path "$o\*.png")) { throw "снимков нет" }
