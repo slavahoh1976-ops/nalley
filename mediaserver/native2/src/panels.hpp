@@ -481,7 +481,19 @@ inline void files() {
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 76)); brw::beginList("fdl");
     static std::wstring lastDir; static std::vector<FEnt> ents; static double lastT = -10; if (lastDir != fCur || ImGui::GetTime() - lastT > 3) { ents = fCur.empty() ? std::vector<FEnt>() : listDir(fCur); lastDir = fCur; lastT = ImGui::GetTime(); }  // раз в 3 с — свежие файлы
     static std::wstring selF; int shown = 0; std::wstring goDir;
-    for (auto& e : ents) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str());
+    // вложенные папки раскрываются деревом прямо в списке (как Resolume); файлы из них тоже тянутся на ячейки
+    static std::set<std::wstring> openD; static std::map<std::wstring, std::pair<double, std::vector<FEnt>>> sub;
+    std::function<void(const std::wstring&, int)> tree = [&](const std::wstring& d, int depth) { auto& c = sub[d]; if (ImGui::GetTime() - c.first > 3) { c.second = listDir(d); c.first = ImGui::GetTime(); }
+      for (auto& e : c.second) { const std::wstring full = d + L"\\" + e.name; ImGui::PushID(u8(full).c_str()); bool op = openD.count(full) > 0; std::string info;
+        if (!e.dir) { std::shared_ptr<Media> m = A.byPath(full); if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; } }
+        const int hit = brw::node("tn", u8(e.name).c_str(), info.c_str(), depth, e.dir, &op, selF == full); if (e.dir) { if (op) openD.insert(full); else openD.erase(full); }
+        if (hit) { selF = full; if (e.dir && hit == 1) { if (openD.count(full)) openD.erase(full); else openD.insert(full); } } if (hit == 2 && !e.dir) { const int cc = freeCell(A.selL); if (cc >= 0) putFileCell(A.selL, cc, full); }
+        if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
+        ImGui::PopID(); shown++; if (e.dir && openD.count(full) && depth < 8) tree(full, depth + 1); } };
+    for (auto& e : ents) if (e.dir) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str()); bool op = openD.count(full) > 0;
+      const int hit = brw::node("td", u8(e.name).c_str(), "папка", 0, true, &op, selF == full); if (op) openD.insert(full); else openD.erase(full);
+      if (hit == 1) { selF = full; if (openD.count(full)) openD.erase(full); else openD.insert(full); } if (hit == 2) goDir = full; ImGui::PopID(); shown++; if (openD.count(full)) tree(full, 1); }
+    for (auto& e : ents) if (!e.dir) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str());
       std::shared_ptr<Media> m = A.byPath(full); std::string info; if (e.dir) info = "папка"; else if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; }
       const int hit = brw::listItem("fe", m ? A.thumbTex(*m) : nullptr, e.dir ? "▸" : nullptr, u8(e.name).c_str(), info.c_str(), selF == full);
       if (hit) selF = full; if (hit == 2) { if (e.dir) goDir = full; else { const int c = freeCell(A.selL); if (c >= 0) putFileCell(A.selL, c, full); } }

@@ -2785,7 +2785,7 @@ void prefsMedia() {
 void prefsDefaults() {
   prefsHd("Транспорт новых клипов"); { const char* n[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"}; ImGui::SetNextItemWidth(260); if (ImGui::Combo("##dtm", &gDefTmode, n, 3)) saveSettings(); }
   prefsHd("Стиль запуска новых клипов"); { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; ImGui::SetNextItemWidth(260); ImGui::Combo("##dt", &A.cmp.deftrig, n, 3); }
-  prefsHd("Цель новых клипов"); { const char* n[] = {"Свой слой", "Выбранный слой"}; ImGui::SetNextItemWidth(260); ImGui::Combo("##dg", &A.cmp.deftgt, n, 2); }
+  prefsHd("Цель новых клипов"); { const char* n[] = {"Свой слой", "Выбранный слой", "Свободный слой"}; ImGui::SetNextItemWidth(260); ImGui::Combo("##dg", &A.cmp.deftgt, n, 3); }
   prefsHd("Наложение новых слоёв"); { ImGui::SetNextItemWidth(260); if (ImGui::Combo("##db", &defBlend, kBlend, 6)) saveSettings(); }
   prefsHd("Переход новых слоёв"); { const char* n[] = {"Резкий", "Плавный"}; ImGui::SetNextItemWidth(160); if (ImGui::Combo("##dtr", &defTrans, n, 2)) saveSettings(); ImGui::SameLine(); float ms = defTdur * 1000; ImGui::SetNextItemWidth(220); if (ImGui::SliderFloat("##dtd", &ms, 0, 5000, "%.0f мс")) defTdur = ms / 1000; if (ImGui::IsItemDeactivatedAfterEdit()) saveSettings(); }
 }
@@ -2973,7 +2973,7 @@ void menuItems(int i) {
       ImGui::Separator(); if (mItem("Медиаменеджер…")) mmOpen = true;
       ImGui::Separator();
       if (mMenu("Beat Snap")) { const char* n[] = {"Нет", "8 тактов", "4 такта", "2 такта", "1 такт", "½ такта", "¼ такта"}; const int v[] = {0, 5, 4, 3, 2, 6, 1}; for (int k = 0; k < 7; k++) { if (k == 1) ImGui::Separator(); if (mItem(n[k], nullptr, A.cmp.snap == v[k])) A.cmp.snap = v[k]; } ImGui::EndMenu(); }
-      if (mMenu("Цель клипа")) { if (mItem("Свой слой", nullptr, A.cmp.deftgt == 0)) A.cmp.deftgt = 0; if (mItem("Выбранный слой", nullptr, A.cmp.deftgt == 1)) A.cmp.deftgt = 1; ImGui::EndMenu(); }
+      if (mMenu("Цель клипа")) { if (mItem("Свой слой", nullptr, A.cmp.deftgt == 0)) A.cmp.deftgt = 0; if (mItem("Выбранный слой", nullptr, A.cmp.deftgt == 1)) A.cmp.deftgt = 1; if (mItem("Свободный слой", nullptr, A.cmp.deftgt == 2)) A.cmp.deftgt = 2; ImGui::EndMenu(); }
       if (mMenu("Стиль запуска клипов")) { const char* n[] = {"Обычный", "Пианино", "Переключатель"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.deftrig == k)) A.cmp.deftrig = k; ImGui::EndMenu(); }
       ImGui::Separator(); if (mItem("Настройки…", "Ctrl+Shift+C")) tabRB = 0;
       break; }
@@ -3155,6 +3155,8 @@ void utBuild() {
   utDrag([] { return utItem("Маска LED"); }, [] { return utCell(1, 3); });
   utDo([] { utCheck("источник_маска_в_ячейку", A.layers[1].cell(3).cgen == cg::MASK); FDIRS = {A.stDir}; fCur = A.stDir; ui::tabRB = 2; }, 20);
   // 3) файл из «Файлов» (папка с видео, как Resolume) в ячейку
+  utDo([] { ImGuiWindow* w = ImGui::FindWindowByName(ui::panelWin(ui::P_RB0 + 2).c_str()); std::string ks; for (auto& kv : brw::rectsF) if (kv.second >= ImGui::GetFrameCount() - 3) { ks += kv.first.substr(0, 16); ks += ";"; }
+    const auto ents = pnl::listDir(fCur); utCheck("файлы_видны", utItem("a_hap").x >= 0, "папка " + u8(fCur) + " · файлов " + std::to_string(ents.size()) + " · окно " + (w ? (w->Active ? "видно" : "скрыто") : "нет") + " · пункты " + ks.substr(0, 200)); }, 2);
   utDrag([] { return utItem("a_hap"); }, [] { return utCell(2, 4); });
   utDo([] { utCheck("файл_из_браузера_в_ячейку", A.layers[2].cell(4).media >= 0); ui::tabRB = 3; }, 20);
   // 4) эффект на клип
