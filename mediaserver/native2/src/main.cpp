@@ -3324,7 +3324,7 @@ void utBuild() {
   // режим наложения слоя реально работает: красный снизу + зелёный сверху «Добавить» = жёлтый
   utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); solid(A.layers[2].cell(6), 1, 0, 0); solid(A.layers[0].cell(6), 0, 1, 0); A.layers[0].blend = 1; A.layers[0].trans = 0; A.layers[2].trans = 0; A.trigger(2, 6); A.trigger(0, 6); }, 30);
   utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int r = -1, g = -1, b = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; b = q[2]; }
-    char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_слоя_добавить", r > 200 && g > 200 && b < 60, t); A.layers[0].blend = 9; }, 10);
+    char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_слоя_добавить", r > 200 && g > 200 && b < 60, t); A.layers[0].blend = 7; }, 10);
   utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int r = -1, g = -1, b = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; b = q[2]; }
     char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_новые_режимы_resolume", r < 60 && g < 60 && b < 60, t); A.layers[0].blend = 0; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = Clip(); A.layers[2].cell(6) = Clip(); }, 2);
   // деформация сеткой (Warping): 3×2 деления, точка сдвигается, сохраняется и уходит в движок
