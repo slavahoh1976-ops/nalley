@@ -1276,7 +1276,7 @@ bool importAvc(const std::wstring& path, std::string& msg) {
   std::vector<std::string> stack; Cl cur{-1, -1, "", ""}; bool inClip = false; int clipDepth = 0, layerDepth = -1; bool layerNamed = false, clipNamed = false, deckNamed = false; int deckDepth = -1;
   for (size_t i = 0; i < t.size();) { const size_t a = t.find('<', i); if (a == std::string::npos) break; const size_t b = t.find('>', a); if (b == std::string::npos) break; i = b + 1;
     std::string tag = t.substr(a + 1, b - a - 1); if (tag.empty() || tag[0] == '?' || tag[0] == '!') continue;
-    if (tag[0] == '/') { const std::string nm = tag.substr(1); if (inClip && (int)stack.size() == clipDepth && nm == "Clip") { if (cur.li >= 0 && cur.col >= 0 && !cur.path.empty()) { if (decks.empty()) decks.push_back({"Дека 1", {}}); decks.back().clips.push_back(cur); } inClip = false; }
+    if (tag[0] == '/') { const std::string nm = tag.substr(1); if (inClip && (int)stack.size() - 1 == clipDepth && nm == "Clip") { if (cur.li >= 0 && cur.col >= 0 && !cur.path.empty()) { if (decks.empty()) decks.push_back({"Дека 1", {}}); decks.back().clips.push_back(cur); } inClip = false; }
       if ((int)stack.size() - 1 == layerDepth && nm == "Layer") layerDepth = -1; if (!stack.empty()) stack.pop_back(); continue; }
     const bool self = tag.back() == '/'; if (self) tag.pop_back(); const size_t sp = tag.find_first_of(" \t\r\n"); const std::string name = tag.substr(0, sp);
     std::vector<std::pair<std::string, std::string>> at; for (size_t k = sp == std::string::npos ? tag.size() : sp; k < tag.size();) { const size_t eq = tag.find('=', k); if (eq == std::string::npos) break; size_t ks = tag.find_last_of(" \t\r\n", eq); ks = ks == std::string::npos ? k : ks + 1;
