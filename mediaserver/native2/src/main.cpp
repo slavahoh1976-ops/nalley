@@ -327,6 +327,9 @@ struct App {
     std::thread([this, m] { probe(*m); }).detach();
     return m->id;
   }
+  /** Медиаменеджер: файл переехал — новый путь; клипы остаются на месте (тот же номер файла). */
+  void relink(int id, const std::wstring& p) { std::shared_ptr<Media> m = byId(id); if (!m) return; auto n = std::make_shared<Media>(); n->id = id; n->path = p; n->name = u8(p.substr(p.find_last_of(L"\\/") + 1));
+    { std::lock_guard<std::mutex> l(mm); for (auto& x : media) if (x->id == id) x = n; } lastSig.clear(); std::thread([this, n] { probe(*n); }).detach(); }
   /** Картинка через WIC: размер, пиксели RGBA и миниатюра 160×90. */
   static bool isImgPath(const std::wstring& p) { const size_t d = p.find_last_of(L'.'); if (d == std::wstring::npos) return false; std::wstring e = p.substr(d + 1); for (auto& ch : e) ch = towlower(ch);
     for (const wchar_t* x : {L"png", L"jpg", L"jpeg", L"bmp", L"gif", L"tif", L"tiff", L"jxr", L"webp", L"heic"}) if (e == x) return true; return false; }
@@ -345,6 +348,7 @@ struct App {
     D3D11_TEXTURE2D_DESC d = {}; d.Width = UINT(m.w); d.Height = UINT(m.h); d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA sd = {m.px.data(), UINT(m.w) * 4, 0}; ComPtr<ID3D11Texture2D> t; if (FAILED(dev->CreateTexture2D(&d, &sd, &t))) return nullptr; dev->CreateShaderResourceView(t.Get(), nullptr, &m.full); return m.full.Get(); }
   void probe(Media& m) {
+    if (GetFileAttributesW(m.path.c_str()) == INVALID_FILE_ATTRIBUTES) { m.err = "файл не найден"; m.ready = true; return; }
     if (isImgPath(m.path)) { probeImage(m); return; }
     if (ffmpeg.empty()) { m.err = "нет ffmpeg рядом с программой"; m.ready = true; return; }
     const std::wstring ff = L"\"" + wd(ffmpeg) + L"\"";
@@ -779,6 +783,7 @@ struct App {
   void newComp() { COLM.assign(9, ColM()); COLS = 9; DECKS = {"Дека 1"}; GROUPS.clear(); VDECK = 0; curCol = -1; layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); undoReset(); }
 };
 App A;
+bool mmOpen = false;  // окно «Медиаменеджер»
 void snapshot(); void saveDiag(); void identifyDisplays(); bool testCard = false;  // «Показать тестовую таблицу» на выходах
 float uiS() { if (prefZoom > 0) return prefZoom / 100.f; return A.hwnd ? std::max(1.f, ImGui_ImplWin32_GetDpiScaleForHwnd(A.hwnd)) : 1.f; }
 
@@ -1301,7 +1306,7 @@ bool importAvc(const std::wstring& path, std::string& msg) {
   for (size_t d = 0; d < decks.size(); d++) for (auto& c : decks[d].clips) { std::wstring p = wd(c.path); if (p.size() > 1 && p[1] != L':' && p[0] != L'\\' && p[0] != L'/') p = base + p; for (auto& ch : p) if (ch == L'/') ch = L'\\';
     const int id = A.addFile(p); files.insert(c.path); Clip& K = A.layers[size_t(nL - 1 - c.li)].at(int(d), c.col); K = Clip(); K.media = id; K.name = c.nm; }
   A.selL = 0; A.selC = -1; VDECK = 0; A.compPath.clear(); A.undoReset();
-  msg = "Импортировано из Resolume: " + std::to_string(nL) + " сл., " + std::to_string(files.size()) + " файл."; return true; }
+  msg = "Импортировано из Resolume: " + std::to_string(nL) + " сл., " + std::to_string(files.size()) + " файл."; mmOpen = true; return true; }  // как в 1.0.x — сразу медиаменеджер
 void avcDialog() { wchar_t buf[MAX_PATH * 2] = {0}; OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH * 2; of.lpstrFilter = L"Композиция Resolume\0*.avc;*.xml\0"; of.Flags = OFN_FILEMUSTEXIST;
   if (GetOpenFileNameW(&of)) { std::string m; if (importAvc(buf, m)) A.status = m; else MessageBoxW(A.hwnd, wd(m).c_str(), L"Импорт из Resolume", MB_OK | MB_ICONWARNING); } }
 void compDialog(bool saveAs) {
@@ -2510,6 +2515,36 @@ void uiPrefs() {
   ImGui::End(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(8);
 }
 /** Окно «Ярлыки»: назначение (клавиатура, MIDI, OSC), список, удаление, OSC-вход. */
+/** Окно «Медиаменеджер» (openMediaMgr 1.0.x): все файлы композиции, ненайденные — красным; найти один или искать все в папке. */
+std::wstring pickFolder() { std::wstring r; ComPtr<IFileOpenDialog> d; if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return r; DWORD o = 0; d->GetOptions(&o); d->SetOptions(o | FOS_PICKFOLDERS); d->SetTitle(L"Где искать файлы");
+  if (SUCCEEDED(d->Show(A.hwnd))) { ComPtr<IShellItem> it; if (SUCCEEDED(d->GetResult(&it))) { PWSTR p = nullptr; if (SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) { r = p; CoTaskMemFree(p); } } } return r; }
+void findIn(const std::wstring& dir, std::map<std::wstring, std::wstring>& want, int depth) { if (want.empty() || depth > 5) return; WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd); if (h == INVALID_HANDLE_VALUE) return;
+  do { const std::wstring n = fd.cFileName; if (n == L"." || n == L"..") continue; if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) findIn(dir + L"\\" + n, want, depth + 1);
+    else { std::wstring k = n; for (auto& ch : k) ch = towlower(ch); auto it = want.find(k); if (it != want.end() && it->second.empty()) it->second = dir + L"\\" + n; } } while (FindNextFileW(h, &fd)); FindClose(h); }
+int mmSearch(const std::wstring& dir) { std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; } std::map<std::wstring, std::wstring> want;
+  for (auto& m : l) if (m->ready && m->err == "файл не найден") { std::wstring k = m->path.substr(m->path.find_last_of(L"\\/") + 1); for (auto& ch : k) ch = towlower(ch); want[k] = L""; }
+  findIn(dir, want, 0); int n = 0; for (auto& m : l) if (m->ready && m->err == "файл не найден") { std::wstring k = m->path.substr(m->path.find_last_of(L"\\/") + 1); for (auto& ch : k) ch = towlower(ch); auto it = want.find(k); if (it != want.end() && !it->second.empty()) { A.relink(m->id, it->second); n++; } } return n; }
+void uiMediaMgr() {
+  if (!mmOpen) return; ImGui::SetNextWindowSize(ImVec2(760, 460), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(.5f, .5f));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, sk::V(sk::PAN)); ImGui::PushStyleColor(ImGuiCol_TitleBg, sk::V(sk::TITLE)); ImGui::PushStyleColor(ImGuiCol_TitleBgActive, sk::V(sk::TITLE)); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
+  if (ImGui::Begin("Медиаменеджер", &mmOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) { ImGui::PushFont(sk::F.f13, sk::F.f13->LegacySize);
+    std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; } int miss = 0; for (auto& m : l) if (m->ready && m->err == "файл не найден") miss++;
+    ImGui::Text("Файлов: %d", (int)l.size()); ImGui::SameLine(); if (miss) ImGui::TextColored(ImVec4(1, .45f, .45f, 1), "· не найдено: %d", miss); else ImGui::TextColored(ImVec4(.2f, .85f, .5f, 1), "· все на месте");
+    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 150 + ImGui::GetCursorPosX()); ImGui::BeginDisabled(!miss); if (ImGui::Button("Искать в папке…", ImVec2(150, 0))) { const std::wstring d = pickFolder(); if (!d.empty()) { const int n = mmSearch(d); A.status = "Медиаменеджер: найдено " + std::to_string(n) + " из " + std::to_string(miss); } } ImGui::EndDisabled();
+    ImGui::Separator();
+    if (ImGui::BeginTable("mm", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_Resizable, ImVec2(0, 0))) {
+      ImGui::TableSetupColumn("Файл", ImGuiTableColumnFlags_WidthStretch, 1.2f); ImGui::TableSetupColumn("Где лежит", ImGuiTableColumnFlags_WidthStretch, 2.f); ImGui::TableSetupColumn("Что", ImGuiTableColumnFlags_WidthFixed, 150); ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 70); ImGui::TableHeadersRow();
+      for (auto& m : l) { ImGui::TableNextRow(); ImGui::PushID(m->id); const bool bad = m->ready && !m->err.empty();
+        ImGui::TableSetColumnIndex(0); if (bad) ImGui::TextColored(ImVec4(1, .45f, .45f, 1), "%s", m->name.c_str()); else ImGui::TextUnformatted(m->name.c_str());
+        ImGui::TableSetColumnIndex(1); ImGui::TextDisabled("%s", u8(m->path.substr(0, m->path.find_last_of(L"\\/"))).c_str());
+        ImGui::TableSetColumnIndex(2); if (!m->ready) ImGui::TextDisabled("читаю…"); else if (bad) ImGui::TextColored(ImVec4(1, .45f, .45f, 1), "%s", m->err.c_str()); else ImGui::Text("%s%s %d×%d", m->img ? "картинка " : "", m->codec.c_str(), m->w, m->h);
+        ImGui::TableSetColumnIndex(3); if (ImGui::SmallButton("Найти…")) { wchar_t buf[MAX_PATH * 2] = {0}; OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH * 2; of.lpstrFilter = L"Все файлы\0*.*\0"; of.Flags = OFN_FILEMUSTEXIST;
+          const std::wstring t = m->path.substr(m->path.find_last_of(L"\\/") + 1); wcsncpy(buf, t.c_str(), MAX_PATH * 2 - 1); if (GetOpenFileNameW(&of)) A.relink(m->id, buf); }
+        ImGui::PopID(); }
+      ImGui::EndTable(); }
+    ImGui::PopFont(); }
+  ImGui::End(); ImGui::PopStyleVar(); ImGui::PopStyleColor(3);
+}
 void uiBinds() {
   if (!bindsOpen) return;
   ImGui::SetNextWindowSize(ImVec2(720, 520), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(.5f, .5f));
@@ -2563,7 +2598,7 @@ void menuItems(int i) {
       if (mItem(A.compPath.empty() ? "Сохранить" : ("Сохранить «" + nm + "»").c_str(), "Ctrl+S")) { if (A.compPath.empty()) compDialog(true); else A.status = A.save(A.compPath) ? "Сохранено" : "Не сохранилось"; }
       if (mItem("Сохранить как…", "Ctrl+Shift+S")) compDialog(true);
       ImGui::Separator(); if (mItem("Сохранить в файл…")) compDialog(true); if (mItem("Открыть из файла…")) compDialog(false);
-      ImGui::Separator(); mItem("Медиаменеджер…", nullptr, false, NS);
+      ImGui::Separator(); if (mItem("Медиаменеджер…")) mmOpen = true;
       ImGui::Separator();
       if (ImGui::BeginMenu("Beat Snap")) { const char* n[] = {"Нет", "1 удар", "1 такт (4 удара)"}; for (int k = 0; k < 3; k++) if (mItem(n[k], nullptr, A.cmp.snap == k)) A.cmp.snap = k; ImGui::EndMenu(); }
       if (ImGui::BeginMenu("Цель клипа")) { if (mItem("Свой слой", nullptr, A.cmp.deftgt == 0)) A.cmp.deftgt = 0; if (mItem("Выбранный слой", nullptr, A.cmp.deftgt == 1)) A.cmp.deftgt = 1; ImGui::EndMenu(); }
@@ -2843,6 +2878,13 @@ void utBuild() {
   // смещение старта клипа при запуске с пульта (MIDI): клип начинается на 300 мс дальше
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); prefCso = 300; Bind b; b.in = 1; b.tg = 0; b.li = 2; b.col = 4; A.layers[2].trans = 0; A.layers[2].cell(4).speed = 0.0001f; bindFire(b, 1, true); prefCso = 0; }, 20);
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double s = m ? A.posOf(A.layers[2].curId) * m->dur : -1; char b[64]; snprintf(b, sizeof b, "позиция %.3f с", s); utCheck("смещение_старта", s > 0.25 && s < 0.4, b); A.layers[2].cell(4).speed = 1; A.stopLayer(2); });
+  // медиаменеджер: файл не найден → «искать в папке» находит его по имени и перепривязывает
+  static int mmId = -1;
+  utDo([] { wchar_t tp[MAX_PATH]; GetTempPathW(MAX_PATH, tp); const std::wstring d = std::wstring(tp) + L"ms2mm"; CreateDirectoryW(d.c_str(), nullptr); CreateDirectoryW((d + L"\\sub").c_str(), nullptr);
+    std::vector<uint8_t> px(32 * 18 * 4, 200); savePngRGBA(d + L"\\sub\\ms2-mm.png", px, 32, 18); mmId = A.addFile(L"Z:\\нет-такой-папки\\ms2-mm.png"); }, 20);
+  utDo([] { auto m = A.byId(mmId); const bool miss = m && m->ready && m->err == "файл не найден"; wchar_t tp[MAX_PATH]; GetTempPathW(MAX_PATH, tp); const int n = ui::mmSearch(std::wstring(tp) + L"ms2mm");
+    utCheck("медиаменеджер_не_найден", miss, m ? m->err : "нет"); utCheck("медиаменеджер_нашёл", n == 1, std::to_string(n)); }, 20);
+  utDo([] { auto m = A.byId(mmId); utCheck("медиаменеджер_перепривязан", m && m->ready && m->err.empty() && m->img, m ? u8(m->path) + " · " + m->err : "нет"); }, 2);
   // импорт из Resolume (.avc): слои с именами из Param Name, деки, клипы с файлами; слой 1 Resolume — нижний
   utDo([] { wchar_t tp[MAX_PATH]; GetTempPathW(MAX_PATH, tp); const std::string hap = u8(A.stDir + L"\\a_hap.mov"), png = u8(std::wstring(tp) + L"ms2-uitest.png");
     const std::string x = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Composition name=\"Composition\"><CompositionInfo name=\"Шоу\" width=\"1280\" height=\"720\"/>"
@@ -2978,7 +3020,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) ui::clipPaste();
     }
     shortcutsTick();
-    ui::frame(); ui::askNameFrame(); ui::uiPrefs(); ui::uiBinds(); if (!A.selftest) A.undoWatch();
+    ui::frame(); ui::askNameFrame(); ui::uiPrefs(); ui::uiBinds(); ui::uiMediaMgr(); if (!A.selftest) A.undoWatch();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
     scrPanelVis = pnl::advOpen;
     uiAdvOut();
