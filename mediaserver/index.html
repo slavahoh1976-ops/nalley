@@ -392,6 +392,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc);margin:0}
 .srcb>.sh{background:#1f2a3d;padding:4px}
 .srcb .tg{gap:8px;font-weight:500}.srcb .tg i{width:56px;aspect-ratio:16/9;background:#000 center/cover;border-radius:3px;flex:none}
 .srcb .tg b{display:block;font-weight:700}.srcb .tg em{font-style:normal;color:var(--mute);font-size:11px}
+.fitm{display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px}.fitm button{min-height:24px;padding:0 9px;border-radius:5px;background:#262626;border:1px solid #333;color:#ddd;font-size:12px}.fitm button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}.fitm button.man{margin-inline-start:auto}.fitnow{padding:2px 10px 6px;color:#999;font-size:12px;white-space:nowrap}.fitnow b{font-weight:600;color:#eee}
 .x2{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.x2>button{min-height:22px;padding:0 6px;margin-inline-start:2px}
 .rgba{display:flex}.rgba button{min-height:20px;min-width:22px;padding:0;font-size:10px;font-weight:700;border-radius:0;background:var(--pan3);color:var(--mute)}
 .rgba button.on{background:#3ad29f;border-color:#3ad29f;color:#000}
@@ -1988,7 +1989,11 @@ function pvEnsure(){if(!S.pv){const c=selClip();if(c)S.pv=make(c)}return S.pv}
 
 /* ---------- рендер ---------- */
 const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;let CVO=cv;const x=cv.getContext('2d'),pv=$('#pv'),px=pv.getContext('2d');pv.title='Превью выбранного клипа';
-function rect(sw,sh,w,h,fit){if(fit==='stretch')return[0,0,w,h];const k=fit==='fit'?Math.min(w/sw,h/sh):Math.max(w/sw,h/sh);return[(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k]}
+function rect(sw,sh,w,h,fit){if(fit==='stretch')return[0,0,w,h];const k=fit==='orig'?1:fit==='fitw'?w/sw:fit==='fith'?h/sh:fit==='fit'?Math.min(w/sw,h/sh):Math.max(w/sw,h/sh);return[(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k]}
+/* размер клипа: вручную (Ширина/Высота) или режим клипа; «Авто» — решает слой, у маски LED-экрана — всегда 1:1 (пиксель в пиксель) */
+const isMaskM=m=>!!(m&&m.kind==='gen'&&m.gen&&m.gen.name==='Маска LED-экрана');
+function fitOfClip(cl,L){if(cl.fm&&cl.fm!=='auto')return cl.fm;return isMaskM(byId(cl.mid))?'orig':(L&&L.fit)||'fill'}
+function clipR(cl,sw,sh,w,h,L){return cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,fitOfClip(cl,L))}
 const ID={tx:0,ty:0,sc:1,rot:0,blend:'source-over',fit:'fill',fx:[]};
 /* трансформация: масштаб общий × по ширине/высоте; поворот X/Y — наклон (сжатие по оси), Z — поворот в плоскости */
 const T=(c,o)=>{const ax=o.ax||0,ay=o.ay||0,D=Math.PI/180;c.translate(o.tx+ax,o.ty+ay);c.rotate(o.rot*D);c.scale(o.sc*(o.scw??1)*Math.cos((o.ry||0)*D),o.sc*(o.sch??1)*Math.cos((o.rx||0)*D));c.translate(-ax,-ay)};
@@ -2004,7 +2009,7 @@ function draw(c,s,a,L,w,h,comp){
   else if(s.m.kind==='video'){src=s.el;sw=src.videoWidth;sh=src.videoHeight;if(!sw||src.readyState<2)return}
   else{src=s.el;sw=src.naturalWidth;sh=src.naturalHeight;if(!sw)return}
   L=L||ID;
-  let r=cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,L.fit),pre=true;
+  let r=clipR(cl,sw,sh,w,h,L),pre=true;
   const pl=[...posts(cl.fx),...posts(L.fx)];
   if(pl.length){ /* эффекты обработки: клип в буфер, цепочка эффектов, результат на выход */
     const b=bufc(s,'_a',w,h),g=b.getContext('2d');g.filter=[chF(cl.ch),filt(cl.fx)].join(' ').trim()||'none';g.drawImage(src,r[0],r[1],r[2],r[3]);g.filter='none';
@@ -2682,12 +2687,12 @@ function renderClip(){
     ${!isLive(m)?SEC('cap','Автопилот',SEL('clip','ap','Действие',[['layer','Решает слой'],['none','Нет'],['next','Следующий клип'],['prev','Предыдущий клип'],['random','Случайный клип'],['pick','Выбрать клип']])+(c.ap==='pick'?SEL('clip','apt','Клип',[['','— выбери —'],...G()[S.selC[0]].map((x,i)=>x&&x!==c?[String(i),(i+1)+' · '+x.name]:null).filter(Boolean)]):'')+NUM('clip','aploops','Повторов',1)):''}
     ${SEC('ctrn','Переход',SEL('clip','trans','Тип',[['layer','Решает слой'],['fade','Плавный'],['cut','Резкий']])+((c.trans||'layer')==='fade'?NUM('clip','tdur','Длительность, мс',50,c.tdur??L.tdur):''))}
     <div class="sec srcb${open.csrc===false?' cl':''}"><div class="sh"><button type="button" class="tg" data-sec="csrc"><i style="background-image:url(${c.thumb||m.thumb||''})"></i><span><b>${esc(m.name)}</b><em>${esc(info)}</em></span></button>
-      <span class="x2"><button type="button" data-src="fit" title="Размер клипа: по горизонтали → по вертикали → растянуть → реальный размер" aria-label="Размер клипа">⤢</button><button type="button" data-src="del" title="Удалить клип" aria-label="Удалить клип">✕</button>
+      <span class="x2"><button type="button" data-src="del" title="Удалить клип" aria-label="Удалить клип">✕</button>
       <span class="rgba">${'RGBA'.split('').map((k,i)=>`<button type="button" data-chn="${i}" class="${c.ch[i]==='1'?'on':''}" aria-label="Канал ${k}">${k}</button>`).join('')}</span></span></div>
-      <div class="sb">${R('clip','op','Прозрачность',0,100,1,'pct',100)}${NUM('clip','w','Ширина',1,c.w||nw)}${NUM('clip','h','Высота',1,c.h||nh)}${c.w?'<div class="btns"><button type="button" data-src="auto">Размер авто</button></div>':''}
+      <div class="sb">${R('clip','op','Прозрачность',0,100,1,'pct',100)}
       ${SEL('clip','blend','Наложение',[['layer','Решает слой'],...BLENDS])}
       ${m.kind==='gen'?m.gen.par.map(q=>PAR('cp',q)).join(''):''}${m.kind==='video'?R('clip','vol','Громкость',0,100,1,'pct',100):''}</div></div>
-    ${trf('clip','cltrf')}${fxList('c',c.fx)}${dz('clip',', видео или источник')}`;
+    ${sizeSec(c,m,L,nw,nh)}${trf('clip','cltrf')}${fxList('c',c.fx)}${dz('clip',', видео или источник')}`;
 }
 function renderCol(){
   const c=S.selColP,m=S.cols[c];if(!m){S.selKind='clip';return renderClip()}
@@ -2781,7 +2786,8 @@ bottom.addEventListener('click',e=>{
   const tb=e.target.closest('[data-tab]');if(tb){S.tab=tb.dataset.tab;renderTab();return}
   const bt=e.target.closest('[data-btab]');if(bt){S.btab=bt.dataset.btab;renderBr();return}
   const blb=e.target.closest('[data-bl]');if(blb){const L=layers[S.selL];L.bl=+blb.dataset.bl;if(L.cur)L.cur.blA=null;renderTab();renderGrid();return}
-  const rs=e.target.closest('[data-reset]');if(rs){Object.assign(obj(rs.dataset.reset),{tx:0,ty:0,sc:1,scw:1,sch:1,rot:0,rx:0,ry:0,ax:0,ay:0});rs.dataset.reset==='clip'?renderClip():renderTab();return}
+  const fmb=e.target.closest('[data-fm]');if(fmb){const c=selClip();if(c){const v=fmb.dataset.fm;if(v==='manual'){if(!(c.w>0)){const m=byId(c.mid),L=layers[S.selC[0]],[nw,nh]=natSize(m,c),r=clipR(c,nw,nh,S.comp.w,S.comp.h,L);c.w=Math.round(r[2]);c.h=Math.round(r[3])}}else resizeClip(v);renderClip();renderGrid()}return}
+  const rs=e.target.closest('[data-reset]');if(rs){const O=obj(rs.dataset.reset);Object.assign(O,{tx:0,ty:0,sc:1,scw:1,sch:1,rot:0,rx:0,ry:0,ax:0,ay:0});if(rs.dataset.reset==='clip'){O.w=0;O.h=0;O.fm='auto'}rs.dataset.reset==='clip'?renderClip():renderTab();return}
   const dr=e.target.closest('[data-dir]');if(dr){selClip().dir=+dr.dataset.dir;renderClip();return}
   if(e.target.closest('[data-cs]')){openCS();return}
   const kc=e.target.closest('[data-kc]');if(kc){const c=S.selColP,a=kc.dataset.kc;
@@ -2969,9 +2975,14 @@ function thumbClip(){const c=selClip();if(!c)return;const f=frameOf(liveSrc()||S
 /* миниатюра клипа-генератора — из его параметров: поменял маску — поменялась иконка в сетке и в панели (ручную миниатюру не трогаем) */
 let gtT;function genThumbSoon(c,m){if(!c||(c.thumb&&!c.thumbAuto))return;clearTimeout(gtT);gtT=setTimeout(()=>{if(c.thumb&&!c.thumbAuto)return;c.thumb=genThumb(m.gen,c.p||{});c.thumbAuto=true;
   renderGrid();if(selClip()===c){const u=`url(${c.thumb})`,h=$('#pClip .chead'),i=$('#pClip .srcb .tg i');if(h)h.style.backgroundImage=u;if(i)i.style.backgroundImage=u}},250)}
-function resizeClip(mode){const c=selClip();if(!c)return;const [nw,nh]=natSize(byId(c.mid),c),{w,h}=S.comp;
-  if(mode==='auto'){c.w=c.h=0;return}if(mode==='orig'){c.w=nw;c.h=nh;return}if(mode==='stretch'){c.w=w;c.h=h;return}
-  const k=mode==='fitw'?w/nw:mode==='fith'?h/nh:mode==='fit'?Math.min(w/nw,h/nh):Math.max(w/nw,h/nh);c.w=Math.round(nw*k);c.h=Math.round(nh*k)}
+/* режим размера клипа: держится сам (у маски при смене кабинетов размер пересчитывается), «Вручную» — после ввода Ширины/Высоты */
+function resizeClip(mode){const c=selClip();if(!c)return;c.fm=mode;c.w=c.h=0}
+const FITM=[['auto','Авто'],['orig','1:1'],['fitw','По ширине'],['fith','По высоте'],['fit','Вписать'],['fill','Заполнить'],['stretch','Растянуть']];
+function sizeSec(c,m,L,nw,nh){const man=c.w>0&&c.h>0,cur=man?'manual':(c.fm||'auto'),eff=man?'':fitOfClip(c,L),[,,rw,rh]=clipR(c,nw,nh,S.comp.w,S.comp.h,L);
+  const lab=k=>k==='auto'?(isMaskM(m)?'Авто · 1:1':'Авто · слой'):FITM.find(x=>x[0]===k)[1];
+  return SEC('csz','Размер',`<div class="fitm">${FITM.map(([k])=>`<button type="button" data-fm="${k}" class="${cur===k?'on':''}" title="${k==='auto'?(isMaskM(m)?'Маска — всегда пиксель в пиксель':'Как «Авторазмер» слоя'):lab(k)}">${lab(k)}</button>`).join('')}<button type="button" class="${man?'on':''} man" data-fm="manual" title="Свой размер — Ширина и Высота ниже">Вручную</button></div>`
+    +`<div class="fitnow">Сейчас: <b>${Math.round(rw)} × ${Math.round(rh)}${man?' · вручную':' · '+esc(FITM.find(x=>x[0]===eff)?.[1]||eff)}${Math.round(rw)===nw&&Math.round(rh)===nh&&eff!=='orig'?' · 1:1':''}</b></div>`
+    +NUM('clip','w','Ширина',1,c.w||Math.round(rw))+NUM('clip','h','Высота',1,c.h||Math.round(rh)))}
 
 /* ---------- диалоги: имя, подтверждение, справка ---------- */
 function dlg(title,html,ok,onOk,cancel=true){gd.classList.remove('wide');$('#gdT').textContent=title;$('#gdB').innerHTML=html;$('#gdOk').textContent=ok||'OK';$('#gdC').hidden=!cancel;
@@ -3031,7 +3042,7 @@ function MENUS(){
     {t:'Транспорт',dis:need||(c&&(isLive(byId(c.mid))||byId(c.mid).kind==='image')&&'не нужен этому источнику'),sub:c&&opts([['timeline','Таймлайн'],['bpm','BPM-синхро'],['tc','Таймкод (SMPTE)']],()=>c.tmode,v=>c.tmode=v)},{t:'Цель',dis:need,sub:c&&[{t:'Свой слой',chk:(c.tgt||'own')==='own',a:()=>c.tgt='own'},{t:'Выбранный слой',chk:c.tgt==='sel',a:()=>c.tgt='sel'}]},
     {t:'Стиль запуска',dis:need,sub:c&&opts([['normal','Обычный'],['piano','Пианино'],['toggle','Переключатель']],()=>c.trig,v=>c.trig=v)},{t:'Fader Start',dis:'включается у слоя'},
     {t:'Игнорировать запуск колонкой',dis:need,chk:c&&c.igncol,a:()=>c.igncol=!c.igncol},'-',
-    {t:'Размер',dis:need,sub:[{t:'Вписать в композицию',a:()=>resizeClip('fit')},{t:'Заполнить композицию',a:()=>resizeClip('fill')},{t:'Растянуть на композицию',a:()=>resizeClip('stretch')},{t:'Исходный размер',a:()=>resizeClip('orig')},{t:'Авто (решает слой)',a:()=>resizeClip('auto')}]},
+    {t:'Размер',dis:need,sub:c&&FITM.map(([k,t])=>({t:k==='auto'?'Авто (решает слой; маска — 1:1)':k==='orig'?'1:1 — пиксель в пиксель':t,chk:!(c.w>0)&&(c.fm||'auto')===k,a:()=>resizeClip(k)}))},
     {t:'Миниатюра',dis:need,sub:[{t:'Из текущего кадра',a:thumbClip},{t:'Сбросить',a:()=>c.thumb=''}]},'-',{t:'Постоянный (Persistent)',dis:need,chk:c&&c.pers,a:()=>{c.pers=!c.pers}},'-',
     {t:'Выделить все',k:'⌘A',a:selAll},...(S.msel.size?[{t:`Очистить выделенные (${S.msel.size})`,a:clearSel}]:[]),{t:'Вырезать',k:'⌘X',a:cutClip,dis:need},{t:'Копировать',k:'⌘C',a:copyClip,dis:need},{t:'Вставить',k:'⌘V',a:pasteClip,dis:!S.clip0?'буфер пуст':!S.selC&&'выбери ячейку'},{t:'Вставить эффекты',a:pasteFx,dis:!S.clip0?'буфер пуст':need},{t:'Переименовать',dis:need,a:()=>askName('Имя клипа',c.name,n=>c.name=n)},'-',
     {t:'Очистить',dis:need,a:()=>delClip(S.selC[0],S.selC[1])},'-',{t:'Показать в Finder',dis:NS},{t:'Показать в браузере файлов',dis:need,a:()=>{const m=byId(c.mid);focusPanel(m.kind==='gen'?'gen':'files');S.bsel=c.mid}},{t:'Убрать видео',dis:NS},{t:'Убрать звук',dis:NS},'-',
@@ -4145,7 +4156,7 @@ function engSrc(s,a,L,w,h,comp,fd){if(!ENG.rec)return;const cl=s.clip,Lx=L||ID,v
   const css=fx=>(fx||[]).filter(e=>e.on&&EFX[e.t].css),pl=[...posts(cl.fx),...posts(L.fx)];let chain=[];
   if(cl.ch&&cl.ch!=='1111')chain.push(cl._chE||(cl._chE={t:'_ch',p:cl.ch}));if(cl._chE)cl._chE.p=cl.ch;
   chain.push(...css(cl.fx),...pl,...css(L.fx),...(comp?css(S.fx):[]));
-  const sw=src.sw,sh=src.sh,r=src.scroll?[0,src.sy,sw,sh]:cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,L.fit),im=layerMat(L,cl,w,h,comp).inverse();
+  const sw=src.sw,sh=src.sh,r=src.scroll?[0,src.sy,sw,sh]:clipR(cl,sw,sh,w,h,L),im=layerMat(L,cl,w,h,comp).inverse();
   const o={s,src,inv:[im.a,im.b,im.c,im.d,im.e,im.f],q:[r[0]-w/2,r[1]-h/2,r[2],r[3]],a:Math.min(1,a),bm:EBM[bm]??0};
   {const an=[];if(anCl)an.push(engAnRow(3,0,anCl));if(anL)an.push(engAnRow(3,1,anL));let mv=false;
     const pk=(O,set,isClip)=>ENGTK.map((k,i)=>{const x=engAn(O,k,s,isClip,vid);if(x){an.push(engAnRow(set,i,x));mv=true;return 0}const v=O[k];return v==null||isNaN(v)?(i>=5&&i<=7?1:0):+v});
@@ -4173,7 +4184,7 @@ function gpuDraw(c,s,a,L,w,h,comp){const cl=s.clip,a0=a;a*=cl.noV?0:cl.op;if(a<=
   const pl=[...posts(cl.fx),...posts(L.fx)],f=[chF(cl.ch),filt(cl.fx),filt(L.fx),comp?filt(S.fx):''].join(' ').trim();
   if(f||pl.length){const b=bufc(s,'_g',w,h),g=b.getContext('2d');g.clearRect(0,0,w,h);draw(g,s,a0,Object.assign(Object.create(L),{blend:'source-over'}),w,h,comp);
     GPX.layer(b,new DOMMatrix(),[0,0,w,h],1,bm);return}
-  const r=cl.w>0&&cl.h>0?[(w-cl.w)/2,(h-cl.h)/2,cl.w,cl.h]:rect(sw,sh,w,h,L.fit);
+  const r=clipR(cl,sw,sh,w,h,L);
   const im=layerMat(L,cl,w,h,comp).inverse(),q=[r[0]-w/2,r[1]-h/2,r[2],r[3]];
   GPX.layer(src,im,q,a,bm,s.ff?(s.el.drawSeq||s.el.framesDrawn):null)}
 function gpuMode(){const m=BENCH.force||(P.gpu==='cpu'?'cpu':P.gpu==='gpu'?'gpu':(P.gpuAuto||'gpu'));return m==='gpu'&&GPX.ok&&!layers.some(L=>(L.mask&&L.mask!=='none')||grpOf(L))}

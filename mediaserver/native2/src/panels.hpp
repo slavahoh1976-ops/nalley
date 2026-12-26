@@ -16,14 +16,14 @@ inline void dropHint(const char* t) { ImGui::Dummy(ImVec2(1, 30)); ImVec2 a, b; 
 inline float dB(float v) { return v <= 0.0001f ? -99 : 20 * std::log10(v); }
 
 // ───────── трансформация (как trf программы: позиция, масштаб, поворот, привязка) ─────────
-inline void xform(const char* id, Xf& x, float natW, float natH) {
+inline void xform(const char* id, Xf& x, float natW, float natH, int* fit = nullptr) {
   ImGui::PushID(id);
   if (pp::section("trf", "Трансформация", true, pp::RGR)) {
     pp::number("Позиция X", &x.tx, 1, -16384, 16384, "%.0f", true); pp::number("Позиция Y", &x.ty, 1, -16384, 16384, "%.0f", true);
     if (pp::sub("sc", "Масштаб", true)) { pp::slider("Масштаб", &x.sc, 0, 4); pp::slider("Масштаб Ш", &x.scw, 0, 4); pp::slider("Масштаб В", &x.sch, 0, 4); }
     if (pp::sub("rot", "Поворот")) { pp::slider("Поворот X", &x.rx, -180, 180, "%.0f°", 1); pp::slider("Поворот Y", &x.ry, -180, 180, "%.0f°", 1); pp::slider("Поворот Z", &x.rot, -180, 180, "%.0f°", 1); }
     if (pp::sub("anc", "Привязка")) { pp::slider("Привязка X", &x.ax, -4096, 4096, "%.0f", 1); pp::slider("Привязка Y", &x.ay, -4096, 4096, "%.0f", 1); }
-    if (pp::buttons("rst", {"Сбросить"}) == 0) x = Xf();
+    if (pp::buttons("rst", {"Сбросить"}) == 0) { x = Xf(); if (fit) *fit = -1; }
   }
   (void)natW; (void)natH; ImGui::PopID();
 }
@@ -129,6 +129,29 @@ inline void routerRows(Clip& K) {
   if (K.rtr == 1) { float c = float(K.rtC + 1); if (pp::number("Колонка №", &c, 1, 1, float(COLS), "%g")) K.rtC = std::max(0, std::min(COLS - 1, int(c) - 1));
     if (K.rtL < (int)A.layers.size() && !A.layers[K.rtL].isLive(K.rtC)) pp::note("ячейка покажется, когда её клип в эфире"); }
 }
+/** Раздел «Размер» (для любого источника): режим видно сразу — кнопки, текущая подсвечена; «Вручную» — свой размер (Ширина/Высота). */
+inline void sizeSec(Clip& K, Layer& L, Media* m) {
+  if (!pp::section("csz", "Размер")) return;
+  float nw = m ? float(m->w) : float(A.cmp.W), nh = m ? float(m->h) : float(A.cmp.H);
+  if (K.cgen == cg::MASK && (int)K.gv.size() == cg::kG[cg::MASK].np * 4) { const cg::Dims dd = cg::dims(K.gv.data()); nw = float(dd.W); nh = float(dd.H); }
+  nw = std::max(1.f, nw); nh = std::max(1.f, nh);
+  const int eff = A.fitOf(K, L); float q[4]; A.fitRect(int(nw), int(nh), eff, q); const float bw = std::max(1.f, q[2]), bh = std::max(1.f, q[3]);
+  const bool man = std::fabs(K.xf.scw - 1) > 1e-4f || std::fabs(K.xf.sch - 1) > 1e-4f;
+  static const char* lab[] = {"Вписать", "Заполнить", "Растянуть", "1:1", "По ширине", "По высоте"};
+  struct B { int v; const char* t; }; const char* autoT = K.cgen == cg::MASK ? "Авто · 1:1" : "Авто · слой";
+  const B bs2[] = {{-1, autoT}, {3, "1:1"}, {4, "По ширине"}, {5, "По высоте"}, {0, "Вписать"}, {1, "Заполнить"}, {2, "Растянуть"}, {99, "Вручную"}};
+  ImVec2 a, b; pp::rowRect(64, a, b); rowBgT(a, b); float x = a.x + 8, y = a.y + 6;
+  for (auto& e : bs2) { const float w = textSize(F.f12, e.t).x + 18; if (x + w > b.x - 6) { x = a.x + 8; y += 28; }
+    const bool on = e.v == 99 ? man : (!man && K.fit == e.v); BtnStyle s; s.bg = on ? ACC : 0x262626; s.bd = on ? ACC : 0x333333; s.fg = on ? 0xffffff : 0xdddddd; s.f = on ? F.f12b : F.f12; s.r = 5;
+    char id[12]; snprintf(id, sizeof id, "fm%d", e.v); if (button(id, ImVec2(x, y), ImVec2(w, 24), e.t, s)) { if (e.v == 99) { if (!man) K.xf.scw = K.xf.sch = 1.0001f; } else { K.fit = e.v; K.xf.scw = K.xf.sch = 1; } }
+    if (e.v == -1 && ImGui::IsItemHovered()) ImGui::SetTooltip(K.cgen == cg::MASK ? "Маска — всегда пиксель в пиксель" : "Как «Авторазмер» слоя");
+    x += w + 4; }
+  ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
+  float w = std::round(bw * K.xf.scw), h = std::round(bh * K.xf.sch);
+  { char t[96]; snprintf(t, sizeof t, "Сейчас: %.0f × %.0f · %s%s", w, h, man ? "вручную" : eff >= 0 && eff <= 5 ? lab[eff] : "", !man && std::lround(w) == std::lround(nw) && std::lround(h) == std::lround(nh) && eff != 3 ? " · 1:1" : ""); pp::note(t); }
+  if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / bw;
+  if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / bh;
+}
 // ───────── Клип ─────────
 inline const char* kLoopN[] = {"⟲ Цикл", "→ Один раз", "⇄ Туда-обратно"};
 inline const char* kApN[] = {"Решает слой", "Нет", "Следующий клип", "Предыдущий клип", "Случайный клип", "Выбрать клип"};
@@ -216,7 +239,6 @@ inline void clip() {
     std::string kindS = isGen ? "генератор" : isNdi ? "приём NDI" : m ? m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + " · " + fmtTime(m->dur) : "";
     text(ImVec2(th2.x + 8, a.y + 23), ImVec2(b.x - 110, a.y + 40), kindS.c_str(), F.f11, C(0xb8c9e4), 0);
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
-    if (button("fit", ImVec2(b.x - 66, a.y + 3), ImVec2(26, 20), "⤢", x)) { K.xf.scw = K.xf.sch = 1; K.xf.sc = 1; }
     if (button("del", ImVec2(b.x - 32, a.y + 3), ImVec2(26, 20), "✕", x)) { if (live) A.stopLayer(A.selL); K = Clip(); end(); return; }
     const char* ch[4] = {"R", "G", "B", "A"};
     for (int i = 0; i < 4; i++) { BtnStyle r; r.f = F.f12b; r.r = 0; r.bg = K.chm[i] ? 0x9cc6ff : 0x4b4b4b; r.bd = pp::RGR; r.fg = K.chm[i] ? 0x0b0b0b : 0x999999; char bid[8]; snprintf(bid, sizeof bid, "ch%d", i);
@@ -224,11 +246,6 @@ inline void clip() {
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
     if (open) {
       pp::slider("Прозрачность", &K.op, 0, 1);
-      float nw = m ? float(m->w) : float(A.cmp.W), nh = m ? float(m->h) : float(A.cmp.H);
-      if (K.cgen == cg::MASK && (int)K.gv.size() == cg::kG[cg::MASK].np * 4) { const cg::Dims dd = cg::dims(K.gv.data()); nw = float(dd.W); nh = float(dd.H); }
-      float w = std::round(nw * K.xf.scw), h = std::round(nh * K.xf.sch);
-      if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / std::max(1.f, nw);
-      if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / std::max(1.f, nh);
       pp::select("Наложение", &K.blend, kBlendClip, 7);
       if (K.gen >= 0) params(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv);
       if (K.rtr >= 0) routerRows(K);
@@ -237,7 +254,8 @@ inline void clip() {
       if (m && m->audio) volRow(&K.vol);
     }
   }
-  xform("cltrf", K.xf, 0, 0);
+  sizeSec(K, L, m.get());
+  xform("cltrf", K.xf, 0, 0, &K.fit);
   fxChain("cfx", K.fx);
   dropHint("Перетащи сюда эффект, видео или источник");
   end();

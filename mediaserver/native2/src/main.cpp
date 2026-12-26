@@ -417,10 +417,12 @@ struct App {
     inv[0] = float(m[3] / det); inv[1] = float(-m[1] / det); inv[2] = float(-m[2] / det); inv[3] = float(m[0] / det); inv[4] = float((m[2] * m[5] - m[3] * m[4]) / det); inv[5] = float((m[1] * m[4] - m[0] * m[5]) / det);
   }
   /** Размер клипа: свой или «Авторазмер» слоя (0 — заполнить, 1 — вписать, 2 — растянуть), как в 1.0.x. */
-  static int fitOf(const Clip& C, const Layer& L) { return C.fit >= 0 ? C.fit : L.autosize == 0 ? 1 : L.autosize == 1 ? 0 : 2; }
+  /** Режим размера: свой у клипа (0 вписать, 1 заполнить, 2 растянуть, 3 1:1, 4 по ширине, 5 по высоте) или «Авто» — как «Авторазмер» слоя; маска LED-экрана в «Авто» — всегда 1:1. */
+  static int fitOf(const Clip& C, const Layer& L) { return C.fit >= 0 ? C.fit : C.cgen == cg::MASK ? 3 : L.autosize == 0 ? 1 : L.autosize == 1 ? 0 : 2; }
   void fitRect(int sw, int sh, int fit, float q[4]) const {
     const float W = float(cmp.W), H = float(cmp.H); float w = float(sw), h = float(sh);
     if (fit == 0) { const float k = std::min(W / sw, H / sh); w = sw * k; h = sh * k; } else if (fit == 1) { const float k = std::max(W / sw, H / sh); w = sw * k; h = sh * k; } else if (fit == 2) { w = W; h = H; }
+    else if (fit == 4) { const float k = W / sw; w = sw * k; h = sh * k; } else if (fit == 5) { const float k = H / sh; w = sw * k; h = sh * k; }
     q[0] = -w / 2; q[1] = -h / 2; q[2] = w; q[3] = h;
   }
 
@@ -1697,8 +1699,8 @@ void clipMenu() {
   const bool has = selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty(); Clip* K = has ? &A.layers[size_t(A.selL)].cell(A.selC) : nullptr;
   ImGui::TextDisabled("%s", K ? ui::clipName(*K).c_str() : "Клип не выбран");
   if (ImGui::MenuItem("Запустить", nullptr, false, has)) A.trigger(A.selL, A.selC);
-  if (ImGui::BeginMenu("Размер", has)) { const char* n[] = {"Авто (решает слой)", "Вписать в композицию", "Заполнить композицию", "Растянуть на композицию", "Исходный размер"}; const int v[] = {-1, 0, 1, 2, 3};
-    for (int k = 0; k < 5; k++) if (ImGui::MenuItem(n[k], nullptr, K && K->fit == v[k])) K->fit = v[k]; ImGui::EndMenu(); }
+  if (ImGui::BeginMenu("Размер", has)) { const char* n[] = {"Авто (решает слой; маска — 1:1)", "1:1 — пиксель в пиксель", "По ширине", "По высоте", "Вписать", "Заполнить", "Растянуть"}; const int v[] = {-1, 3, 4, 5, 0, 1, 2};
+    for (int k = 0; k < 7; k++) if (ImGui::MenuItem(n[k], nullptr, K && K->fit == v[k])) { K->fit = v[k]; K->xf.scw = K->xf.sch = 1; } ImGui::EndMenu(); }
   ImGui::Separator();
   if (ImGui::MenuItem("Вырезать", "Ctrl+X", false, has)) clipCopy(true);
   if (ImGui::MenuItem("Копировать", "Ctrl+C", false, has)) clipCopy(false);
