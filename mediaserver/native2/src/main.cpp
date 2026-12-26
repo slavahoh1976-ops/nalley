@@ -2644,8 +2644,8 @@ void shortcutsPanel() {
       if (b.in == 3) { ch |= pp::textField("Адрес OSC", b.osc); }
       if (b.in == 4) { std::vector<std::string> nm; for (size_t k = 0; k < DMXI.size(); k++) { const DmxIn& d = DMXI[k]; nm.push_back("Вход " + std::to_string(k + 1) + (d.proto ? " · sACN " + std::to_string(d.uni) : " · Art-Net " + std::to_string(d.net) + "." + std::to_string(d.sub) + "." + std::to_string(d.uni))); }
         if (nm.empty()) nm.push_back("Вход 1 (добавь в Настройки → DMX)"); std::vector<const char*> np; for (auto& x : nm) np.push_back(x.c_str()); ch |= pp::select("Вход", &b.ch, np.data(), (int)np.size());
-        float c = float(b.code); if (pp::number("Канал", &c, 1, 1, 512)) { b.code = int(c); ch = true; } ch |= pp::check("16 бит (канал + следующий)", &b.b16); }
-      if (b.in != 0) ch |= pp::check("Инвертировать", &b.inv); else ch |= pp::check("Инвертировать (нажал/отпустил)", &b.inv);
+        float c = float(b.code); if (pp::number("Канал", &c, 1, 1, 512)) { b.code = int(c); ch = true; } ch |= pp::check("16 бит", &b.b16); }
+      if (b.in != 0) ch |= pp::check("Инверсия", &b.inv); else ch |= pp::check("Инверсия", &b.inv);
       if (b.tg == 2) { pp::nextDef = 0; ch |= pp::number("Диапазон: от", &b.mn, .01f, -100000, 100000, "%.2f"); pp::nextDef = 1; ch |= pp::number("до", &b.mx, .01f, -100000, 100000, "%.2f"); if (b.mode == 2) ch |= pp::number("Значение", &b.val, .01f, -100000, 100000, "%.2f"); }
       { ImVec2 a, bb; pp::rowRect(32, a, bb); pnl::rowBgT(a, bb); if (button("bdup", ImVec2(a.x + pp::LW, a.y + 4), ImVec2(110, 24), "Дублировать", bs(F.f12))) { BINDS.push_back(b); selBind = (int)BINDS.size() - 1; ch = true; }
         if (button("bdel", ImVec2(a.x + pp::LW + 116, a.y + 4), ImVec2(90, 24), "Удалить", bs(F.f12))) { BINDS.erase(BINDS.begin() + selBind); selBind = -1; saveSettings(); pnl::end(); return; } ImGui::SetCursorScreenPos(ImVec2(a.x, bb.y)); } }
@@ -2858,6 +2858,7 @@ bool uiTest = false; std::wstring utOut; int utI = 0, utWait = 0; double utT0 = 
 struct UtAct { int k; std::function<ImVec2()> at; int n; std::function<void()> fn; };  // k: 0 навести, 1 нажать, 2 отпустить, 3 ждать кадров, 4 сделать, 5 тянуть к at за n кадров
 std::vector<UtAct> UT; ImVec2 utCur(0, 0), utFrom(0, 0); int utStepN = 0;
 void utMouse(ImVec2 p) { POINT q = {LONG(p.x * uiScale), LONG(p.y * uiScale)}; ClientToScreen(A.hwnd, &q); SetCursorPos(q.x, q.y); utCur = p; }
+void utWheel(int d) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_WHEEL; in.mi.mouseData = DWORD(d); SendInput(1, &in, sizeof in); }
 void utBtn(bool down) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP; SendInput(1, &in, sizeof in); }
 ImVec2 utCell(int li, int c) { for (auto& r : cellRects) if (r.li == li && r.c == c) return ImVec2((r.a.x + r.b.x) / 2, std::min(r.a.y + 30, (r.a.y + r.b.y) / 2)); return ImVec2(-1, -1); }
 ImVec2 utItem(const std::string& part) { for (auto& kv : brw::rects) if (kv.first.find(part) != std::string::npos) return ImVec2(kv.second.first.x + 40, (kv.second.first.y + kv.second.second.y) / 2); return ImVec2(-1, -1); }
@@ -2985,6 +2986,11 @@ void utBuild() {
     oscOutOn = true; oscOutHost = "127.0.0.1"; oscOutPort = 7099; A.triggerColumn(2); }, 6);
   utDo([] { char b[512]; std::string got; int n; while ((n = recv(oscT, b, sizeof b, 0)) > 0) got += std::string(b, strnlen(b, size_t(n))) + " "; closesocket(oscT); oscOutOn = false;
     utCheck("osc_выход_колонка", got.find("/composition/columns/3/connect") != std::string::npos, got); for (int i = 0; i < 3; i++) A.stopLayer(i); }, 2);
+  // колесо над сеткой клипов прокручивает её (слои не влезают — вверх/вниз, иначе — по колонкам), как таймлайн
+  static float wh0 = 0;
+  utDo([] { ui::gridScrollReset = 1; utMouse(utCell(0, 2)); }, 4);
+  utDo([] { wh0 = ui::gridSX + ui::gridSY; utWheel(-120); }, 6);
+  utDo([] { char b[64]; snprintf(b, sizeof b, "было %.0f, стало %.0f", wh0, ui::gridSX + ui::gridSY); utCheck("колесо_прокручивает_сетку", ui::gridSX + ui::gridSY > wh0 + 10, b); ui::gridScrollReset = 1; }, 3);
   // ярлыки как в Resolume: режим DMX — правый щелчок по клипу = ярлык на следующем свободном канале; режим OSC — адрес /composition/columns/N/connect
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const size_t n0 = BINDS.size(); ui::setLearn(4); const bool tab = ui::tabRB == 10; learnPick(0, 2, 4); ui::createBindHere();
     const bool okD = BINDS.size() == n0 + 1 && BINDS.back().in == 4 && BINDS.back().code >= 1 && BINDS.back().tg == 0; Bind d = okD ? BINDS.back() : Bind();

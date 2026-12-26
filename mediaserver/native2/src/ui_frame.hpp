@@ -24,6 +24,7 @@ inline void splitter(const char* id, ImVec2 a, ImVec2 sz, bool vert, float& rati
   if (ImGui::IsItemActive() && total > 1) ratio = std::max(0.15f, std::min(0.85f, ratio + (vert ? ImGui::GetIO().MouseDelta.x : ImGui::GetIO().MouseDelta.y) / total));
 }
 /** Тело панели — дочернее окно без фона по прямоугольнику. */
+inline bool wheelEaten = false; inline float gridSX = 0, gridSY = 0; inline int gridScrollReset = 0;  // колесо уже занято ручкой под мышью (фейдер, длительность) — сетку не прокручивать
 inline bool beginBody(const char* id, ImVec2 a, ImVec2 b, ImGuiWindowFlags fl = 0, uint32_t bg = 0xFFFFFFFF) {
   ImGui::SetCursorScreenPos(a);
   if (bg != 0xFFFFFFFF) ImGui::GetWindowDrawList()->AddRectFilled(a, b, C(bg));
@@ -40,7 +41,7 @@ inline void hfader(const char* id, ImVec2 a, float& v, float vmax, const char* l
   const ImVec2 b(a.x + 64, a.y + 24); rect(a, b, FAD, 4);
   ImGui::SetCursorScreenPos(a); ImGui::PushID(id); ImGui::InvisibleButton("##h", ImVec2(64, 24));
   if (ImGui::IsItemActive()) v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseDelta.x / 42.f * vmax));
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseWheel * vmax * 0.02f));
+  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseWheel * vmax * 0.02f));
   if (ImGui::IsItemHovered() && (ImGui::IsMouseDoubleClicked(0) || ImGui::IsMouseClicked(1))) v = 1.f;  // двойной или правый щелчок — 100 %
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %.0f %%", lab[0] == 'M' ? "Мастер композиции" : "Скорость композиции", v * 100);
   ImGui::PopID();
@@ -56,7 +57,7 @@ inline bool vfader(const char* id, ImVec2 a, float& v, const char* lab, uint32_t
       DL()->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x0 + 4, a.y + 86), lv > 0.84f ? C(0xff3b5c) : C(0x2fd67a), lv > 0.84f ? C(0xff3b5c) : C(0x2fd67a), C(0x2fd67a), C(0x2fd67a)); } }
   ImGui::SetCursorScreenPos(a); ImGui::PushID(id); ImGui::InvisibleButton("##v", ImVec2(26, 88)); bool clicked = false;
   if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 2)) v = std::max(0.f, std::min(1.f, v - ImGui::GetIO().MouseDelta.y / 68.f));
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) v = std::max(0.f, std::min(1.f, v + ImGui::GetIO().MouseWheel * 0.02f));
+  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, v = std::max(0.f, std::min(1.f, v + ImGui::GetIO().MouseWheel * 0.02f));
   if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 2)) clicked = true;
   if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) v = 1;  // правый щелчок — 100 %
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %.0f %%", lab[0] == 'M' ? "Мастер слоя" : lab[0] == 'A' ? "Громкость слоя (щелчок — выкл/вкл звук)" : "Видео: прозрачность (щелчок — выкл/вкл видео)", v * 100);
@@ -188,7 +189,7 @@ inline void layerHeadC(Layer& L, int li, ImVec2 a) {
   if (button("byp", ImVec2(x, a.y), ImVec2(26, 26), "B", b11, L.bypass)) L.bypass = !L.bypass; x += 27;
   if (button("solo", ImVec2(x, a.y), ImVec2(26, 26), "S", b11, L.solo)) L.solo = !L.solo; x += 27;
   { const ImVec2 f0(x + 3, a.y + 1); const ImVec2 f1(f0.x + 64, f0.y + 24); rect(f0, f1, FAD, 4); ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("op", ImVec2(64, 24)); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) L.op = 1;
-    if (ImGui::IsItemActive()) L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseDelta.x / 42.f)); if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseWheel * 0.02f));
+    if (ImGui::IsItemActive()) L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseDelta.x / 42.f)); if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseWheel * 0.02f));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Прозрачность слоя: %.0f %%", L.op * 100);
     const float kx = f0.x + L.op * 42; DL()->AddRectFilled(ImVec2(kx, f0.y + 2), ImVec2(kx + 22, f1.y - 2), C(CHIPV), 3); text(ImVec2(kx, f0.y + 2), ImVec2(kx + 22, f1.y - 2), "V", F.f10b, C(0xffffff)); }
   ImGui::PopID();
@@ -244,7 +245,7 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   if (VW.trans) { const ImVec2 p(a.x + 54, a.y + 44), q(p.x + 44, p.y + 17); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
     ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("td", ImVec2(44, 17));
     if (ImGui::IsItemActive()) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseDelta.x * 0.01f));
-    if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseWheel * 0.1f));
+    if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseWheel * 0.1f));
     if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 3)) ImGui::OpenPopup("tdin");  // щелчок — ввести цифрами
     if (ImGui::BeginPopup("tdin")) { ImGui::SetNextItemWidth(90); if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); float v = L.tdur; if (ImGui::InputFloat("с##tdv", &v, 0, 0, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue)) { L.tdur = std::max(0.f, std::min(10.f, v)); ImGui::CloseCurrentPopup(); } ImGui::EndPopup(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Длительность перехода, с: щелчок — ввести цифрами, тянуть или колесо");
@@ -287,7 +288,7 @@ inline void groupHead(Group& g, ImVec2 a) {
   ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("gop", ImVec2(f1.x - f0.x, f1.y - f0.y)); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) g.op = 1;
   const float tw = f1.x - f0.x - 22;
   if (ImGui::IsItemActive()) g.op = std::max(0.f, std::min(1.f, (ImGui::GetIO().MousePos.x - f0.x - 11) / tw));
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) g.op = std::max(0.f, std::min(1.f, g.op + ImGui::GetIO().MouseWheel * 0.02f));
+  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, g.op = std::max(0.f, std::min(1.f, g.op + ImGui::GetIO().MouseWheel * 0.02f));
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Прозрачность группы: %.0f %%", g.op * 100);
   const float kx = f0.x + g.op * tw; DL()->AddRectFilled(ImVec2(kx, f0.y + 1), ImVec2(kx + 22, f1.y - 1), C(CHIPV), 3); text(ImVec2(kx, f0.y), ImVec2(kx + 22, f1.y), "V", F.f10b, C(0xffffff));
   ImGui::PopID();
@@ -405,7 +406,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
   const float rowsH = rows.empty() ? 0 : rows.back().y + rows.back().h + GAP;
   const float contentW = colX(COLS) + 28 + GX, contentH = GX + ROWC + GAP + rowsH + 18 + GX;
   ImGui::SetCursorScreenPos(ga); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10);
-  ImGui::BeginChild("grid", ImVec2(gb.x - ga.x, gb.y - ga.y), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground);
+  wheelEaten = false; ImGui::BeginChild("grid", ImVec2(gb.x - ga.x, gb.y - ga.y), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
   const ImVec2 org = ImGui::GetCursorScreenPos(); const float sx = ImGui::GetScrollX(), sy = ImGui::GetScrollY();
   const ImVec2 o(org.x, org.y);  // уже со сдвигом прокрутки
   const float fx = org.x + sx;   // левый край видимой области (липкие столбцы)
@@ -475,7 +476,14 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
   }
   dl->ChannelsMerge();
   ImGui::SetCursorScreenPos(org); ImGui::Dummy(ImVec2(contentW, contentH));
-  (void)sy;
+  // колесо над сеткой: вверх/вниз — слои, Shift или наклон колеса — колонки (если слои влезают целиком — колонки); над ручками колесо крутит ручку
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && !wheelEaten && !ImGui::IsAnyItemActive()) { const ImGuiIO& io = ImGui::GetIO(); const float step = (ROWS + GAP) * 2.5f;
+    const bool hz = io.KeyShift || ImGui::GetScrollMaxY() <= 0; float wy = io.MouseWheel, wx = io.MouseWheelH;
+    if (hz && wy != 0) { wx += wy; wy = 0; }
+    if (wy != 0) ImGui::SetScrollY(std::max(0.f, std::min(ImGui::GetScrollMaxY(), ImGui::GetScrollY() - wy * step)));
+    if (wx != 0) ImGui::SetScrollX(std::max(0.f, std::min(ImGui::GetScrollMaxX(), ImGui::GetScrollX() - wx * step))); }
+  if (gridScrollReset) { ImGui::SetScrollX(0); ImGui::SetScrollY(0); gridScrollReset = 0; }
+  gridSX = ImGui::GetScrollX(); gridSY = ImGui::GetScrollY(); (void)sy;
   ImGui::EndChild(); ImGui::PopStyleVar(2);
   // ручка высоты сетки (.vsplit) и панель транспорта (.tool 44 px)
   { const ImVec2 s0(a.x, gb.y), s1(b.x, gb.y + splitH); ImGui::SetCursorScreenPos(s0); ImGui::InvisibleButton("vsplit", ImVec2(s1.x - s0.x, splitH));
