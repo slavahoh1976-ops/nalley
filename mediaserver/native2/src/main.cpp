@@ -202,7 +202,7 @@ struct Layer {
   Clip& cell(int c) { return at(VDECK, c); }            // ячейка видимой деки
   Clip& live() { return at(deck, active); }             // клип в эфире (его дека)
   bool isLive(int c) const { return active == c && deck == VDECK; }
-  int curId = 0, prevId = 0; double tStart = -1; bool needPos = false; int prevCol = -1;
+  int curId = 0, prevId = 0; float ftd = 0.5f /*длительность идущего перехода*/; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
 void anBases(); std::string anSave(const char* who, int code, const AnMap& m); bool anRead(const std::vector<std::string>& v, Anim& a);
 struct Comp { AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
@@ -356,19 +356,20 @@ struct App {
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
     if (col < 0 || L.cell(col).empty()) { stopLayer(li); return; }
     const double t = core.now();
-    const int ct = ovTrans >= 0 ? ovTrans : L.cell(col).trans; const bool fade = ct == 1 || (ct == 0 && L.trans == 1); if (ovTrans == 1) L.tdur = ovTdur;
-    if (fade && L.tdur > 0.01f && L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; L.curId = nextId++; L.tStart = t; }
-    else { if (!L.curId || L.active < 0 || L.deck != VDECK) L.curId = nextId++; L.prevId = 0; L.tStart = -1; }
+    const int ct = ovTrans >= 0 ? ovTrans : L.cell(col).trans; const bool fade = ct == 1 || (ct == 0 && L.trans == 1); const float dur = ovTrans == 1 ? ovTdur : L.tdur;  // длительность колонки не затирает длительность слоя
+    const bool same = L.active == col && L.deck == VDECK && L.curId;
+    if (fade && dur > 0.01f && !same) { L.ftd = dur; if (L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; } else L.prevId = 0; L.curId = nextId++; L.tStart = t; }  // плавно: старый гаснет, новый проявляется (и из пустого слоя — из чёрного)
+    else { if (!same) L.curId = nextId++; L.prevId = 0; L.tStart = -1; }  // резко: новый клип — новый плеер, тот же — с начала
     L.active = col; L.deck = VDECK; L.needPos = true; L.apLp = 0; L.blA = -1; selL = li; selC = col;
   }
   void stopLayer(int li) {
     Layer& L = layers[li]; if (L.active < 0) return;
-    if (L.trans == 1 && L.tdur > 0.01f) { L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; L.curId = 0; L.tStart = core.now(); }
+    if (L.trans == 1 && L.tdur > 0.01f) { L.ftd = L.tdur; L.prevId = L.curId; L.prevCol = L.active; L.prevDeck = L.deck; L.curId = 0; L.tStart = core.now(); }
     L.active = -1;
   }
   int ovTrans = -1; float ovTdur = 0.5f;  // переход колонки (свойства колонки)
   void triggerColumn(int col) { curCol = col; capPlan(col);
-    if (col >= 0 && col < (int)COLM.size()) { const ColM& M = COLM[size_t(col)]; if (M.bpm > 0) cmp.bpm = M.bpm; ovTrans = M.trans; ovTdur = M.tdur;
+    if (col >= 0 && col < (int)COLM.size()) { const ColM& M = COLM[size_t(col)]; if (M.bpm > 0) cmp.bpm = M.bpm; ovTrans = M.trans > 0 ? M.trans : -1; ovTdur = M.tdur;
       if (M.clearEmpty) for (int i = 0; i < (int)layers.size(); i++) if (layers[size_t(i)].cell(col).empty() && !layers[size_t(i)].igncol) stopLayer(i);
       if (M.autoS > 0) { capAt = core.now() + M.autoS; capCol = (col + 1) % COLS; } } for (int i = 0; i < (int)layers.size(); i++) { Layer& L = layers[i]; const Group* g = grpById(L.grp); if (L.igncol || (g && g->igncol)) continue; if (!L.cell(col).empty() && !L.cell(col).igncol) trigger(i, col); } ovTrans = -1; }
   /** Колонка группы: запуск только в слоях этой группы. */
@@ -450,7 +451,7 @@ struct App {
     const bool anySolo = std::any_of(layers.begin(), layers.end(), [](const Layer& L) { return L.solo; });
     for (int i = (int)layers.size() - 1; i >= 0; i--) {
       Layer& L = layers[i];
-      if (L.prevId && L.tStart >= 0 && now - L.tStart > L.tdur + 0.05) { L.prevId = 0; L.prevCol = -1; }
+      if (L.prevId && L.tStart >= 0 && now - L.tStart > L.ftd + 0.05) { L.prevId = 0; L.prevCol = -1; }
       const Group* G = grpById(L.grp); if (L.bypass || (anySolo && !L.solo) || (G && (G->byp || (anyGSolo && !G->solo)))) continue;
       const float compK = G ? 1.f : cmp.master * cmp.op * (1 - boLevel);
       auto add = [&](int id, int dkI, int col, int fadeDir, bool setPos) {
@@ -489,7 +490,7 @@ struct App {
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
-        if (fadeDir) { c.fadeDir = fadeDir; c.fadeT0 = L.tStart; c.fadeDur = L.tdur; }
+        if (fadeDir) { c.fadeDir = fadeDir; c.fadeT0 = L.tStart; c.fadeDur = L.ftd; }
         const Xf* xs[3] = {&cmp.xf, &L.xf, &C.xf}; layerInv(xs, c.inv);
         for (auto* ch : {&C.fx, &L.fx}) for (auto& f : *ch) { ms::FxItem e; if (fxItem(f, e)) { e.id = f.id + "_" + std::to_string(id); c.fx.push_back(e); } }
         char b[512]; snprintf(b, sizeof b, "%d|%s|%s|%.4f|%d|%.4f|%d|%d|%d|%.4f,%.4f,%.4f,%.4f,%.2f,%.2f|%.3f|", c.id, c.path.c_str(), c.gen.c_str(), c.alpha, c.bm, c.rate, c.play, c.loop, fadeDir, c.inv[0], c.inv[1], c.inv[2], c.inv[3], c.inv[4], c.inv[5], c.fadeT0); sig += b;
@@ -498,7 +499,7 @@ struct App {
         if (setPos) sig += "P";
         sig += ";";
         list.push_back(c);
-        if (m && !m->wav.empty()) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.tdur; a.pan = std::max(-1.f, std::min(1.f, L.pan)); auds.push_back(a); }
+        if (m && !m->wav.empty()) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan)); auds.push_back(a); }
       };
       if (L.prevId) add(L.prevId, L.prevDeck, L.prevCol, -1, false);
       if (L.active >= 0) add(L.curId, L.deck, L.active, L.prevId || (L.tStart >= 0 && L.curId) ? 1 : 0, L.needPos);
@@ -2474,7 +2475,8 @@ void utMouse(ImVec2 p) { POINT q = {LONG(p.x), LONG(p.y)}; ClientToScreen(A.hwnd
 void utBtn(bool down) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP; SendInput(1, &in, sizeof in); }
 ImVec2 utCell(int li, int c) { for (auto& r : cellRects) if (r.li == li && r.c == c) return ImVec2((r.a.x + r.b.x) / 2, r.a.y + 30); return ImVec2(-1, -1); }
 ImVec2 utItem(const std::string& part) { for (auto& kv : brw::rects) if (kv.first.find(part) != std::string::npos) return ImVec2(kv.second.first.x + 40, (kv.second.first.y + kv.second.second.y) / 2); return ImVec2(-1, -1); }
-void utCheck(const std::string& name, bool ok, const std::string& info = "") { utRep << (utRep.tellp() > 1 ? "," : "") << "\"" << name << "\":{\"ok\":" << (ok ? "true" : "false") << ",\"info\":\"" << info << "\"}"; if (!ok) utFails.push_back(name); }
+void utCheck(const std::string& name, bool ok, const std::string& info = "") { utRep << (utRep.tellp() > 1 ? "," : "") << "\"" << name << "\":{\"ok\":" << (ok ? "true" : "false") << ",\"info\":\"" << info << "\"}"; if (!ok) utFails.push_back(name);
+  FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = "{\"ok\":false,\"partial\":true,\"step\":" + std::to_string(utI) + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } }  // отчёт пишется после каждой проверки — видно, где застряло
 void utDrag(std::function<ImVec2()> from, std::function<ImVec2()> to) { UT.push_back({0, from, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({1, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({5, to, 24, nullptr}); UT.push_back({3, nullptr, 4, nullptr}); UT.push_back({2, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 6, nullptr}); }
 void utClick(std::function<ImVec2()> at) { UT.push_back({0, at, 0, nullptr}); UT.push_back({3, nullptr, 3, nullptr}); UT.push_back({1, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 2, nullptr}); UT.push_back({2, nullptr, 0, nullptr}); UT.push_back({3, nullptr, 4, nullptr}); }
 void utDo(std::function<void()> f, int wait = 2) { UT.push_back({4, nullptr, 0, f}); UT.push_back({3, nullptr, wait, nullptr}); }
@@ -2518,7 +2520,8 @@ void utBuild() {
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
-  if (!uiTest) return; if (UT.empty()) utBuild(); if (utI >= (int)UT.size()) return;
+  if (!uiTest) return; if (UT.empty()) { utBuild(); utT0 = tcx::nowS(); } if (utI >= (int)UT.size()) return;
+  { static double t0 = tcx::nowS(); if (tcx::nowS() - t0 > 150) { utCheck("время_шаг_" + std::to_string(utI) + "_вид_" + std::to_string(UT[size_t(utI)].k), false); PostQuitMessage(0); utI = (int)UT.size(); return; } }
   if (utWait > 0) { utWait--; return; }
   UtAct& a = UT[size_t(utI)];
   switch (a.k) { case 0: { const ImVec2 p = a.at(); if (p.x < 0) { utCheck("нет_цели_" + std::to_string(utI), false); utI++; return; } utMouse(p); break; }
