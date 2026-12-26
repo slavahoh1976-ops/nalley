@@ -3240,7 +3240,7 @@ void utBuild() {
   utDo([] { TCS.base = tcNow(); TCS.run = false; }, 20);
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); fr0 = m ? A.posOf(A.layers[2].curId) * m->dur : -1; }, 15);
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double p = m ? A.posOf(A.layers[2].curId) * m->dur : -1; char b[96]; snprintf(b, sizeof b, "до начала яркость %d; ТС пропал: было %.3f, стало %.3f", befLum, fr0, p);
-    utCheck("тс_до_начала_пусто_и_идёт_дальше", befLum < 20 && p > fr0 + 0.05, b); Clip& K = A.layers[2].cell(4); K.tmode = 0; K.tcFree = false; A.stopLayer(2); TCS.base = 0; TCS.run = false; }, 2);
+    const double du = m ? m->dur : 1, adv = std::fmod(p - fr0 + du, du); /* клип по кругу — мог перейти через конец */ utCheck("тс_до_начала_пусто_и_идёт_дальше", befLum < 20 && fr0 >= 0 && adv > 0.05 && adv < 1.5, b); Clip& K = A.layers[2].cell(4); K.tmode = 0; K.tcFree = false; A.stopLayer(2); TCS.base = 0; TCS.run = false; }, 2);
   // режимы цикла: «один раз и убрать» — слой гаснет, «один раз и стоп» — стоит на последнем кадре
   utDo([] { Layer& L = A.layers[2]; L.trans = 0; Clip& K = L.cell(4); K.tmode = 0; K.speed = 4; K.loop = 1; A.trigger(2, 4); }, 70);
   utDo([] { utCheck("цикл_один_раз_и_убрать", A.layers[2].active < 0, std::to_string(A.layers[2].active)); Clip& K = A.layers[2].cell(4); K.loop = 3; A.trigger(2, 4); }, 70);
@@ -3466,7 +3466,7 @@ void shotStepFn() {
       if (shotFrame == 124) shot(L"17-vyhod-po-uglam.png");
       if (shotFrame == 126 && !SCR.empty() && !SCR[0].sl.empty()) { Slice& l = SCR[0].sl[0]; l.gx = 4; l.gy = 3; warpFromCorners(l); const int nx = 4; for (int j = 1; j < 3; j++) for (int i = 1; i < 4; i++) { l.wp[size_t(2 * (j * (nx + 1) + i))] += (j == 1 ? 60.f : -40.f); l.wp[size_t(2 * (j * (nx + 1) + i) + 1)] += (i == 2 ? 70.f : 0.f); } scrDirty = true; }
       if (shotFrame == 134) shot(L"18-vyhod-setka-deformacii.png");
-      if (shotFrame == 135) { pnl::advOpen = false; ui::tabRB = 9; }
+      if (shotFrame == 135) { pnl::advOpen = false; ui::tabRB = 7; }
       if (shotFrame == 143) shot(L"19-zapis.png");
       if (shotFrame > 145) { PostQuitMessage(0); shotStep = 9; } return;
   }
