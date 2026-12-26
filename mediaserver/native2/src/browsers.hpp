@@ -11,7 +11,8 @@ inline void fill(ImVec2 a, ImVec2 b, uint32_t c) { DL()->AddRectFilled(a, b, C(c
 inline int searchBar(const char* id, char* q, size_t qn, ImVec2 a, float w, bool viewBtn = false, bool viewOn = false) {
   ImGui::PushID(id); fill(a, ImVec2(a.x + w, a.y + 47), SBAR); int r = 0;
   const float rw = viewBtn ? 69 : 38; const ImVec2 fa(a.x + 6, a.y + 6), fb(a.x + w - rw, a.y + 40);
-  DL()->AddRectFilled(fa, fb, C(SIN), 2); text(ImVec2(fa.x + 10, fa.y), ImVec2(fa.x + 22, fb.y), "⌕", F.f18b, C(SELG), 0);
+  DL()->AddRectFilled(fa, fb, C(SIN), 2);
+  { const ImVec2 c(fa.x + 16, fa.y + 18); DL()->AddCircle(ImVec2(c.x + 1.5f, c.y - 1.5f), 4.2f, C(SELG), 16, 2.2f); DL()->AddLine(ImVec2(c.x - 1.5f, c.y + 1.5f), ImVec2(c.x - 5, c.y + 5), C(SELG), 2.4f); }  // ⌕
   ImGui::SetCursorScreenPos(ImVec2(fa.x + 19, fa.y + 4)); ImGui::SetNextItemWidth(fb.x - fa.x - 19 - 30);
   ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 6)); ImGui::PushFont(F.f13, F.f13->LegacySize);
   ImGui::InputTextWithHint("##q", "Поиск", q, qn); ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
@@ -36,7 +37,7 @@ inline int node(const char* id, const char* name, const char* sub, int depth, bo
   const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x; const float x0 = a.x + 18 * depth; int r = 0;
   ImGui::PushID(id);
   if (hasKids) { ImGui::SetCursorScreenPos(ImVec2(x0, a.y)); if (ImGui::InvisibleButton("##ar", ImVec2(18, 28))) *open = !*open;
-    const float cx = x0 + 9, cy = a.y + 14; if (*open) DL()->AddTriangleFilled(ImVec2(cx - 5, cy - 3), ImVec2(cx + 5, cy - 3), ImVec2(cx, cy + 4), C(INK)); else DL()->AddTriangleFilled(ImVec2(cx - 3, cy - 5), ImVec2(cx - 3, cy + 5), ImVec2(cx + 4, cy), C(INK)); }
+    const float cx = x0 + 10, cy = a.y + 14; if (*open) DL()->AddTriangleFilled(ImVec2(cx - 4.5f, cy - 2.5f), ImVec2(cx + 4.5f, cy - 2.5f), ImVec2(cx, cy + 3.5f), C(0xb4bcc8)); else DL()->AddTriangleFilled(ImVec2(cx - 2.5f, cy - 4.5f), ImVec2(cx - 2.5f, cy + 4.5f), ImVec2(cx + 3.5f, cy), C(0xb4bcc8)); }
   ImGui::SetCursorScreenPos(ImVec2(x0 + 18, a.y + 1)); const bool c = ImGui::InvisibleButton("##ti", ImVec2(std::max(10.f, a.x + w - x0 - 18), 27)); const bool hov = ImGui::IsItemHovered();
   if (c) r = 1; if (hov && ImGui::IsMouseDoubleClicked(0)) r = 2;
   const ImVec2 p(x0 + 18, a.y + 1), q(a.x + w, a.y + 28);

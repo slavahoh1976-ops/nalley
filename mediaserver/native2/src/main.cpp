@@ -150,7 +150,7 @@ void genUni(int g, const PVals& v, float P[8], float C0[4], float C1[4]) {
 }
 
 struct Clip { int media = -1; int gen = -1; std::string ndi; PVals gv; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = 0, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
-  std::string name, tcv = "00:00:00:00"; bool tcOn = false; int ap = 0, aploops = 1, trans = 0 /*0 — решает слой, 1 — резко, 2 — плавно*/; bool chm[4] = {true, true, true, true};
+  std::string name, tcv = "00:00:00:00"; bool tcOn = false; int ap = 0, aploops = 1, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = 0; float len = 10; bool chm[4] = {true, true, true, true};
   bool empty() const { return media < 0 && gen < 0 && ndi.empty(); } };
 const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};  // как BLENDS программы 1.0.x
 const int kBMeng[] = {0, 5, 2, 1, 3, 4};  // → режим композитора (EBM программы)
@@ -159,11 +159,11 @@ const char* kFit[] = {"Вписать", "Заполнить", "Растянут�
 const char* kLoop[] = {"По кругу", "Один раз", "Туда-обратно"};
 constexpr int COLS = 8;
 struct Layer {
-  std::string name; float op = 1, vol = 1, mst = 1; bool amute = false; bool mute = false, bypass = false, solo = false; int blend = 0; Xf xf; int trans = 1; float tdur = 0.5f;
+  std::string name; float op = 1, vol = 1, mst = 1, pan = 0; bool amute = false; int apDir = 0, apLoops = 1, maskMode = 0, xab = 0 /*0 — нет, 1 — A, 2 — B*/, autosize = 0, beat = 0; bool apLoop = true; bool mute = false, bypass = false, solo = false; int blend = 0; Xf xf; int trans = 1; float tdur = 0.5f;
   Clip cells[COLS]; int active = -1; std::vector<FxInst> fx;
   int curId = 0, prevId = 0; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
-struct Comp { int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0; bool apLoop = true; };
+struct Comp { int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
 
 struct App {
   HWND hwnd = nullptr; ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv;
@@ -172,7 +172,13 @@ struct App {
   double renderMs = 0; std::string ffmpeg;
   std::mutex mm; std::vector<std::shared_ptr<Media>> media; int nextMedia = 1;
   std::vector<Layer> layers; Comp cmp; int nextId = 1;
-  int selL = 0, selC = -1, curCol = -1; bool blackout = false;
+  int selL = 0, selC = -1, curCol = -1; bool blackout = false; float boLevel = 0; double boT = -1;
+  /** Кроссфейдер (как в 1.0.x): «в центре оба 100 %» или классический; кривая линейная или равная мощность. */
+  float xfadeOf(int ab) const { if (!ab) return 1; const float p = cmp.xpos; float a = cmp.xbeh == 0 ? std::min(1.f, 2 * (1 - p)) : 1 - p, b = cmp.xbeh == 0 ? std::min(1.f, 2 * p) : p;
+    if (cmp.xcurve == 1) { a = std::sqrt(std::max(0.f, a)); b = std::sqrt(std::max(0.f, b)); } return ab == 1 ? a : b; }
+  /** Затемнение плавно, за cmp.boT секунд. */
+  void stepBlackout() { const double t = core.now(); if (boT < 0) boT = t; const float d = float(t - boT); boT = t; const float sp = cmp.boT > 0.01f ? d / cmp.boT : 1.f;
+    boLevel = blackout ? std::min(1.f, boLevel + sp) : std::max(0.f, boLevel - sp); }
   std::string lastSig, lastErr, status; std::wstring compPath;
   bool selftest = false; std::wstring stDir, stOut; int stFrame = 0, stPhase = 0;
 
@@ -235,7 +241,7 @@ struct App {
     if (li < 0 || li >= (int)layers.size()) return; Layer& L = layers[li];
     if (col < 0 || L.cells[col].empty()) { stopLayer(li); return; }
     const double t = core.now();
-    const int ct = L.cells[col].trans; const bool fade = ct == 2 || (ct == 0 && L.trans == 1);
+    const int ct = L.cells[col].trans; const bool fade = ct == 1 || (ct == 0 && L.trans == 1);
     if (fade && L.tdur > 0.01f && L.active >= 0) { L.prevId = L.curId; L.prevCol = L.active; L.curId = nextId++; L.tStart = t; }
     else { if (!L.curId || L.active < 0) L.curId = nextId++; L.prevId = 0; L.tStart = -1; }
     L.active = col; L.needPos = true; selL = li; selC = col;
@@ -293,7 +299,7 @@ struct App {
           if (setPos) { c.setPos = true; c.pos = C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
           fitRect(m->w, m->h, C.fit, c.q);
         }
-        c.alpha = C.noV || blackout ? 0.f : std::min(1.f, C.op * L.op * L.mst * cmp.master); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
+        c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * cmp.master * cmp.op * (1 - boLevel) * xfadeOf(L.xab)); c.bm = C.blend > 0 && C.blend <= 6 ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(5, L.blend))];
         if (fadeDir) { c.fadeDir = fadeDir; c.fadeT0 = L.tStart; c.fadeDur = L.tdur; }
         const Xf* xs[3] = {&cmp.xf, &L.xf, &C.xf}; layerInv(xs, c.inv);
         for (auto* ch : {&C.fx, &L.fx}) for (auto& f : *ch) { ms::FxItem e; if (fxItem(f, e)) { e.id = f.id + "_" + std::to_string(id); c.fx.push_back(e); } }
@@ -349,14 +355,14 @@ struct App {
     for (auto& f : ch) o << "fx|" << who << "|" << col << "|" << m2::kFx[f.def].k << "|" << f.on << "|" << valStr(f.v) << "\n"; }
   bool save(const std::wstring& p) {
     std::ostringstream o; o << "MS2 1\n";
-    o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << "|" << xfStr(cmp.xf) << "\n";
+    o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << "|" << xfStr(cmp.xf) << "\n";
     fxSave(o, "s", -1, cmp.fx);
     for (auto& L : layers) {
-      o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << "|" << xfStr(L.xf) << "\n";
+      o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << "|" << xfStr(L.xf) << "\n";
       fxSave(o, "l", -1, L.fx);
       for (int c = 0; c < COLS; c++) { const Clip& C = L.cells[c]; std::string src;
         if (!C.ndi.empty()) src = "ndi:" + C.ndi; else if (C.gen >= 0) src = std::string("gen:") + m2::kGen[C.gen].n; else if (auto m = C.media >= 0 ? byId(C.media) : nullptr) src = u8(m->path); else continue;
-        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "\n";
+        o << "clip|" << c << "|" << src << "|" << C.op << " " << C.speed << " " << C.vol << " " << C.dir << " " << C.loop << " " << C.fit << " " << C.blend << " " << C.noA << " " << C.noV << " " << C.tcOn << " " << C.ap << " " << C.aploops << " " << C.trans << " " << C.tmode << " " << C.len << " " << C.chm[0] << " " << C.chm[1] << " " << C.chm[2] << " " << C.chm[3] << "|" << xfStr(C.xf) << "|" << valStr(C.gv) << "|" << C.name << "|" << C.tcv << "\n";
         fxSave(o, "c", c, C.fx); }
     }
     const std::string s = o.str(); FILE* f = _wfopen(p.c_str(), L"wb"); if (!f) return false; fwrite(s.data(), 1, s.size(), f); fclose(f); return true;
@@ -369,10 +375,11 @@ struct App {
     while (std::getline(in, line)) {
       if (!line.empty() && line.back() == '\r') line.pop_back();
       auto v = split(line); if (v.empty()) continue;
-      if (v[0] == "comp" && v.size() >= 3) { sscanf(v[1].c_str(), "%d %d %f %f %f %f", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm); xfRead(v[2], c2.xf); }
-      else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur); L.mute = mu; L.bypass = by; xfRead(v[3], L.xf); ls.push_back(L); }
+      if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al); c2.apLoop = al; } xfRead(v[2], c2.xf); }
+      else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
       else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int col = atoi(v[1].c_str()); if (col < 0 || col >= COLS) continue; Clip C; int na = 0, nv = 0;
-        sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv); C.noA = na; C.noV = nv; xfRead(v[4], C.xf);
+        int tco = 0, ch0 = 1, ch1 = 1, ch2 = 1, ch3 = 1; sscanf(v[3].c_str(), "%f %f %f %d %d %d %d %d %d %d %d %d %d %d %f %d %d %d %d", &C.op, &C.speed, &C.vol, &C.dir, &C.loop, &C.fit, &C.blend, &na, &nv, &tco, &C.ap, &C.aploops, &C.trans, &C.tmode, &C.len, &ch0, &ch1, &ch2, &ch3);
+        C.noA = na; C.noV = nv; C.tcOn = tco; C.chm[0] = ch0; C.chm[1] = ch1; C.chm[2] = ch2; C.chm[3] = ch3; xfRead(v[4], C.xf); if (v.size() >= 7) C.name = v[6]; if (v.size() >= 8 && !v[7].empty()) C.tcv = v[7];
         if (v[2].rfind("ndi:", 0) == 0) C.ndi = v[2].substr(4);
         else if (v[2].rfind("gen:", 0) == 0) { C.gen = genByName(v[2].substr(4)); if (C.gen < 0) continue; C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           if (v.size() >= 6) { PVals g = valRead(v[5]); if (g.size() == C.gv.size()) C.gv = g; } }
@@ -1382,7 +1389,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    A.syncEngine(); A.renderEngine(); syncScreenOutputs(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    A.stepBlackout(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
     if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false)) toggleOutput();

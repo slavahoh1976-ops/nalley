@@ -21,8 +21,8 @@ inline void xform(const char* id, Xf& x, float natW, float natH) {
   if (pp::section("trf", "Трансформация", true, pp::RGR)) {
     pp::number("Позиция X", &x.tx, 1, -16384, 16384, "%.0f", true); pp::number("Позиция Y", &x.ty, 1, -16384, 16384, "%.0f", true);
     if (pp::sub("sc", "Масштаб", true)) { pp::slider("Масштаб", &x.sc, 0, 4); pp::slider("Масштаб Ш", &x.scw, 0, 4); pp::slider("Масштаб В", &x.sch, 0, 4); }
-    if (pp::sub("rot", "Поворот")) { pp::slider("Поворот X", &x.rx, -180, 180, "%.0f°", 1); pp::slider("Поворот Y", &x.ry, -180, 180, "%.0f°", 1); pp::slider("Поворот Z", &x.rot, -360, 360, "%.0f°", 1); }
-    if (pp::sub("anc", "Привязка")) { pp::number("Привязка X", &x.ax, 1, -16384, 16384, "%.0f", true); pp::number("Привязка Y", &x.ay, 1, -16384, 16384, "%.0f", true); }
+    if (pp::sub("rot", "Поворот")) { pp::slider("Поворот X", &x.rx, -180, 180, "%.0f°", 1); pp::slider("Поворот Y", &x.ry, -180, 180, "%.0f°", 1); pp::slider("Поворот Z", &x.rot, -180, 180, "%.0f°", 1); }
+    if (pp::sub("anc", "Привязка")) { pp::slider("Привязка X", &x.ax, -4096, 4096, "%.0f", 1); pp::slider("Привязка Y", &x.ay, -4096, 4096, "%.0f", 1); }
     if (pp::buttons("rst", {"Сбросить"}) == 0) x = Xf();
   }
   (void)natW; (void)natH; ImGui::PopID();
@@ -72,8 +72,26 @@ inline void fxAdd(std::vector<FxInst>& ch) {
 inline void rowBgT(ImVec2 a, ImVec2 b) { DL()->AddRectFilled(a, b, C(pp::RROW)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(pp::RLN)); }
 // ───────── Клип ─────────
 inline const char* kLoopN[] = {"⟲ Цикл", "→ Один раз", "⇄ Туда-обратно"};
-inline const char* kApN[] = {"Решает слой", "Ничего", "Следующий клип", "Предыдущий клип", "Случайный клип", "Первый клип"};
-inline const char* kTrN[] = {"Решает слой", "Резко", "Плавно"};
+inline const char* kApN[] = {"Решает слой", "Нет", "Следующий клип", "Предыдущий клип", "Случайный клип", "Выбрать клип"};
+inline const char* kTrN[] = {"Решает слой", "Плавный", "Резкий"};
+inline const char* kTmN[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"};
+inline void headerSelect(ImVec2 a, ImVec2 b, const char* id, int* v, const char* const* opts, int n) {
+  const float w = 127; if (selectBox(id, ImVec2(b.x - 6 - w, a.y), ImVec2(w, b.y - a.y), opts[std::max(0, std::min(n - 1, *v))], F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xe8e8e8)) ImGui::OpenPopup(id);
+  if (ImGui::BeginPopup(id)) { for (int i = 0; i < n; i++) if (ImGui::MenuItem(opts[i], nullptr, *v == i)) *v = i; ImGui::EndPopup(); }
+}
+inline void apDirRow(int& dir) {
+  ImVec2 a, b; pp::rowRect(30, a, b); rowBgT(a, b); pp::label(a, b, "Направление");
+  BtnStyle s; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = 0xdddddd; s.f = F.f12; s.r = 2; s.onBg = pp::RAC; s.onFg = 0x0b0b0b; const float x = a.x + pp::LW + 8;
+  if (button("apb", ImVec2(x, a.y + 3), ImVec2(36, 24), "◀◀", s, dir == -1)) dir = -1;
+  BtnStyle o = s; o.f = F.f11b; if (button("apo", ImVec2(x + 40, a.y + 3), ImVec2(48, 24), "ВЫКЛ", o, dir == 0)) dir = 0;
+  if (button("apf", ImVec2(x + 92, a.y + 3), ImVec2(36, 24), "▶▶", s, dir == 1)) dir = 1;
+  DL()->AddLine(ImVec2(x + 134, a.y + 4), ImVec2(x + 134, b.y - 4), C(pp::RLN));
+  if (button("apr", ImVec2(x + 140, a.y + 3), ImVec2(30, 24), "⤨", s, dir == 2)) dir = 2;
+  ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
+}
+inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
+  pp::slider("Громкость", v, 0, 2, fm.c_str(), 1); }
+inline void panRow(float* v) { char f[32]; if (std::fabs(*v) < 0.005f) snprintf(f, sizeof f, "центр"); else snprintf(f, sizeof f, "%s %.0f%%%%", *v < 0 ? "Л" : "П", std::fabs(*v) * 100); pp::slider("Панорама", v, -1, 1, f, 1); }
 inline void clip() {
   begin("Клип");
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0 || A.layers[A.selL].cells[A.selC].empty()) { dropHint("Выберите клип в сетке — щелчок по подписи ячейки"); end(); return; }
@@ -91,12 +109,11 @@ inline void clip() {
     const char* st = live ? "в эфире" : "не в эфире"; const float sw = textSize(F.f11, st).x + 12; const ImVec2 sa(ib.x + 6, a.y + 7), sb(sa.x + sw, a.y + 26);
     DL()->AddRectFilled(sa, sb, C(live ? LIVE : 0x333333), 4); text(sa, sb, st, F.f11, C(0xffffff)); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   // Транспорт
-  if (!isNdi && pp::section("tr", "Транспорт", true, pp::RSH, [](ImVec2 a, ImVec2 b) { text(ImVec2(b.x - 133, a.y), ImVec2(b.x - 24, b.y), "Таймлайн", F.f12, C(0xe8e8e8), 0);
-        const float cx = b.x - 14, cy = (a.y + b.y) / 2; DL()->AddLine(ImVec2(cx - 4, cy - 2), ImVec2(cx, cy + 2), C(0xe8e8e8), 1.6f); DL()->AddLine(ImVec2(cx, cy + 2), ImVec2(cx + 4, cy - 2), C(0xe8e8e8), 1.6f); })) {
+  if (!isNdi && pp::section("tr", "Транспорт", true, pp::RSH, [&](ImVec2 a, ImVec2 b) { headerSelect(a, b, "tmode", &K.tmode, kTmN, 3); })) {
     { ImVec2 a, b; pp::rowRect(31, a, b); DL()->AddRectFilled(a, b, C(pp::RROW));
       const ImVec2 ta(a.x + 12, a.y + 16), tb(b.x - 12, a.y + 26); DL()->AddRectFilled(ta, tb, C(0x3a3a3a)); DL()->AddRectFilled(ta, tb, C(0x4a4a4a));
       DL()->AddTriangleFilled(ImVec2(ta.x - 5, tb.y + 4), ImVec2(ta.x + 5, tb.y + 4), ImVec2(ta.x, ta.y + 1), C(0x4a90e8)); DL()->AddTriangleFilled(ImVec2(tb.x - 5, tb.y + 4), ImVec2(tb.x + 5, tb.y + 4), ImVec2(tb.x, ta.y + 1), C(0x4a90e8));
-      const double ps = live ? A.posOf(L.curId) : 0; const double dur = m ? m->dur : 10; const float px = ta.x + float((tb.x - ta.x) * std::max(0.0, ps));
+      const double ps = live ? A.posOf(L.curId) : 0; const double dur = m ? m->dur : K.len; const float px = ta.x + float((tb.x - ta.x) * std::max(0.0, ps));
       DL()->AddRectFilled(ImVec2(px - 7, a.y), ImVec2(px + 7, a.y + 10), C(pp::RGR), 2); DL()->AddTriangleFilled(ImVec2(px - 7, a.y + 10), ImVec2(px + 7, a.y + 10), ImVec2(px, a.y + 16), C(pp::RGR));
       const double t = std::max(0.0, ps) * dur; char tl[16]; snprintf(tl, sizeof tl, "%02d.%02d", int(t), int((t - int(t)) * 100)); text(ImVec2(b.x - 60, a.y), ImVec2(b.x - 10, a.y + 15), tl, F.f11, C(0xaaaaaa), 2); }
     { ImVec2 a, b; pp::rowRect(32, a, b); rowBgT(a, b);
@@ -110,11 +127,21 @@ inline void clip() {
       selectBox("mode", ImVec2(b.x - 10 - w2, a.y + 2), ImVec2(w2, 28), "⊢ Обычный", F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xdddddd);
       ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
     pp::slider("Скорость", &K.speed, 0, 4);
-    { const double dur = m ? m->dur : 10; float d = float(dur / std::max(0.01f, K.speed)); int ex = -1;
+    { const double dur = m ? m->dur : K.len; float d = float(dur / std::max(0.01f, K.speed)); int ex = -1;
       if (pp::number("Длительность", &d, 0.1f, 0.05f, 36000, "%.2f с", false, {"/2", "×2"}, &ex)) K.speed = float(dur / std::max(0.05f, d));
       if (ex == 0) K.speed *= 2; else if (ex == 1) K.speed /= 2; }
+    if (isGen) pp::number("Цикл, с", &K.len, 1, 0.1f, 3600, "%g");
   }
-  if (pp::section("tcs", "Запуск по таймкоду")) { pp::check("Включить", &K.tcOn); pp::textField("Таймкод", K.tcv); }
+  if (pp::section("tcs", "Запуск по таймкоду")) {
+    pp::check("Включить", &K.tcOn);
+    ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Таймкод");
+    char buf[32]; snprintf(buf, sizeof buf, "%s", K.tcv.c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + pp::LW, a.y + 1)); ImGui::SetNextItemWidth(104);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6, 3)); ImGui::PushFont(F.mono11, F.mono11->LegacySize);
+    if (ImGui::InputText("##tc", buf, sizeof buf)) K.tcv = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor();
+    BtnStyle t; t.bg = 0xFFFFFFFF; t.bd = 0xFFFFFFFF; t.fg = pp::RLAB; t.f = F.f13;
+    if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(53, 22), "текущий", t)) { const double fps = ui::tcFps == 0 ? 24 : ui::tcFps == 1 ? 25 : 30; double tt = ui::tcBase + (ui::tcRun ? ImGui::GetTime() - ui::tcT0 : 0);
+      char v[32]; snprintf(v, sizeof v, "%02d:%02d:%02d:%02d", int(tt / 3600), int(tt / 60) % 60, int(tt) % 60, int(std::fmod(tt, 1.0) * fps)); K.tcv = v; }
+    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 6); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n); }
   if (pp::section("trs", "Переход")) pp::select("Тип", &K.trans, kTrN, 3);
   // источник (.srcb): синий заголовок с картинкой, имя, тип; ⤢ ✕ и RGBA
@@ -124,12 +151,11 @@ inline void clip() {
     const float cx = a.x + 19, cy = (a.y + b.y) / 2; if (open) DL()->AddTriangleFilled(ImVec2(cx - 5, cy - 3), ImVec2(cx + 5, cy - 3), ImVec2(cx, cy + 3), C(0xd3e3fa)); else DL()->AddTriangleFilled(ImVec2(cx - 2, cy - 5), ImVec2(cx - 2, cy + 5), ImVec2(cx + 4, cy), C(0xd3e3fa));
     const ImVec2 th(a.x + 32, a.y + 8), th2(th.x + 52, th.y + 29); DL()->AddRectFilled(th, th2, C(0x000000));
     ID3D11ShaderResourceView* t = isGen ? genThumbSrv(K) : (m ? A.thumbTex(*m) : nullptr); if (t) DL()->AddImage((ImTextureID)(intptr_t)t, th, th2);
-    text(ImVec2(th2.x + 8, a.y + 6), ImVec2(b.x - 110, a.y + 24), ui::clipName(K).c_str(), F.f12, C(0xe9e9e9), 0);
-    const char* kind = isGen ? "генератор" : isNdi ? "приём NDI" : m ? (m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h)).c_str() : "";
-    std::string kindS = isGen ? "генератор" : isNdi ? "приём NDI" : m ? m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) : ""; (void)kind;
+    text(ImVec2(th2.x + 8, a.y + 6), ImVec2(b.x - 110, a.y + 24), (isGen ? std::string(m2::kGen[K.gen].n) : ui::clipName(K)).c_str(), F.f12, C(0xe9e9e9), 0);
+    std::string kindS = isGen ? "генератор" : isNdi ? "приём NDI" : m ? m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + " · " + fmtTime(m->dur) : "";
     text(ImVec2(th2.x + 8, a.y + 23), ImVec2(b.x - 110, a.y + 40), kindS.c_str(), F.f11, C(0xb8c9e4), 0);
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
-    button("fit", ImVec2(b.x - 66, a.y + 3), ImVec2(26, 20), "⤢", x);
+    if (button("fit", ImVec2(b.x - 66, a.y + 3), ImVec2(26, 20), "⤢", x)) { K.xf.scw = K.xf.sch = 1; K.xf.sc = 1; }
     if (button("del", ImVec2(b.x - 32, a.y + 3), ImVec2(26, 20), "✕", x)) { if (live) A.stopLayer(A.selL); K = Clip(); end(); return; }
     const char* ch[4] = {"R", "G", "B", "A"};
     for (int i = 0; i < 4; i++) { BtnStyle r; r.f = F.f12b; r.r = 0; r.bg = K.chm[i] ? 0x9cc6ff : 0x4b4b4b; r.bd = pp::RGR; r.fg = K.chm[i] ? 0x0b0b0b : 0x999999; char bid[8]; snprintf(bid, sizeof bid, "ch%d", i);
@@ -138,18 +164,16 @@ inline void clip() {
     if (open) {
       pp::slider("Прозрачность", &K.op, 0, 1);
       const float nw = m ? float(m->w) : float(A.cmp.W), nh = m ? float(m->h) : float(A.cmp.H);
-      float w = nw * K.xf.scw, h = nh * K.xf.sch;
+      float w = std::round(nw * K.xf.scw), h = std::round(nh * K.xf.sch);
       if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / std::max(1.f, nw);
       if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / std::max(1.f, nh);
       pp::select("Наложение", &K.blend, kBlendClip, 7);
-      if (!isGen && !isNdi) { static const char* fitN[] = {"Вписать", "Заполнить", "Растянуть", "Исходный размер"}; pp::select("Размер", &K.fit, fitN, 4); }
       if (isGen) params(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv);
-      if (m && m->audio) { float db = dB(K.vol); char f[32]; (void)f; if (pp::slider("Громкость", &K.vol, 0, 2, "%.0f%%", 100)) {} (void)db; pp::check("Убрать звук", &K.noA); }
-      pp::check("Убрать видео", &K.noV);
+      if (m && m->audio) volRow(&K.vol);
     }
   }
   xform("cltrf", K.xf, 0, 0);
-  fxChain("cfx", K.fx); fxAdd(K.fx);
+  fxChain("cfx", K.fx);
   dropHint("Перетащи сюда эффект, видео или источник");
   end();
   acceptFx(K.fx);
@@ -160,20 +184,33 @@ inline void layer() {
   begin("Слой");
   if (A.selL < 0 || A.selL >= (int)A.layers.size()) { dropHint("Выберите слой"); end(); return; }
   Layer& L = A.layers[A.selL];
-  { ImVec2 a, b; pp::rowRect(34, a, b); DL()->AddRectFilled(a, b, C(0x000000)); char buf[128]; snprintf(buf, sizeof buf, "%s", L.name.c_str());
-    ImGui::SetCursorScreenPos(ImVec2(a.x + 8, a.y + 5)); ImGui::SetNextItemWidth((b.x - a.x) * 0.6f); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x0c0c0c)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 4)); ImGui::PushFont(F.f13, F.f13->LegacySize);
+  { ImVec2 a, b; pp::rowRect(42, a, b); char buf[128]; snprintf(buf, sizeof buf, "%s", L.name.c_str());
+    ImGui::SetCursorScreenPos(ImVec2(a.x + 8, a.y + 8)); ImGui::SetNextItemWidth((b.x - a.x) * 0.6f); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x0c0c0c)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 5)); ImGui::PushFont(F.f13b, F.f13b->LegacySize);
     if (ImGui::InputText("##lname", buf, sizeof buf)) L.name = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
+  if (pp::section("lap", "Автопилот")) {
+    apDirRow(L.apDir);
+    { ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Длительность"); text(ImVec2(a.x + pp::LW, a.y), b, "Транспорт клипа", F.f12, C(pp::RVAL), 0, 6); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
+    float n = float(L.apLoops); if (pp::number("Повторов клипа", &n, 1, 1, 999)) L.apLoops = int(n);
+    pp::check("Цикл", &L.apLoop);
+  }
   if (pp::section("ls", "Слой")) {
-    pp::slider("Мастер", &L.mst, 0, 1); pp::slider("Прозрачность", &L.op, 0, 1); pp::select("Наложение", &L.blend, kBlend, 6);
-    pp::check("Обход (B)", &L.bypass); pp::check("Соло (S)", &L.solo); }
-  if (pp::section("ltr", "Переход")) { static const char* tr[] = {"Резко", "Плавно"}; pp::select("Тип", &L.trans, tr, 2); pp::number("Длительность", &L.tdur, 0.1f, 0, 10, "%.2f с"); }
-  if (pp::section("lau", "Аудио")) { pp::slider("Громкость", &L.vol, 0, 2); pp::check("Без звука", &L.mute); }
+    pp::slider("Мастер", &L.mst, 0, 1);
+    static const char* mk[] = {"Нет", "По альфе", "По яркости", "По яркости, инверсия"}; pp::select("Режим маски", &L.maskMode, mk, 4);
+    static const char* xf[] = {"Нет", "A", "B"}; pp::select("Кроссфейдер", &L.xab, xf, 3);
+  }
+  if (pp::section("lau", "Аудио")) { volRow(&L.vol); panRow(&L.pan); }
+  if (pp::section("lvi", "Видео")) {
+    pp::select("Наложение", &L.blend, kBlend, 6); pp::slider("Прозрачность", &L.op, 0, 1);
+    static const char* as[] = {"Заполнить", "Вписать", "Растянуть"}; pp::select("Авторазмер", &L.autosize, as, 3);
+  }
+  if (pp::section("ltr", "Переход")) { static const char* tr[] = {"Плавный", "Резкий"}; int k = L.trans == 1 ? 0 : 1; if (pp::select("Тип", &k, tr, 2)) L.trans = k == 0 ? 1 : 0; pp::number("Длительность, с", &L.tdur, 0.1f, 0, 10, "%g"); }
+  if (pp::section("lbl", "Beat Looper")) {
+    ImVec2 a, b; pp::rowRect(28, a, b); rowBgT(a, b); const char* bl[] = {"Выкл", "¼", "½", "1", "2", "4", "8"}; float x = a.x + 6;
+    for (int i = 0; i < 7; i++) { BtnStyle s; s.bg = 0x262626; s.bd = 0x333333; s.fg = pp::RLAB; s.f = F.f12; s.onBg = pp::RAC; s.onFg = 0x0b0b0b; const float w = i ? 30 : 44; char id[8]; snprintf(id, sizeof id, "bl%d", i);
+      if (button(id, ImVec2(x, a.y + 3), ImVec2(w, 22), bl[i], s, L.beat == i)) L.beat = i; x += w + 4; }
+    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   xform("ltrf", L.xf, 0, 0);
-  fxChain("lfx", L.fx); fxAdd(L.fx);
-  { const int r = pp::buttons("lops", {"Слой вверх", "Слой вниз", "Удалить слой"});
-    if (r == 0 && A.selL > 0) { std::swap(A.layers[A.selL], A.layers[A.selL - 1]); A.selL--; }
-    if (r == 1 && A.selL + 1 < (int)A.layers.size()) { std::swap(A.layers[A.selL], A.layers[A.selL + 1]); A.selL++; }
-    if (r == 2 && A.layers.size() > 1) { A.stopLayer(A.selL); A.layers.erase(A.layers.begin() + A.selL); A.selL = std::min(A.selL, (int)A.layers.size() - 1); A.selC = -1; end(); return; } }
+  fxChain("lfx", L.fx);
   dropHint("Перетащи сюда эффект — на весь слой");
   end();
   acceptFx(L.fx);
@@ -185,34 +222,28 @@ inline void comp() {
   { ImVec2 a, b; pp::rowRect(40, a, b); std::string nm = A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1)); { const size_t d = nm.rfind(".ms2"); if (d != std::string::npos) nm.resize(d); }
     char t[200]; snprintf(t, sizeof t, "%s (%d×%d)", nm.c_str(), A.cmp.W, A.cmp.H); text(ImVec2(a.x + 8, a.y), b, t, F.f13b, C(0xffffff), 0);
     BtnStyle g; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = 0xdddddd; g.f = F.f15; if (button("cset", ImVec2(b.x - 34, a.y + 8), ImVec2(26, 24), "⚙", g)) ImGui::OpenPopup("csize");
-    if (ImGui::BeginPopup("csize")) { const int pr[][2] = {{1920, 1080}, {3840, 2160}, {1280, 720}, {2560, 1440}, {1536, 768}, {1080, 1920}};
-      for (auto& p : pr) { char s[32]; snprintf(s, sizeof s, "%d × %d", p[0], p[1]); if (ImGui::MenuItem(s, nullptr, A.cmp.W == p[0] && A.cmp.H == p[1])) { A.cmp.W = p[0]; A.cmp.H = p[1]; } } ImGui::EndPopup(); }
+    if (ImGui::BeginPopup("csize")) { ImGui::TextDisabled("Размер композиции"); const int pr[][2] = {{1920, 1080}, {3840, 2160}, {1280, 720}, {2560, 1440}, {1536, 768}, {1080, 1920}};
+      for (auto& p : pr) { char s2[32]; snprintf(s2, sizeof s2, "%d × %d", p[0], p[1]); if (ImGui::MenuItem(s2, nullptr, A.cmp.W == p[0] && A.cmp.H == p[1])) { A.cmp.W = p[0]; A.cmp.H = p[1]; } }
+      ImGui::Separator(); int wh[2] = {A.cmp.W, A.cmp.H}; ImGui::SetNextItemWidth(160); if (ImGui::InputInt2("##wh", wh)) { A.cmp.W = std::max(16, std::min(16384, wh[0])); A.cmp.H = std::max(16, std::min(16384, wh[1])); }
+      ImGui::SameLine(); ImGui::SetNextItemWidth(90); ImGui::InputFloat("BPM", &A.cmp.bpm, 0, 0, "%.1f"); ImGui::EndPopup(); }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   if (pp::section("cap", "Автопилот")) {
-    { ImVec2 a, b; pp::rowRect(30, a, b); rowBgT(a, b); pp::label(a, b, "Направление");
-      BtnStyle s; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = 0xdddddd; s.f = F.f12; s.r = 2; s.onBg = pp::RAC; s.onFg = 0x0b0b0b; const float x = a.x + pp::LW + 8;
-      if (button("apb", ImVec2(x, a.y + 3), ImVec2(36, 24), "◀◀", s, A.cmp.apDir == -1)) A.cmp.apDir = -1;
-      BtnStyle o = s; o.f = F.f11b; if (button("apo", ImVec2(x + 40, a.y + 3), ImVec2(48, 24), "ВЫКЛ", o, A.cmp.apDir == 0)) A.cmp.apDir = 0;
-      if (button("apf", ImVec2(x + 92, a.y + 3), ImVec2(36, 24), "▶▶", s, A.cmp.apDir == 1)) A.cmp.apDir = 1;
-      if (button("apr", ImVec2(x + 140, a.y + 3), ImVec2(30, 24), "⤨", s, A.cmp.apDir == 2)) A.cmp.apDir = 2;
-      ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
-    static const char* durN[] = {"Самый длинный клип", "Первый слой", "4 удара", "8 ударов", "16 ударов"}; pp::select("Длительность", &A.cmp.apDur, durN, 5);
+    apDirRow(A.cmp.apDir);
+    static const char* durN[] = {"Самый длинный клип", "Самый короткий клип"}; pp::select("Длительность", &A.cmp.apDur, durN, 2);
     pp::check("Цикл", &A.cmp.apLoop);
-    std::vector<std::string> ln{"Нет"}; for (auto& L : A.layers) ln.push_back(L.name); std::vector<const char*> lp; for (auto& s : ln) lp.push_back(s.c_str());
+    std::vector<std::string> ln{"Нет"}; for (int i = (int)A.layers.size() - 1; i >= 0; i--) ln.push_back(A.layers[i].name); std::vector<const char*> lp; for (auto& s2 : ln) lp.push_back(s2.c_str());
     pp::select("Ведущий слой", &A.cmp.apLead, lp.data(), (int)lp.size());
   }
-  if (pp::section("ccp", "Композиция")) { pp::slider("Мастер", &A.cmp.master, 0, 1); pp::slider("Скорость", &A.cmp.speed, 0, 4); pp::number("Темп, BPM", &A.cmp.bpm, 1, 20, 300, "%.1f"); }
-  if (pp::section("cau", "Аудио")) {
-    char f[32]; const float d = dB(A.cmp.vol); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
-    pp::slider("Громкость", &A.cmp.vol, 0, 2, fm.c_str(), 1);
-    pp::slider("Панорама", &A.cmp.pan, -1, 1, A.cmp.pan == 0 ? "центр" : "%.0f", 100);
-  }
-  if (pp::section("cvi", "Видео")) {
-    float w = float(A.cmp.W), h = float(A.cmp.H);
-    if (pp::number("Ширина", &w, 1, 16, 16384)) A.cmp.W = int(w); if (pp::number("Высота", &h, 1, 16, 16384)) A.cmp.H = int(h);
+  if (pp::section("ccp", "Композиция")) { pp::slider("Мастер", &A.cmp.master, 0, 1); pp::slider("Скорость", &A.cmp.speed, 0, 4); }
+  if (pp::section("cau", "Аудио")) { volRow(&A.cmp.vol); panRow(&A.cmp.pan); }
+  if (pp::section("cvi", "Видео")) { pp::slider("Прозрачность", &A.cmp.op, 0, 1); pp::slider("Затемнение", &A.cmp.boT, 0, 5, "%.2f с", 1); }
+  if (pp::section("cxf", "Кроссфейдер")) {
+    pp::slider("Положение", &A.cmp.xpos, 0, 1);
+    static const char* bh[] = {"В центре оба 100%", "Классический"}; pp::select("Поведение", &A.cmp.xbeh, bh, 2);
+    static const char* cv[] = {"Линейная", "Равная мощность"}; pp::select("Кривая", &A.cmp.xcurve, cv, 2);
   }
   xform("ctrf", A.cmp.xf, 0, 0);
-  fxChain("sfx", A.cmp.fx); fxAdd(A.cmp.fx);
+  fxChain("sfx", A.cmp.fx);
   dropHint("Перетащи сюда эффект — на всю композицию");
   end();
   acceptFx(A.cmp.fx);
@@ -224,6 +255,9 @@ inline void comp() {
 #include "browsers.hpp"
 namespace pnl {
 struct GenDrag { int gen, preset; };
+/** Сортировка как localeCompare(…, 'ru') в 1.0.x: сначала кириллица, потом латиница, без учёта регистра. */
+inline bool ruLess(const char* x, const char* y) { std::wstring a = wd(x), b = wd(y); CharLowerBuffW(&a[0], DWORD(a.size())); CharLowerBuffW(&b[0], DWORD(b.size()));
+  auto lat = [](const std::wstring& s) { return !s.empty() && s[0] < 0x0400; }; if (lat(a) != lat(b)) return !lat(a); return CompareStringW(LOCALE_USER_DEFAULT, 0, a.c_str(), -1, b.c_str(), -1) == CSTR_LESS_THAN; }
 inline void applyGenPreset(int g, int preset, PVals& v) {
   const m2::GenDef& G = m2::kGen[g]; v = defVals(G.par, G.np); if (preset < 0) return;
   auto pr = splitOpt(G.pre); if (preset >= (int)pr.size()) return; const std::string& s = pr[preset].second; size_t p = 0;
@@ -268,8 +302,8 @@ inline void effects() {
   auto target = []() -> std::vector<FxInst>* { if (A.selL >= 0 && A.selL < (int)A.layers.size()) { if (A.selC >= 0 && !A.layers[A.selL].cells[A.selC].empty()) return &A.layers[A.selL].cells[A.selC].fx; return &A.layers[A.selL].fx; } return &A.cmp.fx; };
   for (int grp = 0; grp < 2; grp++) {
     std::vector<int> ids; for (int i = 0; i < m2::kFxN; i++) if (m2::kFx[i].notch == (grp == 1)) ids.push_back(i);
-    std::sort(ids.begin(), ids.end(), [](int x, int y) { return wd(m2::kFx[x].n) < wd(m2::kFx[y].n); });
-    if (!brw::category(grp ? "nfx" : "vfx", grp ? "NOTCH-СТИЛЬ" : "ВИДЕОЭФФЕКТЫ", (int)ids.size(), grp ? 0xff8a3d : brw::CATC, true) && lq.empty()) continue;
+    std::sort(ids.begin(), ids.end(), [](int x, int y) { return ruLess(m2::kFx[x].n, m2::kFx[y].n); });
+    if (!brw::category(grp ? "nfx" : "vfx", grp ? "NOTCH-СТИЛЬ" : "ВИДЕОЭФФЕКТЫ", grp ? (int)ids.size() : m2::kFxN, grp ? 0xff8a3d : brw::CATC, grp == 0) && lq.empty()) continue;
     for (int i : ids) { const m2::FxDef& D = m2::kFx[i]; auto pr = presetsOf(D);
       const bool me = lq.empty() || lowerU8(D.n).find(lq) != std::string::npos || lowerU8(D.en).find(lq) != std::string::npos;
       std::vector<int> kids; for (int k = 0; k < (int)pr.size(); k++) if (me || lowerU8(pr[k].first).find(lq) != std::string::npos) kids.push_back(k);
@@ -292,7 +326,7 @@ inline void sources() {
   ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 47)); brw::beginList("sl"); const std::string lq = lowerU8(q);
   if (brw::category("gens", "ГЕНЕРАТОРЫ", -1)) {
     std::vector<int> ids; for (int i = 0; i < m2::kGenN; i++) if (std::string(m2::kGen[i].n) != "Пусто") ids.push_back(i);
-    ids.push_back(genByName("Пусто")); std::sort(ids.begin(), ids.end(), [](int x, int y) { return x >= 0 && y >= 0 && wd(m2::kGen[x].n) < wd(m2::kGen[y].n); });
+    ids.push_back(genByName("Пусто")); std::sort(ids.begin(), ids.end(), [](int x, int y) { return x >= 0 && y >= 0 && ruLess(m2::kGen[x].n, m2::kGen[y].n); });
     for (int g : ids) { if (g < 0) continue; const m2::GenDef& G = m2::kGen[g]; auto pr = splitOpt(G.pre);
       const bool me = lq.empty() || lowerU8(G.n).find(lq) != std::string::npos; std::vector<int> kids; for (int k = 0; k < (int)pr.size(); k++) if (me || lowerU8(pr[k].first).find(lq) != std::string::npos) kids.push_back(k);
       if (!me && kids.empty()) continue;
