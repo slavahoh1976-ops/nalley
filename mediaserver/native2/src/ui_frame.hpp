@@ -7,7 +7,7 @@ using namespace sk;
 
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
 struct Layout { float colL = 0.6669f, topL = 0.6303f, topR = 0.5351f, monL = 0.5f; };
-void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c); void menuItems(int i);
+void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c); void menuItems(int i); void mHead(const std::string& t); bool mItem(const char* t, const char* k = nullptr, bool chk = false, const char* dis = nullptr);
 
 /** Оформление меню как .ctx 1.0.x: тёмная панель, скругление 8, рамка, отступы, шрифт 13. */
 struct MenuSt { MenuSt() { ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1b1e24)); ImGui::PushStyleColor(ImGuiCol_Border, V(0x2c313a)); ImGui::PushStyleColor(ImGuiCol_HeaderHovered, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Header, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Separator, V(0x2c313a));
@@ -120,14 +120,14 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   ImGui::SetCursorScreenPos(ta); ImGui::PushID(c);
   ImGui::InvisibleButton("th", ImVec2(tb.x - ta.x, tb.y - ta.y)); const bool hovT = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);
-  else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.trigger(li, c); }
+  else if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.trigger(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }
   cellDrops(L, li, c);
   if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
   if (MenuSt ms; ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
-  if (ImGui::IsItemClicked(0) && has) { A.selL = li; A.selC = c; }
+  if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
   cellDrops(L, li, c);
   ImGui::PopID();
   DL()->AddRectFilled(ta, tb, C(has ? SLOTF : SLOT));
@@ -250,8 +250,92 @@ inline void groupCol(Group& g, int c, ImVec2 p) {
   if (on && on < has) DL()->AddRect(p, ImVec2(p.x + CW, p.y + ROWG - 24), C(gcOf(g)), 5, 0, 1.5f);
   snprintf(id, sizeof id, "gcp%d_%d", g.id, c); button(id, ImVec2(p.x, p.y + ROWG - 22), ImVec2(CW, 20), "⚙ свойства", bs(F.f10, PAN, MUTE));
 }
+// ───────── таймлайн таймкода под сеткой (#tcl 1.0.x): метки колонок и клипов с запуском по TC, курсор, прокрутка, масштаб ─────────
+inline bool viewTcl = false;
+struct TlMark { int k /*0 колонка, 1 клип*/, c, li; double t; std::string name, sub; uint32_t col; };
+inline std::vector<TlMark> tlMarks() { std::vector<TlMark> o; const double fps = tcFpsV();
+  for (int c = 0; c < COLS && c < (int)COLM.size(); c++) if (COLM[size_t(c)].tc) { const double v = tcx::parse(COLM[size_t(c)].tcv, fps); if (v >= 0) o.push_back({0, c, -1, v, colName(c), "", COLM[size_t(c)].color ? COLM[size_t(c)].color : 0xffe14a}); }
+  for (int li = 0; li < (int)A.layers.size(); li++) for (int c = 0; c < COLS; c++) { const Clip& K = A.layers[size_t(li)].cell(c); if (!K.empty() && K.tcOn) { const double v = tcx::parse(K.tcv, fps); if (v >= 0) o.push_back({1, c, li, v, clipName(K), A.layers[size_t(li)].name, K.color ? K.color : A.layers[size_t(li)].color ? A.layers[size_t(li)].color : 0x3ad29f}); } }
+  std::sort(o.begin(), o.end(), [](const TlMark& x, const TlMark& y) { return x.t < y.t; }); return o; }
+inline bool tclShown() { return viewTcl || !tlMarks().empty(); }
+struct TlState { double s = 0, span = 120, user = -100; bool fit = true; int dragMk = -1; bool panning = false, moved = false; float x0 = 0; double s0 = 0; } TL;
+inline void tlFit() { auto ms = tlMarks(); const double now = tcNow(); if (ms.empty()) { TL.s = std::max(0.0, now - 20); TL.span = 120; return; }
+  const double a = std::min(now, ms.front().t), b = std::max(now, ms.back().t), sp = std::max(30.0, (b - a) * 1.25); TL.s = std::max(0.0, a - sp * .1); TL.span = sp; }
+inline std::string tlLab(double t, double st) { t = std::max(0.0, t); const int h = int(t / 3600), m = int(t / 60) % 60, sc = int(std::fmod(t, 60)); char b[24];
+  if (st < 1) return tcStr(t).substr(3); if (h || TL.s + TL.span > 3600) snprintf(b, sizeof b, "%02d:%02d:%02d", h, m, sc); else snprintf(b, sizeof b, "%02d:%02d", m, sc); return b; }
+inline void tlSeek(double t) { if (tcExt()) { A.status = "Таймкод внешний: перемотка идёт от источника"; return; } if (TCS.src == 1) { A.status = "Источник — часы компьютера: перемотка не работает"; return; }
+  TCS.base = std::max(0.0, t); TCS.t0 = tcx::nowS(); tcLast = TCS.base; }
+inline void tlSetMark(const TlMark& m, double t) { const std::string v = tcStr(std::max(0.0, std::round(t * tcFpsV()) / tcFpsV())); if (m.k == 0) COLM[size_t(m.c)].tcv = v; else A.layers[size_t(m.li)].cell(m.c).tcv = v; }
+inline void tcLine(ImVec2 a, ImVec2 b) {
+  ImGui::PushID("tcl"); if (TL.fit) { tlFit(); TL.fit = false; }
+  const double now = tcNow(); auto ms = tlMarks();
+  // заголовок: «TC», вписать всё, к текущему
+  text(ImVec2(a.x + 6, a.y + 2), ImVec2(a.x + 36, a.y + 18), "TC", F.mono11, C(0xffe14a), 1);
+  BtnStyle hb = bs(F.f12); hb.r = 4;
+  if (button("fit", ImVec2(a.x + 7, a.y + 20), ImVec2(28, 20), "⤢", hb)) { TL.fit = true; TL.user = -100; } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Вписать все метки");
+  if (button("now", ImVec2(a.x + 7, a.y + 42), ImVec2(28, 20), "◉", hb)) { TL.s = std::max(0.0, now - TL.span * .3); TL.user = -100; } if (ImGui::IsItemHovered()) ImGui::SetTooltip("К текущему таймкоду");
+  const ImVec2 ba(a.x + 42, a.y), bb(b.x - 6, a.y + 58); const float W = bb.x - ba.x, H = bb.y - ba.y;
+  // идёт таймкод: курсор держится на 75 %, шкала едет; назад — вид встаёт к курсору
+  if (TL.dragMk < 0 && !TL.panning && ImGui::GetTime() - TL.user > 3 && tcRunning()) { const double x = (now - TL.s) / TL.span; if (x > .75) TL.s = now - TL.span * .75; else if (x < 0) TL.s = std::max(0.0, now - TL.span * .1); }
+  auto X = [&](double t) { return ba.x + float((t - TL.s) / TL.span * W); };
+  auto T = [&](float x) { return TL.s + (x - ba.x) / W * TL.span; };
+  DL()->AddRectFilled(ba, bb, C(0x0d0f12), 6); DL()->PushClipRect(ImVec2(ba.x + 1, ba.y + 1), ImVec2(bb.x - 1, bb.y - 1), true);
+  { static const double steps[] = {1 / 25.0, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200}; const double per = TL.span / std::max(1.f, W) * 80; double st = 10800; for (double x : steps) if (x >= per) { st = x; break; }
+    for (double t = std::ceil(TL.s / st) * st; t <= TL.s + TL.span; t += st) { const float x = std::round(X(t)) + .5f; const bool big = (long long)std::llround(t / st) % 5 == 0;
+      DL()->AddLine(ImVec2(x, big ? ba.y : bb.y - 8), ImVec2(x, bb.y), C(big ? 0x3a414c : 0x262b33)); if (big) text(ImVec2(x + 3, ba.y + 1), ImVec2(x + 90, ba.y + 13), tlLab(t, st).c_str(), F.mono11, C(0x7d8593), 0); } }
+  // фон под мышь: щелчок — перемотка, тянуть — прокрутка, колесо — прокрутка, Ctrl+колесо — масштаб, правый клик — меню
+  ImGui::SetCursorScreenPos(ba); ImGui::SetNextItemAllowOverlap(); ImGui::InvisibleButton("box", ImVec2(W, H), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+  const bool boxHov = ImGui::IsItemHovered(); const float mx = ImGui::GetIO().MousePos.x;
+  if (ImGui::IsItemActivated() && ImGui::IsMouseDown(0)) { TL.panning = true; TL.moved = false; TL.x0 = mx; TL.s0 = TL.s; }
+  if (TL.panning && ImGui::IsItemActive()) { if (std::fabs(mx - TL.x0) > 3) TL.moved = true; if (TL.moved) { TL.s = std::max(0.0, TL.s0 - (mx - TL.x0) / W * TL.span); TL.user = ImGui::GetTime(); } }
+  if (TL.panning && ImGui::IsItemDeactivated()) { if (!TL.moved) tlSeek(T(mx)); TL.panning = false; }
+  static double menuT = 0; static int menuMk = -1;
+  if (boxHov && ImGui::IsMouseClicked(1)) { menuT = T(mx); menuMk = -1; ImGui::OpenPopup("tlm"); }
+  if (boxHov && ImGui::GetIO().MouseWheel != 0) { TL.user = ImGui::GetTime(); const float wv = ImGui::GetIO().MouseWheel;
+    if (ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyAlt) { const double t = T(mx), k = std::exp(-wv * .15); TL.span = std::min(86400.0, std::max(2.0, TL.span * k)); TL.s = std::max(0.0, t - (t - TL.s) * k); }
+    else TL.s = std::max(0.0, TL.s - wv * .1 * TL.span); }
+  if (boxHov && ImGui::GetIO().MouseWheelH != 0) { TL.user = ImGui::GetTime(); TL.s = std::max(0.0, TL.s - ImGui::GetIO().MouseWheelH * .1 * TL.span); }
+  // метки: линия с треугольником и ярлык (колонки — выше, клипы — ниже); тянуть — сдвинуть время, щелчок — свойства, правый клик — меню
+  for (int i = 0; i < (int)ms.size(); i++) { const TlMark& m = ms[size_t(i)]; const float x = X(m.t); if (x < ba.x - 300 || x > bb.x + 20) continue;
+    DL()->AddRectFilled(ImVec2(x - 1, ba.y), ImVec2(x + 1, bb.y), (C(m.col) & 0x00FFFFFF) | (m.k ? 0xB3000000 : 0xE6000000)); DL()->AddTriangleFilled(ImVec2(x - 5, ba.y), ImVec2(x + 5, ba.y), ImVec2(x, ba.y + 5), C(m.col));
+    const std::string tv = tcStr(m.t).substr(0, 2) == "00" ? tcStr(m.t).substr(3) : tcStr(m.t);
+    const float nw = std::min(200.f, textSize(F.f11, m.name.c_str()).x), tw = textSize(F.mono11, tv.c_str()).x, lw = 2 + 5 + nw + 6 + tw + 6; const float ly = ba.y + (m.k ? 36 : 16);
+    const ImVec2 la(x, ly), lb(x + lw, ly + 18); DL()->AddRectFilled(la, lb, C(mixC(m.col, 0x111111, .28f)), 4, ImDrawFlags_RoundCornersRight); DL()->AddRectFilled(la, ImVec2(x + 2, lb.y), C(m.col));
+    text(ImVec2(x + 7, ly), ImVec2(x + 7 + nw, lb.y), m.name.c_str(), F.f11, C(0xffffff), 0); text(ImVec2(x + 13 + nw, ly), ImVec2(lb.x, lb.y), tv.c_str(), F.mono11, C(0xffe14a), 0);
+    ImGui::SetCursorScreenPos(la); ImGui::PushID(i); ImGui::InvisibleButton("mk", ImVec2(lw, 18), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+    if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW); ImGui::SetTooltip("%s%s — %s", m.k ? "Клип · " : "Колонка · ", (m.k ? m.sub + " · " + m.name : m.name).c_str(), tcStr(m.t).c_str()); }
+    if (ImGui::IsItemActivated() && ImGui::IsMouseDown(0)) { TL.dragMk = i; TL.moved = false; TL.x0 = mx; }
+    if (TL.dragMk == i && ImGui::IsItemActive()) { if (std::fabs(mx - TL.x0) > 3) TL.moved = true; if (TL.moved) tlSetMark(m, T(mx)); }
+    if (TL.dragMk == i && ImGui::IsItemDeactivated()) { if (!TL.moved) { if (m.k == 0) { colSel = m.c; colPropOpen = true; } else { A.selL = m.li; A.selC = m.c; colPropOpen = false; } } TL.dragMk = -1; }
+    if (ImGui::IsItemClicked(1)) { menuMk = i; menuT = m.t; ImGui::OpenPopup("tlm"); }
+    ImGui::PopID(); }
+  // курсор текущего таймкода
+  { const float x = X(now); if (x >= ba.x && x <= bb.x) { DL()->AddRectFilled(ImVec2(x - 3, ba.y), ImVec2(x + 3, bb.y), IM_COL32(255, 59, 59, 50)); DL()->AddRectFilled(ImVec2(x - 1, ba.y), ImVec2(x + 1, bb.y), C(0xff3b3b)); } }
+  DL()->PopClipRect(); DL()->AddRect(ba, bb, C(LINE), 6);
+  // полоса прокрутки
+  { double tot = std::max({TL.s + TL.span * 2, (ms.empty() ? 0 : ms.back().t) + TL.span * .5, now + TL.span * .5, 60.0}); const ImVec2 sa(ba.x, bb.y + 3), sb(bb.x, bb.y + 11);
+    DL()->AddRectFilled(sa, sb, C(0x0d0f12), 4); const float w = sb.x - sa.x, tx = sa.x + float(TL.s / tot * w), tw = std::max(16.f, float(TL.span / tot * w));
+    ImGui::SetCursorScreenPos(sa); ImGui::InvisibleButton("sb", ImVec2(w, 8)); const bool sh = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    if (ImGui::IsItemActive()) { TL.s = std::max(0.0, (ImGui::GetIO().MousePos.x - sa.x) / w * tot - TL.span / 2); TL.user = ImGui::GetTime(); }
+    DL()->AddRectFilled(ImVec2(tx, sa.y), ImVec2(std::min(sb.x, tx + tw), sb.y), C(sh ? 0x56606e : 0x3a414c), 4); }
+  if (MenuSt mst; ImGui::BeginPopup("tlm")) {
+    if (menuMk >= 0 && menuMk < (int)ms.size()) { const TlMark m = ms[size_t(menuMk)]; mHead(tcStr(m.t).c_str());
+      if (mItem("Перемотать сюда")) tlSeek(m.t);
+      if (mItem("Запустить сейчас")) { if (m.k == 0) A.triggerColumn(m.c); else A.trigger(m.li, m.c); }
+      if (mItem("Задать таймкод…")) { if (m.k == 0) { const int c = m.c; askName("Таймкод колонки (ЧЧ:ММ:СС:КК)", COLM[size_t(c)].tcv, [c](const std::string& v) { if (c < (int)COLM.size() && tcx::parse(v, tcFpsV()) >= 0) COLM[size_t(c)].tcv = v; }); }
+        else { const int li = m.li, c = m.c; askName("Таймкод клипа (ЧЧ:ММ:СС:КК)", A.layers[size_t(li)].cell(c).tcv, [li, c](const std::string& v) { if (li < (int)A.layers.size() && tcx::parse(v, tcFpsV()) >= 0) A.layers[size_t(li)].cell(c).tcv = v; }); } }
+      ImGui::Separator(); if (mItem("Убрать с таймлайна")) { if (m.k == 0) COLM[size_t(m.c)].tc = false; else A.layers[size_t(m.li)].cell(m.c).tcOn = false; } }
+    else { const double t = std::max(0.0, std::round(menuT * tcFpsV()) / tcFpsV()); mHead(("В " + tcStr(t)).c_str());
+      if (mItem("Перемотать сюда")) tlSeek(t); ImGui::Separator();
+      if (ImGui::BeginMenu("Поставить колонку")) { for (int c = 0; c < COLS && c < (int)COLM.size(); c++) { const std::string n = colName(c) + (COLM[size_t(c)].tc ? " · " + COLM[size_t(c)].tcv : ""); if (mItem(n.c_str())) { COLM[size_t(c)].tc = true; COLM[size_t(c)].tcv = tcStr(t); } } ImGui::EndMenu(); }
+      const bool hc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 && !A.layers[size_t(A.selL)].cell(A.selC).empty();
+      if (mItem("Поставить выбранный клип", nullptr, false, hc ? nullptr : "выбери клип")) { Clip& K = A.layers[size_t(A.selL)].cell(A.selC); K.tcOn = true; K.tcv = tcStr(t); }
+      ImGui::Separator(); if (mItem("Вписать всё")) TL.fit = true; if (mItem("Скрыть таймлайн")) viewTcl = false; }
+    ImGui::EndPopup(); }
+  ImGui::PopID();
+}
 inline void gridPanel(ImVec2 a, ImVec2 b) {
-  const float toolH = 44, splitH = 8;
+  const float tlH = tclShown() ? 76.f : 0.f, toolH = 44 + tlH, splitH = 8;  // таймлайн TC — над панелью транспорта, как в 1.0.x
   const float areaH = (gridH > 0 ? std::min(gridH, b.y - a.y - toolH - splitH) : b.y - a.y - toolH - splitH);
   const ImVec2 ga(a.x, a.y), gb(b.x, a.y + areaH);
   cellRects.clear();
@@ -306,7 +390,9 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
         if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
         if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);
         BtnStyle cp = bs(F.f10, PAN, MUTE); cp.onBg = 0x1d2a44; cp.onFg = 0xffffff; snprintf(id, sizeof id, "colp%d", c); const bool ctc = c < (int)COLM.size() && COLM[size_t(c)].tc;
-        if (button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), ctc ? ("⏱ " + COLM[size_t(c)].tcv).c_str() : "⚙ свойства", cp, colPropOpen && colSel == c)) { colSel = c; colPropOpen = true; }
+        if (button(id, ImVec2(p.x, p.y + 32), ImVec2(CW, 20), ctc ? "" : "⚙ свойства", cp, colPropOpen && colSel == c)) { colSel = c; colPropOpen = true; }
+        if (ctc) { const std::string& tv = COLM[size_t(c)].tcv; const float w = textSize(F.mono11, tv.c_str()).x + 15, x0 = p.x + (CW - w) / 2;
+          text(ImVec2(x0, p.y + 32), ImVec2(x0 + 13, p.y + 52), "⏱", F.f10, C(0xffe14a), 0); text(ImVec2(x0 + 15, p.y + 32), ImVec2(x0 + w + 2, p.y + 52), tv.c_str(), F.mono11, C(0xffe14a), 0); }  // таймкод колонки — жёлтый, как .ctc 1.0.x
         if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); } } }
     if (MenuSt ms; ImGui::BeginPopup("colctx")) { colMenu(colSel); ImGui::EndPopup(); }
     if (button("addc", ImVec2(o.x + colX(COLS), y), ImVec2(28, ROWC), "+", bs(F.f18, PAN2, MUTE))) A.insCol(COLS);
@@ -337,7 +423,8 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
     if (ImGui::IsItemActive()) gridH = std::max(120.f, areaH + ImGui::GetIO().MouseDelta.y);
     const float cx = (a.x + b.x) / 2; DL()->AddRectFilled(ImVec2(cx - 42, s0.y + 2), ImVec2(cx + 42, s0.y + 5), C(0x3a404a), 2); }
-  toolBar(ImVec2(a.x, b.y - toolH), ImVec2(b.x, b.y));
+  if (tlH > 0) tcLine(ImVec2(a.x, b.y - toolH + 2), ImVec2(b.x, b.y - 44));
+  toolBar(ImVec2(a.x, b.y - 44), ImVec2(b.x, b.y));
 }
 
 // ───────── панель транспорта (.tool) ─────────
