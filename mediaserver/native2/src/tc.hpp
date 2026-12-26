@@ -12,6 +12,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <array>
+#include <map>
 
 namespace tcx {
 
@@ -54,7 +56,8 @@ inline std::vector<Nic> nics() {
 /** Приём Art-Net: свой поток, один сокет; таймкод — OpTimeCode 0x9700 (кадры, секунды, минуты, часы, тип). */
 class ArtRx {
  public:
-  XClock* clk = nullptr;
+  XClock* clk = nullptr; std::atomic<bool> tcOn{true};
+  std::mutex dm; std::map<int, std::array<uint8_t, 512>> dmx; std::atomic<uint64_t> dmxN{0};  // DMX по вселенным (Net·SubUni)
   std::mutex m; std::string err, lastFrom, lastTc, bound; std::atomic<uint64_t> pk{0}, art{0}, tc{0}, skipped{0}; double lastT = 0; int lastType = -1;
   ~ArtRx() { stop(); }
   /** ip — адрес сетевой карты ("" — все), port — 6454, from — принимать только от этого адреса ("" — от любого). */
@@ -102,15 +105,35 @@ class ArtRx {
       if (n < 12 || memcmp(b, "Art-Net", 7) != 0) continue; art++;
       if (!from_.empty() && from_ != ip) { skipped++; continue; }
       const int op = b[8] | (b[9] << 8);
-      if (op == 0x2000) { pollReply(ip); continue; }  // ArtPoll — отвечаем, чтобы нас находили пульты и «Генератор таймкода»
+      if (op == 0x2000) { pollReply(ip); continue; }
+      if (op == 0x5000 && n >= 18) { const int u = b[14] | (b[15] << 8), len = std::min(512, std::min((b[16] << 8) | b[17], n - 18)); std::lock_guard<std::mutex> l(dm); auto& d = dmx[u]; memcpy(d.data(), b + 18, size_t(std::max(0, len))); dmxN++; continue; }  // ArtPoll — отвечаем, чтобы нас находили пульты и «Генератор таймкода»
       if (op != 0x9700 || n < 19) continue;
       const int fr = b[14], s = b[15], mi = b[16], h = b[17], ty = b[18] & 3; const double fps = kFps[ty];
       if (fr >= int(std::lround(fps)) || s > 59 || mi > 59 || h > 23) continue;
-      tc++; if (clk) clk->set(h * 3600.0 + mi * 60 + s + (fr + 1) / std::round(fps), fps);
+      tc++; if (clk && tcOn) clk->set(h * 3600.0 + mi * 60 + s + (fr + 1) / std::round(fps), fps);
       char t[32]; snprintf(t, sizeof t, "%02d:%02d:%02d:%02d", h, mi, s, fr);
       std::lock_guard<std::mutex> l(m); lastFrom = ip; lastTc = t; lastType = ty; lastT = nowS();
     }
   }
+};
+
+/** Приём sACN (E1.31): UDP 5568, группы 239.255.hi.lo по вселенным на всех картах. */
+class SacnRx {
+ public:
+  std::mutex dm; std::map<int, std::array<uint8_t, 512>> dmx; std::atomic<uint64_t> n{0}; std::string err; std::vector<int> unis;
+  ~SacnRx() { stop(); }
+  bool start(const std::vector<int>& u) { stop(); err.clear(); unis = u; if (u.empty()) return true; WSADATA wd; if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) return false; wsa_ = true;
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); BOOL on = TRUE; setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&on, sizeof on); DWORD to = 200; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof to);
+    sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons(5568); a.sin_addr.s_addr = INADDR_ANY; if (bind(s, (sockaddr*)&a, sizeof a) != 0) { closesocket(s); err = "порт sACN 5568 занят"; return false; }
+    for (int x : u) { char g[32]; snprintf(g, sizeof g, "239.255.%d.%d", (x >> 8) & 255, x & 255); for (auto& c : nics()) { ip_mreq mr = {}; inet_pton(AF_INET, g, &mr.imr_multiaddr); inet_pton(AF_INET, c.ip.c_str(), &mr.imr_interface); setsockopt(s, IPPROTO_IP, IP_ADD_MEMBERSHIP, (const char*)&mr, sizeof mr); }
+      ip_mreq mr = {}; inet_pton(AF_INET, g, &mr.imr_multiaddr); mr.imr_interface.s_addr = INADDR_ANY; setsockopt(s, IPPROTO_IP, IP_ADD_MEMBERSHIP, (const char*)&mr, sizeof mr); }
+    sock_ = s; run_ = true; th_ = std::thread([this] { loop(); }); return true; }
+  void stop() { run_ = false; if (th_.joinable()) th_.join(); if (sock_ != INVALID_SOCKET) { closesocket(sock_); sock_ = INVALID_SOCKET; } if (wsa_) { WSACleanup(); wsa_ = false; } }
+ private:
+  SOCKET sock_ = INVALID_SOCKET; std::thread th_; std::atomic<bool> run_{false}; bool wsa_ = false;
+  void loop() { unsigned char b[700]; while (run_) { const int k = recv(sock_, (char*)b, sizeof b, 0); if (k < 126) continue;
+      if (b[0] != 0 || b[1] != 0x10 || memcmp(b + 4, "ASC-E1.17", 9) != 0) continue; if (b[18] != 0 || b[19] != 0 || b[20] != 0 || b[21] != 4 || b[117] != 2 || b[125] != 0) continue;
+      const int u = (b[113] << 8) | b[114], len = std::min(512, std::min(((b[123] << 8) | b[124]) - 1, k - 126)); std::lock_guard<std::mutex> l(dm); auto& d = dmx[u]; memcpy(d.data(), b + 126, size_t(std::max(0, len))); n++; } }
 };
 
 /** MIDI-вход: MTC (если clk задан) и события нот/контроллеров в очередь (ярлыки). Один вход Windows открывается один раз. */
