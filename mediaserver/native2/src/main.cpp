@@ -175,7 +175,7 @@ const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умн�
 const int kBMeng[] = {0, 5, 2, 1, 3, 4};  // → режим композитора (EBM программы)
 const char* kBlendClip[] = {"Решает слой", "Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница"};
 const char* kFit[] = {"Вписать", "Заполнить", "Растянуть", "Исходный размер"};
-const char* kLoop[] = {"По кругу", "Один раз", "Туда-обратно"};
+const char* kLoop[] = {"Цикл", "Один раз и убрать", "Пинг-понг", "Один раз и стоп"};
 int COLS = 9;                                   // колонок (как в 1.0.x: 9, можно добавлять)
 int VDECK = 0;                                  // дека, которую показывает сетка
 std::vector<std::string> DECKS = {"Дека 1"};
@@ -292,7 +292,7 @@ struct App {
       // Beat Looper: окно в долях такта по BPM композиции — у края возвращаемся к началу окна
       const double win = (L.beat > 0 && L.beat < 7) ? kBeats[L.beat] * 60.0 / std::max(1.f, cmp.bpm) : 0;
       if (win > 0) { const double rp = std::fmod(p, len); if (L.blA < 0 || L.blW != win) { L.blA = rp; L.blW = win; } else if ((C.dir >= 0 && rp >= L.blA + win) || (C.dir < 0 && rp <= L.blA - win) || std::fabs(rp - L.blA) > win * 1.5) { L.seekPos = L.blA; L.needPos = true; } continue; } else L.blA = -1;
-      if (C.loop == 2) continue;
+      if (C.loop == 3) continue;  // «один раз и стоп»: последний кадр стоит, автопилота нет (hold 1.0.x)
       const double fr = C.dir < 0 ? (len - p) / len : p / len; const int lp = (int)std::floor(fr + 1e-6);
       if (lp <= L.apLp) continue; L.apLp = lp;
       if (C.loop == 1) { stopLayer(li); continue; }  // один раз — слой очищается
@@ -498,13 +498,13 @@ struct App {
         } else if (C.gen >= 0 && C.gen < m2::kGenN) {  // генератор шейдером: кадр размером с композицию
           if ((int)C.gv.size() != m2::kGen[C.gen].np * 4) C.gv = defVals(m2::kGen[C.gen].par, m2::kGen[C.gen].np);
           c.kind = 2; c.gen = m2::kGen[C.gen].n; genUni(C.gen, C.gv, c.gP, c.gC0, c.gC1); c.sw = cmp.W; c.sh = cmp.H; c.vfps = 60; c.vcount = 60 * 3600 * 24;
-          c.play = C.dir != 0; c.rate = std::max(0.0, double(cmp.speed) * clipRate(C)); if (c.rate <= 0) { c.play = false; c.rate = 1; } if (C.tmode == 2) { c.play = tcRunning(); c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
+          c.play = C.dir != 0; c.rate = std::max(0.0, double(cmp.speed) * clipRate(C)); if (c.rate <= 0) { c.play = false; c.rate = 1; } if ((C.loop == 3 || C.loop == 1) && id == L.curId && layerPos(L) >= clipLen(C)) c.play = false;  // «один раз»: генератор встаёт в конце if (C.tmode == 2) { c.play = tcRunning(); c.rate = 1; } if (setPos && C.tmode == 2) { c.setPos = true; c.pos = tcTarget(C, clipLen(C)); }
           c.q[0] = -cmp.W / 2.f; c.q[1] = -cmp.H / 2.f; c.q[2] = float(cmp.W); c.q[3] = float(cmp.H);
         } else {
           m = byId(C.media);
           if (!m || !m->ready || !m->err.empty() || m->w <= 0) return;
           c.path = u8(m->path); c.kind = m->own ? 0 : 4; c.sw = m->w; c.sh = m->h; c.vfps = m->fps; c.vcount = std::max(1, int(m->dur * m->fps + 0.5));
-          const double rate = C.tmode == 2 ? 1.0 : double(cmp.speed) * clipRate(C) * C.dir; c.play = C.tmode == 2 ? tcRunning() : std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop;
+          const double rate = C.tmode == 2 ? 1.0 : double(cmp.speed) * clipRate(C) * C.dir; c.play = C.tmode == 2 ? tcRunning() : std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop == 3 ? 1 : C.loop;  // «один раз и стоп» — движку как «один раз»
           if (setPos) { c.setPos = true; c.pos = C.tmode == 2 ? tcTarget(C, m->dur) : L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * clipRate(C), m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, m->dur - 0.04) : 0; }
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
@@ -619,7 +619,8 @@ struct App {
   double posOf(int id) { ms::LayerClock c; if (!id || !core.clock(id, c)) return -1; double dur = c.dur;
     for (auto& L : layers) { const bool cur = id == L.curId && L.active >= 0, prv = id == L.prevId && L.prevCol >= 0; if (!cur && !prv) continue;
       const Clip& C = L.at(cur ? L.deck : L.prevDeck, cur ? L.active : L.prevCol); if (C.media < 0) dur = clipLen(C); break; }
-    if (dur <= 0) return -1; double p = (c.play ? c.pos0 + (core.now() - c.t0) * c.rate : c.pos0) / dur; return p - std::floor(p); }
+    if (dur <= 0) return -1; double p = (c.play ? c.pos0 + (core.now() - c.t0) * c.rate : c.pos0) / dur;
+    if (c.loop == 1) return std::max(0.0, std::min(0.9999, p)); if (c.loop == 2) { double r = std::fmod(p, 2.0); if (r < 0) r += 2; return r < 1 ? r : 2 - r; } return p - std::floor(p); }
 
   // ── сохранение: простой текст (строка — объект, поля через «|») ──
   static std::string xfStr(const Xf& x) { char b[256]; snprintf(b, sizeof b, "%g %g %g %g %g %g %g %g %g %g", x.tx, x.ty, x.ax, x.ay, x.rot, x.sc, x.scw, x.sch, x.rx, x.ry); return b; }
@@ -1300,7 +1301,7 @@ void uiClip() {
     auto db = [&](const char* t, int d) { const bool on = C.dir == d; if (on) ImGui::PushStyleColor(ImGuiCol_Button, kBlue); if (ImGui::Button(t, ImVec2(44, 0))) C.dir = d; if (on) ImGui::PopStyleColor(); };
     db("◀", -1); ImGui::SameLine(); db("❚❚", 0); ImGui::SameLine(); db("▶", 1);
     pct("Скорость", &C.speed, 10);
-    ImGui::Combo("Цикл", &C.loop, kLoop, 3);
+    ImGui::Combo("Цикл", &C.loop, kLoop, 4);
   }
   if (ImGui::CollapsingHeader("Видео", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox("Убрать видео", &C.noV);
@@ -2628,6 +2629,16 @@ void utBuild() {
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double d = m ? m->dur : 0, p = A.posOf(A.layers[2].curId) * d, want = std::fmod(std::max(0.0, tcNow() - 9), d);
     char b[96]; snprintf(b, sizeof b, "перемотали TC назад: клип %.3f, нужно %.3f", p, want); utCheck("транспорт_таймкод_перемотка", std::fabs(p - want) < 0.1, b);
     A.layers[2].cell(4).tmode = 0; A.stopLayer(2); TCS.base = 0; TCS.run = false; });
+  // режимы цикла: «один раз и убрать» — слой гаснет, «один раз и стоп» — стоит на последнем кадре
+  utDo([] { Layer& L = A.layers[2]; L.trans = 0; Clip& K = L.cell(4); K.tmode = 0; K.speed = 4; K.loop = 1; A.trigger(2, 4); }, 25);
+  utDo([] { utCheck("цикл_один_раз_и_убрать", A.layers[2].active < 0, std::to_string(A.layers[2].active)); Clip& K = A.layers[2].cell(4); K.loop = 3; A.trigger(2, 4); }, 25);
+  utDo([] { const double p = A.posOf(A.layers[2].curId); char b[48]; snprintf(b, sizeof b, "слой %d, позиция %.3f", A.layers[2].active, p); utCheck("цикл_один_раз_и_стоп", A.layers[2].active == 4 && p > 0.98, b);
+    Clip& K = A.layers[2].cell(4); K.loop = 0; K.speed = 1; A.stopLayer(2); }, 2);
+  // стиль запуска мышью: «Пианино» — отпустил, слой гаснет; «Переключатель» — второй щелчок гасит
+  utDo([] { A.layers[2].cell(4).trig = 1; }, 2); utClick([] { return utCell(2, 4); });
+  utDo([] { utCheck("запуск_пианино", A.layers[2].active < 0, std::to_string(A.layers[2].active)); A.layers[2].cell(4).trig = 2; }, 4);
+  utClick([] { return utCell(2, 4); }); utDo([] { utCheck("запуск_переключатель_вкл", A.layers[2].active == 4, std::to_string(A.layers[2].active)); }, 4);
+  utClick([] { return utCell(2, 4); }); utDo([] { utCheck("запуск_переключатель_выкл", A.layers[2].active < 0, std::to_string(A.layers[2].active)); A.layers[2].cell(4).trig = 0; }, 4);
   // синхронизация колонки: один клип «убежал» — его подтягивают к общему времени
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const int md = A.layers[2].cell(4).media; for (int i = 0; i < 2; i++) { Clip& K = A.layers[size_t(i)].cell(5); K = Clip(); K.media = md; A.layers[size_t(i)].trans = 0; } prefColSync = true; COLM[5].sync = true; A.triggerColumn(5); }, 40);
   utDo([] { Layer& L = A.layers[0]; auto m = A.byId(L.cell(5).media); L.seekPos = m ? m->dur * 0.5 : 1; L.needPos = true; }, 30);

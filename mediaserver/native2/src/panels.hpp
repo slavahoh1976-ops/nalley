@@ -170,7 +170,9 @@ inline void column(int c) {
   end();
 }
 // ───────── Клип ─────────
-inline const char* kLoopN[] = {"⟲ Цикл", "→ Один раз", "⇄ Туда-обратно"};
+inline const char* kLoopN[] = {"⟲ Цикл", "→| Один раз и убрать", "⇄ Пинг-понг", "→ Один раз и стоп"};  // по значению loop; в списке — как в 1.0.x
+inline const int kLoopOrd[] = {0, 2, 1, 3};
+inline const char* kTrigN[] = {"⊢ Обычный", "⊢ Пианино", "⊢ Переключатель"};
 inline const char* kApN[] = {"Решает слой", "Нет", "Следующий клип", "Предыдущий клип", "Случайный клип", "Выбрать клип"};
 inline const char* kTrN[] = {"Решает слой", "Плавный", "Резкий"};
 inline const char* kTmN[] = {"Таймлайн", "BPM-синхро", "Таймкод (SMPTE)"};
@@ -221,9 +223,10 @@ inline void clip() {
       if (button("pa", ImVec2(a.x + 41, a.y + 3), ImVec2(36, 25), "❚❚", s, K.dir == 0)) K.dir = 0;
       if (button("fw", ImVec2(a.x + 80, a.y + 3), ImVec2(28, 25), "▶", s, K.dir > 0)) K.dir = 1;
       const float w2 = (b.x - a.x) * 0.3f;
-      if (selectBox("loop", ImVec2(b.x - 10 - w2 * 2 - 4, a.y + 2), ImVec2(w2, 28), kLoopN[std::max(0, std::min(2, K.loop))], F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xdddddd)) ImGui::OpenPopup("loopp");
-      if (ImGui::BeginPopup("loopp")) { for (int i = 0; i < 3; i++) if (ImGui::MenuItem(kLoopN[i], nullptr, K.loop == i)) K.loop = i; ImGui::EndPopup(); }
-      selectBox("mode", ImVec2(b.x - 10 - w2, a.y + 2), ImVec2(w2, 28), "⊢ Обычный", F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xdddddd);
+      if (selectBox("loop", ImVec2(b.x - 10 - w2 * 2 - 4, a.y + 2), ImVec2(w2, 28), kLoopN[std::max(0, std::min(3, K.loop))], F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xdddddd)) ImGui::OpenPopup("loopp");
+      if (ImGui::BeginPopup("loopp")) { for (int j = 0; j < 4; j++) { const int i = kLoopOrd[j]; if (ImGui::MenuItem(kLoopN[i], nullptr, K.loop == i)) K.loop = i; } ImGui::EndPopup(); }
+      if (selectBox("mode", ImVec2(b.x - 10 - w2, a.y + 2), ImVec2(w2, 28), kTrigN[std::max(0, std::min(2, K.trig))], F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xdddddd)) ImGui::OpenPopup("trigp");
+      if (ImGui::BeginPopup("trigp")) { for (int i = 0; i < 3; i++) if (ImGui::MenuItem(kTrigN[i], nullptr, K.trig == i)) K.trig = i; ImGui::EndPopup(); }  // стиль запуска (как в 1.0.x)
       ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
     if (K.tmode == 0) {  // таймлайн: скорость и длительность прохода
       pp::slider("Скорость", &K.speed, 0, 4);
