@@ -17,7 +17,7 @@ inline AnMap* curAn = nullptr; inline const char* anPre = "";  // пристав
 inline double (*animNow)() = nullptr; inline double (*tcNowF)() = nullptr;
 /** Анимации объекта на время рисования его строк. */
 inline std::string curPath;          // чей параметр (для ярлыков): «s», «l3», «c3,5»
-inline bool learnOn = false; inline void (*learnParam)(const std::string& key, float mn, float mx) = nullptr; inline std::string learnKey;  // назначение ярлыка: щелчок по ползунку
+inline bool learnOn = false; inline uint32_t learnCol = 0xff9a3d; inline bool learnRClick = false /*DMX/OSC: правый щелчок создаёт ярлык*/; inline void (*learnCreate)() = nullptr; inline void (*learnParam)(const std::string& key, float mn, float mx) = nullptr; inline std::string learnKey;  // назначение ярлыка: щелчок по ползунку
 struct AnScope { AnMap* o; const char* p; std::string pa; explicit AnScope(AnMap* m, const char* pre = "", const std::string& path = "") : o(curAn), p(anPre), pa(curPath) { curAn = m; anPre = pre; if (!path.empty()) curPath = path; } ~AnScope() { curAn = o; anPre = p; curPath = pa; } };
 using namespace sk;
 constexpr uint32_t RBG = 0x111111, RROW = 0x1a1a1a, RLN = 0x262626, RSH = 0x2a2a2a, RGR = 0x1d3e6e, RAC = 0x6aaeff, RLAB = 0xdddddd, RVAL = 0xeeeeee, RTRI = 0x9a9a9a;
@@ -77,8 +77,9 @@ void animRow(const char* l, Anim& an, float mn, float mx, const char* fmt, float
 inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt = "%.0f%%", float dispScale = 100, bool anim = true) {
   ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); AnMap* am = anim ? curAn : nullptr; Anim* an = nullptr; const std::string key = std::string(anPre) + l; if (am) { auto it = am->find(key); if (it != am->end()) an = &it->second; }
   label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false;
-  if (learnOn && !curPath.empty()) { const std::string lk = curPath + "|" + anPre + l; const bool sel = lk == learnKey; DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(sel ? 0xff9a3d : 0x6a4a20), 3, 0, sel ? 2.f : 1.f);
-    if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx); }
+  if (learnOn && !curPath.empty()) { const std::string lk = curPath + "|" + anPre + l; const bool sel = lk == learnKey; DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(sel ? learnCol : (learnCol >> 1 & 0x7f7f7f)), 3, 0, sel ? 2.f : 1.f);
+    if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx);
+    if (learnRClick && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && learnParam && learnCreate) { learnParam(lk, mn, mx); learnCreate(); } }  // правый щелчок — ярлык сразу (DMX: следующий канал, OSC: адрес)
   if (an) text(ImVec2(a.x + 3, a.y), ImVec2(a.x + 17, b.y), kAnIcon[std::max(1, std::min(7, an->mode))], F.f12b, C(0x4a90e8), 0);
   if (am) { ImGui::SetCursorScreenPos(ImVec2(a.x + 1, a.y)); ImGui::InvisibleButton("##ag", ImVec2(17, RH - 1));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Режим параметра: таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая");
@@ -107,7 +108,7 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
   DL()->AddRectFilled(ta, ImVec2(x, tb.y), C(0x2c2c2c)); DL()->AddRectFilled(ImVec2(x, ta.y), ImVec2(x + 4, tb.y), C(0x4a90e8));
   const float defV = std::isnan(nextDef) ? defFor(l, mn, mx) : nextDef; nextDef = NAN;
   ImGui::SetCursorScreenPos(ta); ImGui::InvisibleButton("##trk", ImVec2(std::max(4.f, tb.x - ta.x), 16));
-  if (ImGui::IsItemClicked(1)) { *v = defV; ch = true; }  // правый клик по ползунку — значение по умолчанию (как в 1.0.x)
+  if (ImGui::IsItemClicked(1) && !(learnOn && learnRClick)) { *v = defV; ch = true; }  // правый клик по ползунку — значение по умолчанию (как в 1.0.x)
   if (ImGui::IsItemHovered()) ImGui::SetItemTooltip("Правый клик — по умолчанию");
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
   if (ImGui::IsItemActive()) { const float kk = (ImGui::GetIO().MousePos.x - ta.x - 2) / std::max(1.f, tb.x - ta.x - 4); *v = mn + (mx - mn) * std::max(0.f, std::min(1.f, kk)); ch = true; }

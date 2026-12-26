@@ -7,7 +7,7 @@ using namespace sk;
 
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
 struct Layout { float colL = 0.6669f, topL = 0.6303f, topR = 0.5351f, monL = 0.5f; };
-void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c); void menuItems(int i); void mHead(const std::string& t); bool mMenu(const char* label, bool enabled = true); bool mItem(const char* t, const char* k = nullptr, bool chk = false, const char* dis = nullptr);
+void layerMenu(int li); void colMenu(int c); void deckMenu(); void groupMenu(); void cellMenu(int li, int c); void menuItems(int i); uint32_t learnColor(); void createBindHere(); void setLearn(int m); void mHead(const std::string& t); bool mMenu(const char* label, bool enabled = true); bool mItem(const char* t, const char* k = nullptr, bool chk = false, const char* dis = nullptr);
 
 /** Оформление меню как .ctx 1.0.x: тёмная панель, скругление 8, рамка, отступы, шрифт 13. */
 struct MenuSt { MenuSt() { ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1b1e24)); ImGui::PushStyleColor(ImGuiCol_Border, V(0x2c313a)); ImGui::PushStyleColor(ImGuiCol_HeaderHovered, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Header, V(0x2a3140)); ImGui::PushStyleColor(ImGuiCol_Separator, V(0x2c313a));
@@ -123,8 +123,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);
     if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::EndDragDropSource(); }
     cellDrops(L, li, c);
-    if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
-    if (MenuSt ms; ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
+    if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }
+    if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
     ImGui::PopID();
     DL()->AddRectFilled(a, b, C(on ? LIVE : has ? (K.color ? mixC(K.color, SLOTNM, .55f) : SLOTNM) : SLOT), 5);
     if (has && K.color && !on) DL()->AddRectFilled(a, ImVec2(a.x + 3, b.y), C(K.color));
@@ -132,7 +132,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     if (sel) DL()->AddRect(a, b, C(SELG), 5, 0, 2.f); else if (on) DL()->AddRect(a, b, C(LIVE), 5, 0, 2.f);
     if (on) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(ImVec2(a.x + 2, b.y - 3), ImVec2(a.x + 2 + float((CW - 4) * ps), b.y - 1), C(0xffffff)); }
     if (A.pending(li, c)) DL()->AddRect(a, b, IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
-    if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? 0xff9a3d : 0x6a4a20), 5, 0, lt ? 3.f : 1.f); }
+    if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? learnColor() : (learnColor() >> 1 & 0x7f7f7f)), 5, 0, lt ? 3.f : 1.f); }
     return; }
   { const ImVec2 cm = DL()->GetClipRectMin(), cx = DL()->GetClipRectMax(); const ImVec2 ra(std::max(a.x, cm.x), std::max(a.y, cm.y)), rb(std::min(a.x + CW, cx.x), std::min(a.y + CH, cx.y));
     if (rb.x - ra.x > 8 && rb.y - ra.y > 8) cellRects.push_back({ra, rb, li, c}); }  // только видимая часть ячейки: бросок файла из Проводника не уходит в спрятанную
@@ -146,8 +146,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   cellDrops(L, li, c);
-  if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
-  if (MenuSt ms; ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
+  if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }  // DMX/OSC: правый щелчок — ярлык сразу
+  if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }  // тащить — только за подпись (как 1.0.x): картинка запускает
@@ -165,7 +165,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
       if (fr > 0.001f) { DL()->PathLineTo(ce); DL()->PathArcTo(ce, 8, -IM_PI / 2, -IM_PI / 2 + fr * 2 * IM_PI, 24); DL()->PathFillConvex(C(ACC)); }
       if (ImGui::IsMouseHoveringRect(ImVec2(ce.x - 11, ce.y - 11), ImVec2(ce.x + 11, ce.y + 11))) ImGui::SetTooltip("Автопилот: этот клип запустится следующим"); } }
   if (A.pending(li, c)) DL()->AddRect(a, b, IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 6, 0, 2.5f);  // ждёт доли (Beat Snap)
-  if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? 0xff9a3d : 0x6a4a20), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) text(ImVec2(a.x + 4, a.y + 2), ImVec2(b.x - 4, a.y + 18), bk, F.f10b, C(0xffb15a), 0); }
+  if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? learnColor() : (learnColor() >> 1 & 0x7f7f7f)), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) text(ImVec2(a.x + 4, a.y + 2), ImVec2(b.x - 4, a.y + 18), bk, F.f10b, C(0xffb15a), 0); }
   const uint32_t bd = on ? LIVE : sel ? ACC : (hovT || hovN) && has ? HOVB : LINE;
   DL()->AddRect(ImVec2(a.x + bw / 2, a.y + bw / 2), ImVec2(b.x - bw / 2, b.y - bw / 2), C(bd), 6, 0, bw);
   if (has && hovT) { if (auto m = K.media >= 0 ? A.byId(K.media) : nullptr) ImGui::SetTooltip("%s\n%s · %dx%d · %.2f к/с · %s", m->name.c_str(), m->codec.c_str(), m->w, m->h, m->fps, fmtTime(m->dur).c_str()); }
@@ -181,7 +181,8 @@ inline void layerHeadC(Layer& L, int li, ImVec2 a) {
   if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) askName("Имя слоя", L.name, [li](const std::string& n) { if (li < (int)A.layers.size()) A.layers[size_t(li)].name = n; });
   if (MenuSt ms; ImGui::BeginPopup("lctx")) { layerMenu(li); ImGui::EndPopup(); }
   DL()->AddRectFilled(n0, n1, C(sel ? SELG : (L.color ? mixC(L.color, PAN2, .35f) : PAN2)), 4); if (L.color) DL()->AddRectFilled(n0, ImVec2(n0.x + 4, n1.y), C(L.color), 2);
-  text(n0, n1, L.name.c_str(), F.f12b, C(sel ? 0x04130c : INK), 0, 8, 4);
+  text(n0, n1, L.name.c_str(), F.f12b, C(sel ? 0x04130c : INK), 0, 8, 24);
+  { BtnStyle pb; pb.f = F.f14b; pb.bg = 0xFFFFFFFF; pb.bd = 0xFFFFFFFF; pb.fg = INK; pb.r = 3; if (button("lexp", ImVec2(n1.x - 22, n0.y + 4), ImVec2(20, 18), "+", pb)) L.cmpct = false; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Развернуть слой"); }
   BtnStyle b11 = bs(F.f11b); float x = nx1 + 3;
   if (button("lx", ImVec2(x, a.y), ImVec2(26, 26), "✕", bs(F.f13))) A.stopLayer(li); x += 27;
   if (button("byp", ImVec2(x, a.y), ImVec2(26, 26), "B", b11, L.bypass)) L.bypass = !L.bypass; x += 27;
@@ -216,7 +217,7 @@ inline void layerHead(Layer& L, int li, ImVec2 a) {
   if (L.color) DL()->AddRectFilled(n0, ImVec2(n0.x + 4, n1.y), C(L.color), 2);  // цвет слоя
   if (L.lock) { const ImVec2 q(n1.x - 40, n0.y + 6); DL()->AddRectFilled(ImVec2(q.x, q.y + 5), ImVec2(q.x + 10, q.y + 12), C(MUTE), 1); DL()->AddRect(ImVec2(q.x + 2, q.y), ImVec2(q.x + 8, q.y + 7), C(MUTE), 3, 0, 1.5f); }  // замок
   text(n0, n1, ((L.maskMode ? "◐ " : "") + L.name).c_str(), F.f12b, C(sel ? 0x04130c : INK), 0, 8, 26);
-  button("lcmp", ImVec2(a.x + 151, a.y + 68), ImVec2(20, 18), "−", [] { BtnStyle s; s.f = F.f14b; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = INK; s.r = 3; return s; }());
+  if (button("lcmp", ImVec2(a.x + 151, a.y + 68), ImVec2(20, 18), "−", [] { BtnStyle s; s.f = F.f14b; s.bg = 0xFFFFFFFF; s.bd = 0xFFFFFFFF; s.fg = INK; s.r = 3; return s; }())) L.cmpct = true;  // «−» — свернуть слой в строку (как в 1.0.x)
   DL()->AddRectFilled(ImVec2(a.x + 151, a.y + 68), ImVec2(a.x + 171, a.y + 86), IM_COL32(0, 0, 0, 64), 3);
   ImGui::PopID();
 }
@@ -444,7 +445,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     for (int c = 0; c < COLS; c++) { const ImVec2 p(o.x + colX(c), y);
       BtnStyle ch = bs(VW.bigcol ? F.f16 : F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
       if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); A.triggerColumnQ(c); }
-        if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
+        if (ImGui::IsItemClicked(1)) { colSel = c; if (learnMode >= 3) { learnPick(1, 0, c); createBindHere(); } else ImGui::OpenPopup("colctx"); }
         if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
         if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);
         BtnStyle cp = bs(F.f10, PAN, MUTE); cp.onBg = 0x1d2a44; cp.onFg = 0xffffff; snprintf(id, sizeof id, "colp%d", c); const bool ctc = c < (int)COLM.size() && COLM[size_t(c)].tc;
@@ -625,8 +626,8 @@ inline void footer(ImVec2 a, float w) {
 void bodyLB(int tab, ImVec2 a, ImVec2 b);   // монитор композиции / превью
 void bodyRT(int tab, ImVec2 a, ImVec2 b);   // клип
 void bodyRB(int tab, ImVec2 a, ImVec2 b);   // композиция, слой, файлы, эффекты, источники, …
-inline const char* kTabsRB[] = {"Композиция", "Слой", "Файлы", "Эффекты", "Источники", "Композиции", "Слайсы", "SMPTE", "Заметки", "Запись"};  // порядок как в 1.0.x
-inline const int kOrdRB[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 7};  // вкладка на экране → номер панели (7 — «Запись»)
+inline const char* kTabsRB[] = {"Композиция", "Слой", "Файлы", "Эффекты", "Источники", "Композиции", "Слайсы", "SMPTE", "Заметки", "Запись", "Ярлыки"};  // порядок как в 1.0.x; «Ярлыки» — только в режиме назначения (как Resolume)
+inline const int kOrdRB[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 7, 10};  // вкладка на экране → номер панели (7 — «Запись»)
 inline void bodyRBd(int d, ImVec2 a, ImVec2 b) { bodyRB(kOrdRB[d], a, b); }
 inline void stack(const char* id, ImVec2 a, ImVec2 b, const char* const* names, int n, int& cur, void (*body)(int, ImVec2, ImVec2)) {
   panelFrame(a, b); ImGui::PushID(id); cur = tabs("tabs", ImVec2(a.x + 1, a.y + 1), b.x - a.x - 2, names, n, cur); ImGui::PopID();
@@ -657,7 +658,7 @@ inline void frame() {
     splitter("spm", ImVec2(x0 + mw, my0), ImVec2(6, y1 - my0), true, LY.monL, lw - 6); }
   // правая колонка: клип и вкладки
   { static int t = 0; const char* nm[] = {"Клип"}; stack("rt", ImVec2(rx0, y0), ImVec2(x1, y0 + rth), nm, 1, t, bodyRT);
-    { int d = 0; for (int i = 0; i < 10; i++) if (kOrdRB[i] == tabRB) d = i; stack("rb", ImVec2(rx0, y0 + rth + 6), ImVec2(x1, y1), kTabsRB, 10, d, bodyRBd); tabRB = kOrdRB[d]; } }
+    { const int nT = learnMode ? 11 : 10; if (!learnMode && tabRB == 10) tabRB = 0; int d = 0; for (int i = 0; i < nT; i++) if (kOrdRB[i] == tabRB) d = i; stack("rb", ImVec2(rx0, y0 + rth + 6), ImVec2(x1, y1), kTabsRB, nT, d, bodyRBd); tabRB = kOrdRB[d]; } }
   splitter("spc", ImVec2(lx1, y0), ImVec2(6, y1 - y0), true, LY.colL, x1 - x0 - 6);
   splitter("spl", ImVec2(x0, y0 + lth), ImVec2(lw, 6), false, LY.topL, y1 - y0 - 6);
   splitter("spr", ImVec2(rx0, y0 + rth), ImVec2(x1 - rx0, 6), false, LY.topR, y1 - y0 - 6);

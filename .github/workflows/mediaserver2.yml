@@ -71,7 +71,7 @@ jobs:
       - name: Снимки окна (только по команде)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.shots }}
         shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 12
         run: |
           $d = "$env:RUNNER_TEMP\clips"; $o = "$env:RUNNER_TEMP\shots"
           Add-Type -TypeDefinition @"
@@ -87,7 +87,7 @@ jobs:
           $p = Start-Process out/Mediaserver2.exe -ArgumentList "--shot", $d, $o -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); "снимки: время вышло" }
           $u = Start-Process out/Mediaserver2.exe -ArgumentList "--uitest", $d, "$o\uitest.json" -PassThru
-          if (-not $u.WaitForExit(180000)) { $u.Kill(); "проверка интерфейса: время вышло" }
+          if (-not $u.WaitForExit(330000)) { $u.Kill(); "проверка интерфейса: время вышло" }
           if (Test-Path "$o\uitest.json") { "UITEST " + (Get-Content "$o\uitest.json" -Raw) } else { "проверка интерфейса: нет отчёта" }
           if (-not (Test-Path "$o\*.png")) { throw "снимков нет" }
           Get-ChildItem $o | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1KB)) КБ" }

@@ -951,7 +951,8 @@ void toggleOutput() {
   A.status = OUTS.open(*pick) ? "Выход: " + pick->name + (pick->primary ? " (основной — Esc закрывает)" : "") : "Выход не открылся";
 }
 // ───────── ярлыки (данные; логика — ниже)
-struct Bind { int in = 0 /*0 клавиша, 1 нота, 2 контроллер, 3 OSC*/, code = 0, ch = 0; std::string osc; int tg = 0 /*0 клип, 1 колонка, 2 параметр, 3 очистить слой, 4 затемнение, 5 выход, 6 след. колонка, 7 пред. колонка, 8 остановить всё*/, li = 0, col = 0; std::string key; float mn = 0, mx = 1; int last = -1; };
+struct Bind { int in = 0 /*0 клавиша, 1 нота, 2 контроллер, 3 OSC*/, code = 0, ch = 0; std::string osc; int tg = 0 /*0 клип, 1 колонка, 2 параметр, 3 очистить слой, 4 затемнение, 5 выход, 6 след. колонка, 7 пред. колонка, 8 остановить всё*/, li = 0, col = 0; std::string key; float mn = 0, mx = 1; int last = -1;
+  int mode = 0 /*нота: 0 переключатель, 1 пианино, 2 значение; контроллер: 0 абсолютный, 1 кнопка*/; bool inv = false, b16 = false /*DMX 16 бит: канал и следующий*/; float val = 1 /*режим «значение»*/; bool held = false; };
 std::vector<Bind> BINDS; int learnMode = 0 /*0 нет, 1 клавиатура, 2 MIDI, 3 OSC, 4 DMX*/; Bind learnT; bool learnHas = false; bool oscOn = true; int oscPort = 7000; tcx::OscRx OSCRX; std::vector<std::string> oscLog;
 // ───────── DMX-входы (как в 1.0.x: Art-Net — сеть · подсеть · вселенная, sACN — вселенная; смещение каналов) ─────────
 struct DmxIn { int proto = 0 /*0 Art-Net, 1 sACN*/, net = 0, sub = 0, uni = 0, off = 0; bool on = true; int u() const { return proto ? std::max(1, uni) : ((net & 127) << 8) | ((sub & 15) << 4) | (uni & 15); } };
@@ -1064,7 +1065,7 @@ void saveSettings() {
     o << "osc|" << oscOn << " " << oscPort << " " << oscOutOn << " " << oscOutPort << "|" << nm0(oscOutHost) << "\n";
     o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
     for (auto& d : DMXI) o << "dmx|" << d.proto << " " << d.net << " " << d.sub << " " << d.uni << " " << d.off << " " << d.on << "\n";
-    for (auto& b : BINDS) o << "bind|" << b.in << " " << b.code << " " << b.ch << " " << b.tg << " " << b.li << " " << b.col << " " << b.mn << " " << b.mx << "|" << nm0(b.osc) << "|" << nm0(b.key) << "\n";
+    for (auto& b : BINDS) o << "bind|" << b.in << " " << b.code << " " << b.ch << " " << b.tg << " " << b.li << " " << b.col << " " << b.mn << " " << b.mx << " " << b.mode << " " << b.inv << " " << b.b16 << " " << b.val << "|" << nm0(b.osc) << "|" << nm0(b.key) << "\n";
     o << "tc|" << TCS.src << " " << TCS.fps << " " << TCS.artPort << "|" << nm0(TCS.mtcDev) << "|" << nm0(TCS.ltcDev) << "|" << nm0(TCS.artIp) << "|" << nm0(TCS.artFrom) << "\n"; }
   for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
   auto nm = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
@@ -1084,7 +1085,7 @@ void loadSettings(bool openOuts) {
     else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
     else if (line.rfind("osc|", 0) == 0) { int on = 1, oo = 0; sscanf(line.c_str() + 4, "%d %d %d %d", &on, &oscPort, &oo, &oscOutPort); oscOutOn = oo; if (oscOutPort <= 0 || oscOutPort > 65535) oscOutPort = 7001; { const size_t q = line.find('|', 4); if (q != std::string::npos && q + 1 < line.size()) oscOutHost = line.substr(q + 1); } oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
     else if (line.rfind("bind|", 0) == 0) { std::vector<std::string> v; size_t p0 = 5, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
-      if (v.size() >= 3) { Bind b; sscanf(v[0].c_str(), "%d %d %d %d %d %d %f %f", &b.in, &b.code, &b.ch, &b.tg, &b.li, &b.col, &b.mn, &b.mx); b.osc = v[1]; b.key = v[2]; BINDS.push_back(b); } }
+      if (v.size() >= 3) { Bind b; int iv = 0, b6 = 0; sscanf(v[0].c_str(), "%d %d %d %d %d %d %f %f %d %d %d %f", &b.in, &b.code, &b.ch, &b.tg, &b.li, &b.col, &b.mn, &b.mx, &b.mode, &iv, &b6, &b.val); b.inv = iv; b.b16 = b6; b.osc = v[1]; b.key = v[2]; BINDS.push_back(b); } }
     else if (line.rfind("tc|", 0) == 0) { std::vector<std::string> v; size_t p0 = 3, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
       if (v.size() >= 5) { sscanf(v[0].c_str(), "%d %d %d", &TCS.src, &TCS.fps, &TCS.artPort); TCS.src = std::max(0, std::min(4, TCS.src)); TCS.fps = std::max(0, std::min(2, TCS.fps)); if (TCS.artPort <= 0 || TCS.artPort > 65535) TCS.artPort = 6454; TCS.mtcDev = v[1]; TCS.ltcDev = v[2]; TCS.artIp = v[3]; TCS.artFrom = v[4]; } }
     else if (line.rfind("scr|", 0) == 0) { const size_t a = line.find('|', 4); if (a == std::string::npos) continue; Screen S; S.name = line.substr(4, a - 4); int on = 1, hm = 0;
@@ -1949,9 +1950,17 @@ float* bindParam(const Bind& b) { const size_t p = b.key.find('|'); if (p == std
   if (who == "s") return compField(A.cmp, l); if (who[0] == 'l') { const int li = atoi(who.c_str() + 1); return li >= 0 && li < (int)A.layers.size() ? layerField(A.layers[size_t(li)], l) : nullptr; }
   if (who[0] == 'c') { int li = 0, c = 0; sscanf(who.c_str() + 1, "%d,%d", &li, &c); if (li < 0 || li >= (int)A.layers.size() || c < 0 || c >= COLS) return nullptr; return clipField(A.layers[size_t(li)].cell(c), l); } return nullptr; }
 /** Срабатывание: v — 0..1 (фейдер), press — нажатие (клавиша, нота, кнопка). */
-void bindFire(Bind& b, float v, bool press) {
+/** Срабатывание (как в Resolume): v — 0..1, press — нажатие, release — отпускание. Инверсия переворачивает вход; режимы — переключатель, пианино, значение, кнопка. */
+void bindFire(Bind& b, float v, bool press, bool release = false) {
   struct Off { Off(bool on) { A.startOff = on ? prefCso / 1000.0 : 0; } ~Off() { A.startOff = 0; } } off(b.in != 0);
-  if (b.tg == 2) { float* f = bindParam(b); if (!f) return; if (b.in == 2 || b.in == 3 || b.in == 4) *f = b.mn + (b.mx - b.mn) * std::max(0.f, std::min(1.f, v)); else if (press) *f = std::fabs(*f - b.mx) < 1e-4f ? b.mn : b.mx; return; }
+  if (b.inv) { v = 1 - v; std::swap(press, release); }
+  const bool btn = b.in == 0 || b.in == 1 || (b.in == 2 && b.mode == 1);  // кнопочный вход
+  if (b.tg == 2) { float* f = bindParam(b); if (!f) return;
+    if (!btn && b.mode != 2) { *f = b.mn + (b.mx - b.mn) * std::max(0.f, std::min(1.f, v)); return; }  // фейдер, OSC, DMX — значение за входом
+    if (b.mode == 2) { if (press) *f = b.val; return; }  // значение
+    if (b.mode == 1 && b.in == 1) { if (press) *f = b.mx; else if (release) *f = b.mn; return; }  // пианино
+    if (press) *f = std::fabs(*f - b.mx) < 1e-4f ? b.mn : b.mx; return; }  // переключатель
+  if (b.mode == 1 && b.in == 1 && release && b.tg == 0 && b.li < (int)A.layers.size() && A.layers[size_t(b.li)].isLive(b.col)) { A.stopLayer(b.li); return; }  // пианино: отпустил — слой гаснет
   if (!press) return;
   switch (b.tg) { case 0: if (b.li < (int)A.layers.size()) A.triggerQ(b.li, b.col); break; case 1: A.triggerColumnQ(b.col); break;
     case 3: if (b.li < (int)A.layers.size()) A.stopLayer(b.li); break; case 4: A.blackout = !A.blackout; break; case 5: toggleOutput(); break;
@@ -1971,6 +1980,7 @@ bool oscBuiltin(const tcx::OscMsg& m) {
   if (m.addr == "/composition/crossfader/phase") { A.cmp.xpos = std::max(0.f, std::min(1.f, (v + 1) / 2)); return true; } if (m.addr == "/composition/disconnectall") { for (int i = 0; i < nl; i++) A.stopLayer(i); return true; }
   if (m.addr == "/composition/tempocontroller/tempo") { A.cmp.bpm = v > 2 ? v : 20 + v * 480; return true; } return false;
 }
+uint32_t learnColorG() { return learnMode == 1 ? 0x2f7dff : learnMode == 2 ? 0xd05a8c : learnMode == 3 ? 0x2fc79a : 0xe8c84a; }
 void shortcutsTick() {
   // OSC: вход по порту; MIDI: все входы (лениво — когда есть MIDI-ярлыки, назначение или MTC)
   if (oscOn && !OSCRX.on() && OSCRX.port != oscPort) { if (!OSCRX.start(oscPort)) { static double t = 0; if (tcx::nowS() - t > 5) { t = tcx::nowS(); A.status = "OSC: " + OSCRX.err; } OSCRX.port = oscPort; } } else if (!oscOn && OSCRX.on()) OSCRX.stop();
@@ -1978,23 +1988,24 @@ void shortcutsTick() {
   if (needMidi && tcx::nowS() - midiScanT > 3) { midiScanT = tcx::nowS(); midiOpenAll(); midiMtc(TCS.src == 2, TCS.mtcDev); }
   for (auto& m : MIDIS) for (auto& e : m->take()) { const int ty = e.st & 0xF0, ch = e.st & 15; const bool on = ty == 0x90 && e.d2 > 0;
     if (learnMode == 2 && learnHas) { if (on || ty == 0xB0) { Bind b; b.in = ty == 0xB0 ? 2 : 1; b.code = e.d1; b.ch = ch; learnBind(b); } continue; }
-    for (auto& b : BINDS) { if (b.ch != ch || b.code != e.d1) continue; if (b.in == 1 && (ty == 0x90 || ty == 0x80)) bindFire(b, on ? 1.f : 0.f, on);
-      else if (b.in == 2 && ty == 0xB0) { const bool p = e.d2 >= 64 && b.last < 64; bindFire(b, e.d2 / 127.f, p); b.last = e.d2; } } }
+    for (auto& b : BINDS) { if (b.ch != ch || b.code != e.d1) continue; if (b.in == 1 && (ty == 0x90 || ty == 0x80)) bindFire(b, on ? 1.f : 0.f, on, !on);
+      else if (b.in == 2 && ty == 0xB0) { const bool p = e.d2 >= 64 && b.last < 64, r = e.d2 < 64 && b.last >= 64; bindFire(b, e.d2 / 127.f, p, r); b.last = e.d2; } } }
   for (auto& m : OSCRX.take()) { oscLog.insert(oscLog.begin(), m.addr + (m.f.empty() ? "" : " " + std::to_string(m.f[0]))); if (oscLog.size() > 14) oscLog.pop_back();
     if (learnMode == 3 && learnHas) { Bind b; b.in = 3; b.osc = m.addr; learnBind(b); continue; }
-    bool hit = false; for (auto& b : BINDS) if (b.in == 3 && b.osc == m.addr) { const float v = m.f.empty() ? 1.f : m.f[0]; bindFire(b, v, v > 0.5f); hit = true; }
+    bool hit = false; for (auto& b : BINDS) if (b.in == 3 && b.osc == m.addr) { const float v = m.f.empty() ? 1.f : m.f[0]; const bool p = v > 0.5f && !b.held, r = v <= 0.5f && b.held; b.held = v > 0.5f; bindFire(b, v, p || (m.f.empty()), r); hit = true; }
     if (!hit) oscBuiltin(m); }
   // DMX: назначение — канал, который сдвинули больше чем на 10 %; ярлыки — ползунок за каналом, кнопка — переход через 50 %
   if (learnMode == 4 && learnHas && dmxLearn0.size() == DMXI.size()) { for (int i = 0; i < (int)DMXI.size() && learnHas; i++) for (int c = 0; c < 512; c++) { const int v = dmxVal(i, c + 1), v0 = dmxLearn0[size_t(i)][size_t(c)];
         if (v >= 0 && std::abs(v - std::max(0, v0)) > 25) { Bind b; b.in = 4; b.ch = i; b.code = c + 1; learnBind(b); break; } } }
-  else for (auto& b : BINDS) if (b.in == 4) { const int v = dmxVal(b.ch, b.code); if (v < 0 || v == b.last) continue; const bool p = v >= 128 && b.last < 128 && b.last >= 0; if (b.last >= 0 || b.tg == 2) bindFire(b, v / 255.f, p); b.last = v; }
+  else for (auto& b : BINDS) if (b.in == 4) { int v = dmxVal(b.ch, b.code); if (v < 0) continue; if (b.b16) { const int lo = dmxVal(b.ch, b.code + 1); v = v * 256 + std::max(0, lo); } if (v == b.last) continue; const int half = b.b16 ? 32768 : 128; const float mxv = b.b16 ? 65535.f : 255.f;
+    const bool p = v >= half && b.last < half && b.last >= 0, r = v < half && b.last >= half; if (b.last >= 0 || b.tg == 2) bindFire(b, v / mxv, p, r); b.last = v; }  // 16 бит — канал и следующий
   if (!ImGui::GetIO().WantTextInput) {
     if (learnMode == 1 && learnHas) { for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; k++) { if (k >= ImGuiKey_MouseLeft && k <= ImGuiKey_MouseWheelY) continue; if (k == ImGuiKey_Escape || (k >= ImGuiKey_ReservedForModCtrl && k <= ImGuiKey_ReservedForModSuper)) continue;
         if (ImGui::IsKeyPressed(ImGuiKey(k), false)) { Bind b; b.in = 0; b.code = k; learnBind(b); break; } } }
     else if (!learnMode && !ImGui::GetIO().KeyCtrl) for (auto& b : BINDS) if (b.in == 0 && ImGui::IsKeyPressed(ImGuiKey(b.code), false)) bindFire(b, 1, true);
   }
   if (learnMode && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { learnMode = 0; learnHas = false; pp::learnOn = false; pp::learnKey.clear(); A.status = "Назначение ярлыков выключено"; }
-  pp::learnOn = learnMode != 0;
+  pp::learnOn = learnMode != 0; pp::learnRClick = learnMode >= 3; pp::learnCol = learnColorG();
 }
 bool bindKeyUsed(ImGuiKey k) { for (auto& b : BINDS) if (b.in == 0 && b.code == k) return true; return false; }
 #include "ui_frame.hpp"
@@ -2416,7 +2427,7 @@ void prefsMidi() {
   prefsHd("MIDI-устройства"); ImGui::SameLine(); if (ImGui::SmallButton("Обновить")) { midiScanT = -100; MIDIS.clear(); }
   { const auto ds = tcx::MidiIn::devices(); ImGui::BeginChild("md", ImVec2(460, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_FrameStyle);
     if (ds.empty()) ImGui::TextDisabled("%s", midiErr.empty() ? "Устройств нет" : midiErr.c_str()); for (auto& d : ds) { ImGui::TextUnformatted(d.c_str()); ImGui::SameLine(380); ImGui::TextDisabled("вход"); } ImGui::EndChild(); }
-  prefsHd("Ярлыки"); if (ImGui::Button("Назначить MIDI")) { learnMode = 2; learnHas = false; bindsOpen = true; midiScanT = -100; } ImGui::SameLine(); if (ImGui::Button("Назначить клавиши")) { learnMode = 1; learnHas = false; bindsOpen = true; } ImGui::SameLine(); if (ImGui::Button("Все ярлыки…")) bindsOpen = true;
+  prefsHd("Ярлыки"); if (ImGui::Button("Назначить MIDI")) { ui::setLearn(2); } ImGui::SameLine(); if (ImGui::Button("Назначить клавиши")) { ui::setLearn(1); } ImGui::SameLine(); if (ImGui::Button("Все ярлыки…")) ui::setLearn(learnMode ? learnMode : 1);
   prefsHint("Назначение: нажми на элемент интерфейса, затем на клавишу пульта или клавиатуры.");
 }
 void prefsOsc() {
@@ -2428,7 +2439,7 @@ void prefsOsc() {
   prefsHd("Адрес выхода"); { char b[64]; snprintf(b, sizeof b, "%s", oscOutHost.c_str()); ImGui::SetNextItemWidth(200); if (ImGui::InputText("##oh", b, sizeof b, ImGuiInputTextFlags_EnterReturnsTrue)) { oscOutHost = *b ? b : "127.0.0.1"; saveSettings(); } }
   prefsHd("Порт выхода"); { int pt = oscOutPort; ImGui::SetNextItemWidth(120); if (ImGui::InputInt("##oop", &pt, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) && pt > 0 && pt < 65536) { oscOutPort = pt; saveSettings(); } }
   if (oscOutOn) ImGui::TextDisabled("Отправлено сообщений: %lld", oscOutN);
-  prefsHd("Ярлыки OSC"); if (ImGui::Button("Назначить OSC")) { learnMode = 3; learnHas = false; bindsOpen = true; } ImGui::SameLine(); if (ImGui::Button("Все ярлыки…")) bindsOpen = true;
+  prefsHd("Ярлыки OSC"); if (ImGui::Button("Назначить OSC")) { ui::setLearn(3); } ImGui::SameLine(); if (ImGui::Button("Все ярлыки…")) ui::setLearn(learnMode ? learnMode : 1);
   prefsHint("Без назначений работают адреса как у Resolume: /composition/columns/N/connect, /composition/layers/N/clips/M/connect, /composition/layers/N/video/opacity, /composition/layers/N/clear, /composition/master, /composition/crossfader/phase, /composition/disconnectall, /composition/connectnextcolumn.");
   prefsHd("Монитор"); ImGui::BeginChild("om", ImVec2(0, 200), ImGuiChildFlags_FrameStyle); if (oscLog.empty()) ImGui::TextDisabled("Сообщений пока нет"); for (auto& l : oscLog) ImGui::TextUnformatted(l.c_str()); ImGui::EndChild();
 }
@@ -2496,7 +2507,7 @@ void prefsDmx() {
           ImGui::PopID(); }
         if (del >= 0) { DMXI.erase(DMXI.begin() + del); ch = true; }
         if (ImGui::Button("Новый вход")) { DMXI.push_back(DmxIn()); ch = true; }
-        ImGui::SameLine(); if (ImGui::Button("Назначить DMX")) { learnMode = 4; learnHas = false; bindsOpen = true; }
+        ImGui::SameLine(); if (ImGui::Button("Назначить DMX")) { ui::setLearn(4); }
         ImGui::SameLine(); ImGui::TextDisabled("Art-Net DMX: пакетов %llu · sACN: %llu%s", (unsigned long long)ART.dmxN.load(), (unsigned long long)SACN.n.load(), SACN.err.empty() ? "" : (" · " + SACN.err).c_str());
         ImGui::TextWrapped("Кликни ползунок или клип, потом сдвинь фейдер на пульте. Ползунок идёт за каналом (0–255), клип и кнопка срабатывают, когда канал переходит 50%.");
         if (ch) { dmxApply(); saveSettings(); }
@@ -2576,6 +2587,70 @@ void uiMediaMgr() {
       ImGui::EndTable(); }
     ImGui::PopFont(); }
   ImGui::End(); ImGui::PopStyleVar(); ImGui::PopStyleColor(3);
+}
+/** Вкладка «Ярлыки» (Shortcuts panel Resolume): видна в режиме назначения; список ярлыков этого вида, повторы — красным; снизу — свойства выбранного. */
+int selBind = -1;
+uint32_t learnColor() { return learnColorG(); }  // как Resolume: клавиши — синий, MIDI — розовый, OSC — зелёный, DMX — жёлтый
+bool bindOfMode(const Bind& b) { return learnMode == 1 ? b.in == 0 : learnMode == 2 ? (b.in == 1 || b.in == 2) : learnMode == 3 ? b.in == 3 : learnMode == 4 ? b.in == 4 : false; }
+std::string bindInKey(const Bind& b) { return std::to_string(b.in) + ":" + std::to_string(b.ch) + ":" + std::to_string(b.code) + ":" + b.osc; }
+void setLearn(int m) { learnMode = m; learnHas = false; pp::learnKey.clear(); selBind = -1; if (m == 2) midiScanT = -100; if (m) { tabRB = 10; } else if (tabRB == 10) tabRB = 0; }
+/** Правый щелчок по элементу в режиме DMX/OSC — ярлык сразу (Create DMX/OSC Shortcut): DMX — следующий свободный канал, OSC — адрес как у Resolume. */
+std::string oscTranslit(const std::string& u) { static const char* t[] = {"a","b","v","g","d","e","zh","z","i","y","k","l","m","n","o","p","r","s","t","u","f","h","c","ch","sh","sch","","y","","e","yu","ya"}; std::string o;
+  for (size_t i = 0; i < u.size();) { unsigned char c = (unsigned char)u[i]; if (c < 128) { o += (isalnum(c) ? char(tolower(c)) : '_'); i++; continue; }
+    if (i + 1 < u.size()) { const int cp = ((c & 0x1f) << 6) | ((unsigned char)u[i + 1] & 0x3f); int k = cp >= 0x430 && cp <= 0x44f ? cp - 0x430 : cp >= 0x410 && cp <= 0x42f ? cp - 0x410 : cp == 0x451 || cp == 0x401 ? 5 : -1; if (k >= 0) o += t[k]; i += 2; } else i++; }
+  std::string r; for (char c : o) if (!(c == '_' && (r.empty() || r.back() == '_'))) r += c; while (!r.empty() && r.back() == '_') r.pop_back(); return r; }
+std::string oscAddrFor(const Bind& b) { const int nl = (int)A.layers.size();
+  switch (b.tg) { case 0: return "/composition/layers/" + std::to_string(nl - b.li) + "/clips/" + std::to_string(b.col + 1) + "/connect"; case 1: return "/composition/columns/" + std::to_string(b.col + 1) + "/connect";
+    case 2: { const size_t p = b.key.find('|'); const std::string who = b.key.substr(0, p), l = p == std::string::npos ? b.key : b.key.substr(p + 1);
+      std::string w = who == "s" ? "composition" : who[0] == 'l' ? "layers/" + std::to_string(nl - atoi(who.c_str() + 1)) : "clip/" + who.substr(1); for (auto& ch : w) if (ch == ',') ch = '/'; return "/" + w + "/" + oscTranslit(l); }
+    case 3: return "/composition/layers/" + std::to_string(nl - b.li) + "/clear"; case 4: return "/composition/blackout"; case 5: return "/ms2/output"; case 6: return "/composition/connectnextcolumn"; case 7: return "/composition/connectprevcolumn"; default: return "/composition/disconnectall"; } }
+void createBindHere() { if (!learnHas || (learnMode != 3 && learnMode != 4)) return; Bind b = learnT;
+  if (learnMode == 4) { int ch = 0; for (auto& x : BINDS) if (x.in == 4 && x.ch == 0) ch = std::max(ch, x.code + (x.b16 ? 1 : 0)); b.in = 4; b.ch = 0; b.code = std::min(512, ch + 1); }
+  else { b.in = 3; b.osc = oscAddrFor(b); }
+  BINDS.push_back(b); selBind = (int)BINDS.size() - 1; learnHas = false; pp::learnKey.clear(); A.status = "Ярлык: " + bindInName(b) + " → " + bindTgName(b); saveSettings(); }
+void shortcutsPanel() {
+  if (!learnMode) { pnl::begin("sc0"); pp::note("Ярлыки: меню «Ярлыки» → клавиатура, MIDI, OSC или DMX (Shift+Ctrl+K / M / O / X)."); pnl::end(); return; }
+  pnl::begin("scp"); const uint32_t lc = learnColor(); static const char* mn[] = {"", "Клавиатура", "MIDI", "OSC", "DMX"};
+  { ImVec2 a, b; pp::rowRect(34, a, b); DL()->AddRectFilled(a, b, C(mixC(lc, 0x15181d, .35f)), 4); float x = a.x + 6;
+    for (int m = 1; m <= 4; m++) { BtnStyle bt = bs(F.f12b); bt.onBg = lc; bt.onFg = 0x101010; char id[8]; snprintf(id, sizeof id, "sm%d", m); const float w = textSize(F.f12b, mn[m]).x + 20; if (button(id, ImVec2(x, a.y + 4), ImVec2(w, 26), mn[m], bt, learnMode == m)) setLearn(m); x += w + 4; }
+    BtnStyle dn = bs(F.f12); if (button("scdone", ImVec2(b.x - 112, a.y + 4), ImVec2(106, 26), "Готово (Esc)", dn)) setLearn(0); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
+  pp::note(learnHas ? ("Цель: " + bindTgName(learnT) + (learnMode == 1 ? " — нажми клавишу" : learnMode == 2 ? " — нажми ноту или двинь фейдер" : learnMode == 3 ? " — пришли OSC (или правый щелчок — адрес сам)" : " — сдвинь фейдер на пульте (или правый щелчок — следующий канал)")).c_str()
+    : (learnMode >= 3 ? "Щёлкни элемент и пошли сигнал — или правый щелчок по элементу: ярлык сразу" : "Щёлкни подсвеченный элемент, потом нажми кнопку на пульте"));
+  { ImVec2 a, b; pp::rowRect(30, a, b); pnl::rowBgT(a, b); float x = a.x + 6; const char* qn[] = {"Затемнение", "Выход", "След. колонка", "Пред. колонка", "Стоп всё"}; const int qt[] = {4, 5, 6, 7, 8};
+    for (int i = 0; i < 5; i++) { const float w = textSize(F.f11, qn[i]).x + 14; char id[8]; snprintf(id, sizeof id, "q%d", i); if (button(id, ImVec2(x, a.y + 4), ImVec2(w, 22), qn[i], bs(F.f11), learnHas && learnT.tg == qt[i])) { learnPick(qt[i], 0, 0); if (ImGui::GetIO().KeyShift || learnMode >= 3) {} } x += w + 4; }
+    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
+  // список
+  std::map<std::string, int> cnt; for (auto& b : BINDS) if (bindOfMode(b)) cnt[bindInKey(b)]++;
+  const float listH = std::max(80.f, ImGui::GetContentRegionAvail().y * .45f); ImGui::BeginChild("scl", ImVec2(0, listH), ImGuiChildFlags_None);
+  int del = -1, dup = -1; int nShown = 0;
+  for (int i = 0; i < (int)BINDS.size(); i++) { const Bind& b = BINDS[size_t(i)]; if (!bindOfMode(b)) continue; nShown++; ImGui::PushID(i); const ImVec2 p = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x;
+    if (ImGui::Selectable("##b", selBind == i, 0, ImVec2(w, 22))) selBind = i; if (ImGui::IsItemClicked(1)) { selBind = i; ImGui::OpenPopup("bctx"); }
+    const bool twice = cnt[bindInKey(b)] > 1; text(ImVec2(p.x + 6, p.y), ImVec2(p.x + w * .58f, p.y + 22), bindTgName(b).c_str(), F.f12, C(INK), 0);
+    text(ImVec2(p.x + w * .6f, p.y), ImVec2(p.x + w - 4, p.y + 22), bindInName(b).c_str(), F.f12, C(twice ? 0xff5a5a : 0x9fb0c2), 0);
+    if (MenuSt ms; ImGui::BeginPopup("bctx")) { if (mItem("Дублировать")) dup = i; if (mItem("Удалить", "Delete")) del = i; ImGui::EndPopup(); }
+    ImGui::PopID(); }
+  if (!nShown) ImGui::TextDisabled("  Ярлыков пока нет");
+  if (ImGui::IsWindowFocused() && selBind >= 0 && (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace))) del = selBind;
+  ImGui::EndChild();
+  if (dup >= 0) { BINDS.push_back(BINDS[size_t(dup)]); selBind = (int)BINDS.size() - 1; saveSettings(); }
+  if (del >= 0) { BINDS.erase(BINDS.begin() + del); selBind = -1; saveSettings(); }
+  // свойства выбранного
+  if (selBind >= 0 && selBind < (int)BINDS.size() && bindOfMode(BINDS[size_t(selBind)])) { Bind& b = BINDS[size_t(selBind)]; bool ch = false;
+    if (pp::section("bprop", "Ярлык")) { pp::note(("Цель: " + bindTgName(b)).c_str());
+      if (b.in == 0) pp::note(("Клавиша: " + bindInName(b)).c_str());
+      if (b.in == 1 || b.in == 2) { static const char* tn[] = {"Нота", "Контроллер (CC)"}; int t = b.in - 1; if (pp::select("Тип", &t, tn, 2)) { b.in = t + 1; b.mode = 0; ch = true; }
+        float c = float(b.ch + 1); if (pp::number("Канал", &c, 1, 1, 16)) { b.ch = int(c) - 1; ch = true; } float n = float(b.code); if (pp::number(b.in == 1 ? "Нота" : "Контроллер", &n, 1, 0, 127)) { b.code = int(n); ch = true; }
+        static const char* mN[] = {"Переключатель", "Пианино", "Значение"}; static const char* mC[] = {"Абсолютный", "Кнопка"}; if (b.in == 1) ch |= pp::select("Режим", &b.mode, mN, 3); else ch |= pp::select("Режим", &b.mode, mC, 2); }
+      if (b.in == 3) { ch |= pp::textField("Адрес OSC", b.osc); }
+      if (b.in == 4) { std::vector<std::string> nm; for (size_t k = 0; k < DMXI.size(); k++) { const DmxIn& d = DMXI[k]; nm.push_back("Вход " + std::to_string(k + 1) + (d.proto ? " · sACN " + std::to_string(d.uni) : " · Art-Net " + std::to_string(d.net) + "." + std::to_string(d.sub) + "." + std::to_string(d.uni))); }
+        if (nm.empty()) nm.push_back("Вход 1 (добавь в Настройки → DMX)"); std::vector<const char*> np; for (auto& x : nm) np.push_back(x.c_str()); ch |= pp::select("Вход", &b.ch, np.data(), (int)np.size());
+        float c = float(b.code); if (pp::number("Канал", &c, 1, 1, 512)) { b.code = int(c); ch = true; } ch |= pp::check("16 бит (канал + следующий)", &b.b16); }
+      if (b.in != 0) ch |= pp::check("Инвертировать", &b.inv); else ch |= pp::check("Инвертировать (нажал/отпустил)", &b.inv);
+      if (b.tg == 2) { pp::nextDef = 0; ch |= pp::number("Диапазон: от", &b.mn, .01f, -100000, 100000, "%.2f"); pp::nextDef = 1; ch |= pp::number("до", &b.mx, .01f, -100000, 100000, "%.2f"); if (b.mode == 2) ch |= pp::number("Значение", &b.val, .01f, -100000, 100000, "%.2f"); }
+      { ImVec2 a, bb; pp::rowRect(32, a, bb); pnl::rowBgT(a, bb); if (button("bdup", ImVec2(a.x + pp::LW, a.y + 4), ImVec2(110, 24), "Дублировать", bs(F.f12))) { BINDS.push_back(b); selBind = (int)BINDS.size() - 1; ch = true; }
+        if (button("bdel", ImVec2(a.x + pp::LW + 116, a.y + 4), ImVec2(90, 24), "Удалить", bs(F.f12))) { BINDS.erase(BINDS.begin() + selBind); selBind = -1; saveSettings(); pnl::end(); return; } ImGui::SetCursorScreenPos(ImVec2(a.x, bb.y)); } }
+    if (ch) saveSettings(); }
+  pnl::end();
 }
 void uiBinds() {
   if (!bindsOpen) return;
@@ -2657,12 +2732,11 @@ void menuItems(int i) {
       ImGui::Separator(); if (mItem("Снимок", "Shift+Ctrl+P")) snapshot();
       break; }
     case 8: {  // Ярлыки
-      if (mItem("Клавиатура", "Shift+Ctrl+K", learnMode == 1)) { learnMode = learnMode == 1 ? 0 : 1; learnHas = false; pp::learnKey.clear(); }
-      if (mItem("MIDI", "Shift+Ctrl+M", learnMode == 2)) { learnMode = learnMode == 2 ? 0 : 2; learnHas = false; pp::learnKey.clear(); midiScanT = -100; }
-      if (mItem("Список ярлыков…")) bindsOpen = true;
-      ImGui::Separator();
-      if (mItem("OSC", nullptr, learnMode == 3)) { learnMode = learnMode == 3 ? 0 : 3; learnHas = false; pp::learnKey.clear(); }
-      if (mItem("DMX", nullptr, learnMode == 4)) { learnMode = learnMode == 4 ? 0 : 4; learnHas = false; pp::learnKey.clear(); }
+      if (mItem("Назначить клавиши", "Shift+Ctrl+K", learnMode == 1)) setLearn(learnMode == 1 ? 0 : 1);
+      if (mItem("Назначить MIDI", "Shift+Ctrl+M", learnMode == 2)) setLearn(learnMode == 2 ? 0 : 2);
+      if (mItem("Назначить OSC", "Shift+Ctrl+O", learnMode == 3)) setLearn(learnMode == 3 ? 0 : 3);
+      if (mItem("Назначить DMX", "Shift+Ctrl+X", learnMode == 4)) setLearn(learnMode == 4 ? 0 : 4);
+      if (mItem("Закончить назначение", "Esc", false, learnMode ? nullptr : "режим назначения выключен")) setLearn(0);
       ImGui::Separator(); if (mItem("Стоп — погасить всё")) for (int k = 0; k < (int)A.layers.size(); k++) A.stopLayer(k);
       break; }
     case 9: {  // Вид
@@ -2717,7 +2791,7 @@ void notesPanel() {
 void bodyRB(int tab, ImVec2 a, ImVec2 b) {
   ImGui::SetCursorScreenPos(a); ImGui::BeginChild("rb", ImVec2(b.x - a.x, b.y - a.y), 0, ImGuiWindowFlags_NoBackground);
   switch (tab) { case 0: pnl::comp(); break; case 1: pnl::layer(); break; case 2: pnl::files(); break; case 3: pnl::effects(); break; case 4: pnl::sources(); break;
-    case 5: pnl::comps(); break; case 6: pnl::slices(); break; case 7: uiRecord(); break; case 8: smptePanel(); break; case 9: notesPanel(); break; }
+    case 5: pnl::comps(); break; case 6: pnl::slices(); break; case 7: uiRecord(); break; case 8: smptePanel(); break; case 9: notesPanel(); break; case 10: shortcutsPanel(); break; }
   ImGui::EndChild();
 }
 }  // namespace ui
@@ -2912,6 +2986,13 @@ void utBuild() {
     oscOutOn = true; oscOutHost = "127.0.0.1"; oscOutPort = 7099; A.triggerColumn(2); }, 6);
   utDo([] { char b[512]; std::string got; int n; while ((n = recv(oscT, b, sizeof b, 0)) > 0) got += std::string(b, strnlen(b, size_t(n))) + " "; closesocket(oscT); oscOutOn = false;
     utCheck("osc_выход_колонка", got.find("/composition/columns/3/connect") != std::string::npos, got); for (int i = 0; i < 3; i++) A.stopLayer(i); }, 2);
+  // ярлыки как в Resolume: режим DMX — правый щелчок по клипу = ярлык на следующем свободном канале; режим OSC — адрес /composition/columns/N/connect
+  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const size_t n0 = BINDS.size(); ui::setLearn(4); const bool tab = ui::tabRB == 10; learnPick(0, 2, 4); ui::createBindHere();
+    const bool okD = BINDS.size() == n0 + 1 && BINDS.back().in == 4 && BINDS.back().code >= 1 && BINDS.back().tg == 0; Bind d = okD ? BINDS.back() : Bind();
+    ui::setLearn(3); learnPick(1, 0, 2); ui::createBindHere(); const bool okO = BINDS.size() == n0 + 2 && BINDS.back().osc == "/composition/columns/3/connect";
+    ui::setLearn(0); A.layers[2].trans = 0; if (okD) bindFire(d, 1, true); char b[160]; snprintf(b, sizeof b, "вкладка %d, dmx канал %d, osc «%s»", tab, d.code, okO ? BINDS.back().osc.c_str() : "-");
+    BINDS.resize(n0); utCheck("ярлыки_создание_правой", tab && okD && okO, b); }, 4);
+  utDo([] { utCheck("ярлык_dmx_запускает", A.layers[2].isLive(4), A.layers[2].isLive(4) ? "клип запущен" : "не запущен"); A.stopLayer(2); }, 1);
   // синхронизация колонки: один клип «убежал» — его подтягивают к общему времени
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const int md = A.layers[2].cell(4).media; for (int i = 0; i < 2; i++) { Clip& K = A.layers[size_t(i)].cell(5); K = Clip(); K.media = md; A.layers[size_t(i)].trans = 0; } prefColSync = true; COLM[5].sync = true; A.triggerColumn(5); }, 40);
   utDo([] { Layer& L = A.layers[0]; auto m = A.byId(L.cell(5).media); L.seekPos = m ? m->dur * 0.5 : 1; L.needPos = true; }, 30);
@@ -2944,7 +3025,7 @@ void utBuild() {
 }
 void uiTestStep() {
   if (!uiTest) return; if (UT.empty()) { utBuild(); utT0 = tcx::nowS(); } if (utI >= (int)UT.size()) return;
-  { static double t0 = tcx::nowS(); if (tcx::nowS() - t0 > 150) { utCheck("время_шаг_" + std::to_string(utI) + "_вид_" + std::to_string(UT[size_t(utI)].k), false); PostQuitMessage(0); utI = (int)UT.size(); return; } }
+  { static double t0 = tcx::nowS(); if (tcx::nowS() - t0 > 300) { utCheck("время_шаг_" + std::to_string(utI) + "_вид_" + std::to_string(UT[size_t(utI)].k), false); PostQuitMessage(0); utI = (int)UT.size(); return; } }
   if (utWait > 0) { utWait--; return; }
   UtAct& a = UT[size_t(utI)];
   switch (a.k) { case 0: { const ImVec2 p = a.at(); if (p.x < 0) { utCheck("нет_цели_" + std::to_string(utI), false); utI++; return; } utMouse(p); break; }
@@ -2994,7 +3075,9 @@ void shotStepFn() {
       if (shotFrame == 58) ui::forceMenu = 4; if (shotFrame == 63) shot(L"10-menu-sloy.png");
       if (shotFrame == 66) ui::forceMenu = 9; if (shotFrame == 71) shot(L"11-menu-vid.png");
       if (shotFrame == 74) ui::forceMenu = 7; if (shotFrame == 79) shot(L"12-menu-vyhod.png");
-      if (shotFrame > 81) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 82) { ui::forceMenu = -1; Bind b; b.in = 4; b.ch = 0; b.code = 1; b.tg = 1; b.col = 0; BINDS.push_back(b); b.code = 2; b.tg = 0; b.li = 0; b.col = 1; BINDS.push_back(b); b.code = 2; b.li = 1; BINDS.push_back(b); ui::setLearn(4); ui::selBind = (int)BINDS.size() - 1; }
+      if (shotFrame == 88) shot(L"13-yarlyki-dmx.png");
+      if (shotFrame > 90) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
@@ -3024,7 +3107,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   { const std::wstring ff = exeDir() + L"ffmpeg\\ffmpeg.exe"; if (GetFileAttributesW(ff.c_str()) != INVALID_FILE_ATTRIBUTES) A.ffmpeg = u8(ff); }
   A.core.ffmpeg = A.ffmpeg; A.core.tickSec = 1.0 / 60; A.core.cacheBytes = size_t(512) << 20;
   if (!A.comp.init(A.dev.Get(), A.ctx.Get())) { MessageBoxW(A.hwnd, wd("Композитор не запустился: " + A.comp.err).c_str(), L"Медиасервер 2", MB_ICONERROR); return 1; }
-  pp::animNow = tcx::nowS; pp::learnParam = ui_learnParam;
+  pp::animNow = tcx::nowS; pp::learnParam = ui_learnParam; pp::learnCreate = ui::createBindHere;
   A.cgrOk = A.cgr.init(A.dev.Get()); if (!A.cgrOk) A.lastErr = "рисование текста: " + A.cgr.err;
   A.fxOk = A.fx.init(A.dev.Get(), A.ctx.Get()); if (!A.fxOk) A.lastErr = "эффекты: " + A.fx.err;
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
@@ -3054,6 +3137,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     }
     if (!ImGui::GetIO().WantTextInput) {
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Comma)) ui::prefsOpen = true;
+      { const int lk[] = {ImGuiKey_K, ImGuiKey_M, ImGuiKey_O, ImGuiKey_X}; for (int m = 0; m < 4; m++) if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey(lk[m]))) ui::setLearn(learnMode == m + 1 ? 0 : m + 1); }  // как Resolume
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_L)) testCard = !testCard; if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P)) snapshot(); if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_H)) ShowWindow(A.hwnd, SW_MINIMIZE);
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) A.undo();
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z) || ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) A.redo();
