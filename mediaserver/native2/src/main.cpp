@@ -2182,7 +2182,7 @@ namespace ui { std::wstring pickFolder(); }
 
 // ───────── «Расширенный выход» — как в 1.0.x: весь экран, слева дерево экранов, в центре поле (вход / выход), справа свойства ─────────
 namespace ao {
-int tab = 0, selT = 1 /*0 экран, 1 слайс, 2 маска*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
+int tab = 0, selT = 0 /*0 экран, 1 слайс, 2 маска*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
 using namespace sk;
 inline float io_wheel() { return ImGui::GetIO().MouseWheel; }
 // контекстные меню (как Resolume): общий id, чтобы открывать из любого места окна
@@ -2205,7 +2205,7 @@ void mkDup(Screen& T, int i) { T.mk.insert(T.mk.begin() + i + 1, T.mk[size_t(i)]
 void mkDel(Screen& T, int i) { T.mk.erase(T.mk.begin() + i); selM = std::min(i, (int)T.mk.size() - 1); if (selM < 0) selT = 0; scrDirty = true; }
 Slice newSlice(const Screen& T, float cx, float cy) { Slice l; l.name = "Слайс " + std::to_string(T.sl.size() + 1); l.in[2] = A.cmp.W / 2.f; l.in[3] = A.cmp.H / 2.f; l.in[0] = cx; l.in[1] = cy; for (int i = 0; i < 4; i++) l.out[i] = l.in[i]; return l; }
 /** Как в Resolume: новый экран — сразу со слайсом на всю композицию; новый слайс — весь вход на весь экран, сразу выбран. */
-void addScreen() { SCR.push_back(newScreen((int)SCR.size() + 1)); selS = (int)SCR.size() - 1; selSl = 0; selT = 1; scrDirty = true; }
+void addScreen() { SCR.push_back(newScreen((int)SCR.size() + 1)); selS = (int)SCR.size() - 1; selSl = 0; selT = 0; scrDirty = true; }  // как в Resolume: выделен новый экран
 void addSlice(int si) { if (si < 0 || si >= (int)SCR.size()) return; Screen& T = SCR[size_t(si)]; Slice l; l.name = "Слайс " + std::to_string(T.sl.size() + 1);
   l.in[0] = A.cmp.W / 2.f; l.in[1] = A.cmp.H / 2.f; l.in[2] = float(A.cmp.W); l.in[3] = float(A.cmp.H); l.out[0] = T.w / 2.f; l.out[1] = T.h / 2.f; l.out[2] = float(T.w); l.out[3] = float(T.h);
   T.sl.push_back(l); selS = si; selSl = (int)T.sl.size() - 1; selT = 1; scrDirty = true; }
@@ -2229,7 +2229,7 @@ void uiAdvOut() {
   using namespace sk; namespace o = ao;
   if (!pnl::advOpen) { o::opened = false; return; }
   if (!o::opened) { o::opened = true; o::undo0 = SCR; o::zoom = 0; o::pan = ImVec2(0, 0); }
-  if (SCR.empty()) { SCR.push_back(newScreen(1)); selS = 0; selSl = 0; scrDirty = true; }
+  if (SCR.empty()) { SCR.push_back(newScreen(1)); selS = 0; selSl = 0; o::selT = 0; scrDirty = true; }  // как в Resolume: «Экран 1» с одним слайсом, выделен экран
   selS = std::max(0, std::min((int)SCR.size() - 1, selS)); Screen& S = SCR[size_t(selS)];
   ImGuiViewport* vp = ImGui::GetMainViewport(); ImGui::SetNextWindowPos(vp->Pos); ImGui::SetNextWindowSize(vp->Size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0); ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0x0b0c0f));
@@ -2247,7 +2247,7 @@ void uiAdvOut() {
     ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("pre", ImVec2(W, 30))) ImGui::OpenPopup("aopr");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Пресеты выхода: новый, открыть, сохранить");
     if (ui::MenuSt ms; ImGui::BeginPopup("aopr")) {
-      if (ui::mItem("Новый пресет…")) askName("Имя нового пресета", "Пресет " + std::to_string(o::presetList().size() + 1), [](const std::string& n) { if (n.empty()) return; SCR.clear(); SCR.push_back(newScreen(1)); selS = 0; selSl = 0; ao::selT = 1; scrDirty = true; ao::presetSave(n); });
+      if (ui::mItem("Новый пресет…")) askName("Имя нового пресета", "Пресет " + std::to_string(o::presetList().size() + 1), [](const std::string& n) { if (n.empty()) return; SCR.clear(); SCR.push_back(newScreen(1)); selS = 0; selSl = 0; ao::selT = 0; scrDirty = true; ao::presetSave(n); });
       if (ui::mItem("Новый на основе текущего…")) askName("Имя нового пресета", (o::preset.empty() ? std::string("Пресет") : o::preset) + " копия", [](const std::string& n) { if (!n.empty()) ao::presetSave(n); });
       ImGui::Separator(); ui::mHead("Пресеты выхода"); const auto pl = o::presetList();
       if (pl.empty()) ImGui::TextDisabled("        пока нет сохранённых"); for (auto& n : pl) if (ui::mItem(n.c_str(), nullptr, n == o::preset)) { if (!o::presetLoad(n)) A.status = "Пресет не открылся"; }
@@ -3537,7 +3537,7 @@ void shotStepFn() {
         Slice a; a.name = "Левая часть"; a.in[0] = 480; a.in[1] = 540; a.in[2] = 960; a.in[3] = 1080; a.out[0] = 500; a.out[1] = 540; a.out[2] = 900; a.out[3] = 1000; a.out[4] = -6;
         Slice b; b.name = "Правая часть"; b.in[0] = 1440; b.in[1] = 540; b.in[2] = 960; b.in[3] = 1080; b.out[0] = 1440; b.out[1] = 420; b.out[2] = 760; b.out[3] = 700; b.soft = true; b.sf[0] = 12;
         S.sl.push_back(a); S.sl.push_back(b); SMask m; m.shape = 1; m.keep = true; m.c[0] = 960; m.c[1] = 540; m.c[2] = 1900; m.c[3] = 1060; S.mk.push_back(m);
-        SCR.clear(); SCR.push_back(S); selS = 0; selSl = 1; ui::tabRB = 6; pnl::advOpen = true; }
+        SCR.clear(); SCR.push_back(S); selS = 0; selSl = 1; ao::selT = 1; ui::tabRB = 6; pnl::advOpen = true; }
       if (shotFrame == 6) shot(L"4-ekrany-i-slaysy.png"); if (shotFrame > 7) { shotStep = 6; shotFrame = 0; } return;
     case 6: if (shotFrame == 2) { ui::tabRB = 1; pnl::advOpen = false; A.selL = 1; A.selC = 0; } if (shotFrame == 5) shot(L"5-sloy.png"); if (shotFrame > 6) { shotStep = 7; shotFrame = 0; } return;
     case 7: if (shotFrame == 2) {  // генераторы с текстом и маршрутизатор: сетка внизу, бегущая строка, сверху — уменьшенный маршрут слоя с сеткой
