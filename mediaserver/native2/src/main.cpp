@@ -618,6 +618,7 @@ struct App {
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab));
+        busAl[id] = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK); busSide[id] = L.xab;
         if (C.tmode == 2 && id == L.curId && L.tcBefore) c.alpha = 0;  /* плейбек по ТС: время клипа ещё не пришло — его не видно */
         c.bm = C.blend > 0 && C.blend <= kBlendN ? kBMeng[C.blend - 1] : kBMeng[std::max(0, std::min(kBlendN - 1, L.blend))];
         // наплыв внутри слоя: старый клип держится целиком, новый проявляется поверх — яркость ровная, нижние слои не просвечивают (как Resolume);
@@ -671,6 +672,7 @@ struct App {
     if (!c.fx.empty() && fxOk) { if (auto res = fx.run(in, cmp.W, cmp.H, c.fx, t, beats, true)) in = res; }
     snapTo(in, snapL[li]);
   }
+  bool busWant[2] = {false, false}; std::map<int, float> busAl; std::map<int, int> busSide;  // шины кроссфейдера A и B для мониторов (как Resolume): прозрачность клипа без кроссфейдера и сторона слоя
   std::vector<int> capLayers;  // слои, которые берут срезы экранов (снимок слоя → источник среза)
   void renderEngine() {
     const auto t0 = std::chrono::steady_clock::now(); const double t = core.now();
@@ -758,6 +760,10 @@ struct App {
       for (int lix : capLayers) { if (lix < 0 || lix >= 60 || !comp.capBegin()) continue;  // снимок слоя для среза (как Resolume: источник — слой N)
         for (auto& d : draws) { const auto& c = d.L->cfg; if (pvId && c.id == pvId) continue; auto li = idLayer.find(c.id); if (li == idLayer.end() || li->second != lix) continue; const float a = c.alphaAt(t); if (a > 0.001f) drawOne(d, a, 0); }
         comp.capEnd(lix); }
+      for (int bs = 0; bs < 2; bs++) { if (!busWant[bs] || !comp.capBegin()) continue;  // шина A (60) и B (61): слои своей стороны и слои без стороны, без кроссфейдера
+        for (auto& d : draws) { const auto& c = d.L->cfg; if (pvId && c.id == pvId) continue; auto sd = busSide.find(c.id); const int side = sd == busSide.end() ? 0 : sd->second; if (side && side != bs + 1) continue;
+          auto ba = busAl.find(c.id); float fk = 1; if (c.fadeDir && c.fadeDur > 0) { double k = (t - c.fadeT0) / c.fadeDur; k = k < 0 ? 0 : k > 1 ? 1 : k; if (c.fadeCurve) k = k * k * (3 - 2 * k); fk = float(c.fadeDir > 0 ? k : 1 - k); } const float a = (ba == busAl.end() ? c.alpha : ba->second) * fk; if (a > 0.001f) drawOne(d, a, 0); }
+        comp.capEnd(60 + bs); }
       if (!cfx.empty() && fxOk) { ID3D11ShaderResourceView* res = fx.run(comp.base(), cmp.W, cmp.H, cfx, t, beats, true); if (res) comp.replaceBase(res); }
       comp.end(0);
       if (rtNeedComp) snapTo(comp.outSrv(), snapComp);
@@ -1044,6 +1050,7 @@ void scrNdiAudio(const float* a, int n, int sr) { for (auto& x : SNDI) if (x) x-
 /** Экраны, которые сейчас нужны (на выходе, в NDI или открыт в панели), — из кадра композиции. */
 void renderScreens(bool panelOpen) {
   { std::vector<int> need; auto want = [&](int s) { if (s >= 0 && s < 60 && std::find(need.begin(), need.end(), s) == need.end()) need.push_back(s); };
+    for (int k = 0; k < 2; k++) A.busWant[k] = false; for (int k = 0; k < 4; k++) if (gMonOn[k] && (gMonSrc[k] == -4 || gMonSrc[k] == -5)) A.busWant[-4 - gMonSrc[k]] = true;
     for (int k = 0; k < 4; k++) if (gMonOn[k]) want(gMonSrc[k] == -3 ? A.selL : gMonSrc[k]); bool selUsed = false; for (auto& S : SCR) for (auto& l : S.sl) if (l.on) { want(l.src == 63 ? A.selL : l.src); selUsed |= l.src == 63; } A.capLayers = need;
     static int lastSel = -9; if (selUsed && lastSel != A.selL) scrDirty = true; lastSel = A.selL; }  // слои для срезов и мониторов
   if (!srunOk || SCR.empty()) return;
@@ -2130,7 +2137,7 @@ std::string bindTgName(const Bind& b) {
     case 2: { const size_t p = b.key.find('|'); return "параметр: " + (p == std::string::npos ? b.key : b.key.substr(p + 1)) + " (" + b.key.substr(0, p) + ")"; }
     case 3: return "очистить слой " + std::to_string(b.li + 1); case 4: return "затемнение"; case 5: return "выход на экран"; case 6: return "следующая колонка"; case 7: return "предыдущая колонка"; default: return "остановить всё"; } }
 void dmxSnap() { dmxLearn0.assign(DMXI.size(), {}); for (int i = 0; i < (int)DMXI.size(); i++) for (int c = 0; c < 512; c++) dmxLearn0[size_t(i)][size_t(c)] = dmxVal(i, c + 1); }
-void ui_learnParam(const std::string& key, float mn, float mx) { if (key.rfind("-|", 0) == 0) { A.status = "Ярлык: параметры эффектов — скоро"; return; } learnT = Bind(); learnT.tg = 2; learnT.key = key; learnT.mn = mn; learnT.mx = mx; learnHas = true; pp::learnKey = key; dmxSnap();
+void ui_learnParam(const std::string& key, float mn, float mx) { if (key.rfind("-|", 0) == 0) { A.status = "Ярлык: у этого параметра нет владельца — выберите клип, слой или композицию"; return; } learnT = Bind(); learnT.tg = 2; learnT.key = key; learnT.mn = mn; learnT.mx = mx; learnHas = true; pp::learnKey = key; dmxSnap();
   A.status = std::string("Назначение: теперь ") + (learnMode == 1 ? "нажми клавишу" : learnMode == 2 ? "двинь фейдер или нажми кнопку на пульте" : "пришли OSC-сообщение"); }
 void learnPick(int tg, int li, int c) { learnT = Bind(); learnT.tg = tg; learnT.li = li; learnT.col = c; learnHas = true; pp::learnKey.clear();
   A.status = std::string("Назначение: теперь ") + (learnMode == 1 ? "нажми клавишу" : learnMode == 2 ? "нажми ноту или двинь фейдер на пульте" : learnMode == 4 ? "сдвинь фейдер на DMX-пульте" : "пришли OSC-сообщение"); dmxSnap(); }
@@ -2142,6 +2149,10 @@ void learnBind(Bind in) { if (!learnHas) return; Bind b = learnT; b.in = in.in; 
   BINDS.erase(std::remove_if(BINDS.begin(), BINDS.end(), [&](const Bind& x) { return x.in == b.in && x.code == b.code && x.ch == b.ch && x.osc == b.osc; }), BINDS.end());
   BINDS.push_back(b); learnHas = false; pp::learnKey.clear(); A.status = "Ярлык: " + bindInName(b) + " → " + bindTgName(b); saveSettings(); }
 float* bindParam(const Bind& b) { const size_t p = b.key.find('|'); if (p == std::string::npos) return nullptr; const std::string who = b.key.substr(0, p), l = b.key.substr(p + 1);
+  if (who[0] == 'f') { const size_t h = who.find('#'); if (h == std::string::npos) return nullptr; const std::string own = who.substr(1, h - 1), fid = who.substr(h + 1);  // параметр эффекта: чей (s, l3, c3,5) и id эффекта
+    std::vector<FxInst>* ch = nullptr; if (own == "s") ch = &A.cmp.fx; else if (own[0] == 'l') { const int li = atoi(own.c_str() + 1); if (li >= 0 && li < (int)A.layers.size()) ch = &A.layers[size_t(li)].fx; }
+    else if (own[0] == 'c') { int li = 0, c = 0; sscanf(own.c_str() + 1, "%d,%d", &li, &c); if (li >= 0 && li < (int)A.layers.size() && c >= 0 && c < COLS) ch = &A.layers[size_t(li)].cell(c).fx; }
+    if (!ch) return nullptr; for (auto& f : *ch) if (f.id == fid) { if (l == "Сила") return &f.mix; const m2::FxDef& D = m2::kFx[f.def]; if ((int)f.v.size() != D.np * 4) return nullptr; for (int k = 0; k < D.np; k++) if (l == D.par[k].l) return &f.v[size_t(k) * 4]; } return nullptr; }
   if (who == "s") return compField(A.cmp, l); if (who[0] == 'l') { const int li = atoi(who.c_str() + 1); return li >= 0 && li < (int)A.layers.size() ? layerField(A.layers[size_t(li)], l) : nullptr; }
   if (who[0] == 'c') { int li = 0, c = 0; sscanf(who.c_str() + 1, "%d,%d", &li, &c); if (li < 0 || li >= (int)A.layers.size() || c < 0 || c >= COLS) return nullptr; return clipField(A.layers[size_t(li)].cell(c), l); } return nullptr; }
 /** Срабатывание: v — 0..1 (фейдер), press — нажатие (клавиша, нота, кнопка). */
@@ -2969,6 +2980,8 @@ std::string oscTranslit(const std::string& u) { static const char* t[] = {"a","b
 std::string oscAddrFor(const Bind& b) { const int nl = (int)A.layers.size();
   switch (b.tg) { case 0: return "/composition/layers/" + std::to_string(nl - b.li) + "/clips/" + std::to_string(b.col + 1) + "/connect"; case 1: return "/composition/columns/" + std::to_string(b.col + 1) + "/connect";
     case 2: { const size_t p = b.key.find('|'); const std::string who = b.key.substr(0, p), l = p == std::string::npos ? b.key : b.key.substr(p + 1);
+      if (!who.empty() && who[0] == 'f') { const size_t h = who.find('#'); const std::string own = who.substr(1, h == std::string::npos ? std::string::npos : h - 1); std::string w = own == "s" ? "composition" : own[0] == 'l' ? "layers/" + std::to_string(nl - atoi(own.c_str() + 1)) : "clip/" + own.substr(1); for (auto& ch : w) if (ch == ',') ch = '/';
+        return "/" + w + "/effects/" + (h == std::string::npos ? std::string("fx") : oscTranslit(who.substr(h + 1))) + "/" + oscTranslit(l); }  // параметр эффекта
       std::string w = who == "s" ? "composition" : who[0] == 'l' ? "layers/" + std::to_string(nl - atoi(who.c_str() + 1)) : "clip/" + who.substr(1); for (auto& ch : w) if (ch == ',') ch = '/'; return "/" + w + "/" + oscTranslit(l); }
     case 3: return "/composition/layers/" + std::to_string(nl - b.li) + "/clear"; case 4: return "/composition/blackout"; case 5: return "/ms2/output"; case 6: return "/composition/connectnextcolumn"; case 7: return "/composition/connectprevcolumn"; default: return "/composition/disconnectall"; } }
 void createBindHere() { if (!learnHas || (learnMode != 3 && learnMode != 4)) return; Bind b = learnT;
@@ -3419,6 +3432,10 @@ void utBuild() {
   // держишь ползунок — клип стоит (как в Resolume): за секунду место не меняется
   static double scP = -1; utDo([] { if (skL >= 0) A.scrubId = A.layers[size_t(skL)].curId; }, 6); utDo([] { if (skL >= 0) scP = A.posOf(A.layers[size_t(skL)].curId); }, 60);
   utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "было %.3f, через секунду %.3f", scP, p); utCheck("ползунок_держишь_стоит", skL >= 0 && scP >= 0 && std::fabs(p - scP) < 0.01, t); A.scrubId = 0; }, 3);
+  // кнопка ⤢ у источника клипа: щелчок — следующий режим размера
+  static int fitWas = -9; utDo([] { if (skL >= 0) { A.selL = skL; A.selC = skC; Clip& K = A.layers[size_t(skL)].cell(skC); K.xf.scw = K.xf.sch = 1; K.fit = -1; fitWas = K.fit; } }, 6);
+  utClick([] { const ImRect r = pnl::gFitBtn; return ImVec2((r.Min.x + r.Max.x) / 2, (r.Min.y + r.Max.y) / 2); });
+  utDo([] { int f = -9; if (skL >= 0) f = A.layers[size_t(skL)].cell(skC).fit; char t[96]; snprintf(t, sizeof t, "режим был %d, стал %d; кнопка %.0f,%.0f", fitWas, f, pnl::gFitBtn.Min.x, pnl::gFitBtn.Min.y); utCheck("кнопка_размера_клипа", f != fitWas, t); if (skL >= 0) A.layers[size_t(skL)].cell(skC).fit = -1; }, 3);
   utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "клип %d:%d, место %.2f (нужно около 0.80)", skL, skC, p);
     utCheck("шкала_клипа_перематывает", skL >= 0 && p > 0.7 && p < 0.9, t); if (skL >= 0) { A.stopLayer(skL); A.layers[size_t(skL)].cell(skC) = skKeep; } }, 3);
   // кнопки A/B кроссфейдера (Behaviour как в Resolume): Cut — прыжок; Cut & Return — повтор возвращает; Fade — плавно
@@ -3429,7 +3446,7 @@ void utBuild() {
   utDo([] { char t[96]; snprintf(t, sizeof t, "после A %.2f, после второго A %.2f", utT0, A.cmp.xpos); utCheck("кроссфейдер_cut_and_return", utT0 < 0.01 && std::fabs(A.cmp.xpos - 0.5f) < 0.01f, t);
     A.cmp.xbtn = 3; A.cmp.xfT = 2; A.cmp.xpos = 0; }, 3);
   utClick([] { return ui::xfBtnRc[1].GetCenter(); });
-  utDo([] { ui::xfMid = A.cmp.xpos; }, 30);
+  utDo([] { ui::xfMid = A.cmp.xpos; }, 30); utDo([] {}, 150);  // Fade 2 с: ждём с запасом (машина проверки медленная)
   utDo([] { char t[128]; snprintf(t, sizeof t, "сразу после щелчка %.2f, потом %.2f", ui::xfMid, A.cmp.xpos);
     utCheck("кроссфейдер_fade", ui::xfMid > 0.01f && ui::xfMid < 0.8f && A.cmp.xpos > 0.99f, t); A.cmp.xbtn = 0; A.cmp.xpos = 0.5f; VW.bar = false; }, 3);
   // «Расширенный выход»: соло, блокировка и пресеты сохраняются; дублирование и удаление слайса

@@ -592,6 +592,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   const int ms = gMonSrc[mi];
   if (ms == -1) src = A.comp.outSrv(); else if (ms == -2) src = previewSrv(W, H);
   else if (ms >= 0) src = ms < (int)A.layers.size() ? A.comp.capSrv(ms) : nullptr;
+  else if (ms == -4 || ms == -5) src = A.comp.capSrv(-4 - ms + 60);  // шина кроссфейдера A / B
   else if (ms == -3) src = A.selL >= 0 && A.selL < (int)A.layers.size() ? A.comp.capSrv(A.selL) : nullptr;  // выбранный слой
   else if (ms <= -10 && -10 - ms < (int)SCR.size()) { src = SRUN.srvAt(size_t(-10 - ms)); W = SCR[size_t(-10 - ms)].w; H = SCR[size_t(-10 - ms)].h; }
   if (gMonChk[mi]) { DL()->PushClipRect(ca, cb, true); for (float yy = ca.y; yy < cb.y; yy += 10) for (float xx = ca.x; xx < cb.x; xx += 10) if ((int((xx - ca.x) / 10) + int((yy - ca.y) / 10)) % 2) DL()->AddRectFilled(ImVec2(xx, yy), ImVec2(xx + 10, yy + 10), C(0x2a2a2a)); DL()->PopClipRect(); }
@@ -658,7 +659,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
     if (mItem("Композиция", nullptr, v == -1)) v = -1; if (mItem("Превью (выбранный клип)", nullptr, v == -2)) v = -2;
     for (int k = 0; k < (int)SCR.size(); k++) if (mItem(("Выход · " + SCR[size_t(k)].name).c_str(), nullptr, v == -10 - k)) v = -10 - k;
     ImGui::Separator(); mHead("Слои"); if (mItem("Выбранный слой", nullptr, v == -3)) v = -3; for (int k = (int)A.layers.size() - 1; k >= 0; k--) if (k < 60 && mItem(A.layers[size_t(k)].name.c_str(), nullptr, v == k)) v = k;
-    ImGui::Separator(); mHead("Кроссфейдер"); if (mItem("Результат", nullptr, false)) v = -1; mItem("Шина A", nullptr, false, "скоро"); mItem("Шина B", nullptr, false, "скоро");
+    ImGui::Separator(); mHead("Кроссфейдер"); if (mItem("Результат", nullptr, false)) v = -1; if (mItem("Шина A", nullptr, v == -4)) v = -4; if (mItem("Шина B", nullptr, v == -5)) v = -5;
     ImGui::Separator(); if (mItem("Снимок", "Ctrl+Alt+P")) snapshot(); if (mItem("Копировать картинку")) copyImage(src);
     if (mItem("Рамка трансформации", nullptr, gMonTw[mi])) gMonTw[mi] = !gMonTw[mi];
     ImGui::Separator(); if (mItem("Фон: шахматка", nullptr, gMonChk[mi])) gMonChk[mi] = true; if (mItem("Фон: чёрный", nullptr, !gMonChk[mi])) gMonChk[mi] = false;
@@ -774,7 +775,7 @@ inline void bodyRBd(int d, ImVec2 a, ImVec2 b) { bodyRB(kOrdRB[d], a, b); }
 // ───────── перетаскиваемые панели (как Resolume): вкладку тянут в любую из пяти областей или меняют порядок ─────────
 enum { P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 }; constexpr int P_MON3 = P_RB0 + 11, P_MON4 = P_RB0 + 12;  // ещё мониторы  // P_RB0 + i — панель i правого нижнего блока (kTabsRB)
 inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; const int mi = p == P_MONC ? 0 : p == P_MONP ? 1 : p == P_MON3 ? 2 : p == P_MON4 ? 3 : -1;
-  if (mi >= 0) { const int ms = gMonSrc[mi]; return ms == -1 ? "Монитор композиции" : ms == -2 ? "Монитор превью" : ms <= -10 ? "Монитор экрана" : "Монитор слоя"; }  // как Resolume: имя по источнику
+  if (mi >= 0) { const int ms = gMonSrc[mi]; return ms == -1 ? "Монитор композиции" : ms == -2 ? "Монитор превью" : ms == -4 ? "Шина A" : ms == -5 ? "Шина B" : ms <= -10 ? "Монитор экрана" : "Монитор слоя"; }  // как Resolume: имя по источнику
   if (p < P_RB0) return n[p]; for (int d = 0; d < 11; d++) if (kOrdRB[d] == p - P_RB0) return kTabsRB[d]; return "?"; }  // kTabsRB — по порядку показа, панель — по номеру
 inline bool panelVisible(int p) { if (p == P_MON3) return gMonOn[2]; if (p == P_MON4) return gMonOn[3]; return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
 struct Dock { std::vector<int> p; int cur = 0; };

@@ -74,7 +74,7 @@ inline void fxChain(const char* id, std::vector<FxInst>& ch) {
       checkbox("on", ImVec2(x, a.y + 3), &f.on, 18);
       if (D.notch) text(ImVec2(x - 60, a.y), ImVec2(x - 6, b.y), "Notch", F.f11, C(0xff8a3d), 2); });
     if (open) { if (!f.on) ImGui::BeginDisabled(); pp::nextDef = 1; pp::slider("Сила", &f.mix, 0, 1, "%.0f%%", 100, false);  // 0 — без эффекта, 100 — полностью (как Opacity эффекта в Resolume)
-      { pp::AnScope as(&f.an, "", "-"); params(D.par, D.np, f.v); } if (!f.on) ImGui::EndDisabled(); }
+      { pp::AnScope as(&f.an, "", pp::curPath.empty() || pp::curPath[0] == '-' ? std::string("-") : "f" + pp::curPath + "#" + f.id); params(D.par, D.np, f.v); }  /* ярлык на параметр эффекта: «f<чей>#<эффект>|<параметр>» */ if (!f.on) ImGui::EndDisabled(); }
     ImGui::PopID(); }
   if (del >= 0) ch.erase(ch.begin() + del); else if (up > 0) std::swap(ch[up], ch[up - 1]);
   ImGui::PopID();
@@ -234,7 +234,7 @@ inline void clipCutAB(Clip& K) { double& a = clipMarkA(K); double& b = clipMarkB
   if (a < 0 || b < 0) { A.status = "Поставь метки: A — где начинается лишний кусок, B — где кончается. Потом «✂ Вырезать»."; return; }
   const double s0 = std::min(a, b), e0 = std::max(a, b); if (e0 - s0 < 0.02) return; K.trim.cuts.push_back({s0, e0}); std::sort(K.trim.cuts.begin(), K.trim.cuts.end()); a = b = -1; A.status = "Вырезано " + trFmt(s0) + " – " + trFmt(e0); }
 inline bool gClipHover = false;
-inline ImRect gTrBar;  // где шкала клипа (для проверок)  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
+inline ImRect gTrBar, gFitBtn;  // где шкала клипа (для проверок)  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
 
 inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
   pp::slider("Громкость", v, 0, 1, fm.c_str(), 1); }
@@ -450,6 +450,7 @@ inline void clip() {
     text(ImVec2(th2.x + 9, a.y + 21), ImVec2(b.x - 100, a.y + 37), info.c_str(), F.f11, C(0xb8c9e4), 0);
     if (m && !m->img && m->dur > 0) { const double d = m->dur; snprintf(fb, sizeof fb, "%02d:%02d:%02d.%03d", int(d / 3600), int(d / 60) % 60, int(d) % 60, int((d - std::floor(d)) * 1000)); text(ImVec2(th2.x + 9, a.y + 37), ImVec2(b.x - 100, a.y + 53), fb, F.mono11, C(0xb8c9e4), 0); }
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
+    gFitBtn = ImRect(ImVec2(b.x - 66, a.y + 4), ImVec2(b.x - 40, a.y + 24));  // для проверок
     if (button("fit", ImVec2(b.x - 66, a.y + 4), ImVec2(26, 20), "⤢", x)) {  // как раньше: щелчок — следующий режим по кругу; правый — окно режимов
       static const int cyc[] = {4, 5, 2, 3}; static const char* cn[] = {"Вписать по горизонтали", "Вписать по вертикали", "Растянуть", "Реальный размер"}; int i = -1; for (int k = 0; k < 4; k++) if (!fitManual(K) && K.fit == cyc[k]) i = k;
       i = (i + 1) % 4; K.fit = cyc[i]; K.xf.scw = K.xf.sch = 1; float bw, bh, nw, nh; fitBox(K, L, m.get(), bw, bh, nw, nh); char t[96]; snprintf(t, sizeof t, "Размер клипа: %s — %.0f×%.0f", cn[i], bw, bh); A.status = t; }
