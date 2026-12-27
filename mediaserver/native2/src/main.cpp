@@ -48,6 +48,7 @@
 #include "core/screen.hpp"
 #include "core/rec.hpp"
 #include "core/ndi.hpp"
+#include "spout.hpp"
 #include <functional>
 #include "fxmeta.hpp"
 #include "cgen.hpp"
@@ -915,7 +916,7 @@ struct App {
 };
 App A;
 bool mmOpen = false;  // окно «Медиаменеджер»
-void snapshot(); void copyImage(ID3D11ShaderResourceView* sv); void saveDiag(); void identifyDisplays(); bool testCard = false;  // «Показать тестовую таблицу» на выходах
+void snapshot(); void copyImage(ID3D11ShaderResourceView* sv); void saveDiag(); void identifyDisplays(); bool testCard = false, showOutFps = false, showOutInfo = false;  /* «Показать FPS», «Показать информацию о дисплее» на выходах */  // «Показать тестовую таблицу» на выходах
 float uiS() { if (prefZoom > 0) return prefZoom / 100.f; return A.hwnd ? std::max(1.f, ImGui_ImplWin32_GetDpiScaleForHwnd(A.hwnd)) : 1.f; }
 
 // ───────── вывод на экраны: окно без рамки на весь монитор, композиция вписана с сохранением пропорций ─────────
@@ -932,17 +933,22 @@ std::vector<Mon> listMonitors() {
 }
 struct OutWin { HWND h = nullptr; ComPtr<IDXGISwapChain1> sc; ComPtr<ID3D11RenderTargetView> rtv; RECT r = {}; std::string name; int screen = -1; /* −1 — вся композиция */ };
 struct Outputs {
-  std::vector<OutWin> wins; ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11PixelShader> ps; ComPtr<ID3D11SamplerState> smp; bool ok = false; std::string err;
+  std::vector<OutWin> wins; ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11PixelShader> ps, psA; ComPtr<ID3D11SamplerState> smp; ComPtr<ID3D11BlendState> blA; bool ok = false; std::string err;
+  /** Надпись поверх выхода (FPS, сведения о дисплее): текстура и место; nullptr — нет. */
+  std::function<ID3D11ShaderResourceView*(size_t, const OutWin&, D3D11_VIEWPORT&)> overlay;
   bool init() {
     static const char* src = R"(
 Texture2D T : register(t0); SamplerState S : register(s0);
 struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };
 O vsm(uint id : SV_VertexID) { O o; float2 q = float2(id == 1 ? 2.0 : 0.0, id == 2 ? 2.0 : 0.0); o.uv = q; o.p = float4(q.x * 2 - 1, 1 - q.y * 2, 0, 1); return o; }
-float4 psm(O i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb, 1); })";
+float4 psm(O i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb, 1); }
+float4 psa(O i) : SV_Target { return T.Sample(S, i.uv); })";
     ComPtr<ID3DBlob> b, e;
     if (FAILED(D3DCompile(src, strlen(src), "out", nullptr, nullptr, "vsm", "vs_5_0", 0, 0, &b, &e)) || FAILED(A.dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vs))) { err = "вывод: vs"; return false; }
     b.Reset(); e.Reset();
     if (FAILED(D3DCompile(src, strlen(src), "out", nullptr, nullptr, "psm", "ps_5_0", 0, 0, &b, &e)) || FAILED(A.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &ps))) { err = "вывод: ps"; return false; }
+    b.Reset(); e.Reset(); if (SUCCEEDED(D3DCompile(src, strlen(src), "out", nullptr, nullptr, "psa", "ps_5_0", 0, 0, &b, &e))) A.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psA);
+    { D3D11_BLEND_DESC bd = {}; auto& t = bd.RenderTarget[0]; t.BlendEnable = TRUE; t.SrcBlend = D3D11_BLEND_ONE; t.DestBlend = D3D11_BLEND_INV_SRC_ALPHA; t.BlendOp = D3D11_BLEND_OP_ADD; t.SrcBlendAlpha = D3D11_BLEND_ONE; t.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA; t.BlendOpAlpha = D3D11_BLEND_OP_ADD; t.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL; A.dev->CreateBlendState(&bd, &blA); }
     D3D11_SAMPLER_DESC sd = {}; sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.MaxLOD = D3D11_FLOAT32_MAX;
     A.dev->CreateSamplerState(&sd, &smp); ok = true; return true;
   }
@@ -981,6 +987,8 @@ float4 psm(O i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb,
       c->IASetInputLayout(nullptr); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
       c->VSSetShader(vs.Get(), nullptr, 0); c->PSSetShader(ps.Get(), nullptr, 0); c->PSSetShaderResources(0, 1, &src); ID3D11SamplerState* ss = smp.Get(); c->PSSetSamplers(0, 1, &ss);
       c->OMSetBlendState(nullptr, nullptr, 0xffffffff); c->RSSetState(nullptr); c->Draw(3, 0);
+      if (overlay && psA && blA) { D3D11_VIEWPORT v2 = {}; if (ID3D11ShaderResourceView* ov = overlay(size_t(&o - wins.data()), o, v2)) {  // надпись поверх (FPS, сведения о дисплее)
+          c->RSSetViewports(1, &v2); c->PSSetShader(psA.Get(), nullptr, 0); c->PSSetShaderResources(0, 1, &ov); c->OMSetBlendState(blA.Get(), nullptr, 0xffffffff); c->Draw(3, 0); c->OMSetBlendState(nullptr, nullptr, 0xffffffff); } }
       ID3D11ShaderResourceView* nul = nullptr; c->PSSetShaderResources(0, 1, &nul);
       o.sc->Present(0, 0);
     }
@@ -1240,6 +1248,7 @@ void loadSettings(bool openOuts) {
 }
 
 // ───────── запись выхода и NDI-выход: кадр композиции читается без ожидания (прошлый такт), звук — из микшера ─────────
+spout::Sender SPOUT;  // «Обмен текстурами (Spout)»: кадр композиции другим программам на этом ПК
 ms::Recorder REC; ms::ndi::Send NOUT; std::string ndiName = "Медиасервер 2"; int recCodec = 0; std::string recLast; double recT0 = 0, mixT = -1; int recW = 0, recH = 0;
 const char* kRec[] = {"H.264 (MP4)", "ProRes 422 (MOV)", "HAP Q (MOV)"};
 std::wstring recDir() { wchar_t* p = nullptr; std::wstring r; if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos, 0, nullptr, &p)) && p) { r = std::wstring(p) + L"\\Медиасервер 2\\"; CoTaskMemFree(p); } else r = dataDir(); CreateDirectoryW(r.c_str(), nullptr); return r; }
@@ -1264,6 +1273,7 @@ void recStep() {
   if (recStopMode == 2 && d >= recStopS) recStop();
   else if (recStopMode == 1 && d > 0.5) { bool any = false; for (auto& L : A.layers) any |= L.active >= 0; if (!any) recStop(); } }
 void feedOutputs() {
+  if (SPOUT.on) SPOUT.send(A.dev.Get(), A.ctx.Get(), A.comp.out());  // Spout: общая текстура, без копирования в память
   const bool sn = anyScrNdi();
   if (!REC.on && !NOUT.on && !sn) { mixT = -1; return; }
   if (REC.on && (A.cmp.W != recW || A.cmp.H != recH)) recStop();
@@ -2556,6 +2566,11 @@ void uiRecord() {
       bool on = NOUT.on; if (pp::check("Композиция со звуком", &on)) { ndiName = nm; if (on) { if (!NOUT.start(ndiName, 60)) A.status = "NDI: " + NOUT.err; } else NOUT.stop(); }
       if (NOUT.on) { char t[160]; snprintf(t, sizeof t, "● «%s» · подключений %d · кадров %llu", NOUT.name.c_str(), NOUT.connections(), (unsigned long long)NOUT.frames.load()); pp::note(t); }
       pp::note("Экраны — свой NDI-выход в «Расширенном выходе»; приём — «Источники → NDI»."); } }
+  if (pp::section("spo", "Spout-выход")) {  // как «Обмен текстурами» в Resolume: другие программы на этом ПК берут кадр композиции
+    static std::string sn; if (sn.empty()) sn = SPOUT.name; if (pp::textField("Имя отправителя", sn)) { SPOUT.name = sn; if (SPOUT.on) SPOUT.start(sn); }
+    bool on = SPOUT.on; if (pp::check("Отправлять композицию", &on)) { if (on) { if (!SPOUT.start(sn)) A.status = "Spout: " + SPOUT.err; } else SPOUT.stop(); }
+    if (SPOUT.on) { char t[200]; snprintf(t, sizeof t, "● «%s» · %d×%d · кадров %llu%s", SPOUT.name.c_str(), A.cmp.W, A.cmp.H, SPOUT.frames, SPOUT.err.empty() ? "" : (" · " + SPOUT.err).c_str()); pp::note(t); }
+    pp::note("В Resolume: Источники → Spout → это имя. Имя — латиницей."); }
   pnl::end();
 }
 namespace ui { void genDrop(int li, int c, int g, int preset) { pnl::putGenCell(li, c, g, preset); } void cgenDrop(int li, int c, int k) { pnl::putCgenCell(li, c, k); } }
@@ -2712,7 +2727,7 @@ void clipMenu() {
   if (mItem("Убрать видео", nullptr, K && K->noV, need)) K->noV = !K->noV;
   if (mItem("Убрать звук", nullptr, K && K->noA, need)) K->noA = !K->noA;
   ImGui::Separator();
-  if (mItem("Снимок")) snapshot(); mItem("Рендер в файл", nullptr, false, NS);
+  if (mItem("Снимок")) snapshot(); if (mItem("Рендер в файл…")) tabRB = 7;  /* запись выхода в файл — вкладка «Запись» */
   ImGui::Separator();
   if (mItem("Новый источник")) ui::tabRB = 4;
   if (mItem("Новый эффект")) ui::tabRB = 3;
@@ -2955,6 +2970,35 @@ void findIn(const std::wstring& dir, std::map<std::wstring, std::wstring>& want,
 int mmSearch(const std::wstring& dir) { std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; } std::map<std::wstring, std::wstring> want;
   for (auto& m : l) if (m->ready && m->err == "файл не найден") { std::wstring k = m->path.substr(m->path.find_last_of(L"\\/") + 1); for (auto& ch : k) ch = towlower(ch); want[k] = L""; }
   findIn(dir, want, 0); int n = 0; for (auto& m : l) if (m->ready && m->err == "файл не найден") { std::wstring k = m->path.substr(m->path.find_last_of(L"\\/") + 1); for (auto& ch : k) ch = towlower(ch); auto it = want.find(k); if (it != want.end() && !it->second.empty()) { A.relink(m->id, it->second); n++; } } return n; }
+bool helpOpen = false;  // окно «Справка»
+/** Справка: как работать и клавиши (вместо «Руководство — следующий шаг»). */
+void uiHelp() {
+  if (!helpOpen) return; ImGui::SetNextWindowSize(ImVec2(640, 560), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(.5f, .5f));
+  if (ImGui::Begin("Справка — Медиасервер 2", &helpOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) { ImGui::PushFont(sk::F.f13, sk::F.f13->LegacySize);
+    auto H = [](const char* t) { ImGui::Spacing(); ImGui::PushFont(sk::F.f14b, sk::F.f14b->LegacySize); ImGui::TextColored(ImVec4(0.42f, 0.66f, 1, 1), "%s", t); ImGui::PopFont(); ImGui::Separator(); };
+    auto P = [](const char* t) { ImGui::Bullet(); ImGui::SameLine(); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(t); ImGui::PopTextWrapPos(); };
+    H("Клипы");
+    P("Видео — из вкладки «Файлы» или из Проводника перетащите в ячейку сетки. Эффекты и источники — так же, в ячейку или в панель свойств.");
+    P("Щелчок по ячейке — запуск клипа, по кнопке колонки — вся колонка. Ctrl + щелчок — выбрать клип, не запуская.");
+    P("Правый щелчок по ячейке, слою, колонке — меню. Правый щелчок по любому числу или ползунку — исходное значение.");
+    P("«−» и «+» у чисел: щелчок — шаг; нажать и вести мышь — плавно (Shift — быстрее, Ctrl — точнее).");
+    H("Шкала клипа");
+    P("Щелчок — перемотка. Держишь ползунок — клип стоит на этом кадре, отпустил — играет дальше.");
+    P("Треугольники под шкалой — начало и конец клипа. A и B — метки куска, ✂ — вырезать его. Клавиши над панелью «Клип»: I, O — начало и конец, A, B — метки, X — вырезать.");
+    H("Выход");
+    P("«Выход на экран (F)» или меню «Выход → дисплей». Экраны, срезы и маски — «Выход → Расширенный…».");
+    P("Затемнение — B. NDI и Spout — меню «Выход» или вкладка «Запись». Тестовая таблица — Shift+Ctrl+L.");
+    H("Ярлыки (пульт, клавиши)");
+    P("Shift+Ctrl+K — клавиши, M — MIDI, O — OSC, X — DMX. Щёлкните кнопку, клип или параметр (и параметр эффекта), затем нажмите клавишу или двиньте фейдер. Esc — закончить.");
+    H("Клавиши");
+    static const char* kk[][2] = {{"Ctrl+N", "Новая композиция"}, {"Ctrl+O", "Открыть"}, {"Ctrl+S", "Сохранить"}, {"Ctrl+Shift+S", "Сохранить как"}, {"Ctrl+Z / Ctrl+Shift+Z", "Отменить / повторить"},
+      {"Ctrl+C, Ctrl+X, Ctrl+V", "Копировать, вырезать, вставить клип"}, {"Ctrl+D", "Дублировать"}, {"Del", "Очистить ячейку"}, {"F2", "Переименовать"}, {"F", "Выход на экран"}, {"B", "Затемнение"},
+      {"Shift+Ctrl+A", "Расширенный выход"}, {"Shift+Ctrl+P", "Снимок кадра"}, {"Ctrl+,", "Настройки"}};
+    if (ImGui::BeginTable("kk", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) { for (auto& k : kk) { ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextColored(ImVec4(1, 0.88f, 0.3f, 1), "%s", k[0]); ImGui::TableNextColumn(); ImGui::TextUnformatted(k[1]); } ImGui::EndTable(); }
+    H("Обновления");
+    P("Кнопка с номером версии справа вверху. Когда есть новая версия, она светится; «Обновить» скачивает, ставит и перезапускает программу (композиция сохраняется).");
+    ImGui::PopFont(); }
+  ImGui::End(); }
 void uiMediaMgr() {
   if (!mmOpen) return; ImGui::SetNextWindowSize(ImVec2(760, 460), ImGuiCond_FirstUseEver); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(.5f, .5f));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, sk::V(sk::PAN)); ImGui::PushStyleColor(ImGuiCol_TitleBg, sk::V(sk::TITLE)); ImGui::PushStyleColor(ImGuiCol_TitleBgActive, sk::V(sk::TITLE)); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
@@ -3080,7 +3124,7 @@ void menuItems(int i) {
       mItem("Редактор фикстур…", nullptr, false, NS);
       ImGui::Separator();
       if (mItem("О программе")) A.status = "Медиасервер 2 · v" MS2_VERSION " — для LED-экранов VIDEO LAND";
-      if (mItem("Сохранить диагностику")) saveDiag(); if (mItem("Проверить обновления…")) ShellExecuteW(nullptr, L"open", L"https://github.com/slavahoh1976-ops/nalley/releases", nullptr, nullptr, SW_SHOWNORMAL); mItem("Руководство", nullptr, false, NS); if (mItem("Импорт из Resolume…")) avcDialog();
+      if (mItem("Сохранить диагностику")) saveDiag(); if (mItem("Проверить обновления…")) ShellExecuteW(nullptr, L"open", L"https://github.com/slavahoh1976-ops/nalley/releases", nullptr, nullptr, SW_SHOWNORMAL); if (mItem("Руководство")) helpOpen = true; if (mItem("Импорт из Resolume…")) avcDialog();
       ImGui::Separator(); if (mItem("Скрыть", "Ctrl+H")) ShowWindow(A.hwnd, SW_MINIMIZE);
       if (mItem("Выйти", "Alt+F4")) SendMessageW(A.hwnd, WM_CLOSE, 0, 0);
       break;
@@ -3117,10 +3161,10 @@ void menuItems(int i) {
         const int w = OUTS.find(m.r); if (mItem(b, nullptr, w >= 0)) { if (w >= 0) OUTS.close(w); else OUTS.open(m); saveSettings(); } }
       ImGui::Separator(); if (mItem("Расширенный…", "Shift+Ctrl+A")) pnl::advOpen = true;
       ImGui::Separator(); mHead("Передача выхода композиции");
-      mItem("Обмен текстурами (Spout / Syphon)", nullptr, false, NS);
+      if (mItem("Обмен текстурами (Spout)", nullptr, SPOUT.on)) { if (SPOUT.on) SPOUT.stop(); else if (!SPOUT.start(SPOUT.name)) A.status = "Spout: " + SPOUT.err; else A.status = "Spout: отправитель «" + SPOUT.name + "»"; }
       { const bool lib = ms::ndi::Lib::get().ok(); if (mItem("Сетевая трансляция (NDI)", nullptr, NOUT.on.load(), lib ? nullptr : "нет библиотеки NDI")) { if (NOUT.on) NOUT.stop(); else if (!NOUT.start(ndiName, 60)) A.status = "NDI: " + NOUT.err; } }
       ImGui::Separator(); if (mItem("Определить дисплеи")) identifyDisplays(); if (mItem("Системные настройки дисплеев")) ShellExecuteW(nullptr, L"open", L"ms-settings:display", nullptr, nullptr, SW_SHOWNORMAL);
-      ImGui::Separator(); mItem("Показать FPS", nullptr, false, NS); if (mItem("Показать тестовую таблицу", "Shift+Ctrl+L", testCard)) testCard = !testCard; mItem("Показать информацию о дисплее", nullptr, false, NS);
+      ImGui::Separator(); if (mItem("Показать FPS", nullptr, showOutFps)) showOutFps = !showOutFps; if (mItem("Показать тестовую таблицу", "Shift+Ctrl+L", testCard)) testCard = !testCard; if (mItem("Показать информацию о дисплее", nullptr, showOutInfo)) showOutInfo = !showOutInfo;
       ImGui::Separator(); if (mItem("Снимок", "Shift+Ctrl+P")) snapshot();
       break; }
     case 8: {  // Ярлыки
@@ -3131,14 +3175,15 @@ void menuItems(int i) {
       if (mItem("Закончить назначение", "Esc", false, learnMode ? nullptr : "режим назначения выключен")) setLearn(0);
       break; }
     case 9: {  // Вид
-      for (const char* t : {"Ableton Link", "Автопилот", "Beat Looper", "Метки", "Denon StageLinQ", "Панель (Dashboard)", "Усиление FFT", "Справка (панель)", "Руководство…", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
+      for (const char* t : {"Ableton Link", "Автопилот", "Beat Looper", "Метки", "Denon StageLinQ", "Панель (Dashboard)", "Усиление FFT", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
+      if (mItem("Справка (панель)", nullptr, helpOpen) || mItem("Руководство…")) helpOpen = true;
       { struct T { const char* n; bool* v; }; const T ts[] = {{"Регуляторы звука", &VW.audio}, {"Крупные кнопки колонок", &VW.bigcol}, {"Ползунок скорости", &VW.spd}, {"FPS и статистика", &VW.stats}, {"Переходы слоя", &VW.trans}, {"Транспорт слоя", &VW.ltr}, {"Отмена и повтор", &VW.undo}, {"Кроссфейдер (A/B)", &VW.bar}};
         for (auto& t : ts) if (mItem(t.n, nullptr, *t.v)) { *t.v = !*t.v; saveSettings(); } }
       if (mItem("Таймлайн таймкода", nullptr, ui::tclShown())) viewTcl = !viewTcl;
       ImGui::Separator(); mHead("Панели свойств"); mItem("Клип", nullptr, true); if (mItem("Композиция", nullptr, tabRB == 0)) tabRB = 0; mItem("Группа", nullptr, false, NS); if (mItem("Слой", nullptr, tabRB == 1)) tabRB = 1;
       if (mItem("Заметки", nullptr, tabRB == 9)) tabRB = 9; if (mItem("SMPTE (таймкод)", nullptr, tabRB == 8)) tabRB = 8; mItem("Монитор композиции", nullptr, true); mItem("Монитор превью", nullptr, true); mItem("Мониторы в панелях", nullptr, false, NS);
       ImGui::Separator(); mHead("Панели браузера");
-      { const char* n[] = {"Композиции", "Эффекты", "Файлы", "Запись", "Рендер", "Слайсы", "Источники"}; const int t[] = {5, 3, 2, 7, -1, 6, 4}; for (int k = 0; k < 7; k++) { if (t[k] < 0) { mItem(n[k], nullptr, false, NS); continue; } if (mItem(n[k], nullptr, tabRB == t[k])) tabRB = t[k]; } }
+      { const char* n[] = {"Композиции", "Эффекты", "Файлы", "Запись (рендер в файл)", "Слайсы", "Источники"}; const int t[] = {5, 3, 2, 7, 6, 4}; for (int k = 0; k < 6; k++) { if (t[k] < 0) { mItem(n[k], nullptr, false, NS); continue; } if (mItem(n[k], nullptr, tabRB == t[k])) tabRB = t[k]; } }
       ImGui::Separator(); if (mItem("Добавить монитор", nullptr, false, gMonOn[2] && gMonOn[3] ? "уже 4 монитора" : nullptr)) { const int k = gMonOn[2] ? 3 : 2; gMonOn[k] = true; gMonSrc[k] = -1; ui::monAdd = k == 2 ? ui::P_MON3 : ui::P_MON4; saveSettings(); }  // как Resolume: ещё монитор рядом с превью
       if (mItem("Раскладка: 4 монитора (как Resolume)")) { gMonOn[2] = gMonOn[3] = true; const int n = (int)A.layers.size(); gMonSrc[2] = n >= 1 ? n - 1 : -1; gMonSrc[3] = n >= 2 ? n - 2 : -1; ui::LY = ui::Layout(); ui::LY.colL = 0.75f; ui::LY.topL = 0.5f; ui::dockReset = true; ui::lastTabRB = -1; saveSettings(); A.status = "Раскладка: сетка сверху, 4 монитора в ряд, клип и браузеры справа"; }
       if (mItem("Сбросить расположение панелей")) { ui::dockReset = true; ui::LY = ui::Layout(); ui::lastTabRB = -1; A.status = "Панели — как по умолчанию"; }
@@ -3442,8 +3487,14 @@ void utBuild() {
   // держишь ползунок — клип стоит (как в Resolume): за секунду место не меняется
   static double scP = -1; utDo([] { if (skL >= 0) A.scrubId = A.layers[size_t(skL)].curId; }, 6); utDo([] { if (skL >= 0) scP = A.posOf(A.layers[size_t(skL)].curId); }, 60);
   utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "было %.3f, через секунду %.3f", scP, p); utCheck("ползунок_держишь_стоит", skL >= 0 && scP >= 0 && std::fabs(p - scP) < 0.01, t); A.scrubId = 0; }, 3);
+  // Spout: отправитель в списке «SpoutSenderNames», описание текстуры — размер композиции, кадры уходят
+  utDo([] { SPOUT.start("MS2 test"); }, 20);
+  utDo([] { bool inList = false; uint32_t w = 0, h = 0, hd = 0; { spout::Shm n; if (n.open("SpoutSenderNames", size_t(spout::kMaxSenders) * spout::kNameLen)) for (int i = 0; i < spout::kMaxSenders; i++) { const char* x = (const char*)n.p + i * spout::kNameLen; if (!x[0]) break; if (SPOUT.name == x) inList = true; } }
+    { spout::Shm f; if (f.open(SPOUT.name, sizeof(spout::SharedTextureInfo))) { auto* I = (spout::SharedTextureInfo*)f.p; w = I->width; h = I->height; hd = I->shareHandle; } }
+    char t[160]; snprintf(t, sizeof t, "имя «%s» в списке %d, текстура %ux%u, дескриптор %s, кадров %llu %s", SPOUT.name.c_str(), inList, w, h, hd ? "есть" : "нет", SPOUT.frames, SPOUT.err.c_str());
+    utCheck("spout_отправитель", inList && w == (uint32_t)A.cmp.W && h == (uint32_t)A.cmp.H && hd && SPOUT.frames > 5, t); SPOUT.stop(); SPOUT.name = "Mediaserver 2"; }, 3);
   // кнопка ⤢ у источника клипа: щелчок — следующий режим размера
-  static int fitWas = -9; utDo([] { if (skL >= 0) { A.selL = skL; A.selC = skC; Clip& K = A.layers[size_t(skL)].cell(skC); K.xf.scw = K.xf.sch = 1; K.fit = -1; fitWas = K.fit; } }, 6);
+  static int fitWas = -9; utDo([] { if (skL >= 0) { A.selL = skL; A.selC = skC; Clip& K = A.layers[size_t(skL)].cell(skC); K.xf.scw = K.xf.sch = 1; K.fit = -1; fitWas = K.fit; } pnl::gFitScroll = true; pnl::gFitDbg.clear(); }, 10);
   utClick([] { const ImRect r = pnl::gFitBtn; return ImVec2((r.Min.x + r.Max.x) / 2, (r.Min.y + r.Max.y) / 2); });
   utDo([] { int f = -9; if (skL >= 0) f = A.layers[size_t(skL)].cell(skC).fit; char t[400]; snprintf(t, sizeof t, "режим был %d, стал %d; кнопка %.0f,%.0f; %s", fitWas, f, pnl::gFitBtn.Min.x, pnl::gFitBtn.Min.y, pnl::gFitDbg.c_str()); utCheck("кнопка_размера_клипа", f != fitWas, t); if (skL >= 0) A.layers[size_t(skL)].cell(skC).fit = -1; }, 3);
   utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "клип %d:%d, место %.2f (нужно около 0.80)", skL, skC, p);
@@ -3787,7 +3838,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) ui::clipPaste();
     }
     shortcutsTick();
-    ui::frame(); if (!(aoWinUse && pnl::advOpen)) ui::askNameFrame(); ui::uiPrefs(); ui::uiBinds(); ui::uiMediaMgr(); if (!A.selftest) A.undoWatch();
+    ui::frame(); if (!(aoWinUse && pnl::advOpen)) ui::askNameFrame(); ui::uiPrefs(); ui::uiBinds(); ui::uiMediaMgr(); ui::uiHelp(); if (!A.selftest) A.undoWatch();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
     scrPanelVis = pnl::advOpen;
     if (!aoWinUse || !pnl::advOpen) uiAdvOut();
@@ -3805,6 +3856,14 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     A.sc->Present(prefVsync ? 1 : 0, 0);
     if (aoWinUse) aoFrame();
     if (prefAuto > 0 && !A.compPath.empty() && !A.selftest) { const double t = ImGui::GetTime(); if (autoT <= 0) autoT = t; else if (t - autoT > prefAuto * 60.0) { autoT = t; if (A.save(A.compPath)) A.status = "Автосохранение: " + u8(A.compPath); } }
+    OUTS.overlay = [](size_t k, const OutWin& o, D3D11_VIEWPORT& v) -> ID3D11ShaderResourceView* {
+      if ((!showOutFps && !showOutInfo) || !A.cgrOk) return nullptr; static const int g = cg::byName("Текст"); if (g < 0) return nullptr;
+      const float ow = float(o.r.right - o.r.left), oh = float(o.r.bottom - o.r.top); std::string txt; int tw, th; float sz;
+      if (showOutInfo) { char b[320]; snprintf(b, sizeof b, "%d. %s · %.0f×%.0f · %s%s", int(k + 1), o.name.c_str(), ow, oh, o.screen >= 0 && o.screen < (int)SCR.size() ? SCR[size_t(o.screen)].name.c_str() : "Композиция", showOutFps ? (" · " + std::to_string(int(ImGui::GetIO().Framerate + .5f)) + " к/с").c_str() : "");
+        txt = b; tw = int(std::min(ow, 1600.f)); th = 90; sz = 44; v = {(ow - tw) / 2, (oh - th) / 2, float(tw), float(th), 0, 1}; }
+      else { txt = std::to_string(int(ImGui::GetIO().Framerate + .5f)) + " к/с"; tw = 220; th = 64; sz = 40; v = {16, 16, float(tw), float(th), 0, 1}; }
+      static std::vector<float> pv; if (pv.empty()) pv = defVals(cg::kG[g].par, cg::kG[g].np); pv[4] = sz; pv[16] = 0;  // размер; чёрная плашка — читается на любой картинке
+      int W2 = 0, H2 = 0; std::vector<std::string> tx = cg::defText(g); tx[0] = txt; return A.cgr.draw(g, pv, tx, ImGui::GetTime(), tw, th, W2, H2, "outov" + std::to_string(k)); };
     OUTS.draw([](int sc, int& W, int& H) -> ID3D11ShaderResourceView* {
       if (testCard) { static const int g = cg::byName("Тестовая сетка"); if (g >= 0 && A.cgrOk) { static std::vector<float> v; if (v.empty()) v = defVals(cg::kG[g].par, cg::kG[g].np);  // тестовая таблица на все выходы
           const int tw = sc >= 0 && sc < (int)SCR.size() ? SCR[sc].w : A.cmp.W, th = sc >= 0 && sc < (int)SCR.size() ? SCR[sc].h : A.cmp.H; if (auto t = A.cgr.draw(g, v, cg::defText(g), ImGui::GetTime(), tw, th, W, H, "testcard" + std::to_string(sc))) return t; } }

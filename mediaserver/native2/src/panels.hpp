@@ -234,7 +234,7 @@ inline void clipCutAB(Clip& K) { double& a = clipMarkA(K); double& b = clipMarkB
   if (a < 0 || b < 0) { A.status = "Поставь метки: A — где начинается лишний кусок, B — где кончается. Потом «✂ Вырезать»."; return; }
   const double s0 = std::min(a, b), e0 = std::max(a, b); if (e0 - s0 < 0.02) return; K.trim.cuts.push_back({s0, e0}); std::sort(K.trim.cuts.begin(), K.trim.cuts.end()); a = b = -1; A.status = "Вырезано " + trFmt(s0) + " – " + trFmt(e0); }
 inline bool gClipHover = false;
-inline ImRect gTrBar, gFitBtn; inline std::string gFitDbg;  // где шкала клипа (для проверок)  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
+inline ImRect gTrBar, gFitBtn; inline std::string gFitDbg; inline bool gFitScroll = false;  // где шкала клипа (для проверок)  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
 
 inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
   pp::slider("Громкость", v, 0, 1, fm.c_str(), 1); }
@@ -434,6 +434,7 @@ inline void clip() {
       text(ImVec2(b1.x + 6, cb.y), ImVec2(cb.x + 122, cb.y + 18), "Решает слой", F.f12, C(ld ? 0xdddddd : 0x999999), 0); }
     ImGui::SetCursorScreenPos(ImVec2(r0.x, r0.y + pp::RH)); }
   // источник (.srcb): синий заголовок с картинкой, имя, тип; ⤢ ✕ и RGBA
+  if (gFitScroll) { ImGui::SetScrollHereY(0.2f); gFitScroll = false; }  // проверка: прокрутить панель к блоку источника
   { ImVec2 a, b; pp::rowRect(58, a, b); DL()->AddRectFilled(a, b, C(pp::RGR)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
     ImGuiStorage* stg = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID("srcb"); bool open = stg->GetBool(key, true);
     ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("##srcb", ImVec2(std::max(40.f, std::min((b.x - a.x) * 0.7f, b.x - a.x - 100)), 58))) { open = !open; stg->SetBool(key, open); }
