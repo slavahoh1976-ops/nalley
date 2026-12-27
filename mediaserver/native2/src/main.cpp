@@ -1318,7 +1318,7 @@ void layoutOnce(ImGuiID ds) {
 /** Число: тянуть мышью, колесо, двойной щелчок/Ctrl+щелчок — ввести. */
 bool num(const char* label, float* v, float speed, float mn, float mx, const char* fmt, float wheelStep = 0) {
   bool ch = ImGui::DragFloat(label, v, speed, mn, mx, fmt, ImGuiSliderFlags_AlwaysClamp);
-  if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { const float st = wheelStep > 0 ? wheelStep : speed * 10; *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * st * (ImGui::GetIO().KeyShift ? 0.1f : ImGui::GetIO().KeyAlt ? 10.f : 1.f))); ch = true; }
+  if (sk::wheelOk() /* колесо — только если на поле нажали, как просили */) { const float st = wheelStep > 0 ? wheelStep : speed * 10; *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * st * (ImGui::GetIO().KeyShift ? 0.1f : ImGui::GetIO().KeyAlt ? 10.f : 1.f))); ch = true; }
   return ch;
 }
 bool pct(const char* label, float* v, float mx = 1) { float p = *v * 100; if (num(label, &p, 0.5f, 0, mx * 100, "%.0f %%", 1)) { *v = p / 100; return true; } return false; }
@@ -3655,7 +3655,7 @@ void aoFrame() {
     if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(aoEv, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }
       io.DisplaySize.x /= s; io.DisplaySize.y /= s; io.DisplayFramebufferScale = ImVec2(s, s); } else io.DisplayFramebufferScale = ImVec2(1, 1); }
   ImGui::NewFrame(); aoEv = GImGui->InputEventsQueue.Size;
-  uiAdvOut(); ui::askNameFrame();
+  uiAdvOut(); ui::askNameFrame(); sk::wheelFrameEnd();
   ImGui::Render();
   const float clr[4] = {0.043f, 0.047f, 0.059f, 1}; ID3D11RenderTargetView* rt = aoRtv.Get(); A.ctx->OMSetRenderTargets(1, &rt, nullptr); A.ctx->ClearRenderTargetView(rt, clr);
   RECT r; GetClientRect(aoHwnd, &r); D3D11_VIEWPORT vp = {0, 0, float(r.right), float(r.bottom), 0, 1}; A.ctx->RSSetViewports(1, &vp);
@@ -3741,7 +3741,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::Begin("Расширенный выход", &pnl::advOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) { bool v = true; uiScreens(v); }
       ImGui::End(); ImGui::PopStyleVar(2); ImGui::PopStyleColor(3); }
     if (uiTest) uiTestStep(); else if (shotMode) shotStepFn(); else selftestStep();
-    ImGui::Render();
+    sk::wheelFrameEnd(); ImGui::Render();
     const float clr[4] = {0.05f, 0.05f, 0.06f, 1};
     ID3D11RenderTargetView* rt = A.rtv.Get(); A.ctx->OMSetRenderTargets(1, &rt, nullptr); A.ctx->ClearRenderTargetView(rt, clr);
     RECT r; GetClientRect(A.hwnd, &r); D3D11_VIEWPORT vp = {0, 0, float(r.right), float(r.bottom), 0, 1}; A.ctx->RSSetViewports(1, &vp);

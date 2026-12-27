@@ -96,7 +96,7 @@ inline bool pair2(const char* l, float* a, float* b, float step, float mn, float
   const float w = (rb.x - ra.x - pp::LW - 54) / 2; float* v[2] = {a, b};
   for (int k = 0; k < 2; k++) { const ImVec2 p(ra.x + pp::LW + 6 + k * (w + 22), ra.y + 3), q(p.x + w, rb.y - 3); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
     char t[32]; snprintf(t, sizeof t, fmt, *v[k]); for (char* c = t; *c; c++) if (*c == ',') *c = '.'; text(p, ImVec2(q.x - 24, q.y), t, F.f13, C(INK), 2, 0, 6);
-    ImGui::PushID(k); ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("##v", ImVec2(w - 22, q.y - p.y)); if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v[k] = std::max(mn, std::min(mx, *v[k] + ImGui::GetIO().MouseWheel * step)); ch = true; }
+    ImGui::PushID(k); ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("##v", ImVec2(w - 22, q.y - p.y)); if (sk::wheelOk() /* колесо — только если на поле нажали, как просили */) { *v[k] = std::max(mn, std::min(mx, *v[k] + ImGui::GetIO().MouseWheel * step)); ch = true; }
     for (int d = 0; d < 2; d++) { const ImVec2 bp(q.x - 22, d ? (p.y + q.y) / 2 : p.y), bq(q.x, d ? q.y : (p.y + q.y) / 2); ImGui::PushID(d); ImGui::SetCursorScreenPos(bp); ImGui::InvisibleButton("##sp", ImVec2(22, bq.y - bp.y));
       if (ImGui::IsItemClicked() || (ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[0] > 0.4f && ImGui::GetFrameCount() % 4 == 0)) { *v[k] = std::max(mn, std::min(mx, *v[k] + (d ? -step : step))); ch = true; }
       DL()->AddLine(ImVec2(bp.x, bp.y), ImVec2(bp.x, bq.y), C(LINE)); text(bp, bq, d ? "▼" : "▲", F.f10, C(ImGui::IsItemHovered() ? 0xffffff : INK2)); ImGui::PopID(); }
@@ -452,8 +452,8 @@ inline void clip() {
     if (open) {
       pp::slider("Прозрачность", &K.op, 0, 1);
       { float bw, bh, nw, nh; fitBox(K, L, m.get(), bw, bh, nw, nh); float w = std::round(bw * K.xf.scw), h = std::round(bh * K.xf.sch);
-        if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / bw;
-        if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / bh; }
+        pp::nextDef = std::round(bw); if (pp::number("Ширина", &w, 1, 1, 16384)) K.xf.scw = w / bw;
+        pp::nextDef = std::round(bh); if (pp::number("Высота", &h, 1, 1, 16384)) K.xf.sch = h / bh; }
       pp::select("Наложение", &K.blend, kBlendClip, kBlendN + 1);
       if (K.gen >= 0) { pp::AnScope ag(&K.an, "g:"); params(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv); }
       if (K.rtr >= 0) routerRows(K);

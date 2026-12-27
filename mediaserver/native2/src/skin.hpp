@@ -121,4 +121,19 @@ inline int tabs(const char* id, ImVec2 a, float w, const char* const* names, int
 /** Панель (.dk-st): фон pan, скругление 8, рамка line; шапка 27 px со вкладками. Возвращает прямоугольник тела. */
 inline void panelFrame(ImVec2 a, ImVec2 b) { DL()->AddRectFilled(a, b, C(PAN), 8); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 8.f, 0, 1.f); }
 
+/** Колесо мыши меняет число, только если на это поле сначала нажали (поле обводится синей рамкой).
+    Щелчок в другое место снимает выбор — колесо снова прокручивает окно. Вызывать сразу после элемента поля. */
+inline ImGuiID wheelArmed = 0; inline int wheelArmF = -1;
+inline bool wheelEdit = false;  // колесом числа пока не меняем (просьба): колесо только прокручивает окно
+inline bool wheelOk() {
+  if (!wheelEdit) return false;
+  const ImGuiID id = ImGui::GetItemID(); if (!id) return false;
+  if (ImGui::IsItemActivated() || ImGui::IsItemClicked(0)) { wheelArmed = id; wheelArmF = ImGui::GetFrameCount(); }
+  if (wheelArmed != id) return false;
+  ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(0x4a, 0x90, 0xe8, 220), 2, 0, 1.5f);
+  if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) return false;
+  ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); return ImGui::GetIO().MouseWheel != 0; }
+/** В конце кадра: щелчок не по выбранному полю — выбор колеса снимается. */
+inline void wheelFrameEnd() { if ((ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1)) && wheelArmF != ImGui::GetFrameCount()) wheelArmed = 0; }
+
 }  // namespace sk
