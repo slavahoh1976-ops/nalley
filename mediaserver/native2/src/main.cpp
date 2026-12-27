@@ -3081,6 +3081,7 @@ void menuItems(int i) {
       ImGui::Separator(); mHead("Панели браузера");
       { const char* n[] = {"Композиции", "Эффекты", "Файлы", "Запись", "Рендер", "Слайсы", "Источники"}; const int t[] = {5, 3, 2, 7, -1, 6, 4}; for (int k = 0; k < 7; k++) { if (t[k] < 0) { mItem(n[k], nullptr, false, NS); continue; } if (mItem(n[k], nullptr, tabRB == t[k])) tabRB = t[k]; } }
       ImGui::Separator(); if (mItem("Добавить монитор", nullptr, false, gMonOn[2] && gMonOn[3] ? "уже 4 монитора" : nullptr)) { const int k = gMonOn[2] ? 3 : 2; gMonOn[k] = true; gMonSrc[k] = -1; ui::monAdd = k == 2 ? ui::P_MON3 : ui::P_MON4; saveSettings(); }  // как Resolume: ещё монитор рядом с превью
+      if (mItem("Раскладка: 4 монитора (как Resolume)")) { gMonOn[2] = gMonOn[3] = true; const int n = (int)A.layers.size(); gMonSrc[2] = n >= 1 ? n - 1 : -1; gMonSrc[3] = n >= 2 ? n - 2 : -1; ui::LY = ui::Layout(); ui::LY.colL = 0.75f; ui::LY.topL = 0.5f; ui::dockReset = true; ui::lastTabRB = -1; saveSettings(); A.status = "Раскладка: сетка сверху, 4 монитора в ряд, клип и браузеры справа"; }
       if (mItem("Сбросить расположение панелей")) { ui::dockReset = true; ui::LY = ui::Layout(); ui::lastTabRB = -1; A.status = "Панели — как по умолчанию"; }
       ImGui::Separator(); if (mMenu("Язык")) { mItem("Русский", nullptr, true); mItem("English", nullptr, false, NS); ImGui::EndMenu(); }
       ImGui::Separator(); if (mMenu("Раскладка")) { mItem("Стандартная", nullptr, true); ImGui::EndMenu(); }
@@ -3557,7 +3558,9 @@ void shotStepFn() {
       if (shotFrame == 134) shot(L"18-vyhod-setka-deformacii.png");
       if (shotFrame == 135) { pnl::advOpen = false; ui::tabRB = 7; }
       if (shotFrame == 143) shot(L"19-zapis.png");
-      if (shotFrame > 145) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 145) { pnl::advOpen = false; gMonOn[2] = gMonOn[3] = true; const int n = (int)A.layers.size(); gMonSrc[2] = n >= 1 ? n - 1 : -1; gMonSrc[3] = n >= 2 ? n - 2 : -1; ui::LY = ui::Layout(); ui::LY.colL = 0.75f; ui::LY.topL = 0.5f; ui::dockReset = true; }
+      if (shotFrame == 154) shot(L"20-chetyre-monitora.png");
+      if (shotFrame > 156) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 

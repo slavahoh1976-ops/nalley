@@ -569,19 +569,34 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   else if (ms == -3) src = A.selL >= 0 && A.selL < (int)A.layers.size() ? A.comp.capSrv(A.selL) : nullptr;  // выбранный слой
   else if (ms <= -10 && -10 - ms < (int)SCR.size()) { src = SRUN.srvAt(size_t(-10 - ms)); W = SCR[size_t(-10 - ms)].w; H = SCR[size_t(-10 - ms)].h; }
   if (gMonChk[mi]) { DL()->PushClipRect(ca, cb, true); for (float yy = ca.y; yy < cb.y; yy += 10) for (float xx = ca.x; xx < cb.x; xx += 10) if ((int((xx - ca.x) / 10) + int((yy - ca.y) / 10)) % 2) DL()->AddRectFilled(ImVec2(xx, yy), ImVec2(xx + 10, yy + 10), C(0x2a2a2a)); DL()->PopClipRect(); }
-  if (src) { const float k = std::min((cb.x - ca.x - 2) / W, (cb.y - ca.y - 2) / H); const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2, (ca.y + cb.y - sz.y) / 2);
-    DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); }
+  // масштаб и сдвиг (как Resolume: «Fit ▾», ✋): 0 — вписать; колесо над картинкой — масштаб, рука или средняя кнопка — тянуть
+  static float zoom[4] = {0, 0, 0, 0}; static ImVec2 pan[4]; static bool hand[4] = {false, false, false, false};
+  const float kFit = std::min((cb.x - ca.x - 2) / std::max(1, W), (cb.y - ca.y - 2) / std::max(1, H)); const float kz = zoom[mi] > 0 ? zoom[mi] : kFit;
+  if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::GetIO().MouseWheel != 0 && !wheelEaten) { wheelEaten = true; const float nk = std::max(0.02f, std::min(8.f, kz * (ImGui::GetIO().MouseWheel > 0 ? 1.15f : 1 / 1.15f)));
+    const ImVec2 mc = ImGui::GetMousePos(), cc((ca.x + cb.x) / 2 + pan[mi].x, (ca.y + cb.y) / 2 + pan[mi].y); pan[mi].x += (mc.x - cc.x) * (1 - nk / kz); pan[mi].y += (mc.y - cc.y) * (1 - nk / kz); zoom[mi] = nk; }
+  if (ImGui::IsMouseHoveringRect(ca, cb) && ((hand[mi] && ImGui::IsMouseDown(0)) || ImGui::IsMouseDown(2))) { pan[mi].x += ImGui::GetIO().MouseDelta.x; pan[mi].y += ImGui::GetIO().MouseDelta.y; if (zoom[mi] <= 0) zoom[mi] = kFit; }
+  if (zoom[mi] <= 0) pan[mi] = ImVec2(0, 0);
+  if (src) { const float k = zoom[mi] > 0 ? zoom[mi] : kFit; const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2 + pan[mi].x, (ca.y + cb.y - sz.y) / 2 + pan[mi].y);
+    DL()->PushClipRect(ca, cb, true); DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); DL()->PopClipRect(); }
   else if (ms == -2 && sc && !sc->empty()) { DL()->PushClipRect(ca, cb, true); clipThumb(*sc, ca, cb); DL()->PopClipRect(); }
   DL()->AddRect(ca, cb, C(LINE), 4);
   const ImVec2 pa(a.x + 6, cb.y + 4), pb(b.x - 6, cb.y + 26);
   char cap[160];
-  if (ms != -1 && ms != -2) { if (ms >= 0) snprintf(cap, sizeof cap, "Слой · %s", ms < (int)A.layers.size() ? A.layers[size_t(ms)].name.c_str() : "—"); else if (-10 - ms < (int)SCR.size()) snprintf(cap, sizeof cap, "Выход · %s · %d×%d", SCR[size_t(-10 - ms)].name.c_str(), W, H); else snprintf(cap, sizeof cap, "—"); text(pa, ImVec2(pb.x - 30, pb.y), cap, F.f12, C(MUTE), 0); }
+  const float capR = (!comp && pb.x - pa.x > 260) ? pb.x - 152 : pb.x - 30;  // подпись не заходит под масштаб
+  if (ms != -1 && ms != -2) { if (ms >= 0) snprintf(cap, sizeof cap, "%s · %d×%d", ms < (int)A.layers.size() ? A.layers[size_t(ms)].name.c_str() : "—", A.cmp.W, A.cmp.H); else if (ms == -3) snprintf(cap, sizeof cap, "Выбранный слой · %s", A.selL >= 0 && A.selL < (int)A.layers.size() ? A.layers[size_t(A.selL)].name.c_str() : "—"); else if (-10 - ms < (int)SCR.size()) snprintf(cap, sizeof cap, "Выход · %s · %d×%d", SCR[size_t(-10 - ms)].name.c_str(), W, H); else snprintf(cap, sizeof cap, "—"); text(pa, ImVec2(capR, pb.y), cap, F.f12, C(MUTE), 0); }
   else if (ms == -1) { snprintf(cap, sizeof cap, "Композиция · %d×%d", A.cmp.W, A.cmp.H); text(pa, pb, cap, F.f12, C(MUTE), 0);
     const bool live = std::any_of(A.layers.begin(), A.layers.end(), [](const Layer& L) { return L.active >= 0; });
     if (live) text(ImVec2(pb.x - 81, pa.y), ImVec2(pb.x - 30, pb.y), "● эфир", F.f12, C(LIVE), 2); }
-  else { if (sc && !sc->empty()) snprintf(cap, sizeof cap, "%s · %s, колонка %d", clipName(*sc).c_str(), A.layers[A.selL].name.c_str(), A.selC + 1); else snprintf(cap, sizeof cap, "Нет клипа");
-    text(pa, ImVec2(pb.x - 80, pb.y), cap, F.f12, C(MUTE), 0); text(ImVec2(pb.x - 80, pa.y), ImVec2(pb.x - 30, pb.y), "превью", F.f12, C(MUTE), 2); }
+  else { if (sc && !sc->empty()) snprintf(cap, sizeof cap, "Превью · %s · %s, колонка %d", clipName(*sc).c_str(), A.layers[A.selL].name.c_str(), A.selC + 1); else snprintf(cap, sizeof cap, "Превью · нет клипа");
+    text(pa, ImVec2(capR, pb.y), cap, F.f12, C(MUTE), 0); }
   BtnStyle g; g.f = F.f13; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = MUTE; char pid[8]; snprintf(pid, sizeof pid, "monm%d", mi); char gid[8]; snprintf(gid, sizeof gid, "mg%d", mi);
+  if (!comp && pb.x - pa.x > 260) {  // масштаб ▾ и рука — справа внизу, как Resolume
+    char zl[16]; if (zoom[mi] <= 0) snprintf(zl, sizeof zl, "Вписать"); else snprintf(zl, sizeof zl, "%.0f%%", zoom[mi] * 100); char zid[8], zp[8], hid[8]; snprintf(zid, sizeof zid, "mz%d", mi); snprintf(zp, sizeof zp, "mzp%d", mi); snprintf(hid, sizeof hid, "mh%d", mi);
+    DL()->AddRectFilled(ImVec2(pb.x - 148, pa.y), ImVec2(pb.x, pb.y), C(0x161616));
+    if (selectBox(zid, ImVec2(pb.x - 146, pa.y + 1), ImVec2(86, 20), zl, F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xc8c8c8)) ImGui::OpenPopup(zp);
+    if (MenuSt zs; ImGui::BeginPopup(zp)) { if (mItem("Вписать", nullptr, zoom[mi] <= 0)) zoom[mi] = 0; const float zz[] = {0.1f, 0.25f, 0.5f, 1, 2, 4}; for (float z : zz) { char t[16]; snprintf(t, sizeof t, "%.0f%%", z * 100); if (mItem(t, nullptr, std::fabs(zoom[mi] - z) < 1e-3f)) { zoom[mi] = z; pan[mi] = ImVec2(0, 0); } } ImGui::EndPopup(); }
+    BtnStyle hs = g; hs.onBg = 0x3a3a3a; hs.onFg = 0xffffff; if (button(hid, ImVec2(pb.x - 56, pa.y), ImVec2(26, 22), "✋", hs, hand[mi])) hand[mi] = !hand[mi];
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Сдвиг картинки мышью (средняя кнопка — всегда). Колесо — масштаб."); }
   if (button(gid, ImVec2(pb.x - 26, pa.y), ImVec2(26, 22), "⚙", g)) ImGui::OpenPopup(pid);
   if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup(pid);  // правый щелчок по картинке — то же меню
   if (MenuSt mst; ImGui::BeginPopup(pid)) { int& v = gMonSrc[mi]; mHead("Монитор");
@@ -667,7 +682,9 @@ inline const int kOrdRB[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 7, 10};  // вкладк
 inline void bodyRBd(int d, ImVec2 a, ImVec2 b) { bodyRB(kOrdRB[d], a, b); }
 // ───────── перетаскиваемые панели (как Resolume): вкладку тянут в любую из пяти областей или меняют порядок ─────────
 enum { P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 }; constexpr int P_MON3 = P_RB0 + 11, P_MON4 = P_RB0 + 12;  // ещё мониторы  // P_RB0 + i — панель i правого нижнего блока (kTabsRB)
-inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; if (p < P_RB0) return n[p]; if (p == P_MON3) return "Монитор 3"; if (p == P_MON4) return "Монитор 4"; for (int d = 0; d < 11; d++) if (kOrdRB[d] == p - P_RB0) return kTabsRB[d]; return "?"; }  // kTabsRB — по порядку показа, панель — по номеру
+inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; const int mi = p == P_MONC ? 0 : p == P_MONP ? 1 : p == P_MON3 ? 2 : p == P_MON4 ? 3 : -1;
+  if (mi >= 0) { const int ms = gMonSrc[mi]; return ms == -1 ? "Монитор композиции" : ms == -2 ? "Монитор превью" : ms <= -10 ? "Монитор экрана" : "Монитор слоя"; }  // как Resolume: имя по источнику
+  if (p < P_RB0) return n[p]; for (int d = 0; d < 11; d++) if (kOrdRB[d] == p - P_RB0) return kTabsRB[d]; return "?"; }  // kTabsRB — по порядку показа, панель — по номеру
 inline bool panelVisible(int p) { if (p == P_MON3) return gMonOn[2]; if (p == P_MON4) return gMonOn[3]; return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
 struct Dock { std::vector<int> p; int cur = 0; };
 inline Dock DK[5];  // 0 — слева сверху, 1 и 2 — слева снизу, 3 — справа сверху, 4 — справа снизу
@@ -746,11 +763,15 @@ inline void frame() {
   if (dockReset || !ImGui::DockBuilderGetNode(ds) || ImGui::DockBuilderGetNode(ds)->IsLeafNode() && !ImGui::DockBuilderGetNode(ds)->Windows.Size) {  // раскладка по умолчанию — как была
     dockReset = false; ImGui::DockBuilderRemoveNode(ds); ImGui::DockBuilderAddNode(ds, ImGuiDockNodeFlags_DockSpace); ImGui::DockBuilderSetNodeSize(ds, ImVec2(x1 - x0, y1 - y0));
     ImGuiID L, R, LT, LB, LBl, LBr, RT, RB; ImGui::DockBuilderSplitNode(ds, ImGuiDir_Left, LY.colL, &L, &R);
-    ImGui::DockBuilderSplitNode(L, ImGuiDir_Up, LY.topL, &LT, &LB); ImGui::DockBuilderSplitNode(LB, ImGuiDir_Left, LY.monL, &LBl, &LBr); ImGui::DockBuilderSplitNode(R, ImGuiDir_Up, LY.topR, &RT, &RB);
+    ImGui::DockBuilderSplitNode(L, ImGuiDir_Up, LY.topL, &LT, &LB); const int nMon = 2 + (gMonOn[2] ? 1 : 0) + (gMonOn[3] ? 1 : 0); ImGuiID MN[4] = {0, 0, 0, 0};
+    if (nMon > 2) { ImGuiID rest = LB; for (int k = 0; k < nMon - 1; k++) { ImGuiID l2, r2; ImGui::DockBuilderSplitNode(rest, ImGuiDir_Left, 1.f / float(nMon - k), &l2, &r2); MN[k] = l2; rest = r2; } MN[nMon - 1] = rest; }
+    ImGui::DockBuilderSplitNode(LB, ImGuiDir_Left, LY.monL, &LBl, &LBr); ImGui::DockBuilderSplitNode(R, ImGuiDir_Up, LY.topR, &RT, &RB);
     { const float TW = x1 - x0, TH = y1 - y0, lw2 = std::floor(TW * LY.colL), lt2 = std::floor(TH * LY.topL), rt2 = std::floor(TH * LY.topR), mw2 = std::floor(lw2 * LY.monL);  // размеры областей — явно, как было
       ImGui::DockBuilderSetNodeSize(L, ImVec2(lw2, TH)); ImGui::DockBuilderSetNodeSize(R, ImVec2(TW - lw2, TH)); ImGui::DockBuilderSetNodeSize(LT, ImVec2(lw2, lt2)); ImGui::DockBuilderSetNodeSize(LB, ImVec2(lw2, TH - lt2));
       ImGui::DockBuilderSetNodeSize(LBl, ImVec2(mw2, TH - lt2)); ImGui::DockBuilderSetNodeSize(LBr, ImVec2(lw2 - mw2, TH - lt2)); ImGui::DockBuilderSetNodeSize(RT, ImVec2(TW - lw2, rt2)); ImGui::DockBuilderSetNodeSize(RB, ImVec2(TW - lw2, TH - rt2)); }
-    ImGui::DockBuilderDockWindow(panelWin(P_GRID).c_str(), LT); ImGui::DockBuilderDockWindow(panelWin(P_MONC).c_str(), LBl); ImGui::DockBuilderDockWindow(panelWin(P_MONP).c_str(), LBr); ImGui::DockBuilderDockWindow(panelWin(P_CLIP).c_str(), RT);
+    ImGui::DockBuilderDockWindow(panelWin(P_GRID).c_str(), LT);
+    if (nMon > 2) { const int pm[4] = {P_MONC, P_MONP, gMonOn[2] ? P_MON3 : P_MON4, P_MON4}; for (int k = 0; k < nMon; k++) ImGui::DockBuilderDockWindow(panelWin(pm[k]).c_str(), MN[k]); }
+    else { ImGui::DockBuilderDockWindow(panelWin(P_MONC).c_str(), LBl); ImGui::DockBuilderDockWindow(panelWin(P_MONP).c_str(), LBr); } ImGui::DockBuilderDockWindow(panelWin(P_CLIP).c_str(), RT);
     for (int k : kOrdRB) ImGui::DockBuilderDockWindow(panelWin(P_RB0 + k).c_str(), RB); ImGui::DockBuilderFinish(ds); focusP = P_RB0 + tabRB; }
   { static ImVec2 last(0, 0); const ImVec2 now(x1 - x0, y1 - y0);  // окно поменяло размер — все области тянутся пропорционально (как Resolume), а не только последняя
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds)) { if (last.x <= 0 && root->Size.x > 0 && root->Size.y > 0) last = root->Size;  /* раскладка из файла сохранена при другом размере окна — тоже растягиваем */ if (last.x > 0 && last.y > 0 && (std::fabs(now.x - last.x) > 0.5f || std::fabs(now.y - last.y) > 0.5f)) {
