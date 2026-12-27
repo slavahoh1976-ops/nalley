@@ -956,7 +956,7 @@ LRESULT CALLBACK Outputs::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 struct Slice { std::string name = "Слайс"; bool on = true; float in[5] = {960, 540, 1920, 1080, 0}, out[5] = {960, 540, 1920, 1080, 0}; int flip = 0; bool soft = false; float sf[5] = {0, 0, 0, 0, 1}; int softMode = 0; float sg[4] = {2, 2, 2, 1}, slum = 0.5f, spow = 2, blc[3] = {0, 0, 0}; float br = 0, ct = 0, rgb[3] = {0, 0, 0}; bool bbg = false, lock = false, solo = false; int src = -1 /*-1 композиция, 0..59 слой, 62 превью, -10-k экран k*/; bool corner = false; float pts[8] = {0}; /*углы выхода: лв, пв, пн, лн*/ int gx = 1, gy = 1; bool bez = false; std::vector<float> wp; /*сетка деформации (Warping, как Resolume): (gx+1)·(gy+1) точек*/ };
 struct SMask { bool on = true, keep = true; int shape = 1; float c[5] = {960, 540, 1920, 1080, 0}; };
 struct Screen { std::string name = "Экран"; int w = 1920, h = 1080; bool on = true; float op = 1; bool hasMon = false; RECT mon = {}; bool ndi = false; std::string ndiNm; std::vector<Slice> sl; std::vector<SMask> mk; };
-int gMonSrc[2] = {-1, -2}; bool gMonChk[2] = {true, true};  // фон по умолчанию — шахматка (как Resolume)  // мониторы (как 1.0.18): -1 композиция, -2 превью, 0..59 слой, -10-k выход k
+int gMonSrc[4] = {-1, -2, -1, -2}; bool gMonChk[4] = {true, true, true, true}; bool gMonOn[4] = {true, true, false, false};  /* 3-й и 4-й мониторы — по «Вид → Добавить монитор», как в Resolume */  // фон по умолчанию — шахматка (как Resolume)  // мониторы (как 1.0.18): -1 композиция, -2 превью, 0..59 слой, -10-k выход k
 std::vector<Screen> SCR; int selS = 0, selSl = 0; bool scrPanelVis = false; ms::ScreenRun SRUN; bool srunOk = false; bool scrDirty = true;
 ms::ScrDesc scrDesc(const Screen& S) {
   ms::ScrDesc d; d.w = S.w; d.h = S.h; d.on = S.on; d.op = S.op;
@@ -1010,13 +1010,13 @@ void scrNdiAudio(const float* a, int n, int sr) { for (auto& x : SNDI) if (x) x-
 /** Экраны, которые сейчас нужны (на выходе, в NDI или открыт в панели), — из кадра композиции. */
 void renderScreens(bool panelOpen) {
   { std::vector<int> need; auto want = [&](int s) { if (s >= 0 && s < 60 && std::find(need.begin(), need.end(), s) == need.end()) need.push_back(s); };
-    for (int k = 0; k < 2; k++) want(gMonSrc[k] == -3 ? A.selL : gMonSrc[k]); bool selUsed = false; for (auto& S : SCR) for (auto& l : S.sl) if (l.on) { want(l.src == 63 ? A.selL : l.src); selUsed |= l.src == 63; } A.capLayers = need;
+    for (int k = 0; k < 4; k++) if (gMonOn[k]) want(gMonSrc[k] == -3 ? A.selL : gMonSrc[k]); bool selUsed = false; for (auto& S : SCR) for (auto& l : S.sl) if (l.on) { want(l.src == 63 ? A.selL : l.src); selUsed |= l.src == 63; } A.capLayers = need;
     static int lastSel = -9; if (selUsed && lastSel != A.selL) scrDirty = true; lastSel = A.selL; }  // слои для срезов и мониторов
   if (!srunOk || SCR.empty()) return;
   std::vector<ID3D11ShaderResourceView*> caps(64, nullptr); for (int n = 0; n < 64; n++) caps[size_t(n)] = A.comp.capSrv(n); if (!A.pvHas) caps[62] = nullptr;
   for (int i = 0; i < (int)SCR.size(); i++) {
     const bool nd = size_t(i) < SNDI.size() && SNDI[i];
-    bool need = (panelOpen && i == selS) || nd || gMonSrc[0] == -10 - i || gMonSrc[1] == -10 - i; for (auto& w : OUTS.wins) need |= w.screen == i;
+    bool need = (panelOpen && i == selS) || nd || gMonSrc[0] == -10 - i || gMonSrc[1] == -10 - i || (gMonOn[2] && gMonSrc[2] == -10 - i) || (gMonOn[3] && gMonSrc[3] == -10 - i); for (auto& w : OUTS.wins) need |= w.screen == i;
     if (need) { ID3D11Texture2D* t = SRUN.render(scrDesc(SCR[i]), A.comp.outSrv(), A.cmp.W, A.cmp.H, size_t(i), &caps); if (nd) sendScreenNdi(size_t(i), t); }
   }
 }
@@ -1163,6 +1163,7 @@ void saveSettings() {
     o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
     for (auto& d : DMXI) o << "dmx|" << d.proto << " " << d.net << " " << d.sub << " " << d.uni << " " << d.off << " " << d.on << "\n";
     for (auto& b : BINDS) o << "bind|" << b.in << " " << b.code << " " << b.ch << " " << b.tg << " " << b.li << " " << b.col << " " << b.mn << " " << b.mx << " " << b.mode << " " << b.inv << " " << b.b16 << " " << b.val << "|" << nm0(b.osc) << "|" << nm0(b.key) << "\n";
+    o << "mon|"; for (int k = 0; k < 4; k++) o << gMonOn[k] << " " << gMonSrc[k] << " " << gMonChk[k] << " "; o << "\n";
     o << "tc|" << TCS.src << " " << TCS.fps << " " << TCS.artPort << "|" << nm0(TCS.mtcDev) << "|" << nm0(TCS.ltcDev) << "|" << nm0(TCS.artIp) << "|" << nm0(TCS.artFrom) << "\n"; }
   for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
   o << scrText(SCR);
@@ -1177,6 +1178,7 @@ void loadSettings(bool openOuts) {
     else if (line.rfind("dmx|", 0) == 0) { DmxIn d; int on = 1; sscanf(line.c_str() + 4, "%d %d %d %d %d %d", &d.proto, &d.net, &d.sub, &d.uni, &d.off, &on); d.on = on; DMXI.push_back(d); dmxApply(); }
     else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl, &VW.bar}; for (size_t k = 0; k < 9 && k < v.size(); k++) *f[k] = v[k] == '1'; }
     else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
+    else if (line.rfind("mon|", 0) == 0) { std::istringstream v(line.substr(4)); for (int k = 0; k < 4; k++) { int on = k < 2, sr = gMonSrc[k], ck = 1; if (!(v >> on >> sr >> ck)) break; gMonOn[k] = k < 2 ? true : on; gMonSrc[k] = sr; gMonChk[k] = ck; } }
     else if (line.rfind("osc|", 0) == 0) { int on = 1, oo = 0; sscanf(line.c_str() + 4, "%d %d %d %d", &on, &oscPort, &oo, &oscOutPort); oscOutOn = oo; if (oscOutPort <= 0 || oscOutPort > 65535) oscOutPort = 7001; { const size_t q = line.find('|', 4); if (q != std::string::npos && q + 1 < line.size()) oscOutHost = line.substr(q + 1); } oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
     else if (line.rfind("bind|", 0) == 0) { std::vector<std::string> v; size_t p0 = 5, q0; while ((q0 = line.find('|', p0)) != std::string::npos) { v.push_back(line.substr(p0, q0 - p0)); p0 = q0 + 1; } v.push_back(line.substr(p0));
       if (v.size() >= 3) { Bind b; int iv = 0, b6 = 0; sscanf(v[0].c_str(), "%d %d %d %d %d %d %f %f %d %d %d %f", &b.in, &b.code, &b.ch, &b.tg, &b.li, &b.col, &b.mn, &b.mx, &b.mode, &iv, &b6, &b.val); b.inv = iv; b.b16 = b6; b.osc = v[1]; b.key = v[2]; BINDS.push_back(b); } }
@@ -3078,7 +3080,8 @@ void menuItems(int i) {
       if (mItem("Заметки", nullptr, tabRB == 9)) tabRB = 9; if (mItem("SMPTE (таймкод)", nullptr, tabRB == 8)) tabRB = 8; mItem("Монитор композиции", nullptr, true); mItem("Монитор превью", nullptr, true); mItem("Мониторы в панелях", nullptr, false, NS);
       ImGui::Separator(); mHead("Панели браузера");
       { const char* n[] = {"Композиции", "Эффекты", "Файлы", "Запись", "Рендер", "Слайсы", "Источники"}; const int t[] = {5, 3, 2, 7, -1, 6, 4}; for (int k = 0; k < 7; k++) { if (t[k] < 0) { mItem(n[k], nullptr, false, NS); continue; } if (mItem(n[k], nullptr, tabRB == t[k])) tabRB = t[k]; } }
-      ImGui::Separator(); if (mItem("Сбросить расположение панелей")) { ui::dockReset = true; ui::LY = ui::Layout(); ui::lastTabRB = -1; A.status = "Панели — как по умолчанию"; }
+      ImGui::Separator(); if (mItem("Добавить монитор", nullptr, false, gMonOn[2] && gMonOn[3] ? "уже 4 монитора" : nullptr)) { const int k = gMonOn[2] ? 3 : 2; gMonOn[k] = true; gMonSrc[k] = -1; ui::monAdd = k == 2 ? ui::P_MON3 : ui::P_MON4; saveSettings(); }  // как Resolume: ещё монитор рядом с превью
+      if (mItem("Сбросить расположение панелей")) { ui::dockReset = true; ui::LY = ui::Layout(); ui::lastTabRB = -1; A.status = "Панели — как по умолчанию"; }
       ImGui::Separator(); if (mMenu("Язык")) { mItem("Русский", nullptr, true); mItem("English", nullptr, false, NS); ImGui::EndMenu(); }
       ImGui::Separator(); if (mMenu("Раскладка")) { mItem("Стандартная", nullptr, true); ImGui::EndMenu(); }
       break; }
@@ -3355,6 +3358,17 @@ void utBuild() {
   utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_RB0 + 1).c_str()); bool alone = a && a->DockIsActive && a->DockNode && a->DockNode->Windows.Size == 1; float y = a ? a->Pos.y : -1;
     const bool between = a && y >= ui::slotRc[0].Min.y && a->Pos.y + a->Size.y <= ui::slotRc[1].Max.y + 4; char t[96]; snprintf(t, sizeof t, "отдельно %d, y %.0f, высота %.0f", (int)alone, y, a ? a->Size.y : -1.f);
     utCheck("панель_на_границу_новая_полоса", alone && between, t); ui::dockReset = true; ui::lastTabRB = -1; }, 6);
+  // к краю панели (как Resolume): «Слой» к правому краю монитора превью — встаёт рядом справа, а не вкладкой
+  utDo([] { ui::tabRB = 1; }, 8);
+  utDrag([] { return ui::tabRc[ui::P_RB0 + 1].GetCenter(); }, [] { return ImVec2(ui::slotRc[2].Max.x - 12, ui::slotRc[2].GetCenter().y); });
+  utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_RB0 + 1).c_str()), *b = ImGui::FindWindowByName(ui::panelWin(ui::P_MONP).c_str());
+    const bool ok = a && b && a->DockIsActive && a->DockNode && a->DockNode->Windows.Size == 1 && a->DockId != b->DockId && a->Pos.x > b->Pos.x + 10 && std::fabs(a->Pos.y - b->Pos.y) < 40;
+    char t[128]; snprintf(t, sizeof t, "слой x %.0f y %.0f, превью x %.0f y %.0f", a ? a->Pos.x : -1.f, a ? a->Pos.y : -1.f, b ? b->Pos.x : -1.f, b ? b->Pos.y : -1.f); utCheck("панель_к_краю_рядом", ok, t); ui::dockReset = true; ui::lastTabRB = -1; }, 6);
+  // третий монитор (как Resolume): встаёт рядом с монитором превью, источник — выход экрана
+  utDo([] { gMonOn[2] = true; gMonSrc[2] = -1; }, 10);
+  utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_MON3).c_str()), *b = ImGui::FindWindowByName(ui::panelWin(ui::P_MONP).c_str());
+    const bool ok = a && b && a->DockIsActive && a->Pos.x > b->Pos.x + 10; char t[96]; snprintf(t, sizeof t, "монитор 3 x %.0f, в раскладке %d", a ? a->Pos.x : -1.f, a ? (int)a->DockIsActive : -1);
+    utCheck("третий_монитор", ok, t); gMonOn[2] = false; ui::dockReset = true; }, 6);
   // «Расширенный выход»: соло, блокировка и пресеты сохраняются; дублирование и удаление слайса
   utDo([] { const auto keep = SCR; const std::string keepP = ao::preset; std::string info; bool ok = true;
     Screen S = newScreen(1); S.sl.push_back(S.sl[0]); S.sl[1].name = "Второй"; S.sl[1].solo = true; S.sl[0].lock = true; ok &= scrDesc(S).slices.size() == 1; info += "соло " + std::to_string(scrDesc(S).slices.size());

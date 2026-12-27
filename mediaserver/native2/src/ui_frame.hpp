@@ -558,12 +558,12 @@ void toolBar(ImVec2 a, ImVec2 b) {
 }
 
 // ───────── мониторы ─────────
-inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
+inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   const ImVec2 ca(a.x + 6, a.y + 6), cb(b.x - 6, b.y - 6 - 26);
   DL()->AddRectFilled(ca, cb, C(0x000000), 4);
   ID3D11ShaderResourceView* src = nullptr; int W = A.cmp.W, H = A.cmp.H;
   Clip* sc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 ? &A.layers[A.selL].cell(A.selC) : nullptr;
-  const int mi = comp ? 0 : 1, ms = gMonSrc[mi];
+  const int ms = gMonSrc[mi];
   if (ms == -1) src = A.comp.outSrv(); else if (ms == -2) src = previewSrv(W, H);
   else if (ms >= 0) src = ms < (int)A.layers.size() ? A.comp.capSrv(ms) : nullptr;
   else if (ms == -3) src = A.selL >= 0 && A.selL < (int)A.layers.size() ? A.comp.capSrv(A.selL) : nullptr;  // выбранный слой
@@ -581,8 +581,8 @@ inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
     if (live) text(ImVec2(pb.x - 81, pa.y), ImVec2(pb.x - 30, pb.y), "● эфир", F.f12, C(LIVE), 2); }
   else { if (sc && !sc->empty()) snprintf(cap, sizeof cap, "%s · %s, колонка %d", clipName(*sc).c_str(), A.layers[A.selL].name.c_str(), A.selC + 1); else snprintf(cap, sizeof cap, "Нет клипа");
     text(pa, ImVec2(pb.x - 80, pb.y), cap, F.f12, C(MUTE), 0); text(ImVec2(pb.x - 80, pa.y), ImVec2(pb.x - 30, pb.y), "превью", F.f12, C(MUTE), 2); }
-  BtnStyle g; g.f = F.f13; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = MUTE; const char* pid = comp ? "monm0" : "monm1";
-  if (button(comp ? "mgc" : "mgp", ImVec2(pb.x - 26, pa.y), ImVec2(26, 22), "⚙", g)) ImGui::OpenPopup(pid);
+  BtnStyle g; g.f = F.f13; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = MUTE; char pid[8]; snprintf(pid, sizeof pid, "monm%d", mi); char gid[8]; snprintf(gid, sizeof gid, "mg%d", mi);
+  if (button(gid, ImVec2(pb.x - 26, pa.y), ImVec2(26, 22), "⚙", g)) ImGui::OpenPopup(pid);
   if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup(pid);  // правый щелчок по картинке — то же меню
   if (MenuSt mst; ImGui::BeginPopup(pid)) { int& v = gMonSrc[mi]; mHead("Монитор");
     if (mItem("Композиция", nullptr, v == -1)) v = -1; if (mItem("Превью (выбранный клип)", nullptr, v == -2)) v = -2;
@@ -591,6 +591,7 @@ inline void monitor(ImVec2 a, ImVec2 b, bool comp) {
     ImGui::Separator(); mHead("Кроссфейдер"); if (mItem("Результат", nullptr, false)) v = -1; mItem("Шина A", nullptr, false, "скоро"); mItem("Шина B", nullptr, false, "скоро");
     ImGui::Separator(); if (mItem("Снимок", "Ctrl+Alt+P")) snapshot(); if (mItem("Копировать картинку")) copyImage(src);
     ImGui::Separator(); if (mItem("Фон: шахматка", nullptr, gMonChk[mi])) gMonChk[mi] = true; if (mItem("Фон: чёрный", nullptr, !gMonChk[mi])) gMonChk[mi] = false;
+    if (mi >= 2) { ImGui::Separator(); if (mItem("Закрыть монитор")) gMonOn[mi] = false; }
     ImGui::EndPopup(); }
 }
 
@@ -665,22 +666,23 @@ inline const char* kTabsRB[] = {"Композиция", "Слой", "Файлы"
 inline const int kOrdRB[] = {0, 1, 2, 3, 4, 5, 6, 8, 9, 7, 10};  // вкладка на экране → номер панели (7 — «Запись»)
 inline void bodyRBd(int d, ImVec2 a, ImVec2 b) { bodyRB(kOrdRB[d], a, b); }
 // ───────── перетаскиваемые панели (как Resolume): вкладку тянут в любую из пяти областей или меняют порядок ─────────
-enum { P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 };  // P_RB0 + i — панель i правого нижнего блока (kTabsRB)
-inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; if (p < P_RB0) return n[p]; for (int d = 0; d < 11; d++) if (kOrdRB[d] == p - P_RB0) return kTabsRB[d]; return "?"; }  // kTabsRB — по порядку показа, панель — по номеру
-inline bool panelVisible(int p) { return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
+enum { P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 }; constexpr int P_MON3 = P_RB0 + 11, P_MON4 = P_RB0 + 12;  // ещё мониторы  // P_RB0 + i — панель i правого нижнего блока (kTabsRB)
+inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; if (p < P_RB0) return n[p]; if (p == P_MON3) return "Монитор 3"; if (p == P_MON4) return "Монитор 4"; for (int d = 0; d < 11; d++) if (kOrdRB[d] == p - P_RB0) return kTabsRB[d]; return "?"; }  // kTabsRB — по порядку показа, панель — по номеру
+inline bool panelVisible(int p) { if (p == P_MON3) return gMonOn[2]; if (p == P_MON4) return gMonOn[3]; return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
 struct Dock { std::vector<int> p; int cur = 0; };
 inline Dock DK[5];  // 0 — слева сверху, 1 и 2 — слева снизу, 3 — справа сверху, 4 — справа снизу
 inline void dockDefault() { DK[0] = {{P_GRID}, 0}; DK[1] = {{P_MONC}, 0}; DK[2] = {{P_MONP}, 0}; DK[3] = {{P_CLIP}, 0}; DK[4] = {{}, 0}; for (int i : kOrdRB) DK[4].p.push_back(P_RB0 + i); }
-inline bool dockOk() { int seen[P_RB0 + 11] = {}; for (auto& d : DK) for (int p : d.p) { if (p < 0 || p >= P_RB0 + 11 || seen[p]) return false; seen[p] = 1; } for (int k : seen) if (!k) return false; return true; }
+inline bool dockOk() { int seen[P_RB0 + 13] = {}; for (auto& d : DK) for (int p : d.p) { if (p < 0 || p >= P_RB0 + 13 || seen[p]) return false; seen[p] = 1; } for (int k : seen) if (!k) return false; return true; }
 inline std::string dockSave() { std::string s; for (int i = 0; i < 5; i++) { if (i) s += ';'; for (size_t k = 0; k < DK[i].p.size(); k++) { if (k) s += ','; s += std::to_string(DK[i].p[k]); } } return s; }
 inline void dockLoad(const std::string& s) { size_t a = 0; for (int i = 0; i < 5; i++) { const size_t e = s.find(';', a); const std::string part = s.substr(a, e == std::string::npos ? std::string::npos : e - a); DK[i] = {};
     size_t q = 0; while (q < part.size()) { const size_t c = part.find(',', q); const std::string t = part.substr(q, c == std::string::npos ? std::string::npos : c - q); if (!t.empty()) DK[i].p.push_back(atoi(t.c_str())); if (c == std::string::npos) break; q = c + 1; }
     if (e == std::string::npos) { for (int j = i + 1; j < 5; j++) DK[j] = {}; break; } a = e + 1; }
   if (!dockOk()) dockDefault(); }
 inline void showPanel(int p) { for (auto& d : DK) for (size_t k = 0; k < d.p.size(); k++) if (d.p[k] == p) d.cur = int(k); }
-inline int focusP = -1; inline bool dockReset = false, panelWasVis[P_RB0 + 11] = {};
+inline int monAdd = -1;  // новый монитор: встать справа от монитора превью
+inline int focusP = -1; inline bool dockReset = false, panelWasVis[P_RB0 + 13] = {};
 inline std::string panelWin(int p) { return std::string(panelName(p)) + "###p" + std::to_string(p); }  // окно панели: подпись + постоянный id
-inline int lastTabRB = -1; inline bool dockDirty = false; inline ImRect tabRc[P_RB0 + 11], slotRc[5];  // где вкладки и области (для проверок)
+inline int lastTabRB = -1; inline bool dockDirty = false; inline ImRect tabRc[P_RB0 + 13], slotRc[5];  // где вкладки и области (для проверок)
 void drawPanel(int p, ImVec2 a, ImVec2 b);
 inline void dockSlot(int s, ImVec2 a, ImVec2 b) {
   panelFrame(a, b); Dock& D = DK[s]; ImGui::PushID(s + 7100); slotRc[s] = ImRect(a, b);
@@ -718,7 +720,7 @@ inline void dockSlot(int s, ImVec2 a, ImVec2 b) {
   if (vis.empty()) { text(ba, bb, "Перетащи сюда вкладку панели", F.f12, C(MUTE), 1); return; }
   ImGui::PushID(D.p[size_t(D.cur)] + 7200); drawPanel(D.p[size_t(D.cur)], ba, bb); ImGui::PopID();
 }
-void drawPanel(int p, ImVec2 a, ImVec2 b) { if (p == P_GRID) gridPanel(a, b); else if (p == P_MONC) monitor(a, b, true); else if (p == P_MONP) monitor(a, b, false); else if (p == P_CLIP) bodyRT(0, a, b); else bodyRB(p - P_RB0, a, b); }
+void drawPanel(int p, ImVec2 a, ImVec2 b) { if (p == P_GRID) gridPanel(a, b); else if (p == P_MONC) monitor(a, b, 0); else if (p == P_MONP) monitor(a, b, 1); else if (p == P_MON3) monitor(a, b, 2); else if (p == P_MON4) monitor(a, b, 3); else if (p == P_CLIP) bodyRT(0, a, b); else bodyRB(p - P_RB0, a, b); }
 inline void stack(const char* id, ImVec2 a, ImVec2 b, const char* const* names, int n, int& cur, void (*body)(int, ImVec2, ImVec2)) {
   panelFrame(a, b); ImGui::PushID(id); cur = tabs("tabs", ImVec2(a.x + 1, a.y + 1), b.x - a.x - 2, names, n, cur); ImGui::PopID();
   body(cur, ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1));
@@ -756,7 +758,7 @@ inline void frame() {
         sc(root->ChildNodes[0]); sc(root->ChildNodes[1]); } }
     last = now; }
   ImGui::DockSpace(ds, ImVec2(x1 - x0, y1 - y0), ImGuiDockNodeFlags_NoWindowMenuButton);
-  static const int order[] = {P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 + 0, P_RB0 + 1, P_RB0 + 2, P_RB0 + 3, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 8, P_RB0 + 9, P_RB0 + 7, P_RB0 + 10};
+  static const int order[] = {P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 + 0, P_RB0 + 1, P_RB0 + 2, P_RB0 + 3, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 8, P_RB0 + 9, P_RB0 + 7, P_RB0 + 10, P_MON3, P_MON4};
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleColor(ImGuiCol_WindowBg, V(PAN));
   // перетаскивание панелей как в Resolume: за курсором — полупрозрачный заголовок, на середине панели — зелёные уголки (станет вкладкой),
   // на границе между панелями — зелёная линия (новый столбец или строка). Своё окно ImGui (крест с мишенями) не показываем: ConfigDockingWithShift.
@@ -782,13 +784,26 @@ inline void frame() {
           else { const float by = (a->Pos.y + a->Size.y + b->Pos.y) * 0.5f; if (std::fabs(m.y - by) < 8 && m.x >= n->Pos.x && m.x <= n->Pos.x + n->Size.x) { tNode = b; tDir = ImGuiDir_Up; fg->AddRectFilled(ImVec2(b->Pos.x, by - 2), ImVec2(b->Pos.x + b->Size.x, by + 2), GR); } } }
         walk(a); walk(b); } else if (!bestLeaf && m.x >= n->Pos.x && m.y >= n->Pos.y && m.x < n->Pos.x + n->Size.x && m.y < n->Pos.y + n->Size.y) bestLeaf = n; };
     walk(root);
+    // у края панели (четверть ширины или высоты) — новая полоса рядом с ней, как в Resolume; в середине — вкладка
+    if (!tNode && bestLeaf) { const ImVec2 p0 = bestLeaf->Pos, sz = bestLeaf->Size; const float fx = (m.x - p0.x) / std::max(1.f, sz.x), fy = (m.y - p0.y) / std::max(1.f, sz.y);
+      const float dl = fx, dr = 1 - fx, du = fy, dd = 1 - fy; const float mn = std::min(std::min(dl, dr), std::min(du, dd));
+      if (mn < 0.22f) { tNode = bestLeaf; const ImVec2 q1(p0.x + sz.x, p0.y + sz.y);
+        if (mn == dl) { tDir = ImGuiDir_Left; fg->AddRectFilled(ImVec2(p0.x, p0.y), ImVec2(p0.x + 4, q1.y), GR); fg->AddRectFilled(p0, ImVec2(p0.x + sz.x * 0.35f, q1.y), IM_COL32(56, 214, 160, 40)); }
+        else if (mn == dr) { tDir = ImGuiDir_Right; fg->AddRectFilled(ImVec2(q1.x - 4, p0.y), q1, GR); fg->AddRectFilled(ImVec2(q1.x - sz.x * 0.35f, p0.y), q1, IM_COL32(56, 214, 160, 40)); }
+        else if (mn == du) { tDir = ImGuiDir_Up; fg->AddRectFilled(p0, ImVec2(q1.x, p0.y + 4), GR); fg->AddRectFilled(p0, ImVec2(q1.x, p0.y + sz.y * 0.35f), IM_COL32(56, 214, 160, 40)); }
+        else { tDir = ImGuiDir_Down; fg->AddRectFilled(ImVec2(p0.x, q1.y - 4), q1, GR); fg->AddRectFilled(ImVec2(p0.x, q1.y - sz.y * 0.35f), q1, IM_COL32(56, 214, 160, 40)); } } }
     if (!tNode && bestLeaf) { tNode = bestLeaf; const ImVec2 a = bestLeaf->Pos, b(a.x + bestLeaf->Size.x, a.y + bestLeaf->Size.y); const float L = 14;  // зелёные уголки целевой панели
       fg->AddLine(a, ImVec2(a.x + L, a.y), GR, 2); fg->AddLine(a, ImVec2(a.x, a.y + L), GR, 2); fg->AddLine(ImVec2(b.x, a.y), ImVec2(b.x - L, a.y), GR, 2); fg->AddLine(ImVec2(b.x, a.y), ImVec2(b.x, a.y + L), GR, 2);
       fg->AddLine(ImVec2(a.x, b.y), ImVec2(a.x + L, b.y), GR, 2); fg->AddLine(ImVec2(a.x, b.y), ImVec2(a.x, b.y - L), GR, 2); fg->AddLine(b, ImVec2(b.x - L, b.y), GR, 2); fg->AddLine(b, ImVec2(b.x, b.y - L), GR, 2); }
     { const std::string nm = panelName(dragP); const ImVec2 g0(m.x - 110, m.y - 11), g1(m.x + 110, m.y + 11); fg->AddRectFilled(g0, g1, IM_COL32(60, 64, 72, 150), 2);  // «призрак» заголовка
       const ImVec2 ts = ImGui::CalcTextSize(nm.c_str()); fg->AddText(ImVec2(m.x - ts.x / 2, m.y - ts.y / 2), IM_COL32(220, 224, 230, 200), nm.c_str()); }
     if (!ImGui::IsMouseDown(0)) { if (pw) { if (!tNode) tNode = lastDock[dragP] ? ImGui::DockBuilderGetNode(lastDock[dragP]) : nullptr; if (!tNode) { std::function<ImGuiDockNode*(ImGuiDockNode*)> fl = [&](ImGuiDockNode* n) -> ImGuiDockNode* { return !n ? nullptr : n->IsSplitNode() ? fl(n->ChildNodes[0]) : n; }; tNode = fl(root); }
-        if (tNode) ImGui::DockContextQueueDock(&gx, nullptr, tNode, pw, tDir, 0.35f, tDir != ImGuiDir_None); } dragP = -1; } }
+        if (tNode) ImGui::DockContextQueueDock(&gx, nullptr, tNode, pw, tDir, tNode->IsLeafNode() ? 0.5f : 0.35f, tDir != ImGuiDir_None); } dragP = -1; } }
+  for (int p : {P_MON3, P_MON4}) { if (!panelVisible(p) || dragP == p) continue;  // открытый монитор, не вставший в раскладку (новый или после сброса), — справа от монитора превью
+    ImGuiWindow* nw = ImGui::FindWindowByName(panelWin(p).c_str()); if (!nw || nw->DockIsActive || nw->DockId || (gx.MovingWindow && gx.MovingWindow->RootWindowDockTree == nw)) continue;
+    ImGuiWindow* pv = ImGui::FindWindowByName(panelWin(P_MONP).c_str()); if (!pv || !pv->DockNode) pv = ImGui::FindWindowByName(panelWin(P_MONC).c_str());
+    if (pv && pv->DockNode) ImGui::DockContextQueueDock(&gx, nullptr, pv->DockNode, nw, ImGuiDir_Right, 0.5f, false); }
+  monAdd = -1;
   // режим ярлыков (как Resolume): весь интерфейс затянут цветом режима, кроме панели «Ярлыки»
   if (learnMode) { const uint32_t lc = learnColor(); const ImU32 tint = (ImU32(lc >> 16 & 255)) | (ImU32(lc >> 8 & 255) << 8) | (ImU32(lc & 255) << 16) | (ImU32(70) << 24); ImDrawList* fg = ImGui::GetForegroundDrawList();
     ImRect sp(0, 0, 0, 0); if (ImGuiWindow* w = ImGui::FindWindowByName(panelWin(P_RB0 + 10).c_str())) if (w->Active || w->WasActive) sp = w->Rect();
