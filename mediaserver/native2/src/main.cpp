@@ -3596,7 +3596,9 @@ void shotStepFn() {
           if (!m || m->img || m->dur < 2) continue; K.trim.inS = m->dur * 0.12; K.trim.outS = m->dur * 0.86; K.trim.cuts = {{m->dur * 0.30, m->dur * 0.40}}; pnl::clipMarkA(K) = m->dur * 0.55; pnl::clipMarkB(K) = m->dur * 0.66;
           K.tcOn = true; K.tcv = "00:00:10:00"; A.selL = li; A.selC = c; A.trigger(li, c); done = true; } }
       if (shotFrame == 166) shot(L"21-obrezka-i-tc.png");
-      if (shotFrame > 168) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 168) { ui::LY.topR = 0.97f; ui::LY.colL = 0.6f; ui::dockReset = true; }  // панель «Клип» во всю высоту: переход, источник, трансформация
+      if (shotFrame == 177) shot(L"22-panel-klipa.png");
+      if (shotFrame > 179) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
