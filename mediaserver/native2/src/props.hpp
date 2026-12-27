@@ -68,7 +68,7 @@ inline bool editNumber(const char* id, ImVec2 a, ImVec2 b, float* v, float scale
   bool done = ImGui::InputText(id, buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);  // цифры, точка или запятая
   ImGui::PopStyleVar(); ImGui::PopStyleColor();
   // колесо мыши в поле ввода: число выделено, крутишь — меняется сразу (Shift — ×10), как в 1.0.x
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { const float stp = (wstep > 0 ? wstep : (mx - mn) / 100 * scale) * (ImGui::GetIO().KeyShift ? 10.f : 1.f);
+  if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { const float stp = (wstep > 0 ? wstep : (mx - mn) / 100 * scale) * (ImGui::GetIO().KeyShift ? 10.f : 1.f);
     std::string t = buf; for (auto& ch : t) if (ch == ',') ch = '.'; const float nv = std::max(mn, std::min(mx, (float(atof(t.c_str())) + ImGui::GetIO().MouseWheel * stp) / scale));
     *v = nv; snprintf(buf, sizeof buf, "%g", double(std::round(nv * scale * 1e4f) / 1e4f)); if (ImGuiInputTextState* is = ImGui::GetInputTextState(ImGui::GetItemID())) is->ReloadUserBufAndSelectAll(); return true; }
   if (!done && ImGui::IsItemDeactivatedAfterEdit() && !ImGui::IsKeyPressed(ImGuiKey_Escape)) done = true;  // ушёл щелчком — значение принимается
@@ -105,7 +105,7 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
     text(va, vb, t, F.f12, C(RVAL), 0, 8);
     ImGui::SetCursorScreenPos(va); ImGui::InvisibleButton("##val", ImVec2(VW, RH - 1));
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) st->SetBool(ImGui::GetID("##ed"), true);
-    if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * (mx - mn) / 100)); ch = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * (mx - mn) / 100)); ch = true; }
   } else ch = true;
   const ImVec2 ta(vb.x + 4, a.y + (RH - 16) / 2), tb(b.x - 6, ta.y + 16);
   DL()->AddRectFilled(ta, tb, C(0x0c0c0c)); const float k = mx > mn ? (*v - mn) / (mx - mn) : 0, x = ta.x + (tb.x - ta.x - 4) * std::max(0.f, std::min(1.f, k));
@@ -116,7 +116,7 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
   if (ImGui::IsItemHovered()) ImGui::SetItemTooltip("Правый клик — по умолчанию");
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
   if (ImGui::IsItemActive()) { const float kk = (ImGui::GetIO().MousePos.x - ta.x - 2) / std::max(1.f, tb.x - ta.x - 4); *v = mn + (mx - mn) * std::max(0.f, std::min(1.f, kk)); ch = true; }
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * (mx - mn) / 100)); ch = true; }
+  if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * (mx - mn) / 100)); ch = true; }
   ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
   if (an) animRow(l, *an, mn, mx, fmt, dispScale);
   return ch;
@@ -160,6 +160,7 @@ inline bool pmButtons(ImVec2 p, float* v, float step, float mn, float mx, std::i
   for (int i = 0; i < 2; i++) { ImGui::SetCursorScreenPos(ImVec2(x, p.y)); ImGui::PushID(i); ImGui::InvisibleButton("##pm", ImVec2(22, 22)); const bool hov = ImGui::IsItemHovered();
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 3)) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseDelta.x * step * 0.25f - ImGui::GetIO().MouseDelta.y * step * 0.25f)); ch = true; ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW); }
     else if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 3)) { *v = std::max(mn, std::min(mx, *v + (i ? step : -step))); ch = true; }
+    if (hov) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
     if (hov && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * step)); ch = true; }
     text(ImVec2(x, p.y), ImVec2(x + 22, p.y + 22), lab[i], F.f13, C(hov ? RAC : RLAB)); ImGui::PopID(); x += 22; }
   int k = 0; for (const char* e : extra) { ImGui::SetCursorScreenPos(ImVec2(x, p.y)); ImGui::PushID(10 + k); if (ImGui::InvisibleButton("##ex", ImVec2(22, 22)) && extraHit) *extraHit = k; const bool hov = ImGui::IsItemHovered();
@@ -177,7 +178,7 @@ inline bool number(const char* l, float* v, float step, float mn, float mx, cons
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
     if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 3)) ImGui::GetStateStorage()->SetBool(ImGui::GetID("##ed"), true);  // щелчок — ввод цифрами (тянуть — менять мышью)
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 3)) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseDelta.x * step * 0.25f)); ch = true; }
-    if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * step)); ch = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * step)); ch = true; }
   } else ch = true;
   ch |= pmButtons(ImVec2(vb.x, a.y + 1), v, step, mn, mx, extra, extraHit);
   { const float dv = std::isnan(nextDef) ? numDef(l, mn, mx) : nextDef; nextDef = NAN;  // правый щелчок по строке — по умолчанию

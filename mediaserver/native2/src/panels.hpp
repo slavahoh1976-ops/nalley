@@ -96,7 +96,7 @@ inline bool pair2(const char* l, float* a, float* b, float step, float mn, float
   const float w = (rb.x - ra.x - pp::LW - 54) / 2; float* v[2] = {a, b};
   for (int k = 0; k < 2; k++) { const ImVec2 p(ra.x + pp::LW + 6 + k * (w + 22), ra.y + 3), q(p.x + w, rb.y - 3); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
     char t[32]; snprintf(t, sizeof t, fmt, *v[k]); for (char* c = t; *c; c++) if (*c == ',') *c = '.'; text(p, ImVec2(q.x - 24, q.y), t, F.f13, C(INK), 2, 0, 6);
-    ImGui::PushID(k); ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("##v", ImVec2(w - 22, q.y - p.y)); if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v[k] = std::max(mn, std::min(mx, *v[k] + ImGui::GetIO().MouseWheel * step)); ch = true; }
+    ImGui::PushID(k); ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("##v", ImVec2(w - 22, q.y - p.y)); if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { *v[k] = std::max(mn, std::min(mx, *v[k] + ImGui::GetIO().MouseWheel * step)); ch = true; }
     for (int d = 0; d < 2; d++) { const ImVec2 bp(q.x - 22, d ? (p.y + q.y) / 2 : p.y), bq(q.x, d ? q.y : (p.y + q.y) / 2); ImGui::PushID(d); ImGui::SetCursorScreenPos(bp); ImGui::InvisibleButton("##sp", ImVec2(22, bq.y - bp.y));
       if (ImGui::IsItemClicked() || (ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[0] > 0.4f && ImGui::GetFrameCount() % 4 == 0)) { *v[k] = std::max(mn, std::min(mx, *v[k] + (d ? -step : step))); ch = true; }
       DL()->AddLine(ImVec2(bp.x, bp.y), ImVec2(bp.x, bq.y), C(LINE)); text(bp, bq, d ? "▼" : "▲", F.f10, C(ImGui::IsItemHovered() ? 0xffffff : INK2)); ImGui::PopID(); }
@@ -413,7 +413,7 @@ inline void clip() {
     const bool ld = K.ctd < 0; float d = ld ? L.tdur : K.ctd; int ex = -1; const ImVec2 r0 = ImGui::GetCursorScreenPos();
     if (pp::number("Длительность", &d, 0.1f, 0, 60, "%.2f с", false, {"/2", "×2"}, &ex) && !ld) K.ctd = std::max(0.f, d);
     if (ex >= 0) { K.ctd = std::max(0.f, ex == 0 ? d / 2 : d * 2); }
-    { const ImVec2 cb(r0.x + pp::W() - 126, r0.y + 5); ImGui::SetCursorScreenPos(cb); ImGui::PushID("ctdl"); if (ImGui::InvisibleButton("##ld", ImVec2(122, pp::RH - 10))) K.ctd = ld ? L.tdur : -1; const bool hv = ImGui::IsItemHovered(); ImGui::PopID();
+    { const ImVec2 cb(r0.x + pp::W() - 126, r0.y + (pp::RH - 18) / 2 - 1); ImGui::SetCursorScreenPos(cb); ImGui::PushID("ctdl"); if (ImGui::InvisibleButton("##ld", ImVec2(122, pp::RH - 10))) K.ctd = ld ? L.tdur : -1; const bool hv = ImGui::IsItemHovered(); ImGui::PopID();
       const ImVec2 b0(cb.x, cb.y + 2), b1(cb.x + 13, cb.y + 15); DL()->AddRectFilled(b0, b1, C(ld ? 0x4a90e8 : 0x1b1f26), 2); DL()->AddRect(b0, b1, C(hv ? 0x6aaeff : 0x3a4250), 2);
       if (ld) { DL()->AddLine(ImVec2(b0.x + 3, b0.y + 7), ImVec2(b0.x + 6, b0.y + 10), C(0xffffff), 2); DL()->AddLine(ImVec2(b0.x + 6, b0.y + 10), ImVec2(b0.x + 11, b0.y + 3), C(0xffffff), 2); }
       text(ImVec2(b1.x + 6, cb.y), ImVec2(cb.x + 122, cb.y + 18), "Решает слой", F.f12, C(ld ? 0xdddddd : 0x999999), 0); }

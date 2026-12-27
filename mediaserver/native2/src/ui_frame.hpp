@@ -42,7 +42,7 @@ inline void hfader(const char* id, ImVec2 a, float& v, float vmax, const char* l
   const ImVec2 b(a.x + 64, a.y + 24); rect(a, b, FAD, 4);
   ImGui::SetCursorScreenPos(a); ImGui::PushID(id); ImGui::InvisibleButton("##h", ImVec2(64, 24));
   if (ImGui::IsItemActive()) v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseDelta.x / 42.f * vmax));
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseWheel * vmax * 0.02f));
+  if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, v = std::max(0.f, std::min(vmax, v + ImGui::GetIO().MouseWheel * vmax * 0.02f));
   if (ImGui::IsItemHovered() && (ImGui::IsMouseDoubleClicked(0) || ImGui::IsMouseClicked(1))) v = 1.f;  // двойной или правый щелчок — 100 %
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %.0f %%", lab[0] == 'M' ? "Мастер композиции" : "Скорость композиции", v * 100);
   ImGui::PopID();
@@ -58,7 +58,7 @@ inline bool vfader(const char* id, ImVec2 a, float& v, const char* lab, uint32_t
       DL()->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x0 + 4, a.y + 86), lv > 0.84f ? C(0xff3b5c) : C(0x2fd67a), lv > 0.84f ? C(0xff3b5c) : C(0x2fd67a), C(0x2fd67a), C(0x2fd67a)); } }
   ImGui::SetCursorScreenPos(a); ImGui::PushID(id); ImGui::InvisibleButton("##v", ImVec2(26, 88)); bool clicked = false;
   if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 2)) v = std::max(0.f, std::min(1.f, v - ImGui::GetIO().MouseDelta.y / 68.f));
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, v = std::max(0.f, std::min(1.f, v + ImGui::GetIO().MouseWheel * 0.02f));
+  if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, v = std::max(0.f, std::min(1.f, v + ImGui::GetIO().MouseWheel * 0.02f));
   if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 2)) clicked = true;
   if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) v = 1;  // правый щелчок — 100 %
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %.0f %%", lab[0] == 'M' ? "Мастер слоя" : lab[0] == 'A' ? "Громкость слоя (щелчок — выкл/вкл звук)" : "Видео: прозрачность (щелчок — выкл/вкл видео)", v * 100);
@@ -192,7 +192,7 @@ inline void fxDropOn(ImRect r, std::vector<FxInst>& ch, int li) { const ImGuiPay
 inline void layerHeadC(Layer& L, int li, ImVec2 a) {
   ImGui::PushID(li); const bool sel = A.selL == li; const ImVec2 b(a.x + COL0, a.y + ROWS);
   DL()->AddRectFilled(a, b, C(PAN)); const float nx1 = b.x - 64 - 3 * 27 - 6; const ImVec2 n0(a.x, a.y), n1(nx1, b.y);
-  ImGui::SetCursorScreenPos(n0); ImGui::InvisibleButton("ln", ImVec2(n1.x - n0.x, ROWS));
+  ImGui::SetCursorScreenPos(n0); ImGui::SetNextItemAllowOverlap(); ImGui::InvisibleButton("ln", ImVec2(n1.x - n0.x, ROWS));  // поверх — кнопка «+» (развернуть): ей отдаём щелчок
   if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = -1; A.selG = 0; tabRB = 1; }
   if (ImGui::IsItemClicked(1)) { A.selL = li; ImGui::OpenPopup("lctx"); }
   if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) askName("Имя слоя", L.name, [li](const std::string& n) { if (li < (int)A.layers.size()) A.layers[size_t(li)].name = n; });
@@ -205,7 +205,7 @@ inline void layerHeadC(Layer& L, int li, ImVec2 a) {
   if (button("byp", ImVec2(x, a.y), ImVec2(26, 26), "B", b11, L.bypass)) L.bypass = !L.bypass; x += 27;
   if (button("solo", ImVec2(x, a.y), ImVec2(26, 26), "S", b11, L.solo)) L.solo = !L.solo; x += 27;
   { const ImVec2 f0(x + 3, a.y + 1); const ImVec2 f1(f0.x + 64, f0.y + 24); rect(f0, f1, FAD, 4); ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("op", ImVec2(64, 24)); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) L.op = 1;
-    if (ImGui::IsItemActive()) L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseDelta.x / 42.f)); if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseWheel * 0.02f));
+    if (ImGui::IsItemActive()) L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseDelta.x / 42.f)); if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, L.op = std::max(0.f, std::min(1.f, L.op + ImGui::GetIO().MouseWheel * 0.02f));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Прозрачность слоя: %.0f %%", L.op * 100);
     const float kx = f0.x + L.op * 42; DL()->AddRectFilled(ImVec2(kx, f0.y + 2), ImVec2(kx + 22, f1.y - 2), C(CHIPV), 3); text(ImVec2(kx, f0.y + 2), ImVec2(kx + 22, f1.y - 2), "V", F.f10b, C(0xffffff)); }
   ImGui::PopID();
@@ -266,7 +266,7 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   if (VW.trans) { const ImVec2 p(a.x + 54, a.y + 44), q(p.x + 44, p.y + 17); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
     ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("td", ImVec2(44, 17));
     if (ImGui::IsItemActive()) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseDelta.x * 0.01f));
-    if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseWheel * 0.1f));
+    if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseWheel * 0.1f));
     if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 3)) ImGui::OpenPopup("tdin");  // щелчок — ввести цифрами
     if (ImGui::BeginPopup("tdin")) { ImGui::SetNextItemWidth(90); if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); float v = L.tdur; if (ImGui::InputFloat("с##tdv", &v, 0, 0, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue)) { L.tdur = std::max(0.f, std::min(10.f, v)); ImGui::CloseCurrentPopup(); } ImGui::EndPopup(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Длительность перехода, с: щелчок — ввести цифрами, тянуть или колесо");
@@ -309,7 +309,7 @@ inline void groupHead(Group& g, ImVec2 a) {
   ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("gop", ImVec2(f1.x - f0.x, f1.y - f0.y)); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) g.op = 1;
   const float tw = f1.x - f0.x - 22;
   if (ImGui::IsItemActive()) g.op = std::max(0.f, std::min(1.f, (ImGui::GetIO().MousePos.x - f0.x - 11) / tw));
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, g.op = std::max(0.f, std::min(1.f, g.op + ImGui::GetIO().MouseWheel * 0.02f));
+  if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) wheelEaten = true, g.op = std::max(0.f, std::min(1.f, g.op + ImGui::GetIO().MouseWheel * 0.02f));
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Прозрачность группы: %.0f %%", g.op * 100);
   const float kx = f0.x + g.op * tw; DL()->AddRectFilled(ImVec2(kx, f0.y + 1), ImVec2(kx + 22, f1.y - 1), C(CHIPV), 3); text(ImVec2(kx, f0.y), ImVec2(kx + 22, f1.y), "V", F.f10b, C(0xffffff));
   ImGui::PopID();
@@ -697,33 +697,34 @@ inline void menuBar(ImVec2 a, float w) {
 inline void footer(ImVec2 a, float w) {
   const ImVec2 b(a.x + w, a.y + 28); DL()->AddRectFilled(a, b, C(BG)); DL()->AddLine(a, ImVec2(b.x, a.y), IM_COL32(255, 255, 255, 15));
   float x = a.x + 10; const float y0 = a.y + 4, y1 = a.y + 22;
-  auto seg = [&](const char* pre, const char* val, const char* post) {
+  auto seg = [&](const char* pre, const char* val, const char* post, int nd = 0) {  // nd — постоянная ширина числа (цифр): строка не дёргается, когда меняются числа
     if (pre && *pre) { text(ImVec2(x, y0), ImVec2(x + 400, y1), pre, F.f12, C(MUTE), 0); x += textSize(F.f12, pre).x + 4; }
-    if (val && *val) { text(ImVec2(x, y0), ImVec2(x + 400, y1), val, F.f12m, C(INK), 0); x += textSize(F.f12m, val).x + (post && *post ? 4 : 0); }
+    if (val && *val) { const float vw = textSize(F.f12m, val).x, rw = nd > 0 ? std::max(vw, textSize(F.f12m, "0").x * nd) : vw;
+      text(ImVec2(x + rw - vw, y0), ImVec2(x + rw + 2, y1), val, F.f12m, C(INK), 0); x += rw + (post && *post ? 4 : 0); }
     if (post && *post) { text(ImVec2(x, y0), ImVec2(x + 400, y1), post, F.f12, C(MUTE), 0); x += textSize(F.f12, post).x; }
     x += 18; };
   static std::string ver = std::string("Медиасервер · v") + MS2_VERSION;
   seg(ver.c_str(), nullptr, nullptr);
   SYSTEMTIME st; GetLocalTime(&st); char clk[16]; snprintf(clk, sizeof clk, "%02d:%02d", st.wHour, st.wMinute); seg(clk, nullptr, nullptr);
   char res[32]; snprintf(res, sizeof res, "%d×%d", A.cmp.W, A.cmp.H); seg("Композиция", res, nullptr);
-  int live = 0; for (auto& L : A.layers) live += L.active >= 0; char lv[8]; snprintf(lv, sizeof lv, "%d", live); seg("В эфире", lv, nullptr);
+  int live = 0; for (auto& L : A.layers) live += L.active >= 0; char lv[8]; snprintf(lv, sizeof lv, "%d", live); seg("В эфире", lv, nullptr, 2);
   char ms[16]; snprintf(ms, sizeof ms, "%.1f", A.renderMs);
   { text(ImVec2(x, y0), ImVec2(x + 200, y1), "кадр:", F.f12, C(MUTE), 0); x += textSize(F.f12, "кадр:").x + 4;
     const char* eng = A.warp ? "программно" : "видеокарта"; text(ImVec2(x, y0), ImVec2(x + 200, y1), eng, F.f12m, C(INK), 0); x += textSize(F.f12m, eng).x + 4;
-    text(ImVec2(x, y0), ImVec2(x + 200, y1), "·", F.f12, C(MUTE), 0); x += 10; seg(nullptr, ms, "мс"); }
-  char fps[16]; snprintf(fps, sizeof fps, "%.0f", ImGui::GetIO().Framerate); seg("выдача", fps, "к/с");
+    text(ImVec2(x, y0), ImVec2(x + 200, y1), "·", F.f12, C(MUTE), 0); x += 10; seg(nullptr, ms, "мс", 5); }
+  char fps[16]; snprintf(fps, sizeof fps, "%.0f", ImGui::GetIO().Framerate); seg("выдача", fps, "к/с", 4);
   // как в 1.0.x: частота экрана, самый длинный кадр за 2 с («рывок»), пропуски кадров и скачки таймкода с запуска
   if (VW.stats) { static int hz = 0; static double hzT = -10; if (ImGui::GetTime() - hzT > 5) { DEVMODEW dm = {}; dm.dmSize = sizeof dm; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm)) hz = int(dm.dmDisplayFrequency); hzT = ImGui::GetTime(); }
     static double win[2] = {0, 0}, winT = 0; static long long skips = 0; const double dt = ImGui::GetIO().DeltaTime; if (ImGui::GetTime() - winT > 2) { win[0] = win[1]; win[1] = 0; winT = ImGui::GetTime(); } win[1] = std::max(win[1], dt);
     if (hz > 0 && ImGui::GetFrameCount() > 120 && dt > 1.5 / hz) skips += std::max(1LL, (long long)std::floor(dt * hz - 0.5));
-    char t[16]; if (hz > 0) { snprintf(t, sizeof t, "%d", hz); seg("экран", t, "Гц"); }
-    snprintf(t, sizeof t, "%.0f", std::max(win[0], win[1]) * 1000); seg("рывок", t, "мс");
-    snprintf(t, sizeof t, "%lld", skips); seg("видео пропуск", t, nullptr);
-    snprintf(t, sizeof t, "%d", XC.jumps); seg("ТС пропуск", t, nullptr); }
+    char t[16]; if (hz > 0) { snprintf(t, sizeof t, "%d", hz); seg("экран", t, "Гц", 3); }
+    snprintf(t, sizeof t, "%.0f", std::max(win[0], win[1]) * 1000); seg("рывок", t, "мс", 4);
+    snprintf(t, sizeof t, "%lld", skips); seg("видео пропуск", t, nullptr, 6);
+    snprintf(t, sizeof t, "%d", XC.jumps); seg("ТС пропуск", t, nullptr, 4); }
   seg("звук", A.aout.running() ? A.aout.dev.c_str() : "—", nullptr);
   char on[16]; snprintf(on, sizeof on, "%d", (int)OUTS.wins.size()); seg("выход", OUTS.wins.empty() ? "—" : on, nullptr);
   if (REC.on) seg(nullptr, "● запись", nullptr);
-  if (NOUT.on) { char n[16]; snprintf(n, sizeof n, "%d", NOUT.connections()); seg("NDI", n, nullptr); }
+  if (NOUT.on) { char n[16]; snprintf(n, sizeof n, "%d", NOUT.connections()); seg("NDI", n, nullptr, 2); }
   if (!A.lastErr.empty()) text(ImVec2(x, y0), ImVec2(b.x - 10, y1), A.lastErr.c_str(), F.f12, C(0xff8a70), 0);
   else if (!A.status.empty()) text(ImVec2(x, y0), ImVec2(b.x - 10, y1), A.status.c_str(), F.f12, C(MUTE), 0);
 }

@@ -1318,7 +1318,7 @@ void layoutOnce(ImGuiID ds) {
 /** Число: тянуть мышью, колесо, двойной щелчок/Ctrl+щелчок — ввести. */
 bool num(const char* label, float* v, float speed, float mn, float mx, const char* fmt, float wheelStep = 0) {
   bool ch = ImGui::DragFloat(label, v, speed, mn, mx, fmt, ImGuiSliderFlags_AlwaysClamp);
-  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { const float st = wheelStep > 0 ? wheelStep : speed * 10; *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * st * (ImGui::GetIO().KeyShift ? 0.1f : ImGui::GetIO().KeyAlt ? 10.f : 1.f))); ch = true; }
+  if (ImGui::IsItemHovered()) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY); /* колесо — полю, окно не прокручивается */ if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) { const float st = wheelStep > 0 ? wheelStep : speed * 10; *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * st * (ImGui::GetIO().KeyShift ? 0.1f : ImGui::GetIO().KeyAlt ? 10.f : 1.f))); ch = true; }
   return ch;
 }
 bool pct(const char* label, float* v, float mx = 1) { float p = *v * 100; if (num(label, &p, 0.5f, 0, mx * 100, "%.0f %%", 1)) { *v = p / 100; return true; } return false; }
