@@ -461,7 +461,7 @@ inline void clip() {
       if (K.cgen == cg::MASK) maskRows(K); else if (K.cgen >= 0) { pp::AnScope ag(&K.an, "g:"); params(cg::kG[K.cgen].par, cg::kG[K.cgen].np, K.gv, &K.gtx); }
     }
   }
-  if (m && m->audio) {  // звук клипа — отдельный розовый блок, как в Resolume: волна, кодек, частота, каналы; громкость и панорама
+  if (m && m->audio && !K.noA) {  // ✕ убрал звук — блока нет, пока клип не положат из папки заново. Звук клипа — отдельный розовый блок, как в Resolume: волна, кодек, частота, каналы; громкость и панорама
     ImVec2 a, b; pp::rowRect(46, a, b); DL()->AddRectFilled(a, b, C(0x6b3550)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
     ImGuiStorage* stg = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID("audb"); bool open = stg->GetBool(key, true);
     ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("##audb", ImVec2((b.x - a.x) * 0.7f, 46))) { open = !open; stg->SetBool(key, open); }
@@ -471,8 +471,8 @@ inline void clip() {
     text(ImVec2(th2.x + 8, a.y + 6), ImVec2(b.x - 40, a.y + 24), ui::clipName(K).c_str(), F.f12, C(0xf0e4ea), 0);
     char inf[96]; if (wi && wi->done && wi->sr > 0) snprintf(inf, sizeof inf, "звук · %.3f кГц · %s · %s", wi->sr / 1000.0, wi->ch == 1 ? "моно" : wi->ch == 2 ? "стерео" : (std::to_string(wi->ch) + " кан.").c_str(), fmtTime(m->dur).c_str()); else snprintf(inf, sizeof inf, "звук · %s", fmtTime(m->dur).c_str());
     text(ImVec2(th2.x + 8, a.y + 23), ImVec2(b.x - 40, a.y + 40), inf, F.f11, C(0xe4b8cc), 0);
-    BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15; if (button("audx", ImVec2(b.x - 32, a.y + 3), ImVec2(26, 20), K.noA ? "♪" : "✕", x)) K.noA = !K.noA;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip(K.noA ? "Звук клипа выключен — вернуть" : "Выключить звук клипа");
+    BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15; if (button("audx", ImVec2(b.x - 32, a.y + 3), ImVec2(26, 20), "✕", x)) K.noA = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Убрать звук из этого клипа (вернуть — положить файл из папки заново)");
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); if (open && !K.noA) { volRow(&K.vol); panRow(&K.pan); } }
   xform("cltrf", K.xf, 0, 0, &K.fit);
   fxChain("cfx", K.fx);

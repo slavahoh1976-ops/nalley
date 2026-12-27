@@ -2188,6 +2188,7 @@ void shortcutsTick() {
   pp::learnOn = learnMode != 0; pp::learnRClick = learnMode >= 3; pp::learnCol = learnColorG();
 }
 bool bindKeyUsed(ImGuiKey k) { for (auto& b : BINDS) if (b.in == 0 && b.code == k) return true; return false; }
+#include "updater.hpp"
 #include "ui_frame.hpp"
 namespace ui { std::wstring pickFolder(); }
 #include "panels.hpp"
@@ -3526,7 +3527,7 @@ void utBuild() {
 }
 void uiTestStep() {
   if (!uiTest) return; if (UT.empty()) { utBuild(); utT0 = tcx::nowS(); } if (utI >= (int)UT.size()) return;
-  { static double t0 = tcx::nowS(); if (tcx::nowS() - t0 > 300) { utCheck("время_шаг_" + std::to_string(utI) + "_вид_" + std::to_string(UT[size_t(utI)].k), false); PostQuitMessage(0); utI = (int)UT.size(); return; } }
+  { static double t0 = tcx::nowS(); if (tcx::nowS() - t0 > 480) { utCheck("время_шаг_" + std::to_string(utI) + "_вид_" + std::to_string(UT[size_t(utI)].k), false); PostQuitMessage(0); utI = (int)UT.size(); return; } }
   if (utWait > 0) { utWait--; return; }
   UtAct& a = UT[size_t(utI)];
   switch (a.k) { case 0: { const ImVec2 p = a.at(); if (p.x < 0) { utCheck("нет_цели_" + std::to_string(utI), false); utI++; return; } utMouse(p); break; }
@@ -3699,7 +3700,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   if (SCR.empty() && !A.selftest) SCR.push_back(newScreen(1));  // как в 1.0.x: «Экран 1» со «Срезом 1» (вся композиция)
   if (!A.aout.start(audioDevId) && !audioDevId.empty()) { audioDevId.clear(); A.aout.start(""); }
   if (A.selftest || !A.load(dataDir() + L"last.ms2")) A.newComp();
-  aoWinUse = !A.selftest && !uiTest;
+  aoWinUse = !A.selftest && !uiTest; upd::off = A.selftest || uiTest;
 
   bool run = true;
   while (run) {

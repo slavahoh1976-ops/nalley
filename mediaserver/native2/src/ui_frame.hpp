@@ -671,9 +671,30 @@ inline void titleBar(ImVec2 a, float w) {
   std::string nm = A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1));
   { const size_t d = nm.rfind(".ms2"); if (d != std::string::npos) nm.resize(d); }
   char t[256]; snprintf(t, sizeof t, "Медиасервер — %s (%d×%d)", nm.c_str(), A.cmp.W, A.cmp.H); text(a, b, t, F.f12, C(MUTE), 1);
-  static std::string ver = std::string("v") + MS2_VERSION;
+  // кнопка версии — как в VLP: есть новая версия — светится «↑ x.y.z», щелчок — «Обновить»; нет — щелчок проверяет
+  const int us = upd::state; std::string nv; { std::lock_guard<std::mutex> g(upd::mx); nv = upd::newVer; }
+  std::string ver = us == 2 ? "↑ " + nv : us == 5 ? "скачиваю…" : us == 6 ? "ставлю…" : us == 1 ? std::string("v") + MS2_VERSION + " …" : std::string("v") + MS2_VERSION;
   const float vw = textSize(F.f11b, ver.c_str()).x + 18; const ImVec2 p(b.x - 8 - vw, a.y + 5), q(b.x - 8, a.y + 24);
-  DL()->AddRectFilled(p, q, C(0x131b2b), 6); DL()->AddRect(p, q, C(0x283548), 6); text(p, q, ver.c_str(), F.f11b, C(0x94a3b8), 1);
+  ImGui::SetCursorScreenPos(p); const bool clk = ImGui::InvisibleButton("##ver", ImVec2(vw, q.y - p.y)); const bool hv = ImGui::IsItemHovered();
+  if (us == 2) { const float g = 0.5f + 0.5f * std::sin(float(ImGui::GetTime()) * 3); DL()->AddRectFilled(ImVec2(p.x - 2, p.y - 2), ImVec2(q.x + 2, q.y + 2), IM_COL32(0x4a, 0x90, 0xe8, int(60 + 80 * g)), 8);
+    DL()->AddRectFilled(p, q, C(0x2b5fd0), 6); text(p, q, ver.c_str(), F.f11b, C(0xffffff), 1); }
+  else { DL()->AddRectFilled(p, q, C(hv ? 0x1b2740 : 0x131b2b), 6); DL()->AddRect(p, q, C(0x283548), 6); text(p, q, ver.c_str(), F.f11b, C(0x94a3b8), 1); }
+  if (hv) ImGui::SetTooltip("%s", us == 2 ? ("Доступна версия " + nv + " — нажмите, чтобы обновить").c_str() : (std::string("Медиасервер 2 · ") + MS2_VERSION + " — нажмите, чтобы проверить обновления").c_str());
+  static bool userAsk = false;
+  if (clk) { if (us == 2) ImGui::OpenPopup("##updask"); else if (us != 5 && us != 6) { upd::check(true); userAsk = true; A.status = "Проверяю обновления…"; } }
+  if (userAsk && (us == 3 || us == 4 || us == 2)) { userAsk = false; if (us == 3) A.status = std::string("Установлена последняя версия — ") + MS2_VERSION; else if (us == 4) { std::lock_guard<std::mutex> g(upd::mx); A.status = "Не удалось проверить обновления: " + upd::err; } else ImGui::OpenPopup("##updask"); }
+  if (us == 2 && !upd::asked) { upd::asked = true; ImGui::OpenPopup("##updask"); }  // сразу предлагаем, как только нашлась (раз на версию)
+  if (ImGui::GetTime() - upd::lastCheck > 3 * 3600 && us != 1 && us != 5 && us != 6) upd::check(false);  // при запуске и раз в 3 часа
+  ImGui::SetNextWindowPos(ImVec2((a.x + b.x) / 2, a.y + 120), ImGuiCond_Appearing, ImVec2(0.5f, 0));
+  if (ImGui::BeginPopupModal("##updask", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+    std::string nt; { std::lock_guard<std::mutex> g(upd::mx); nt = upd::notes; }
+    ImGui::PushFont(F.f14b, F.f14b->LegacySize); ImGui::Text("Доступна версия %s", nv.c_str()); ImGui::PopFont();
+    ImGui::TextDisabled("У вас %s.", MS2_VERSION); ImGui::Spacing();
+    if (!nt.empty()) { ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 460); ImGui::TextUnformatted(nt.c_str()); ImGui::PopTextWrapPos(); ImGui::Spacing(); }
+    ImGui::TextUnformatted("Медиасервер скачает новую версию, поставит её и перезапустится."); ImGui::TextDisabled("Композиция сохранится и откроется снова."); ImGui::Spacing();
+    if (ImGui::Button("Позже", ImVec2(110, 0))) ImGui::CloseCurrentPopup(); ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, V(0x2b5fd0)); if (ImGui::Button("Обновить", ImVec2(130, 0))) { upd::install(); A.status = "Скачиваю обновление " + nv + "…"; ImGui::CloseCurrentPopup(); } ImGui::PopStyleColor();
+    ImGui::EndPopup(); }
 }
 inline const char* kMenus[] = {"Медиасервер", "Композиция", "Дека", "Группа", "Слой", "Колонка", "Клип", "Выход", "Ярлыки", "Вид"};
 void menuItems(int i);  // содержимое меню — в main.cpp
