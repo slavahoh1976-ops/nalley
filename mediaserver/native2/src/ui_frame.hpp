@@ -578,6 +578,35 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   if (zoom[mi] <= 0) pan[mi] = ImVec2(0, 0);
   if (src) { const float k = zoom[mi] > 0 ? zoom[mi] : kFit; const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2 + pan[mi].x, (ca.y + cb.y - sz.y) / 2 + pan[mi].y);
     DL()->PushClipRect(ca, cb, true); DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); DL()->PopClipRect(); }
+  // рамка трансформации клипа на превью (Transform Widget, как Resolume): внутри — двигать, квадратики на сторонах — растягивать, кружки в углах — поворачивать
+  if (ms == -2 && gMonTw[mi] && sc && !sc->empty() && A.selL >= 0 && A.selL < (int)A.layers.size()) {
+    Layer& L = A.layers[size_t(A.selL)]; Clip& K = *sc; auto md = K.media >= 0 ? A.byId(K.media) : nullptr; int nw = md ? md->w : A.cmp.W, nh = md ? md->h : A.cmp.H; if (nw <= 0) nw = A.cmp.W; if (nh <= 0) nh = A.cmp.H;
+    float q[4]; A.fitRect(nw, nh, A.fitOf(K, L), q); const float k = zoom[mi] > 0 ? zoom[mi] : kFit; const ImVec2 o((ca.x + cb.x - A.cmp.W * k) / 2 + pan[mi].x, (ca.y + cb.y - A.cmp.H * k) / 2 + pan[mi].y);
+    const double D = 3.14159265358979 / 180; auto fwd = [&](int upto, double m[6]) { m[0] = 1; m[1] = 0; m[2] = 0; m[3] = 1; m[4] = A.cmp.W / 2.0; m[5] = A.cmp.H / 2.0; const Xf* xs[3] = {&A.cmp.xf, &L.xf, &K.xf};
+      auto mul = [&](double a2, double b2, double c2, double d2, double e2, double f2) { const double n0 = m[0] * a2 + m[2] * b2, n1 = m[1] * a2 + m[3] * b2, n2 = m[0] * c2 + m[2] * d2, n3 = m[1] * c2 + m[3] * d2, n4 = m[0] * e2 + m[2] * f2 + m[4], n5 = m[1] * e2 + m[3] * f2 + m[5]; m[0] = n0; m[1] = n1; m[2] = n2; m[3] = n3; m[4] = n4; m[5] = n5; };
+      for (int g = 0; g < upto; g++) { const Xf& x = *xs[g]; mul(1, 0, 0, 1, x.tx + x.ax, x.ty + x.ay); const double r = x.rot * D; mul(std::cos(r), std::sin(r), -std::sin(r), std::cos(r), 0, 0); mul(double(x.sc) * x.scw * std::cos(x.ry * D), 0, 0, double(x.sc) * x.sch * std::cos(x.rx * D), 0, 0); mul(1, 0, 0, 1, -x.ax, -x.ay); } };
+    double M[6]; fwd(3, M); auto toS = [&](double x, double y) { return ImVec2(o.x + float(M[0] * x + M[2] * y + M[4]) * k, o.y + float(M[1] * x + M[3] * y + M[5]) * k); };
+    const ImVec2 c4[4] = {toS(q[0], q[1]), toS(q[0] + q[2], q[1]), toS(q[0] + q[2], q[1] + q[3]), toS(q[0], q[1] + q[3])}; const ImU32 GR = C(0x36c9a0);
+    DL()->PushClipRect(ca, cb, true); for (int i = 0; i < 4; i++) DL()->AddLine(c4[i], c4[(i + 1) % 4], GR, 1.5f);
+    const ImVec2 mid[4] = {ImVec2((c4[0].x + c4[1].x) / 2, (c4[0].y + c4[1].y) / 2), ImVec2((c4[1].x + c4[2].x) / 2, (c4[1].y + c4[2].y) / 2), ImVec2((c4[2].x + c4[3].x) / 2, (c4[2].y + c4[3].y) / 2), ImVec2((c4[3].x + c4[0].x) / 2, (c4[3].y + c4[0].y) / 2)};
+    for (auto& p : mid) { DL()->AddRectFilled(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5), C(0x1c3a32)); DL()->AddRect(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5), GR, 0, 0, 1.5f); }
+    for (auto& p : c4) DL()->AddCircle(p, 7, GR, 0, 1.5f); DL()->PopClipRect();
+    // перевод точки экрана в систему клипа до его собственного масштаба: u = R⁻¹·(P⁻¹·точка − (t + a))
+    double P[6]; fwd(2, P); auto toU = [&](ImVec2 sp) { const double X = (sp.x - o.x) / k, Y = (sp.y - o.y) / k; const double det = P[0] * P[3] - P[1] * P[2]; if (std::fabs(det) < 1e-12) return ImVec2(0, 0);
+      const double px = X - P[4], py = Y - P[5]; double lx = (P[3] * px - P[2] * py) / det, ly = (-P[1] * px + P[0] * py) / det; lx -= K.xf.tx + K.xf.ax; ly -= K.xf.ty + K.xf.ay; const double r = -K.xf.rot * D;
+      return ImVec2(float(lx * std::cos(r) - ly * std::sin(r)), float(lx * std::sin(r) + ly * std::cos(r))); };
+    static int twDrag = 0; static ImVec2 twLast; static double twA0 = 0, twR0 = 0; const ImVec2 mp = ImGui::GetMousePos(); int hov = 0;
+    for (int i = 0; i < 4; i++) { if (std::hypot(mp.x - mid[i].x, mp.y - mid[i].y) < 8) hov = 10 + i; } for (int i = 0; i < 4 && !hov; i++) if (std::hypot(mp.x - c4[i].x, mp.y - c4[i].y) < 10) hov = 20 + i;
+    auto inside = [&](ImVec2 p) { bool in = false; for (int i = 0, j = 3; i < 4; j = i++) if (((c4[i].y > p.y) != (c4[j].y > p.y)) && (p.x < (c4[j].x - c4[i].x) * (p.y - c4[i].y) / (c4[j].y - c4[i].y) + c4[i].x)) in = !in; return in; };
+    if (!hov && inside(mp)) hov = 1; const bool canGrab = !hand[mi] && ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+    if (canGrab && hov) ImGui::SetMouseCursor(hov >= 20 ? ImGuiMouseCursor_Hand : hov >= 10 ? ((hov - 10) % 2 ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS) : ImGuiMouseCursor_ResizeAll);
+    if (canGrab && hov && ImGui::IsMouseClicked(0)) { twDrag = hov + 100 * (mi + 1); twLast = mp; const ImVec2 ctr((c4[0].x + c4[2].x) / 2, (c4[0].y + c4[2].y) / 2); twA0 = std::atan2(mp.y - ctr.y, mp.x - ctr.x); twR0 = K.xf.rot; }
+    if (twDrag / 100 == mi + 1) { const int h = twDrag % 100; if (!ImGui::IsMouseDown(0)) twDrag = 0; else {
+        if (h == 1) { const double det = P[0] * P[3] - P[1] * P[2]; if (std::fabs(det) > 1e-12) { const double dx = (mp.x - twLast.x) / k, dy = (mp.y - twLast.y) / k; K.xf.tx += float((P[3] * dx - P[2] * dy) / det); K.xf.ty += float((-P[1] * dx + P[0] * dy) / det); } twLast = mp; }
+        else if (h >= 10 && h < 20) { const ImVec2 u = toU(mp); const int e = h - 10; const float sc = std::max(1e-3f, K.xf.sc);
+          if (e == 1 || e == 3) { const double ex = (e == 1 ? q[0] + q[2] : q[0]) - K.xf.ax; if (std::fabs(ex) > 1) K.xf.scw = std::max(0.01f, float(u.x / (ex * sc))); }
+          else { const double ey = (e == 2 ? q[1] + q[3] : q[1]) - K.xf.ay; if (std::fabs(ey) > 1) K.xf.sch = std::max(0.01f, float(u.y / (ey * sc))); } }
+        else if (h >= 20) { const ImVec2 ctr((c4[0].x + c4[2].x) / 2, (c4[0].y + c4[2].y) / 2); const double a1 = std::atan2(mp.y - ctr.y, mp.x - ctr.x); K.xf.rot = float(twR0 + (a1 - twA0) / D); } } } }
   else if (ms == -2 && sc && !sc->empty()) { DL()->PushClipRect(ca, cb, true); clipThumb(*sc, ca, cb); DL()->PopClipRect(); }
   DL()->AddRect(ca, cb, C(LINE), 4);
   const ImVec2 pa(a.x + 6, cb.y + 4), pb(b.x - 6, cb.y + 26);
@@ -605,6 +634,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
     ImGui::Separator(); mHead("Слои"); if (mItem("Выбранный слой", nullptr, v == -3)) v = -3; for (int k = (int)A.layers.size() - 1; k >= 0; k--) if (k < 60 && mItem(A.layers[size_t(k)].name.c_str(), nullptr, v == k)) v = k;
     ImGui::Separator(); mHead("Кроссфейдер"); if (mItem("Результат", nullptr, false)) v = -1; mItem("Шина A", nullptr, false, "скоро"); mItem("Шина B", nullptr, false, "скоро");
     ImGui::Separator(); if (mItem("Снимок", "Ctrl+Alt+P")) snapshot(); if (mItem("Копировать картинку")) copyImage(src);
+    if (mItem("Рамка трансформации", nullptr, gMonTw[mi])) gMonTw[mi] = !gMonTw[mi];
     ImGui::Separator(); if (mItem("Фон: шахматка", nullptr, gMonChk[mi])) gMonChk[mi] = true; if (mItem("Фон: чёрный", nullptr, !gMonChk[mi])) gMonChk[mi] = false;
     if (mi >= 2) { ImGui::Separator(); if (mItem("Закрыть монитор")) gMonOn[mi] = false; }
     ImGui::EndPopup(); }
