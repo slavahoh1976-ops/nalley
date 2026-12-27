@@ -2088,7 +2088,7 @@ void learnPick(int tg, int li, int c) { learnT = Bind(); learnT.tg = tg; learnT.
 bool learnSel(int tg, int li, int c) { return learnHas && learnT.tg == tg && learnT.li == li && learnT.col == c; }
 /** Подпись ярлыка на элементе (как Resolume): только ярлыки текущего режима — клавиши, MIDI, OSC или DMX. */
 const char* bindLabel(int tg, int li, int c) { static std::string s; for (auto& b : BINDS) { const bool inOk = !learnMode || (learnMode == 1 && b.in == 0) || (learnMode == 2 && (b.in == 1 || b.in == 2)) || (learnMode == 3 && b.in == 3) || (learnMode == 4 && b.in >= 4);
-    if (inOk && b.tg == tg && (tg != 0 && tg != 3 ? true : b.li == li) && (tg == 3 || b.col == c)) { s = bindInName(b); return s.c_str(); } } return nullptr; }
+    if (inOk && b.tg == tg && (tg != 0 && tg != 3 ? true : b.li == li) && (tg == 3 || b.col == c)) { s = b.in == 4 ? "DMX " + std::to_string(b.ch + 1) + "/" + std::to_string(b.code) : bindInName(b); return s.c_str(); } } return nullptr; }
 void learnBind(Bind in) { if (!learnHas) return; Bind b = learnT; b.in = in.in; b.code = in.code; b.ch = in.ch; b.osc = in.osc;
   BINDS.erase(std::remove_if(BINDS.begin(), BINDS.end(), [&](const Bind& x) { return x.in == b.in && x.code == b.code && x.ch == b.ch && x.osc == b.osc; }), BINDS.end());
   BINDS.push_back(b); learnHas = false; pp::learnKey.clear(); A.status = "Ярлык: " + bindInName(b) + " → " + bindTgName(b); saveSettings(); }
@@ -3363,14 +3363,14 @@ void utBuild() {
   static Clip trK6, trK7; static float trTd = 0.5f; utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); trK6 = A.layers[0].cell(6); trK7 = A.layers[0].cell(7); trTd = A.layers[0].tdur; solid(A.layers[0].cell(6), 1, 0, 0); solid(A.layers[0].cell(7), 0, 1, 0); A.layers[0].trans = 1; A.layers[0].tdur = 6; A.layers[0].tkind = 1; A.layers[0].blend = 0; A.trigger(0, 6); }, 40);
   static double trT0 = 0; utDo([] { A.trigger(0, 7); trT0 = A.core.now(); }, 4);
   utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int l[3] = {-1, -1, -1}, r[3] = {-1, -1, -1};
-    double k = (A.core.now() - trT0) / 6.0; k = std::max(0.1, std::min(0.9, k)); const double sm = k * k * (3 - 2 * k); const int xb = int((1 - sm) * W);  // граница старого и нового
+    double k = (A.core.now() - A.layers[0].tStart) / 6.0; k = std::max(0.1, std::min(0.9, k)); const double sm = k * k * (3 - 2 * k); const int xb = int((1 - sm) * W);  // граница старого и нового
     if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + std::max(2, xb - W / 10)) * 4]; const uint8_t* w = &px[(size_t(H / 2) * W + std::min(W - 3, xb + W / 10)) * 4]; for (int c = 0; c < 3; c++) { l[c] = q[c]; r[c] = w[c]; } }
-    char t[96]; snprintf(t, sizeof t, "слева %d,%d,%d справа %d,%d,%d", l[0], l[1], l[2], r[0], r[1], r[2]); utCheck("переход_сдвиг_влево", l[0] > 200 && l[1] < 60 && r[1] > 200 && r[0] < 60, t);
+    char t[128]; snprintf(t, sizeof t, "слева %d,%d,%d справа %d,%d,%d, ход %.2f", l[0], l[1], l[2], r[0], r[1], r[2], k); utCheck("переход_сдвиг_влево", l[0] > 200 && l[1] < 60 && r[1] > 200 && r[0] < 60, t);
     A.layers[0].trans = 0; A.layers[0].tkind = 0; A.layers[0].tdur = trTd; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = trK6; A.layers[0].cell(7) = trK7; }, 2);
   // переход-шейдер «Эллипс»: посередине — в центре уже новый (зелёный), в углу ещё старый (красный)
   utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); trK6 = A.layers[0].cell(6); trK7 = A.layers[0].cell(7); solid(A.layers[0].cell(6), 1, 0, 0); solid(A.layers[0].cell(7), 0, 1, 0); A.layers[0].trans = 1; A.layers[0].tdur = 6; A.layers[0].tkind = 12; A.layers[0].blend = 0; A.trigger(0, 6); }, 40);
   utDo([] { A.trigger(0, 7); trT0 = A.core.now(); }, 4);
-  utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int c0[3] = {-1, -1, -1}, c1[3] = {-1, -1, -1}; const double k = (A.core.now() - trT0) / 6.0;
+  utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int c0[3] = {-1, -1, -1}, c1[3] = {-1, -1, -1}; const double k = (A.core.now() - A.layers[0].tStart) / 6.0;
     if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; const uint8_t* w = &px[(size_t(4) * W + 4) * 4]; for (int c = 0; c < 3; c++) { c0[c] = q[c]; c1[c] = w[c]; } }
     char t[96]; snprintf(t, sizeof t, "центр %d,%d,%d угол %d,%d,%d, ход %.2f", c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], k); utCheck("переход_эллипс_шейдер", (k > 0.9 || k < 0.1) || (c0[1] > 200 && c1[0] > 200 && c1[1] < 60), t);
     A.layers[0].trans = 0; A.layers[0].tkind = 0; A.layers[0].tdur = trTd; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = trK6; A.layers[0].cell(7) = trK7; }, 2);
