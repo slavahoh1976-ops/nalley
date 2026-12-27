@@ -234,7 +234,7 @@ inline void clipCutAB(Clip& K) { double& a = clipMarkA(K); double& b = clipMarkB
   if (a < 0 || b < 0) { A.status = "Поставь метки: A — где начинается лишний кусок, B — где кончается. Потом «✂ Вырезать»."; return; }
   const double s0 = std::min(a, b), e0 = std::max(a, b); if (e0 - s0 < 0.02) return; K.trim.cuts.push_back({s0, e0}); std::sort(K.trim.cuts.begin(), K.trim.cuts.end()); a = b = -1; A.status = "Вырезано " + trFmt(s0) + " – " + trFmt(e0); }
 inline bool gClipHover = false;
-inline ImRect gTrBar, gFitBtn;  // где шкала клипа (для проверок)  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
+inline ImRect gTrBar, gFitBtn; inline std::string gFitDbg;  // где шкала клипа (для проверок)  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
 
 inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
   pp::slider("Громкость", v, 0, 1, fm.c_str(), 1); }
@@ -453,6 +453,7 @@ inline void clip() {
     gFitBtn = ImRect(ImVec2(b.x - 66, a.y + 4), ImVec2(b.x - 40, a.y + 24));  // для проверок
     button("fit", ImVec2(b.x - 66, a.y + 4), ImVec2(26, 20), "⤢", x);
     const bool fitHov = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(gFitBtn.Min, gFitBtn.Max);  // щелчок ловим по прямоугольнику: кнопку перекрывал заголовок блока
+    if (ImGui::IsMouseHoveringRect(gFitBtn.Min, gFitBtn.Max, false)) { char d[160]; snprintf(d, sizeof d, "кадр %d: окно %d, в рамке %d, нажата %d, наведён %s", ImGui::GetFrameCount(), ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem), ImGui::IsMouseHoveringRect(gFitBtn.Min, gFitBtn.Max), ImGui::IsMouseClicked(0), GImGui->HoveredWindow ? GImGui->HoveredWindow->Name : "-"); if (ImGui::IsMouseDown(0) || gFitDbg.empty()) gFitDbg = d; }  // для проверки
     if (fitHov && ImGui::IsMouseClicked(0)) {  // как раньше: щелчок — следующий режим по кругу; правый — окно режимов
       static const int cyc[] = {4, 5, 2, 3}; static const char* cn[] = {"Вписать по горизонтали", "Вписать по вертикали", "Растянуть", "Реальный размер"}; int i = -1; for (int k = 0; k < 4; k++) if (!fitManual(K) && K.fit == cyc[k]) i = k;
       i = (i + 1) % 4; K.fit = cyc[i]; K.xf.scw = K.xf.sch = 1; float bw, bh, nw, nh; fitBox(K, L, m.get(), bw, bh, nw, nh); char t[96]; snprintf(t, sizeof t, "Размер клипа: %s — %.0f×%.0f", cn[i], bw, bh); A.status = t; }

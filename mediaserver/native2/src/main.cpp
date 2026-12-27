@@ -3445,7 +3445,7 @@ void utBuild() {
   // кнопка ⤢ у источника клипа: щелчок — следующий режим размера
   static int fitWas = -9; utDo([] { if (skL >= 0) { A.selL = skL; A.selC = skC; Clip& K = A.layers[size_t(skL)].cell(skC); K.xf.scw = K.xf.sch = 1; K.fit = -1; fitWas = K.fit; } }, 6);
   utClick([] { const ImRect r = pnl::gFitBtn; return ImVec2((r.Min.x + r.Max.x) / 2, (r.Min.y + r.Max.y) / 2); });
-  utDo([] { int f = -9; if (skL >= 0) f = A.layers[size_t(skL)].cell(skC).fit; char t[96]; snprintf(t, sizeof t, "режим был %d, стал %d; кнопка %.0f,%.0f", fitWas, f, pnl::gFitBtn.Min.x, pnl::gFitBtn.Min.y); utCheck("кнопка_размера_клипа", f != fitWas, t); if (skL >= 0) A.layers[size_t(skL)].cell(skC).fit = -1; }, 3);
+  utDo([] { int f = -9; if (skL >= 0) f = A.layers[size_t(skL)].cell(skC).fit; char t[400]; snprintf(t, sizeof t, "режим был %d, стал %d; кнопка %.0f,%.0f; %s", fitWas, f, pnl::gFitBtn.Min.x, pnl::gFitBtn.Min.y, pnl::gFitDbg.c_str()); utCheck("кнопка_размера_клипа", f != fitWas, t); if (skL >= 0) A.layers[size_t(skL)].cell(skC).fit = -1; }, 3);
   utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "клип %d:%d, место %.2f (нужно около 0.80)", skL, skC, p);
     utCheck("шкала_клипа_перематывает", skL >= 0 && p > 0.7 && p < 0.9, t); if (skL >= 0) { A.stopLayer(skL); A.layers[size_t(skL)].cell(skC) = skKeep; } }, 3);
   // кнопки A/B кроссфейдера (Behaviour как в Resolume): Cut — прыжок; Cut & Return — повтор возвращает; Fade — плавно
