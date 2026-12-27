@@ -2223,6 +2223,86 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     stage_output.o = o;
     return stage_output;
 }
+)FX"},
+  {"_chm", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _36_R : packoffset(c0);
+    float _36_t : packoffset(c0.z);
+    float _36_B : packoffset(c0.w);
+    float _36_Bi : packoffset(c1);
+    float _36_ri : packoffset(c1.y);
+    float _36_KC : packoffset(c1.z);
+    float _36_P[8] : packoffset(c2);
+    float4 _36_C0 : packoffset(c10);
+    float4 _36_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    if (_36_P[0] < 0.5f)
+    {
+        c.x = 0.0f;
+    }
+    if (_36_P[1] < 0.5f)
+    {
+        c.y = 0.0f;
+    }
+    if (_36_P[2] < 0.5f)
+    {
+        c.z = 0.0f;
+    }
+    if (_36_P[3] < 0.5f)
+    {
+        float3 _80;
+        if (c.w > 0.001000000047497451305389404296875f)
+        {
+            _80 = c.xyz / c.w.xxx;
+        }
+        else
+        {
+            _80 = c.xyz;
+        }
+        c.x = _80.x;
+        c.y = _80.y;
+        c.z = _80.z;
+        c.w = 1.0f;
+    }
+    o = c;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
 )FX"},  // переходы-шейдеры слоя (эллипс, растворение, плитки, куб, белое, RGB, дёрганье, пиксели, помехи)
   {"x4_tint", "fx", R"FX(cbuffer UB : register(b0)
 {

@@ -255,7 +255,11 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && !ImGui::IsAnyItemHovered() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { A.selL = li; ImGui::OpenPopup("lctx2"); }  // правый клик по колонке «в эфире» — меню «Слой», как в 1.0.x
   if (MenuSt ms; ImGui::BeginPopup("lctx2")) { layerMenu(li); ImGui::EndPopup(); } DL()->AddRectFilled(a, b, C(PAN), 6); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6);
   const ImVec2 la(a.x + 3, a.y + 3), lb(a.x + 121, a.y + 42); DL()->AddRectFilled(la, lb, C(0x000000), 4);
-  if (L.active >= 0) { DL()->PushClipRect(la, lb, true); if (auto t = liveSrv(L)) DL()->AddImage((ImTextureID)(intptr_t)t, la, lb); else clipThumb(L.live(), la, lb); DL()->PopClipRect(); }
+  if (L.active >= 0) {  // картинка клипа в эфире — как в ячейке сетки (без видео), пропорции не искажаются: поля чёрные
+    DL()->PushClipRect(la, lb, true); DL()->AddRectFilled(la, lb, C(0x000000)); Clip& LK = L.live(); float sw = float(A.cmp.W), sh = float(A.cmp.H);
+    if (LK.media >= 0) if (auto m = A.byId(LK.media)) if (m->w > 0 && m->h > 0) { sw = float(m->w); sh = float(m->h); }
+    const float bw = lb.x - la.x, bh = lb.y - la.y, k = std::min(bw / sw, bh / sh), w = sw * k, h = sh * k; const ImVec2 q0(la.x + (bw - w) / 2, la.y + (bh - h) / 2);
+    clipThumb(LK, q0, ImVec2(q0.x + w, q0.y + h)); DL()->PopClipRect(); }
   DL()->AddRect(la, lb, C(LINE), 4);
   BtnStyle tq; tq.f = F.f95b; tq.r = 5; tq.onBg = FX;
   if (VW.trans && button("tr", ImVec2(a.x + 3, a.y + 44), ImVec2(47, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
