@@ -3159,6 +3159,7 @@ void menuItems(int i) {
       auto ms = listMonitors();
       for (size_t k = 0; k < ms.size(); k++) { const Mon& m = ms[k]; char b[256]; snprintf(b, sizeof b, "%d. %s — %ld×%ld%s", int(k + 1), m.name.c_str(), m.r.right - m.r.left, m.r.bottom - m.r.top, m.primary ? " · здесь программа" : "");
         const int w = OUTS.find(m.r); if (mItem(b, nullptr, w >= 0)) { if (w >= 0) OUTS.close(w); else OUTS.open(m); saveSettings(); } }
+      if (mItem("Погасить все выходы", nullptr, false, OUTS.wins.empty() ? "выходы не открыты" : nullptr)) { OUTS.closeAll(); saveSettings(); }  // как в 1.0.18
       ImGui::Separator(); if (mItem("Расширенный…", "Shift+Ctrl+A")) pnl::advOpen = true;
       ImGui::Separator(); mHead("Передача выхода композиции");
       if (mItem("Обмен текстурами (Spout)", nullptr, SPOUT.on)) { if (SPOUT.on) SPOUT.stop(); else if (!SPOUT.start(SPOUT.name)) A.status = "Spout: " + SPOUT.err; else A.status = "Spout: отправитель «" + SPOUT.name + "»"; }
