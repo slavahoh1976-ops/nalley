@@ -255,13 +255,10 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
   const ImVec2 b(a.x + COL1, a.y + ROWL);
   if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && !ImGui::IsAnyItemHovered() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { A.selL = li; ImGui::OpenPopup("lctx2"); }  // правый клик по колонке «в эфире» — меню «Слой», как в 1.0.x
   if (MenuSt ms; ImGui::BeginPopup("lctx2")) { layerMenu(li); ImGui::EndPopup(); } DL()->AddRectFilled(a, b, C(PAN), 6); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6);
-  const ImVec2 la(a.x + 3, a.y + 3), lb(a.x + 121, a.y + 42); DL()->AddRectFilled(la, lb, C(0x000000), 4);
-  if (L.active >= 0) {  // картинка клипа в эфире — как в ячейке сетки (без видео), пропорции не искажаются: поля чёрные
-    DL()->PushClipRect(la, lb, true); DL()->AddRectFilled(la, lb, C(0x000000)); Clip& LK = L.live(); float sw = float(A.cmp.W), sh = float(A.cmp.H);
-    if (LK.media >= 0) if (auto m = A.byId(LK.media)) if (m->w > 0 && m->h > 0) { sw = float(m->w); sh = float(m->h); }
-    const float bw = lb.x - la.x, bh = lb.y - la.y, k = std::min(bw / sw, bh / sh), w = sw * k, h = sh * k; const ImVec2 q0(la.x + (bw - w) / 2, la.y + (bh - h) / 2);
-    clipThumb(LK, q0, ImVec2(q0.x + w, q0.y + h)); DL()->PopClipRect(); }
-  DL()->AddRect(la, lb, C(LINE), 4);
+  if (L.active >= 0) {  // картинка клипа в эфире — на весь блок, как в ячейке сетки (без видео); кнопки и поля — поверх неё
+    const ImVec2 ia(a.x + 1, a.y + 1), ib(b.x - 1, b.y - 1); DL()->PushClipRect(ia, ib, true); clipThumb(L.live(), ia, ib);
+    DL()->AddRectFilledMultiColor(ImVec2(ia.x, a.y + 40), ib, IM_COL32(0, 0, 0, 40), IM_COL32(0, 0, 0, 40), IM_COL32(0, 0, 0, 170), IM_COL32(0, 0, 0, 170));  // затемнение под кнопками
+    DL()->PopClipRect(); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6); }
   BtnStyle tq; tq.f = F.f95b; tq.r = 5; tq.onBg = FX;
   if (VW.trans && button("tr", ImVec2(a.x + 3, a.y + 44), ImVec2(47, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
   if (VW.trans) { const ImVec2 p(a.x + 54, a.y + 44), q(p.x + 44, p.y + 17); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
