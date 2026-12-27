@@ -75,7 +75,9 @@ struct Wav {
 
 class AudioMix {
  public:
-  struct In { int id = 0; std::string path; float vol = 1; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; float pan = 0; };  // pan: −1 левый … 1 правый
+  /** Звуковой эффект (как Audio Effects в Resolume): 1 Bitcrusher, 2 Distortion, 3 EQ-3, 4 Flanger, 5 HighPass, 6 LowPass; p — параметры, mix — сила. */
+  struct AFx { int k = 0; float p[4] = {0, 0, 0, 0}; float mix = 1; };
+  struct In { int id = 0; std::string path; float vol = 1; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; float pan = 0; std::vector<AFx> fx; };  // pan: −1 левый … 1 правый
   std::function<bool(int, LayerClock&)> clockOf;  // часы слоя движка
 
   void set(const std::vector<In>& list) {
@@ -88,6 +90,7 @@ class AudioMix {
       else { t.path = x.path; t.wav = std::make_shared<Slot>(); auto sl = t.wav; std::string p = x.path;
         std::thread([sl, p] { auto w = std::make_shared<Wav>(); std::string e; if (w->load(p, e)) { std::lock_guard<std::mutex> g(sl->m); sl->w = w; } else { std::lock_guard<std::mutex> g(sl->m); sl->err = e; } sl->done = true; }).detach(); }
       t.vol = x.vol; t.pan = x.pan; t.fadeDir = x.fadeDir; t.fadeT0 = x.fadeT0; t.fadeDur = x.fadeDur; t.gone = false;
+      bool same = t.fx.size() == x.fx.size(); for (size_t i = 0; same && i < x.fx.size(); i++) same = t.fx[i].k == x.fx[i].k; t.fx = x.fx; if (!same) t.st.assign(x.fx.size(), FxSt());
       next[x.id] = t;
     }
     for (auto& kv : tr_) if (!next.count(kv.first) && kv.second.cur > 1e-4f) { Track t = kv.second; t.gone = true; next[kv.first] = t; }  // ушедший — мягко гасим
@@ -129,6 +132,7 @@ class AudioMix {
           const int16_t* a = S + i0 * ch; const int16_t* b = a + ch;
           float L = (a[0] + (b[0] - a[0]) * fr) / 32768.f, R = ch > 1 ? (a[1] + (b[1] - a[1]) * fr) / 32768.f : L;
           const float g = v0 + (v1 - v0) * (float(i) / n);
+          if (!T.fx.empty()) fxApply(T, L, R, sr);
           L *= g * pgL; R *= g * pgR; out[2 * i] += L; out[2 * i + 1] += R;
           tl = std::max(tl, std::fabs(L)); trr = std::max(trr, std::fabs(R));
         }
@@ -164,7 +168,25 @@ class AudioMix {
 
  private:
   struct Slot { std::mutex m; std::shared_ptr<Wav> w; std::string err; std::atomic<bool> done{false}; };
-  struct Track { std::string path; std::shared_ptr<Slot> wav; float vol = 1, cur = 0, pan = 0; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; bool gone = false; };
+  struct FxSt { float z[2][4] = {{0}}; std::vector<float> buf; int wi = 0; double ph = 0; float hold[2] = {0, 0}; int hc = 0; float lp[2][2] = {{0}}; };
+  struct Track { std::string path; std::shared_ptr<Slot> wav; float vol = 1, cur = 0, pan = 0; int fadeDir = 0; double fadeT0 = 0, fadeDur = 0; bool gone = false; std::vector<AFx> fx; std::vector<FxSt> st; };
+  /** Цепочка звуковых эффектов одной дорожки на один кадр звука (L, R). */
+  static void fxApply(Track& T, float& L, float& R, int sr) {
+    if (T.st.size() != T.fx.size()) T.st.assign(T.fx.size(), FxSt());
+    for (size_t e = 0; e < T.fx.size(); e++) { const AFx& f = T.fx[e]; FxSt& S = T.st[e]; float x[2] = {L, R}, y[2] = {L, R};
+      switch (f.k) {
+        case 1: { const float bits = std::max(1.f, std::min(16.f, f.p[0])); const int ds = std::max(1, int(f.p[1] + .5f)); if (S.hc++ % ds == 0) { const float q = std::pow(2.f, bits - 1); for (int c = 0; c < 2; c++) S.hold[c] = std::round(x[c] * q) / q; } y[0] = S.hold[0]; y[1] = S.hold[1]; break; }
+        case 2: { const float d = 1 + f.p[0] / 5.f; const float n = std::tanh(d); for (int c = 0; c < 2; c++) y[c] = std::tanh(x[c] * d) / n * (f.p[1] / 100.f); break; }
+        case 3: { const float aL = 1 - std::exp(-2 * 3.14159265f * 250.f / sr), aH = 1 - std::exp(-2 * 3.14159265f * 4000.f / sr); const float gL = std::pow(10.f, f.p[0] / 20), gM = std::pow(10.f, f.p[1] / 20), gH = std::pow(10.f, f.p[2] / 20);
+          for (int c = 0; c < 2; c++) { S.lp[c][0] += aL * (x[c] - S.lp[c][0]); S.lp[c][1] += aH * (x[c] - S.lp[c][1]); const float lo = S.lp[c][0], hi = x[c] - S.lp[c][1], mid = x[c] - lo - hi; y[c] = lo * gL + mid * gM + hi * gH; } break; }
+        case 4: { const int N = 4096; if ((int)S.buf.size() != 2 * N) S.buf.assign(2 * N, 0.f); S.ph += f.p[0] / sr; if (S.ph > 1) S.ph -= 1; const float dl = (0.5f + f.p[1] * 0.5f * float(1 + std::sin(S.ph * 6.2831853))) * sr / 1000.f;
+          for (int c = 0; c < 2; c++) { float rp = float(S.wi) - dl; while (rp < 0) rp += N; const int i0 = int(rp) % N, i1 = (i0 + 1) % N; const float fr = rp - std::floor(rp); const float dv = S.buf[size_t(2 * i0 + c)] * (1 - fr) + S.buf[size_t(2 * i1 + c)] * fr;
+            S.buf[size_t(2 * S.wi + c)] = x[c] + dv * (f.p[2] / 100.f); y[c] = 0.5f * (x[c] + dv); } S.wi = (S.wi + 1) % N; break; }
+        case 5: case 6: { const float fc = std::max(20.f, std::min(sr * 0.45f, f.p[0])), Q = std::max(0.3f, f.p[1]); const float w0 = 2 * 3.14159265f * fc / sr, al = std::sin(w0) / (2 * Q), cw = std::cos(w0);
+          float b0, b1, b2; if (f.k == 6) { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = b0; } else { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = b0; } const float a0 = 1 + al, a1 = -2 * cw, a2 = 1 - al;
+          for (int c = 0; c < 2; c++) { float* z = S.z[c]; const float o = (b0 * x[c] + b1 * z[0] + b2 * z[1] - a1 * z[2] - a2 * z[3]) / a0; z[1] = z[0]; z[0] = x[c]; z[3] = z[2]; z[2] = o; y[c] = o; } break; }
+        default: break; }
+      const float m = std::max(0.f, std::min(1.f, f.mix)); L = x[0] + (y[0] - x[0]) * m; R = x[1] + (y[1] - x[1]) * m; } }
   static float fadeK(const Track& t, double tt) { if (!t.fadeDir || t.fadeDur <= 0) return 1; double k = (tt - t.fadeT0) / t.fadeDur; k = k < 0 ? 0 : k > 1 ? 1 : k; return float(t.fadeDir > 0 ? k : 1 - k); }
   std::mutex m_, lm_;
   std::map<int, Track> tr_;

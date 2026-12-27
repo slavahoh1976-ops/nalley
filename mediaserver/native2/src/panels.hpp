@@ -588,10 +588,10 @@ inline void effects() {
   ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 47)); brw::beginList("el");
   const std::string lq = lowerU8(q);
   auto target = []() -> std::vector<FxInst>* { if (A.selL >= 0 && A.selL < (int)A.layers.size()) { if (A.selC >= 0 && !A.layers[A.selL].cell(A.selC).empty()) return &A.layers[A.selL].cell(A.selC).fx; return &A.layers[A.selL].fx; } return &A.cmp.fx; };
-  for (int grp = 0; grp < 2; grp++) {
-    std::vector<int> ids; for (int i = 0; i < m2::kFxN; i++) if (m2::kFx[i].notch == (grp == 1)) ids.push_back(i);
+  for (int grp = 0; grp < 3; grp++) {  // видео, Notch-стиль, звук (розовым, как Audio Effects в Resolume)
+    std::vector<int> ids; for (int i = 0; i < m2::kFxN; i++) { const bool au = !strcmp(m2::kFx[i].st, "audio"); if (grp == 2 ? au : (!au && m2::kFx[i].notch == (grp == 1))) ids.push_back(i); }
     std::sort(ids.begin(), ids.end(), [](int x, int y) { return ruLess(m2::kFx[x].n, m2::kFx[y].n); });
-    if (!brw::category(grp ? "nfx" : "vfx", grp ? "NOTCH-СТИЛЬ" : "ВИДЕОЭФФЕКТЫ", grp ? (int)ids.size() : m2::kFxN, grp ? 0xff8a3d : brw::CATC, grp == 0) && lq.empty()) continue;
+    if (!brw::category(grp == 2 ? "afx" : grp ? "nfx" : "vfx", grp == 2 ? "ЗВУКОВЫЕ ЭФФЕКТЫ" : grp ? "NOTCH-СТИЛЬ" : "ВИДЕОЭФФЕКТЫ", (int)ids.size(), grp == 2 ? 0xd06a96 : grp ? 0xff8a3d : brw::CATC, grp != 1) && lq.empty()) continue;
     for (int i : ids) { const m2::FxDef& D = m2::kFx[i]; auto pr = presetsOf(D);
       const bool me = lq.empty() || lowerU8(D.n).find(lq) != std::string::npos || lowerU8(D.en).find(lq) != std::string::npos;
       std::vector<int> kids; for (int k = 0; k < (int)pr.size(); k++) if (me || lowerU8(pr[k].first).find(lq) != std::string::npos) kids.push_back(k);

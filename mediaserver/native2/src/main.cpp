@@ -138,6 +138,7 @@ struct FxInst { int def = 0; std::string id; PVals v; AnMap an; bool on = true; 
 /** Параметры → описание для движка (как GLX.eng программы 1.0.x: числа по порядку, вариант — номер, флажок — 0/1, цвета — C0, C1). */
 bool fxItem(FxInst& f, ms::FxItem& e) {
   if (!f.on || f.def < 0 || f.def >= m2::kFxN) return false;
+  if (!strcmp(m2::kFx[f.def].st, "audio")) return false;  // звуковой эффект — в звуковой цепочке, не в видео
   const m2::FxDef& D = m2::kFx[f.def]; e = ms::FxItem(); e.k = D.key; e.id = f.id; e.st = D.st; e.notch = D.notch; e.diff = D.diff; e.sim = D.sim; e.KC = 1; e.mix = std::max(0.f, std::min(1.f, f.mix));
   int pi = 0, ci = 0; float val[16] = {0};
   for (int i = 0; i < D.np; i++) { const m2::PDef& q = D.par[i]; const float* x = &f.v[size_t(i) * 4]; const std::string id = q.id;
@@ -612,7 +613,10 @@ struct App {
         if (setPos) sig += "P";
         sig += ";";
         list.push_back(c);
-        if (m && !m->wav.empty() && id != pvId && !rtHid.count(id)) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan + C.pan)); auds.push_back(a); }
+        if (m && !m->wav.empty() && id != pvId && !rtHid.count(id)) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan + C.pan)); { auto addA = [&](std::vector<FxInst>& v) { for (auto& f : v) { if (!f.on || f.def < 0 || f.def >= m2::kFxN || strcmp(m2::kFx[f.def].st, "audio")) continue; const std::string k = m2::kFx[f.def].key;
+            ms::AudioMix::AFx x; x.k = k == "a_bitcrush" ? 1 : k == "a_dist" ? 2 : k == "a_eq3" ? 3 : k == "a_flanger" ? 4 : k == "a_hipass" ? 5 : k == "a_lopass" ? 6 : 0; if (!x.k) continue;
+            for (int q2 = 0; q2 < std::min(4, m2::kFx[f.def].np); q2++) x.p[q2] = f.v[size_t(q2) * 4]; x.mix = f.mix; a.fx.push_back(x); } };
+          addA(C.fx); addA(L.fx); addA(cmp.fx); } auds.push_back(a); }
       };
       if (L.fadeWait) {  // наплыв начинается, когда у нового клипа есть первый кадр (видео через ffmpeg открывается не сразу) — иначе часть наплыва пропадает рывком
         bool ready = now - L.fadeAsk > 1.5 || L.active < 0; if (!ready) { const Clip& NC = L.at(L.deck, L.active); if (NC.media < 0 || isImg(NC)) ready = true; else { auto it = cl.find(L.curId); ms::LayerClock k; ready = it != cl.end() && it->second.has && core.clock(L.curId, k) && k.armed; } }
