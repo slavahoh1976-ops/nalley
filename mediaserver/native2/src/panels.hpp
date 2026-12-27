@@ -353,11 +353,7 @@ inline void clip() {
         if (ImGui::IsKeyPressed(ImGuiKey_A, false)) { mA = clipCur(K); if (mB >= 0 && std::fabs(mB - mA) < 1e-3) mB = -1; }
         if (ImGui::IsKeyPressed(ImGuiKey_B, false)) { mB = clipCur(K); if (mA < 0) mA = 0; }
         if (ImGui::IsKeyPressed(ImGuiKey_X, false)) clipCutAB(K); } }
-    if (m && !m->img && m->dur > 0) { ImVec2 a, b; pp::rowRect(32, a, b); rowBgT(a, b);  // точки входа (Cue Points, как Resolume): пустая — щелчок ставит, заданная — прыжок, правый щелчок — стереть
-      text(ImVec2(a.x + 10, a.y), ImVec2(a.x + 70, b.y), "Точки", F.f12, C(0xb4bcc8), 0); const float bw = std::min(46.f, (b.x - a.x - 80) / 6 - 4);
-      for (int k = 0; k < 6; k++) { BtnStyle s; s.bg = K.cue[k] >= 0 ? 0x2b5fd0 : 0x1b1f26; s.bd = 0x2a2f38; s.fg = 0xdddddd; s.f = F.f12; s.r = 3; char id[8], lb[8]; snprintf(id, sizeof id, "cue%d", k); snprintf(lb, sizeof lb, "%d", k + 1);
-        if (button(id, ImVec2(a.x + 76 + k * (bw + 4), a.y + 4), ImVec2(bw, 24), lb, s)) { if (K.cue[k] < 0) K.cue[k] = live ? A.posOf(L.curId) * m->dur : 0; else if (live) { L.seekPos = K.cue[k]; L.needPos = true; } else A.triggerQ(A.selL, A.selC); }
-        if (ImGui::IsItemClicked(1)) K.cue[k] = -1; if (ImGui::IsItemHovered()) { if (K.cue[k] >= 0) ImGui::SetTooltip("Точка %d: %s\nЩелчок — перейти, правый — стереть", k + 1, fmtTime(K.cue[k]).c_str()); else ImGui::SetTooltip("Щелчок — поставить точку здесь"); } } }
+    // строку «Точки 1–6» убрали по просьбе (данные в файле остаются, ничего не ломается)
     if (K.tmode == 0) {  // таймлайн: скорость и длительность прохода
       pp::slider("Скорость", &K.speed, 0, 4);
       { double dur = m && !m->img ? m->dur : K.len; if (m && !m->img && m->dur > 0 && K.trim.on()) { const double i0 = std::max(0.0, K.trim.inS), o0 = K.trim.outS > 0 ? std::min(m->dur, K.trim.outS) : m->dur; double cutL = 0; for (auto& c2 : K.trim.cuts) cutL += std::max(0.0, std::min(o0, c2.second) - std::max(i0, c2.first)); dur = std::max(0.04, o0 - i0 - cutL); }  // как Resolume: длина участка A–Б
