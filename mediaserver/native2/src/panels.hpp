@@ -383,7 +383,7 @@ inline void layer() {
     pp::select("Наложение", &L.blend, kBlend, kBlendN); pp::slider("Прозрачность", &L.op, 0, 1);
     static const char* as[] = {"Заполнить", "Вписать", "Растянуть"}; pp::select("Авторазмер", &L.autosize, as, 3);
   }
-  if (pp::section("ltr", "Переход")) { static const char* tr[] = {"Плавный", "Резкий"}; int k = L.trans == 1 ? 0 : 1; if (pp::select("Тип", &k, tr, 2)) L.trans = k == 0 ? 1 : 0; pp::number("Длительность, с", &L.tdur, 0.1f, 0, 10, "%g"); }
+  if (pp::section("ltr", "Переход")) { static const char* tr[] = {"Плавный", "Резкий"}; int k = L.trans == 1 ? 0 : 1; if (pp::select("Тип", &k, tr, 2)) L.trans = k == 0 ? 1 : 0; if (L.trans == 1) pp::select("Вид", &L.tkind, kTrKind, kTrKindN); pp::number("Длительность, с", &L.tdur, 0.1f, 0, 10, "%g"); }
   if (pp::section("lbl", "Beat Looper")) {
     ImVec2 a, b; pp::rowRect(28, a, b); rowBgT(a, b); const char* bl[] = {"Выкл", "¼", "½", "1", "2", "4", "8"}; float x = a.x + 6;
     for (int i = 0; i < 7; i++) { BtnStyle s; s.bg = 0x262626; s.bd = 0x333333; s.fg = pp::RLAB; s.f = F.f12; s.onBg = pp::RAC; s.onFg = 0x0b0b0b; const float w = i ? 30 : 44; char id[8]; snprintf(id, sizeof id, "bl%d", i);
