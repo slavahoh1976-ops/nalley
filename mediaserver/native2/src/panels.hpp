@@ -465,7 +465,7 @@ inline void comp() {
   if (pp::section("cxf", "Кроссфейдер")) {
     pp::slider("Положение", &A.cmp.xpos, 0, 1);
     static const char* bh[] = {"В центре оба 100%", "Классический"}; pp::select("Поведение", &A.cmp.xbeh, bh, 2);
-    static const char* cv[] = {"Линейная", "Равная мощность"}; pp::select("Кривая", &A.cmp.xcurve, cv, 2);
+    static const char* cv[] = {"Linear (линейная)", "Gentle (мягкая, равная мощность)", "Fast (быстрая в середине)", "Cut (резко на половине)"}; pp::select("Кривая", &A.cmp.xcurve, cv, 4);
   }
   xform("ctrf", A.cmp.xf, 0, 0);
   fxChain("sfx", A.cmp.fx);

@@ -267,7 +267,10 @@ struct App {
   int selL = 0, selC = -1, curCol = -1; bool blackout = false; float boLevel = 0; double boT = -1;
   /** Кроссфейдер (как в 1.0.x): «в центре оба 100 %» или классический; кривая линейная или равная мощность. */
   float xfadeOf(int ab) const { if (!ab) return 1; const float p = cmp.xpos; float a = cmp.xbeh == 0 ? std::min(1.f, 2 * (1 - p)) : 1 - p, b = cmp.xbeh == 0 ? std::min(1.f, 2 * p) : p;
-    if (cmp.xcurve == 1) { a = std::sqrt(std::max(0.f, a)); b = std::sqrt(std::max(0.f, b)); } return ab == 1 ? a : b; }
+    if (cmp.xcurve == 1) { a = std::sqrt(std::max(0.f, a)); b = std::sqrt(std::max(0.f, b)); }  // Gentle — равная мощность
+    else if (cmp.xcurve == 2) { auto f = [](float x) { x = std::max(0.f, std::min(1.f, (x - 0.25f) * 2)); return x * x * (3 - 2 * x); }; a = f(a); b = f(b); }  // Fast — смена в середине хода
+    else if (cmp.xcurve == 3) { a = p < 0.5f ? 1.f : 0.f; b = p >= 0.5f ? 1.f : 0.f; }  // Cut — резко на половине
+    return ab == 1 ? a : b; }
   /** Затемнение плавно, за cmp.boT секунд. */
   // ── автопилот и Beat Looper (как в 1.0.x): конец прохода — по часам движка ──
   double capAt = -1; int capCol = -1;
