@@ -180,6 +180,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (A.pending(li, c)) DL()->AddRect(a, b, IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 6, 0, 2.5f);  // ждёт доли (Beat Snap)
   if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? learnColor() : (learnColor() >> 1 & 0x7f7f7f)), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) { const ImVec2 m((a.x + b.x) / 2, (a.y + b.y) / 2); DL()->AddRectFilled(ImVec2(a.x + 6, m.y - 11), ImVec2(b.x - 6, m.y + 11), IM_COL32(0, 0, 0, 120), 3); text(ImVec2(a.x, m.y - 11), ImVec2(b.x, m.y + 11), bk, F.f13, C(0xffffff), 1); } }  // как Resolume: клавиша крупно по центру
   const uint32_t bd = on ? LIVE : sel ? ACC : (hovT || hovN) && has ? HOVB : LINE;
+  if (has && !on) for (auto& T : A.layers) if (T.isFrom(li, c)) { DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(0xb8b8b8), 6, 0, 2.f);  // клип играет в другом слое (цель «Выбранный/Свободный слой»), как в Resolume — серая рамка
+      if (hovT) ImGui::SetTooltip("Играет в слое «%s»", T.name.c_str()); break; }
   DL()->AddRect(ImVec2(a.x + bw / 2, a.y + bw / 2), ImVec2(b.x - bw / 2, b.y - bw / 2), C(bd), 6, 0, bw);
   if (has && hovT) { if (auto m = K.media >= 0 ? A.byId(K.media) : nullptr) ImGui::SetTooltip("%s\n%s · %dx%d · %.2f к/с · %s", m->name.c_str(), m->codec.c_str(), m->w, m->h, m->fps, fmtTime(m->dur).c_str()); }
 }
