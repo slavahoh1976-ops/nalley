@@ -988,7 +988,7 @@ void syncScreenOutputs() {
   for (int i = 0; i < (int)SCR.size(); i++) { if (!SCR[i].hasMon || !SCR[i].on) continue; for (auto& m : ms) if (EqualRect(&m.r, &SCR[i].mon)) OUTS.open(m, i); }
 }
 /** NDI-выход экрана: кадр экрана (со слайсами и масками) читается без ожидания — кадр прошлого такта, как у композиции. */
-struct ScrNdi { ms::ndi::Send tx; std::string nm; ComPtr<ID3D11Texture2D> st[2]; int w = 0, h = 0, k = 0; bool have[2] = {false, false}; };
+struct ScrNdi { ms::ndi::Send tx; std::string nm; ComPtr<ID3D11Texture2D> st[3]; int w = 0, h = 0, k = 0; bool have[3] = {false, false, false}; double last = 0; };
 std::vector<std::unique_ptr<ScrNdi>> SNDI;
 std::string scrNdiName(const Screen& S) { return S.ndiNm.empty() ? "Медиасервер 2 — " + S.name : S.ndiNm; }
 void syncScreenNdi() {
@@ -1002,16 +1002,17 @@ void syncScreenNdi() {
   }
   while (SNDI.size() > SCR.size()) SNDI.pop_back();
 }
-void sendScreenNdi(size_t i, ID3D11Texture2D* tex) {
+void sendScreenNdi(size_t i, ID3D11Texture2D* tex) {  // как у композиции: кадр забираем с ожиданием (раньше без ожидания — кадры терялись, в NDI был чёрный)
   if (i >= SNDI.size() || !SNDI[i] || !tex) return; ScrNdi& N = *SNDI[i];
+  const double now = tcx::nowS(); if (now - N.last < 1.0 / 60 - 0.002) return; N.last = now;  // 60 к/с, как NDI композиции
   D3D11_TEXTURE2D_DESC d; tex->GetDesc(&d);
-  if ((int)d.Width != N.w || (int)d.Height != N.h) { N.w = d.Width; N.h = d.Height; N.k = 0; N.have[0] = N.have[1] = false;
+  if ((int)d.Width != N.w || (int)d.Height != N.h) { N.w = d.Width; N.h = d.Height; N.k = 0; for (auto& h2 : N.have) h2 = false;
     D3D11_TEXTURE2D_DESC sd = d; sd.BindFlags = 0; sd.Usage = D3D11_USAGE_STAGING; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; sd.MiscFlags = 0;
-    for (auto& t : N.st) { t.Reset(); if (FAILED(A.dev->CreateTexture2D(&sd, nullptr, &t))) return; } }
+    for (auto& t : N.st) { t.Reset(); if (FAILED(A.dev->CreateTexture2D(&sd, nullptr, &t))) { N.w = 0; return; } } }
   A.ctx->CopyResource(N.st[N.k].Get(), tex); N.have[N.k] = true;
-  const int r = N.k ^ 1; N.k = r;
+  const int r = (N.k + 1) % 3; N.k = r;  // самый старый из трёх — давно готов, ожидание почти нулевое
   if (!N.have[r]) return;
-  D3D11_MAPPED_SUBRESOURCE m; if (FAILED(A.ctx->Map(N.st[r].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m))) return;
+  D3D11_MAPPED_SUBRESOURCE m; if (FAILED(A.ctx->Map(N.st[r].Get(), 0, D3D11_MAP_READ, 0, &m))) return;
   static std::vector<uint8_t> px; px.resize(size_t(N.w) * N.h * 4);
   for (int y = 0; y < N.h; y++) memcpy(&px[size_t(y) * N.w * 4], (const uint8_t*)m.pData + size_t(y) * m.RowPitch, size_t(N.w) * 4);
   A.ctx->Unmap(N.st[r].Get(), 0); N.tx.video(px.data(), N.w, N.h);
@@ -1996,7 +1997,7 @@ void selftestStep() {
     const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t8).count();
     if (ndiLib && !rx && A.stFrame % 20 == 0) for (auto& n : ms::ndi::Finder::get().list(0)) if (n.find("MS2 selftest") != std::string::npos) { ndiSrc = n; rx = std::make_unique<ms::ndi::Recv>(); rx->open(n); break; }
     if (ndiLib && !rxs && A.stFrame % 20 == 10) for (auto& n : ms::ndi::Finder::get().list(0)) if (n.find("MS2 screen test") != std::string::npos) { sSrc = n; rxs = std::make_unique<ms::ndi::Recv>(); rxs->open(n); break; }
-    const bool got = !ndiLib || (rx && rx->frames > 5 && rxs && rxs->frames > 5);
+    const bool got = !ndiLib || (rx && rx->frames > 60 && rxs && rxs->frames > 60);
     if (!((got && el > 4) || el > 25)) return;
     if (rx) { ndiFrames = (long long)rx->frames; if (auto f = rx->latest()) { const uint8_t* q = &f->px[(size_t(f->h / 2) * f->w + f->w / 2) * 4]; ndiC[0] = q[0]; ndiC[1] = q[1]; ndiC[2] = q[2]; } rx.reset(); }
     if (rxs) { sFrames = (long long)rxs->frames; if (auto f = rxs->latest()) { const uint8_t* q = &f->px[(size_t(f->h / 2) * f->w + f->w / 2) * 4]; sC[0] = q[0]; sC[1] = q[1]; sC[2] = q[2]; } rxs.reset(); }
@@ -2008,7 +2009,7 @@ void selftestStep() {
     const bool moved = x0 > 0 && x1 > 0 && x1 - x0 > 100;
     const bool genOk = red[0] > 200 && red[1] < 40 && red[2] < 40, invOk = inv[0] < 40 && inv[1] > 200 && inv[2] > 200;
     const bool ok = lit0 > 0.1 && moved && saved && loaded && litAfter > 0.05 && genOk && invOk && chainLit > 0 && fxFail == 0 && (stMons == 0 || outN == 1) && std::abs(scrC[0] - inv[0]) < 30 && std::abs(scrC[1] - inv[1]) < 30 && std::abs(scrC[2] - inv[2]) < 30 && scrCorner >= 0 && scrCorner < 30
-      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && oscCol && oscStop && artPolls > 0 && dmxA == 200 && dmxS == 77 && std::fabs(dmxM - 200 / 255.f) < 0.01f && panOk && metroPeak > 0.2f && metroClicks >= 1 && anSaved && anA >= 0 && anA <= 1 && anB >= 0 && anB <= 1 && std::fabs(anA - anB) > 0.01f && artCol && artLive && artPk > 10 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > 5 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
+      && recFrames > 30 && recBytes > 2000 && mk[0] < 30 && mk[1] < 30 && mk[2] < 30 && gr[0] > 90 && gr[0] < 170 && gr[1] < 30 && deckKept && apOk && undoOk && oscCol && oscStop && artPolls > 0 && dmxA == 200 && dmxS == 77 && std::fabs(dmxM - 200 / 255.f) < 0.01f && panOk && metroPeak > 0.2f && metroClicks >= 1 && anSaved && anA >= 0 && anA <= 1 && anB >= 0 && anB <= 1 && std::fabs(anA - anB) > 0.01f && artCol && artLive && artPk > 10 && (!ndiLib || (ndiFrames > 5 && ndiC[0] > 200 && ndiC[1] < 40 && ndiC[2] < 40 && sFrames > ndiFrames / 3 && sC[0] > 200 && sC[1] < 40 && sC[2] < 40));
     char b[4200]; snprintf(b, sizeof b, "{\"ok\":%s,\"кадров_в_секунду\":%.1f,\"сведение_мс\":%.3f,\"кадр_есть\":%.2f,\"сдвиг_x\":[%.0f,%.0f],\"после_наплыва\":%.2f,\"сохранено\":%s,\"открыто\":%s,"
       "\"генератор_красный\":[%d,%d,%d],\"инверсия\":[%d,%d,%d],\"цепочка_эффектов\":%d,\"экран_центр\":[%d,%d,%d],\"экран_угол\":%d,\"маска\":[%d,%d,%d],\"группа_50\":[%d,%d,%d],\"дека_играет\":%s,\"автопилот\":%s,\"отмена\":%s,\"метроном\":[%.2f,%d],\"панорама\":%s,\"режим_параметра\":[%.3f,%.3f],\"osc_колонка\":%s,\"osc_ярлык\":%s,\"osc_принято\":%lld,\"dmx_artnet\":%d,\"dmx_sacn\":%d,\"dmx_мастер\":%.3f,\"режим_сохранён\":%s,\"artnet_опросов\":%lld,\"artnet_тк_пакетов\":%lld,\"artnet_сигнал\":%s,\"artnet_колонка\":%s,\"artnet_тк\":\"%s\",\"artnet_ошибка\":\"%s\",\"запись_кадров\":%lld,\"запись_байт\":%lld,\"ndi_библиотека\":%s,\"ndi_источник\":\"%s\",\"ndi_кадров\":%lld,\"ndi_центр\":[%d,%d,%d],\"ndi_экран\":\"%s\",\"ndi_экран_кадров\":%lld,\"ndi_экран_центр\":[%d,%d,%d],\"мониторов\":%d,\"выход_открыт\":%d,\"эффектов\":%d,\"генераторов\":%d,\"шейдеров_не_собралось\":%d,\"не_собрались\":\"%s\",\"видеокарта\":\"%s\",\"ошибка\":\"%s\",\"файлы\":[",
       ok ? "true" : "false", ImGui::GetIO().Framerate, A.renderMs, lit0, x0, x1, litAfter, saved ? "true" : "false", loaded ? "true" : "false", red[0], red[1], red[2], inv[0], inv[1], inv[2], chainLit, scrC[0], scrC[1], scrC[2], scrCorner, mk[0], mk[1], mk[2], gr[0], gr[1], gr[2], deckKept ? "true" : "false", apOk ? "true" : "false", undoOk ? "true" : "false", metroPeak, metroClicks, panOk ? "true" : "false", anA, anB, oscCol ? "true" : "false", oscStop ? "true" : "false", oscRx, dmxA, dmxS, dmxM, anSaved ? "true" : "false", artPolls, artPk, artLive ? "true" : "false", artCol ? "true" : "false", artTcv.c_str(), artErr.c_str(), recFrames, recBytes, ndiLib ? "true" : "false", ndiSrc.c_str(), ndiFrames, ndiC[0], ndiC[1], ndiC[2], sSrc.c_str(), sFrames, sC[0], sC[1], sC[2], stMons, outN, m2::kFxN, m2::kGenN, fxFail, bad.c_str(), A.adapter.c_str(), A.lastErr.c_str());
