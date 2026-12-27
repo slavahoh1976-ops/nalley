@@ -187,6 +187,9 @@ static const PDef afx2[] = {{"lo","Низ, дБ",-24.f,12.f,0.5f,0.f,'n',"","",f
 static const PDef afx3[] = {{"rt","Скорость, Гц",0.05f,5.f,0.05f,0.3f,'n',"","",false},{"dp","Глубина, мс",0.f,10.f,0.1f,3.f,'n',"","",false},{"fb","Обратная связь",0.f,95.f,1.f,50.f,'p',"","",false}};
 static const PDef afx4[] = {{"fc","Частота, Гц",20.f,20000.f,10.f,500.f,'n',"","",false},{"q","Резонанс",0.3f,10.f,0.05f,0.71f,'n',"","",false}};
 static const PDef afx5[] = {{"fc","Частота, Гц",20.f,20000.f,10.f,2000.f,'n',"","",false},{"q","Резонанс",0.3f,10.f,0.05f,0.71f,'n',"","",false}};
+static const PDef fxz0[] = {{"cn","Копий",1.f,32.f,1.f,6.f,'n',"","",false},{"rad","Радиус",0.f,100.f,1.f,55.f,'p',"","",false},{"sc","Размер копии",5.f,200.f,1.f,30.f,'p',"","",false},{"rt","Поворот круга",0.f,360.f,1.f,0.f,'d',"","",false},{"face","Поворачивать копии",0.f,1.f,1.f,1.f,'b',"","",false},{"sp","Вращение, °/с",-360.f,360.f,1.f,0.f,'n',"","",false}};
+static const PDef fxz1[] = {{"sh","Фигура",0.f,0.f,0.f,0.f,'s',"0","0\tЭллипс\n1\tПрямоугольник\n2\tРомб\n3\tТреугольник",false},{"cx","Центр X",0.f,100.f,1.f,50.f,'p',"","",false},{"cy","Центр Y",0.f,100.f,1.f,50.f,'p',"","",false},{"w","Ширина",1.f,200.f,1.f,60.f,'p',"","",false},{"h","Высота",1.f,200.f,1.f,60.f,'p',"","",false},{"rt","Поворот",-180.f,180.f,1.f,0.f,'d',"","",false},{"sf","Мягкость края",0.f,100.f,1.f,5.f,'p',"","",false},{"inv","Инверсия",0.f,1.f,1.f,0.f,'b',"","",false}};
+static const PDef fxz2[] = {{"w","Толщина, px",1.f,8.f,0.5f,1.5f,'n',"","",false},{"th","Порог",0.f,100.f,1.f,25.f,'p',"","",false},{"only","Только линии",0.f,1.f,1.f,0.f,'b',"","",false},{"col","Цвет линий",0.f,0.f,0.f,0.f,'c',"#ffffff","",false}};
 static const FxDef kFx[] = {
  {"bc","=bc","Яркость и контраст","Bright.Contrast","",false,false,false,2,fxp0,"Ярче\tb=140\nКонтрастнее\tc=160"},
  {"sat","=sat","Насыщенность","Saturation","",false,false,false,1,fxp1,""},
@@ -358,8 +361,11 @@ static const FxDef kFx[] = {
  {"a_eq3","a_eq3","Эквалайзер EQ-3","EQ-3","audio",false,false,false,3,afx2,""},
  {"a_flanger","a_flanger","Флэнджер","Flanger","audio",false,false,false,3,afx3,""},
  {"a_hipass","a_hipass","Срез низа (HighPass)","HighPass","audio",false,false,false,2,afx4,""},
- {"a_lopass","a_lopass","Срез верха (LowPass)","LowPass","audio",false,false,false,2,afx5,""}};
-constexpr int kFxN = 171;
+ {"a_lopass","a_lopass","Срез верха (LowPass)","LowPass","audio",false,false,false,2,afx5,""},
+ {"x5_radclone","x5_radclone","Клонирование по кругу","Radial Cloner","",false,false,false,6,fxz0,"Восемь\tcn=8\nКарусель\tsp=30"},
+ {"x5_shapemask","x5_shapemask","Маска-фигура","Shape Mask","",false,false,false,8,fxz1,"Круг\tsh=0\nПрямоугольник\tsh=1\nВиньетка\tsf=40;w=90;h=90"},
+ {"x5_strokes","x5_strokes","Контуры","Strokes","",false,false,false,4,fxz2,"Только линии\tonly=1"}};
+constexpr int kFxN = 174;
 static const GenDef kGen[] = {
  {"Цветные полосы","Тест",0,gp2,""},
  {"Бегущая линия","Тест",3,gp3,""},

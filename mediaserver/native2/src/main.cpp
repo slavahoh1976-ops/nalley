@@ -166,7 +166,7 @@ void genUni(int g, const PVals& v, float P[8], float C0[4], float C1[4]) {
 }
 
 int gDefTmode = 0, gDefTrig = 0, gDefTgt = 0;
-constexpr int EXTC = 99999, EXTP = 99998;  // «чужой» клип в слое (цель «Выбранный слой») и он же в уходящем переходе  // «По умолчанию»: транспорт и стиль запуска новых клипов
+constexpr int EXTC = 99999, EXTP = 99998, EXTB = 99997;  // «чужой» клип в слое (цель «Выбранный слой») и он же в уходящем переходе  // «По умолчанию»: транспорт и стиль запуска новых клипов
 struct Clip { int media = -1; int gen = -1; int cgen = -1; /* генератор с текстом (cgen.hpp) */ std::string ndi, cam /* камера DirectShow */; int rtr = -1 /* маршрутизатор: 0 слой, 1 ячейка, 2 композиция */, rtL = 0, rtC = 0; PVals gv; AnMap an; std::vector<std::string> gtx; float op = 1, speed = 1, vol = 1; int dir = 1 /*1 вперёд, −1 назад, 0 пауза*/, loop = 0, fit = -1 /*−1 — авторазмер слоя*/, blend = 0; bool noA = false, noV = false; Xf xf; std::vector<FxInst> fx;
   std::string name, tcv = "00:00:00:00"; bool tcOn = false; uint32_t color = 0; bool igncol = false, pers = false; int trig = gDefTrig /*0 обычный, 1 пианино, 2 переключатель*/; int ap = 0, aploops = 1, apt = -1 /*«Выбрать клип»: колонка*/, trans = 0 /*0 — решает слой, 1 — плавный, 2 — резкий*/, tmode = gDefTmode /*0 таймлайн, 1 BPM-синхро, 2 таймкод*/, beats = 16 /*BPM-синхро: клип растягивается на столько ударов*/, snap = 0 /*Beat Snap: 0 решает композиция, 1 нет, 2 удар, 3 такт*/, tgt = -1 /*цель: −1 как в композиции, 0 свой слой, 1 выбранный слой, 2 свободный*/; std::string tco = "00:00:00:00" /*таймкод начала клипа (режим «Таймкод»)*/, thumbF /*своя миниатюра (PNG 160×90), «Миниатюра → Из текущего кадра»*/; ms::Trim trim /*обрезка: начало, конец, вырезы — секунды файла*/; float len = 10; bool chm[4] = {true, true, true, true};
   int ctk = -1; float ctd = -1;  // переход клипа (как Resolume): вид (−1 — решает слой) и длительность (−1 — решает слой)
@@ -182,8 +182,8 @@ int prefAuto = 0, prefCso = 0 /*смещение старта клипа, мс*/
 constexpr int kBlendN = 26;  // режимы наложения: первые 6 — как в 1.0.x, дальше — как в Resolume
 const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница", "Вычитание (Subtract)", "Темнее (Darken)", "Светлее (Lighten)", "Затемнение основы (Burn)", "Осветление основы (Dodge)", "Жёсткий свет (Hard Light)", "Мягкий свет (Soft Light)", "Исключение (Exclusion)", "Ключ по яркости (Luma Key)", "Ключ по яркости, обратный (Luma Key I)", "Яркость как альфа (Luma Is Alpha)", "Ч/б (B&W)", "50 Добавить", "50 Умножить", "50 Перекрытие", "50 Разница", "50 Вычитание", "50 Светлее", "50 Затемнение основы", "50 Осветление основы"};
 const int kBMeng[] = {0, 5, 2, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 105, 101, 103, 104, 106, 108, 109, 110};  // → режим композитора
-const char* kTrKind[] = {"Наплыв (Alpha)", "Сдвиг влево (Push Left)", "Сдвиг вправо (Push Right)", "Сдвиг вверх (Push Up)", "Сдвиг вниз (Push Down)", "Наезд (Zoom In)", "Отъезд (Zoom Out)", "Рядом (Side by Side)", "Переворот X (Rotate X)", "Переворот Y (Rotate Y)", "Картинка в картинке (PiP)", "Через чёрное (to Black)", "Эллипс (Wipe Ellipse)", "Растворение (Dissolve)", "Плитки (Tile)", "Куб (Cube)", "Через белое (to White)", "Сдвиг RGB (Shift RGB)", "Дёрганье (Twitch)", "Пиксели (LoRez)", "Помехи (Static)"};
-constexpr int kTrKindN = 21;
+const char* kTrKind[] = {"Наплыв (Alpha)", "Сдвиг влево (Push Left)", "Сдвиг вправо (Push Right)", "Сдвиг вверх (Push Up)", "Сдвиг вниз (Push Down)", "Наезд (Zoom In)", "Отъезд (Zoom Out)", "Рядом (Side by Side)", "Переворот X (Rotate X)", "Переворот Y (Rotate Y)", "Картинка в картинке (PiP)", "Через чёрное (to Black)", "Эллипс (Wipe Ellipse)", "Растворение (Dissolve)", "Плитки (Tile)", "Куб (Cube)", "Через белое (to White)", "Сдвиг RGB (Shift RGB)", "Дёрганье (Twitch)", "Пиксели (LoRez)", "Помехи (Static)", "Видеозаставка (Video Bumper)"};
+constexpr int kTrKindN = 22; constexpr int kTrBumper = 21;  // последний вид — ролик-заставка поверх смены клипа (Video Bumper в Resolume)
 const char* kTrCurve[] = {"Мягко", "Linear", "Quadratic In", "Quadratic Out", "Quadratic In/Out", "Sine In", "Sine Out", "Sine In/Out", "Circular In", "Circular Out", "Circular In/Out", "Exponential In", "Exponential Out", "Exponential In/Out", "Elastic In", "Elastic Out", "Elastic In/Out", "Back In", "Back Out", "Back In/Out", "Bounce In", "Bounce Out", "Bounce In/Out"};
 constexpr int kTrCurveN = 23;
 /** Кривая хода перехода (как Curve в Resolume, формулы Пеннера): x 0..1 → 0..1 (Elastic и Back чуть выходят за края). */
@@ -229,8 +229,9 @@ struct Layer {
   Layer() { fit(); }
   void fit() { dk.resize(std::max<size_t>(1, DECKS.size())); for (auto& r : dk) r.resize(size_t(COLS)); }
   int extL = -1, extC = -1;  // откуда запущен клип ext (слой, колонка) — для подсветки исходной ячейки
+  Clip bump; int bumpId = 0; double bumpT0 = -1;  // переход «Видеозаставка»: ролик слоя и его плеер на время перехода
   Clip ext, extPrev;  // клип другого слоя, запущенный сюда (цель «Выбранный слой»)
-  Clip& at(int d, int c) { if (c == EXTC) return ext; if (c == EXTP) return extPrev; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= (int)dk[size_t(d)].size()) fit(); static Clip none; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= COLS) { none = Clip(); return none; } return dk[size_t(d)][size_t(c)]; }
+  Clip& at(int d, int c) { if (c == EXTB) return bump; if (c == EXTC) return ext; if (c == EXTP) return extPrev; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= (int)dk[size_t(d)].size()) fit(); static Clip none; if (d < 0 || d >= (int)dk.size() || c < 0 || c >= COLS) { none = Clip(); return none; } return dk[size_t(d)][size_t(c)]; }
   Clip& cell(int c) { return at(VDECK, c); }            // ячейка видимой деки
   Clip& live() { return at(deck, active); }             // клип в эфире (его дека)
   bool isLive(int c) const { return active == c && deck == VDECK; }
@@ -644,6 +645,9 @@ struct App {
         if (ready) L.fadeWait = false; L.tStart = now; }
       if (!hidden && L.prevId) add(L.prevId, L.prevDeck, L.prevCol, -1, false);
       if (!hidden && L.active >= 0) add(L.curId, L.deck, L.active, L.prevId || (L.tStart >= 0 && L.curId) ? 1 : 0, L.needPos);
+      if (!hidden && L.prevId && L.tkEff() == kTrBumper && L.bump.media >= 0 && L.tStart >= 0 && now - L.tStart < L.ftd) {  // видеозаставка поверх смены клипа: играет один раз за время перехода
+        auto bm = byId(L.bump.media); if (bm && bm->ready && bm->err.empty()) { const bool fresh = L.bumpT0 != L.tStart; if (fresh) { L.bumpT0 = L.tStart; L.bumpId = nextId++; }
+          L.bump.dir = 1; L.bump.loop = 3; L.bump.fit = 1; L.bump.speed = bm->img || bm->dur <= 0 ? 1.f : float(bm->dur / std::max(0.05, double(L.ftd))); add(L.bumpId, L.deck, EXTB, 0, fresh); } }
       // превью (как 1.0.x): выбранный клип не в эфире — свой скрытый плеер без звука; в эфире — берём его живой кадр
       if (i == selL && selC >= 0 && selC < COLS && !L.cell(selC).empty()) {
         if (L.isLive(selC) && L.curId && !hidden) { pvLive = L.curId; }
@@ -697,6 +701,7 @@ struct App {
           case 9: if (in) { if (s < 0.5f) a = 0; else g[0] = 2 * s - 1; } else { if (s >= 0.5f) a = 0; else g[0] = 1 - 2 * s; } break;
           case 10: if (in) { g[0] = g[1] = std::max(0.001f, s); g[2] = (1 - s) * W * 0.35f; g[3] = -(1 - s) * H * 0.35f; } break;
           case 11: a = c.alpha * (in ? std::max(0.f, 2 * s - 1) : std::max(0.f, 1 - 2 * s)); break;
+          case kTrBumper: a = (in ? k >= 0.5 : k < 0.5) ? c.alpha : 0.f; break;  // видеозаставка: клипы меняются резко посередине, поверх — ролик-заставка
           default: sh[0] = s; sh[1] = float(tk); sh[2] = in ? 1.f : 0.f; break;  // шейдер _trw
         } return true; };
       int curG = 0, curLi = -1; bool inMask = false;
@@ -824,6 +829,7 @@ struct App {
     for (auto& L : layers) {
       o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << " " << L.grp << " " << L.igncol << " " << L.color << " " << L.lock << " " << L.first << " " << L.fstart << " " << L.cmpct << "|" << xfStr(L.xf) << "\n";
       if (L.tkind || L.tcurve) o << "ltk|" << L.tkind << "|" << L.tcurve << "\n";
+      if (L.bump.media >= 0) if (auto bm = byId(L.bump.media)) o << "lbump|" << u8(bm->path) << "\n";
       fxSave(o, "l", -1, L.fx); o << anSave("l", -1, L.an); for (size_t i = 0; i < L.fx.size(); i++) o << anSave(("lf" + std::to_string(i)).c_str(), -1, L.fx[i].an);
       Layer& LL = const_cast<Layer&>(L);
       for (int dI = 0; dI < (int)DECKS.size(); dI++) for (int c0 = 0; c0 < COLS; c0++) { const Clip& C = LL.at(dI, c0); const int c = dI * 1000 + c0; std::string src;
@@ -858,6 +864,7 @@ struct App {
       else if (v[0] == "decks" && v.size() >= 2) { std::vector<std::string> dd; size_t p0 = 0, q0; while ((q0 = v[1].find('\x1e', p0)) != std::string::npos) { dd.push_back(v[1].substr(p0, q0 - p0)); p0 = q0 + 1; } if (!dd.empty()) DECKS = dd; }
       else if (v[0] == "group" && v.size() >= 4) { Group g; g.id = atoi(v[1].c_str()); g.name = v[2]; int by = 0, so = 0, cl = 0, ig = 0, lk = 0; unsigned gc = 0; sscanf(v[3].c_str(), "%f %f %d %d %d %d %d %d %u", &g.op, &g.mst, &g.blend, &by, &so, &cl, &ig, &lk, &gc); g.byp = by; g.solo = so; g.cl = cl; g.igncol = ig; g.lock = lk; g.color = gc; if (g.id > 0) GROUPS.push_back(g); }
       else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d %d %d %d %d %f", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al, &c2.snap, &c2.deftrig, &c2.deftgt, &c2.xbtn, &c2.xfT); c2.xbtn = std::max(0, std::min(3, c2.xbtn)); c2.xfT = std::max(0.f, std::min(60.f, c2.xfT)); c2.deftgt = std::max(0, std::min(2, c2.deftgt)); c2.apLoop = al; c2.snap = std::max(0, std::min(2, c2.snap)); c2.deftrig = std::max(0, std::min(2, c2.deftrig)); } xfRead(v[2], c2.xf); }
+      else if (v[0] == "lbump" && v.size() >= 2 && !ls.empty() && !v[1].empty()) { ls.back().bump = Clip(); ls.back().bump.media = addFile(wd(v[1])); }
       else if (v[0] == "ltk" && v.size() >= 2 && !ls.empty()) { ls.back().tkind = std::max(0, std::min(kTrKindN - 1, atoi(v[1].c_str()))); if (v.size() >= 3) ls.back().tcurve = std::max(0, std::min(kTrCurveN - 1, atoi(v[2].c_str()))); }
       else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0, ig = 0, lk = 0, fi = 0, fs = 0, cp = 0; unsigned lc = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d %d %d %u %d %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so, &L.grp, &ig, &lc, &lk, &fi, &fs, &cp); L.cmpct = cp; L.igncol = ig; L.color = lc; L.lock = lk; L.first = fi; L.fstart = fs; L.fit(); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
       else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int cv = atoi(v[1].c_str()), dI = cv / 1000, col = cv % 1000; if (col < 0 || col >= COLS || dI < 0 || dI >= (int)DECKS.size()) continue; Clip C; int na = 0, nv = 0;
@@ -1431,6 +1438,9 @@ void fxChainUI(std::vector<FxInst>& ch) {
   ImGui::SameLine(); ImGui::TextDisabled("или перетащите эффект сюда");
   ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, std::max(24.f, ImGui::GetContentRegionAvail().y))); acceptFx(ch);
 }
+/** Выбрать один видеофайл (ролик-заставка). */
+std::wstring pickVideo() { std::vector<wchar_t> buf(4096, 0); OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf.data(); of.nMaxFile = DWORD(buf.size());
+  of.lpstrFilter = L"Видео\0*.mov;*.mp4;*.avi;*.mkv;*.webm;*.mxf;*.m4v\0Все файлы\0*.*\0"; of.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR; return GetOpenFileNameW(&of) ? std::wstring(buf.data()) : std::wstring(); }
 int fileTo[2] = {-1, -1};  // ячейка для «Добавить файлы…»
 void openFiles() {
   std::vector<wchar_t> buf(65536, 0); OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf.data(); of.nMaxFile = DWORD(buf.size());
@@ -3534,6 +3544,11 @@ void utBuild() {
     ui::setLearn(0); A.layers[2].trans = 0; if (okD) bindFire(d, 1, true); char b[160]; snprintf(b, sizeof b, "вкладка %d, dmx канал %d, osc «%s»", tab, d.code, okO ? BINDS.back().osc.c_str() : "-");
     BINDS.resize(n0); utCheck("ярлыки_создание_правой", tab && okD && okO, b); }, 4);
   utDo([] { utCheck("ярлык_dmx_запускает", A.layers[2].isLive(4), A.layers[2].isLive(4) ? "клип запущен" : "не запущен"); A.stopLayer(2); }, 1);
+  // переход «Видеозаставка» (Video Bumper): при смене клипа поверх играет ролик-заставка
+  static Clip bmKeep; utDo([] { Layer& L = A.layers[2]; bmKeep = L.cell(6); L.cell(6) = L.cell(4); L.cell(6).ctk = -1; L.bump = Clip(); L.bump.media = L.cell(4).media; L.trans = 1; L.tkind = kTrBumper; L.tdur = 2; L.cell(4).trans = 0; L.cell(6).trans = 0; A.trigger(2, 4); }, 40);
+  utDo([] { A.trigger(2, 6); }, 20);
+  utDo([] { Layer& L = A.layers[2]; ms::LayerClock k; const bool on = L.bumpId > 0 && A.core.clock(L.bumpId, k); char b[96]; snprintf(b, sizeof b, "заставка %d, в движке %d, уходит %d", L.bumpId, on, L.prevId);
+    utCheck("переход_видеозаставка", on && L.prevId > 0, b); A.stopLayer(2); L.tkind = 0; L.bump = Clip(); L.cell(6) = bmKeep; }, 4);
   // синхронизация колонки: один клип «убежал» — его подтягивают к общему времени
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); const int md = A.layers[2].cell(4).media; for (int i = 0; i < 2; i++) { Clip& K = A.layers[size_t(i)].cell(5); K = Clip(); K.media = md; A.layers[size_t(i)].trans = 0; } prefColSync = true; COLM[5].sync = true; A.triggerColumn(5); }, 40);
   utDo([] { Layer& L = A.layers[0]; auto m = A.byId(L.cell(5).media); L.seekPos = m ? m->dur * 0.5 : 1; L.needPos = true; }, 30);

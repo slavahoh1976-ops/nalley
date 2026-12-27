@@ -2303,6 +2303,313 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     stage_output.o = o;
     return stage_output;
 }
+)FX"},
+  {"x5_radclone", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _98_R : packoffset(c0);
+    float _98_t : packoffset(c0.z);
+    float _98_B : packoffset(c0.w);
+    float _98_Bi : packoffset(c1);
+    float _98_ri : packoffset(c1.y);
+    float _98_KC : packoffset(c1.z);
+    float _98_P[8] : packoffset(c2);
+    float4 _98_C0 : packoffset(c10);
+    float4 _98_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float2x2 rot(float a)
+{
+    float c = cos(a);
+    float s = sin(a);
+    return float2x2(float2(c, -s), float2(s, c));
+}
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float4 txc(float2 p)
+{
+    bool _38 = p.x < 0.0f;
+    bool _46;
+    if (!_38)
+    {
+        _46 = p.y < 0.0f;
+    }
+    else
+    {
+        _46 = _38;
+    }
+    bool _54;
+    if (!_46)
+    {
+        _54 = p.x > 1.0f;
+    }
+    else
+    {
+        _54 = _46;
+    }
+    bool _61;
+    if (!_54)
+    {
+        _61 = p.y > 1.0f;
+    }
+    else
+    {
+        _61 = _54;
+    }
+    float4 _63;
+    if (_61)
+    {
+        _63 = 0.0f.xxxx;
+    }
+    else
+    {
+        float2 param = p;
+        _63 = tx(param);
+    }
+    return _63;
+}
+
+void frag_main()
+{
+    float2 px = uv * _98_R;
+    float2 c0 = _98_R * 0.5f;
+    float mn = min(_98_R.x, _98_R.y);
+    int n = int(clamp(_98_P[0], 1.0f, 32.0f));
+    float rad = ((_98_P[1] / 100.0f) * mn) * 0.5f;
+    float sc = max(0.0199999995529651641845703125f, _98_P[2] / 100.0f);
+    float a0 = radians(_98_P[3]) + (radians(_98_P[5]) * _98_t);
+    float4 acc = 0.0f.xxxx;
+    for (int i = 0; i < 32; i++)
+    {
+        if (i >= n)
+        {
+            break;
+        }
+        float a = a0 + ((6.283185482025146484375f * float(i)) / float(n));
+        float2 cc = c0 + (float2(cos(a), sin(a)) * rad);
+        float2 d = px - cc;
+        if (_98_P[4] > 0.5f)
+        {
+            float param = -(a - 1.5707962512969970703125f);
+            d = mul(d, rot(param));
+        }
+        float2 q = (d / (_98_R * sc)) + 0.5f.xx;
+        float2 param_1 = q;
+        float4 s = txc(param_1);
+        acc = s + (acc * (1.0f - s.w));
+    }
+    o = acc;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x5_shapemask", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _61_R : packoffset(c0);
+    float _61_t : packoffset(c0.z);
+    float _61_B : packoffset(c0.w);
+    float _61_Bi : packoffset(c1);
+    float _61_ri : packoffset(c1.y);
+    float _61_KC : packoffset(c1.z);
+    float _61_P[8] : packoffset(c2);
+    float4 _61_C0 : packoffset(c10);
+    float4 _61_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float2x2 rot(float a)
+{
+    float c = cos(a);
+    float s = sin(a);
+    return float2x2(float2(c, -s), float2(s, c));
+}
+
+void frag_main()
+{
+    float2 param = uv;
+    float4 c = tx(param);
+    float2 px = uv * _61_R;
+    float2 ce = (float2(_61_P[1], _61_P[2]) / 100.0f.xx) * _61_R;
+    float2 hs = max(1.0f.xx, ((float2(_61_P[3], _61_P[4]) / 100.0f.xx) * _61_R) * 0.5f);
+    float param_1 = radians(_61_P[5]);
+    float2 d = mul(px - ce, rot(param_1));
+    float2 q = d / hs;
+    float _123;
+    if (int(_61_P[0] + 0.5f) == 0)
+    {
+        _123 = length(q);
+    }
+    else
+    {
+        float _134;
+        if (int(_61_P[0] + 0.5f) == 1)
+        {
+            _134 = max(abs(q.x), abs(q.y));
+        }
+        else
+        {
+            float _152;
+            if (int(_61_P[0] + 0.5f) == 2)
+            {
+                _152 = abs(q.x) + abs(q.y);
+            }
+            else
+            {
+                _152 = max((abs(q.x) * 0.865999996662139892578125f) + (q.y * 0.5f), -q.y);
+            }
+            _134 = _152;
+        }
+        _123 = _134;
+    }
+    float k = _123;
+    float f = max(0.0005000000237487256526947021484375f, _61_P[6] / 100.0f);
+    float m = 1.0f - smoothstep(1.0f - f, 1.0f + (f * 0.001000000047497451305389404296875f), k);
+    if (_61_P[7] > 0.5f)
+    {
+        m = 1.0f - m;
+    }
+    o = c * m;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"x5_strokes", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _31_R : packoffset(c0);
+    float _31_t : packoffset(c0.z);
+    float _31_B : packoffset(c0.w);
+    float _31_Bi : packoffset(c1);
+    float _31_ri : packoffset(c1.y);
+    float _31_KC : packoffset(c1.z);
+    float _31_P[8] : packoffset(c2);
+    float4 _31_C0 : packoffset(c10);
+    float4 _31_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 e = max(1.0f, _31_P[0]).xx / _31_R;
+    int k = 0;
+    float l[9];
+    for (int y = -1; y <= 1; y++)
+    {
+        for (int x = -1; x <= 1; x++)
+        {
+            float2 param = uv + (float2(float(x), float(y)) * e);
+            float4 s = tx(param);
+            int _84 = k;
+            k = _84 + 1;
+            l[_84] = dot(s.xyz, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f)) + (s.w * 0.25f);
+        }
+    }
+    float gx = ((((l[2] + (2.0f * l[5])) + l[8]) - l[0]) - (2.0f * l[3])) - l[6];
+    float gy = ((((l[6] + (2.0f * l[7])) + l[8]) - l[0]) - (2.0f * l[1])) - l[2];
+    float g = length(float2(gx, gy));
+    float th = _31_P[1] / 100.0f;
+    float m = smoothstep(th, th + 0.07999999821186065673828125f, g);
+    float4 ln = float4(_31_C0.xyz, 1.0f) * m;
+    float2 param_1 = uv;
+    float4 c = tx(param_1);
+    float4 _190;
+    if (_31_P[2] > 0.5f)
+    {
+        _190 = ln;
+    }
+    else
+    {
+        _190 = ln + (c * (1.0f - m));
+    }
+    o = _190;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
 )FX"},  // переходы-шейдеры слоя (эллипс, растворение, плитки, куб, белое, RGB, дёрганье, пиксели, помехи)
   {"x4_tint", "fx", R"FX(cbuffer UB : register(b0)
 {

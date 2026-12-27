@@ -436,7 +436,7 @@ inline void clip() {
   // источник (.srcb): синий заголовок с картинкой, имя, тип; ⤢ ✕ и RGBA
   { ImVec2 a, b; pp::rowRect(58, a, b); DL()->AddRectFilled(a, b, C(pp::RGR)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
     ImGuiStorage* stg = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID("srcb"); bool open = stg->GetBool(key, true);
-    ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("##srcb", ImVec2((b.x - a.x) * 0.7f, 58))) { open = !open; stg->SetBool(key, open); }
+    ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("##srcb", ImVec2(std::max(40.f, std::min((b.x - a.x) * 0.7f, b.x - a.x - 100)), 58))) { open = !open; stg->SetBool(key, open); }
     const float cx = a.x + 13, cy = (a.y + b.y) / 2; if (open) DL()->AddTriangleFilled(ImVec2(cx - 5, cy - 3), ImVec2(cx + 5, cy - 3), ImVec2(cx, cy + 3), C(0xd3e3fa)); else DL()->AddTriangleFilled(ImVec2(cx - 2, cy - 5), ImVec2(cx - 2, cy + 5), ImVec2(cx + 4, cy), C(0xd3e3fa));
     // картинка — как в ячейке сетки, без искажения пропорций (поля — чёрные)
     const ImVec2 th(a.x + 26, a.y + 9), th2(th.x + 72, th.y + 40); DL()->AddRectFilled(th, th2, C(0x000000));
@@ -451,11 +451,13 @@ inline void clip() {
     if (m && !m->img && m->dur > 0) { const double d = m->dur; snprintf(fb, sizeof fb, "%02d:%02d:%02d.%03d", int(d / 3600), int(d / 60) % 60, int(d) % 60, int((d - std::floor(d)) * 1000)); text(ImVec2(th2.x + 9, a.y + 37), ImVec2(b.x - 100, a.y + 53), fb, F.mono11, C(0xb8c9e4), 0); }
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
     gFitBtn = ImRect(ImVec2(b.x - 66, a.y + 4), ImVec2(b.x - 40, a.y + 24));  // для проверок
-    if (button("fit", ImVec2(b.x - 66, a.y + 4), ImVec2(26, 20), "⤢", x)) {  // как раньше: щелчок — следующий режим по кругу; правый — окно режимов
+    button("fit", ImVec2(b.x - 66, a.y + 4), ImVec2(26, 20), "⤢", x);
+    const bool fitHov = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(gFitBtn.Min, gFitBtn.Max);  // щелчок ловим по прямоугольнику: кнопку перекрывал заголовок блока
+    if (fitHov && ImGui::IsMouseClicked(0)) {  // как раньше: щелчок — следующий режим по кругу; правый — окно режимов
       static const int cyc[] = {4, 5, 2, 3}; static const char* cn[] = {"Вписать по горизонтали", "Вписать по вертикали", "Растянуть", "Реальный размер"}; int i = -1; for (int k = 0; k < 4; k++) if (!fitManual(K) && K.fit == cyc[k]) i = k;
       i = (i + 1) % 4; K.fit = cyc[i]; K.xf.scw = K.xf.sch = 1; float bw, bh, nw, nh; fitBox(K, L, m.get(), bw, bh, nw, nh); char t[96]; snprintf(t, sizeof t, "Размер клипа: %s — %.0f×%.0f", cn[i], bw, bh); A.status = t; }
-    if (ImGui::IsItemClicked(1)) ImGui::OpenPopup("fitm");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Размер клипа: %s\nЩелчок — следующий режим, правый — все режимы", fitLabel(K, L).c_str());
+    if (fitHov && ImGui::IsMouseClicked(1)) ImGui::OpenPopup("fitm");
+    if (fitHov) ImGui::SetTooltip("Размер клипа: %s\nЩелчок — следующий режим, правый — все режимы", fitLabel(K, L).c_str());
     fitMenu(K, L, m.get());
     if (button("del", ImVec2(b.x - 32, a.y + 4), ImVec2(26, 20), "✕", x)) { if (live) A.stopLayer(A.selL); K = Clip(); end(); return; }
     const char* ch[4] = {"R", "G", "B", "A"}; static const char* chT[4] = {"Красный канал", "Зелёный канал", "Синий канал", "Прозрачность (альфа) клипа"};
@@ -520,7 +522,12 @@ inline void layer() {
     pp::select("Наложение", &L.blend, kBlend, kBlendN); pp::slider("Прозрачность", &L.op, 0, 1);
     static const char* as[] = {"Заполнить", "Вписать", "Растянуть"}; pp::select("Авторазмер", &L.autosize, as, 3);
   }
-  if (pp::section("ltr", "Переход")) { static const char* tr[] = {"Плавный", "Резкий"}; int k = L.trans == 1 ? 0 : 1; if (pp::select("Тип", &k, tr, 2)) L.trans = k == 0 ? 1 : 0; if (L.trans == 1) { pp::select("Вид", &L.tkind, kTrKind, kTrKindN); pp::select("Кривая", &L.tcurve, kTrCurve, kTrCurveN); } pp::number("Время, с", &L.tdur, 0.1f, 0, 10, "%g"); }
+  if (pp::section("ltr", "Переход")) { static const char* tr[] = {"Плавный", "Резкий"}; int k = L.trans == 1 ? 0 : 1; if (pp::select("Тип", &k, tr, 2)) L.trans = k == 0 ? 1 : 0; if (L.trans == 1) { pp::select("Вид", &L.tkind, kTrKind, kTrKindN); pp::select("Кривая", &L.tcurve, kTrCurve, kTrCurveN);
+      if (L.tkind == kTrBumper) { ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Заставка"); auto bm = L.bump.media >= 0 ? A.byId(L.bump.media) : nullptr;  // ролик поверх смены клипа (Video Bumper)
+        text(ImVec2(a.x + pp::LW, a.y), ImVec2(b.x - 96, b.y), bm ? bm->name.c_str() : "не выбран", F.f12, C(bm ? pp::RVAL : 0x888888), 0, 6);
+        BtnStyle bs; bs.bg = 0x262626; bs.bd = 0x3a3a3a; bs.fg = 0xdddddd; bs.f = F.f12; if (button("bmp", ImVec2(b.x - 90, a.y + 2), ImVec2(84, b.y - a.y - 4), "Выбрать…", bs)) { const std::wstring f = pickVideo(); if (!f.empty()) { L.bump = Clip(); L.bump.media = A.addFile(f); } }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ролик-заставка: играет поверх, пока клипы меняются (смена — посередине). Длина ролика подгоняется под «Время, с». Лучше ролик с прозрачностью (DXV, HAP Alpha).");
+        ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); } } pp::number("Время, с", &L.tdur, 0.1f, 0, 10, "%g"); }
   if (pp::section("lbl", "Beat Looper")) {
     ImVec2 a, b; pp::rowRect(28, a, b); rowBgT(a, b); const char* bl[] = {"Выкл", "¼", "½", "1", "2", "4", "8"}; float x = a.x + 6;
     for (int i = 0; i < 7; i++) { BtnStyle s; s.bg = 0x262626; s.bd = 0x333333; s.fg = pp::RLAB; s.f = F.f12; s.onBg = pp::RAC; s.onFg = 0x0b0b0b; const float w = i ? 30 : 44; char id[8]; snprintf(id, sizeof id, "bl%d", i);
