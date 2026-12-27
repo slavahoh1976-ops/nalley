@@ -30,6 +30,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <deque>
 #include <vector>
 
 #include "imgui.h"
@@ -97,7 +98,7 @@ constexpr int TW = 160, TH = 90;  // миниатюра
 struct Media {
   int id = 0; std::wstring path; std::string name, codec, err;
   int w = 0, h = 0; double fps = 25, dur = 0; bool own = false, audio = false, img = false /*картинка (PNG, JPG…): длина — «Цикл, с», как у генератора*/; std::vector<uint8_t> px /*картинка RGBA*/; ComPtr<ID3D11ShaderResourceView> full;
-  std::string wav; std::vector<uint8_t> thumb; ComPtr<ID3D11ShaderResourceView> tex; std::atomic<bool> ready{false};
+  std::string wav; std::vector<uint8_t> thumb; ComPtr<ID3D11ShaderResourceView> tex; std::atomic<bool> ready{false}; bool lite = false /*только для браузера «Файлы»: миниатюра и сведения, без звука*/;
 };
 struct Xf { float tx = 0, ty = 0, ax = 0, ay = 0, rot = 0, sc = 1, scw = 1, sch = 1, rx = 0, ry = 0; };
 
@@ -358,6 +359,14 @@ struct App {
     std::thread([this, m] { probe(*m); }).detach();
     return m->id;
   }
+  /** Миниатюра и сведения для файла в браузере «Файлы» (как в Resolume): файл ещё не в композиции — разбираем по одному в фоне, без звука. */
+  std::map<std::wstring, std::shared_ptr<Media>> brMedia; std::deque<std::shared_ptr<Media>> brQ; std::mutex brMx; bool brBusy = false;
+  std::shared_ptr<Media> browseMedia(const std::wstring& p) {
+    if (auto e = byPath(p)) return e;
+    std::lock_guard<std::mutex> g(brMx); auto it = brMedia.find(p); if (it != brMedia.end()) return it->second;
+    auto m = std::make_shared<Media>(); m->path = p; m->name = u8(p.substr(p.find_last_of(L"\\/") + 1)); m->lite = true; brMedia[p] = m; brQ.push_back(m);
+    if (!brBusy) { brBusy = true; std::thread([this] { for (;;) { std::shared_ptr<Media> x; { std::lock_guard<std::mutex> g2(brMx); if (brQ.empty()) { brBusy = false; return; } x = brQ.back(); brQ.pop_back(); } probe(*x); } }).detach(); }  // сначала — те, что видны сейчас
+    return m; }
   /** Медиаменеджер: файл переехал — новый путь; клипы остаются на месте (тот же номер файла). */
   void relink(int id, const std::wstring& p) { std::shared_ptr<Media> m = byId(id); if (!m) return; auto n = std::make_shared<Media>(); n->id = id; n->path = p; n->name = u8(p.substr(p.find_last_of(L"\\/") + 1));
     { std::lock_guard<std::mutex> l(mm); for (auto& x : media) if (x->id == id) x = n; } lastSig.clear(); std::thread([this, n] { probe(*n); }).detach(); }
@@ -404,8 +413,9 @@ struct App {
         runCapture(ff + L" -hide_banner -loglevel error -y -ss " + wd(ss) + L" -i \"" + m.path + L"\" -frames:v 1 -vf \"scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2\" -f rawvideo -pix_fmt rgba \"" + th + L"\"", 20000);
       }
       FILE* f = _wfopen(th.c_str(), L"rb"); if (f) { m.thumb.resize(TW * TH * 4); if (fread(m.thumb.data(), 1, m.thumb.size(), f) != m.thumb.size()) m.thumb.clear(); fclose(f); }
+      for (size_t i = 0; i + 3 < m.thumb.size(); i += 4) { const unsigned a = m.thumb[i + 3]; for (int k = 0; k < 3; k++) m.thumb[i + k] = uint8_t(m.thumb[i + k] * a / 255); m.thumb[i + 3] = 255; }  // видео с прозрачностью: картинка на чёрном, как в Resolume
     }
-    if (m.audio) {
+    if (m.audio && !m.lite) {
       const std::wstring wav = base + L".wav";
       if (GetFileAttributesW(wav.c_str()) == INVALID_FILE_ATTRIBUTES) {
         const std::wstring part = wav + L".part.wav";
@@ -551,6 +561,7 @@ struct App {
   }
 
   /** Сцена для движка: слои снизу вверх; наплыв — два экземпляра, прозрачность ведёт движок. */
+  int scrubId = 0;  /* клип, чей ползунок держат мышью: стоит на месте */
   double pvSeek = -1;  /* перемотка превью со шкалы клипа (время клипа) */ int pvId = 0, pvRun = 0, pvLive = 0; long long pvKey = -1; bool pvNeedPos = false, pvHas = false;  // превью: скрытый плеер / живой слой; pvHas — кадр готов (снимок 62)
   void syncEngine() {
     const double now = core.now();
@@ -602,6 +613,7 @@ struct App {
           if (!m || !m->ready || !m->err.empty() || m->w <= 0) return;
           c.path = u8(m->path); c.kind = m->own ? 0 : 4; c.sw = m->w; c.sh = m->h; c.vfps = m->fps; c.vcount = std::max(1, int(m->dur * m->fps + 0.5));
           const double rate = C.tmode == 2 ? 1.0 : double(cmp.speed) * clipRate(C) * C.dir; c.play = C.tmode == 2 ? L.tcPlay : std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop == 3 ? 1 : C.loop; c.trim = C.trim;  // «один раз и стоп» — движку как «один раз»
+          if (id == scrubId) { c.play = false; c.rate = 1; }  // ползунок держат — стоим
           if (setPos) { c.setPos = true; c.pos = id == pvId && pvSeek >= 0 ? pvSeek : C.tmode == 2 ? tcTarget(C, m->dur) : L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * clipRate(C), m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, (C.trim.on() ? trimSpan(m->dur, C.trim) : m->dur) - 0.04) : 0; }
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
@@ -3404,6 +3416,9 @@ void utBuild() {
     if (skL >= 0) { skKeep = A.layers[size_t(skL)].cell(skC); A.layers[size_t(skL)].cell(skC).trim = ms::Trim(); A.selL = skL; A.selC = skC; A.layers[size_t(skL)].cell(skC).dir = 0; A.trigger(skL, skC); } }, 20);
   utClick([] { const ImRect r = pnl::gTrBar; return ImVec2(r.Min.x + (r.Max.x - r.Min.x) * 0.8f, (r.Min.y + r.Max.y) / 2); });
   utDo([] {}, 15);
+  // держишь ползунок — клип стоит (как в Resolume): за секунду место не меняется
+  static double scP = -1; utDo([] { if (skL >= 0) A.scrubId = A.layers[size_t(skL)].curId; }, 6); utDo([] { if (skL >= 0) scP = A.posOf(A.layers[size_t(skL)].curId); }, 60);
+  utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "было %.3f, через секунду %.3f", scP, p); utCheck("ползунок_держишь_стоит", skL >= 0 && scP >= 0 && std::fabs(p - scP) < 0.01, t); A.scrubId = 0; }, 3);
   utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "клип %d:%d, место %.2f (нужно около 0.80)", skL, skC, p);
     utCheck("шкала_клипа_перематывает", skL >= 0 && p > 0.7 && p < 0.9, t); if (skL >= 0) { A.stopLayer(skL); A.layers[size_t(skL)].cell(skC) = skKeep; } }, 3);
   // кнопки A/B кроссфейдера (Behaviour как в Resolume): Cut — прыжок; Cut & Return — повтор возвращает; Fade — плавно

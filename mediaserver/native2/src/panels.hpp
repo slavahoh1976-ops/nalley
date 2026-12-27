@@ -310,6 +310,7 @@ inline void clip() {
       if (ImGui::IsItemActivated()) { drag = 3; if (nearH(0) && (!nearH(1) || std::fabs(mx - X(inS)) <= std::fabs(mx - X(outS)))) drag = 1; else if (nearH(1)) drag = 2; }
       if (ImGui::IsItemActive() && ImGui::IsMouseDown(0)) { const double v = TT(mx); if (drag == 1) { setIn(v); seekTo(K.trim.inS); } else if (drag == 2) { setOut(v); seekTo(K.trim.outS > 0 ? K.trim.outS : full); } else if (drag == 3) seekTo(v); }
       if (ImGui::IsItemDeactivated()) drag = 0;
+      A.scrubId = ImGui::IsItemActive() && drag ? pid : (A.scrubId == pid ? 0 : A.scrubId);  // держишь ползунок — клип стоит на этом кадре (и звук молчит), отпустил — играет дальше, как в Resolume
       const int hotH = drag == 1 || drag == 2 ? drag - 1 : (barHov && nearH(0)) ? 0 : (barHov && nearH(1)) ? 1 : -1;
       if (hotH >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
       if (barHov && !drag) ImGui::SetTooltip("%s · %s", trFmt(TT(mx)).c_str(), canTrim ? "щелчок — перемотка; треугольники снизу — начало и конец; правый — меню" : "щелчок — перемотка");
@@ -639,7 +640,7 @@ inline void files() {
       const int hit = brw::node("td", u8(e.name).c_str(), "папка", 0, true, &op, selF == full); if (op) openD.insert(full); else openD.erase(full);
       if (hit == 1) { selF = full; if (openD.count(full)) openD.erase(full); else openD.insert(full); } if (hit == 2) goDir = full; ImGui::PopID(); shown++; if (openD.count(full)) tree(full, 1); }
     for (auto& e : ents) if (!e.dir) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str());
-      std::shared_ptr<Media> m = A.byPath(full); std::string info; if (e.dir) info = "папка"; else if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; }
+      std::shared_ptr<Media> m = e.dir ? nullptr : A.browseMedia(full); std::string info; if (e.dir) info = "папка"; else if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; }
       const int hit = brw::listItem("fe", m ? A.thumbTex(*m) : nullptr, e.dir ? "▸" : nullptr, u8(e.name).c_str(), info.c_str(), selF == full);
       if (hit) selF = full; if (hit == 2) { if (e.dir) goDir = full; else { const int c = freeCell(A.selL); if (c >= 0) putFileCell(A.selL, c, full); } }
       if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
