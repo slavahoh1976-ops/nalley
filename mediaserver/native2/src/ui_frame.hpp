@@ -776,6 +776,8 @@ inline void frame() {
       ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0, 0)); drawPanel(p, a, ImVec2(a.x + av.x, a.y + av.y)); ImGui::PopStyleColor(); }
     panelWasVis[p] = vis; ImGui::End(); }
   ImGui::PopStyleColor(); ImGui::PopStyleVar();
+  // подсказку ImGui «Hold SHIFT to enable Docking window» при перетаскивании не показываем: стыкуем сами, как Resolume
+  if (dragP >= 0) for (int t = 0; t < 4; t++) { char tn[24]; snprintf(tn, sizeof tn, "##Tooltip_%02d", t); if (ImGuiWindow* tw = ImGui::FindWindowByName(tn)) if (tw->Active) ImGui::SetWindowHiddenAndSkipItemsForCurrentFrame(tw); }
   if (dragP >= 0) { ImGuiWindow* pw = ImGui::FindWindowByName(panelWin(dragP).c_str()); ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds); const ImVec2 m = ImGui::GetMousePos(); ImDrawList* fg = ImGui::GetForegroundDrawList();
     const ImU32 GR = IM_COL32(56, 214, 160, 255); ImGuiDockNode* tNode = nullptr; ImGuiDir tDir = ImGuiDir_None; ImGuiDockNode* bestLeaf = nullptr;
     // граница между двумя половинами разделённого узла — новая полоса перед второй половиной во всю её длину
