@@ -260,21 +260,22 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
     DL()->AddRectFilledMultiColor(ImVec2(ia.x, a.y + 40), ib, IM_COL32(0, 0, 0, 40), IM_COL32(0, 0, 0, 40), IM_COL32(0, 0, 0, 170), IM_COL32(0, 0, 0, 170));  // затемнение под кнопками
     DL()->PopClipRect(); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(LINE), 6); }
   BtnStyle tq; tq.f = F.f95b; tq.r = 5; tq.onBg = FX;
-  if (VW.trans && button("tr", ImVec2(a.x + 3, a.y + 44), ImVec2(47, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
-  if (VW.trans) { const ImVec2 p(a.x + 54, a.y + 44), q(p.x + 44, p.y + 17); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
-    ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("td", ImVec2(44, 17));
+  const float ix0 = a.x + 3, ix1 = b.x - 3, iw = ix1 - ix0, half = (iw - 4) / 2;  // кнопки — во всю ширину блока
+  if (VW.trans && button("tr", ImVec2(ix0, a.y + 44), ImVec2(half, 17), L.trans == 1 ? "Плавно" : "Резко", tq, L.trans == 1)) L.trans = L.trans == 1 ? 0 : 1;
+  if (VW.trans) { const ImVec2 p(ix0 + half + 4, a.y + 44), q(ix1, p.y + 17); DL()->AddRectFilled(p, q, C(PAN2), 5); DL()->AddRect(p, q, C(LINE), 5);
+    ImGui::SetCursorScreenPos(p); ImGui::InvisibleButton("td", ImVec2(q.x - p.x, 17));
     if (ImGui::IsItemActive()) L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseDelta.x * 0.01f));
     if (sk::wheelOk() /* колесо — только если на поле нажали, как просили */) wheelEaten = true, L.tdur = std::max(0.f, std::min(10.f, L.tdur + ImGui::GetIO().MouseWheel * 0.1f));
     if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0, 3)) ImGui::OpenPopup("tdin");  // щелчок — ввести цифрами
     if (ImGui::BeginPopup("tdin")) { ImGui::SetNextItemWidth(90); if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); float v = L.tdur; if (ImGui::InputFloat("с##tdv", &v, 0, 0, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue)) { L.tdur = std::max(0.f, std::min(10.f, v)); ImGui::CloseCurrentPopup(); } ImGui::EndPopup(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Длительность перехода, с: щелчок — ввести цифрами, тянуть или колесо");
-    char t[16]; snprintf(t, sizeof t, "%.1f", L.tdur); text(p, q, t, F.mono11, C(MUTE), 2, 0, 5);
-    text(ImVec2(q.x, p.y), ImVec2(q.x + 23, q.y), "с", F.f11, C(MUTE), 0, 4); }
+    char t[16]; snprintf(t, sizeof t, "%.1f", L.tdur); text(p, ImVec2(q.x - 14, q.y), t, F.mono11, C(MUTE), 2, 0, 3);
+    text(ImVec2(q.x - 14, p.y), q, "с", F.f11, C(MUTE), 0, 2); }
   BtnStyle t10 = bs(F.f10); const char* lab[5] = {"⏮", "◀", "❚❚", "▶", "⏭"};
   Clip* cur = L.active >= 0 ? &L.live() : nullptr;
   for (int k = 0; k < (VW.ltr ? 5 : 0); k++) { const bool on = cur && ((k == 1 && cur->dir < 0) || (k == 2 && cur->dir == 0) || (k == 3 && cur->dir > 0));
     char id[8]; snprintf(id, sizeof id, "t%d", k);
-    if (button(id, ImVec2(a.x + 3 + k * 24, a.y + 63), ImVec2(22, 16), lab[k], t10, on) && cur) {
+    const float bw5 = (iw - 4 * 2) / 5; if (button(id, ImVec2(ix0 + k * (bw5 + 2), a.y + 63), ImVec2(bw5, 16), lab[k], t10, on) && cur) {
       if (k == 0) L.needPos = true; else if (k == 1) cur->dir = -1; else if (k == 2) cur->dir = 0; else if (k == 3) cur->dir = 1;
       else { for (int c = L.active + 1; c < COLS; c++) if (!L.cell(c).empty()) { A.trigger(li, c); break; } } } }
   const ImVec2 pa(a.x + 1, b.y - 5), pb(b.x - 1, b.y - 1); DL()->AddRectFilled(pa, pb, C(0x0d0f12), 3, ImDrawFlags_RoundCornersBottom);  // полоска хода — во всю ширину блока
