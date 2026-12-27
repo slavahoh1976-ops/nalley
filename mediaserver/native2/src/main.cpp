@@ -3584,7 +3584,12 @@ void shotStepFn() {
       if (shotFrame == 143) shot(L"19-zapis.png");
       if (shotFrame == 145) { pnl::advOpen = false; gMonOn[2] = gMonOn[3] = true; const int n = (int)A.layers.size(); gMonSrc[2] = n >= 1 ? n - 1 : -1; gMonSrc[3] = n >= 2 ? n - 2 : -1; ui::LY = ui::Layout(); ui::LY.colL = 0.75f; ui::LY.topL = 0.5f; ui::dockReset = true; }
       if (shotFrame == 154) shot(L"20-chetyre-monitora.png");
-      if (shotFrame > 156) { PostQuitMessage(0); shotStep = 9; } return;
+      if (shotFrame == 157) { gMonOn[2] = gMonOn[3] = false; ui::LY = ui::Layout(); ui::dockReset = true;  // обрезка клипа (как VLP/Resolume) и плашка ТС на клипе
+        bool done = false; for (int li = 0; li < (int)A.layers.size() && !done; li++) for (int c = 0; c < COLS && !done; c++) { Clip& K = A.layers[size_t(li)].cell(c); auto m = K.media >= 0 ? A.byId(K.media) : nullptr;
+          if (!m || m->img || m->dur < 2) continue; K.trim.inS = m->dur * 0.12; K.trim.outS = m->dur * 0.86; K.trim.cuts = {{m->dur * 0.30, m->dur * 0.40}}; pnl::clipMarkA(K) = m->dur * 0.55; pnl::clipMarkB(K) = m->dur * 0.66;
+          K.tcOn = true; K.tcv = "00:00:10:00"; A.selL = li; A.selC = c; A.trigger(li, c); done = true; } }
+      if (shotFrame == 166) shot(L"21-obrezka-i-tc.png");
+      if (shotFrame > 168) { PostQuitMessage(0); shotStep = 9; } return;
   }
 }
 
