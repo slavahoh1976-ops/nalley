@@ -1910,6 +1910,320 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     return stage_output;
 }
 )FX"},
+  {"_trw", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _93_R : packoffset(c0);
+    float _93_t : packoffset(c0.z);
+    float _93_B : packoffset(c0.w);
+    float _93_Bi : packoffset(c1);
+    float _93_ri : packoffset(c1.y);
+    float _93_KC : packoffset(c1.z);
+    float _93_P[8] : packoffset(c2);
+    float4 _93_C0 : packoffset(c10);
+    float4 _93_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float4 txc(float2 p)
+{
+    bool _41 = p.x < 0.0f;
+    bool _49;
+    if (!_41)
+    {
+        _49 = p.y < 0.0f;
+    }
+    else
+    {
+        _49 = _41;
+    }
+    bool _57;
+    if (!_49)
+    {
+        _57 = p.x > 1.0f;
+    }
+    else
+    {
+        _57 = _49;
+    }
+    bool _64;
+    if (!_57)
+    {
+        _64 = p.y > 1.0f;
+    }
+    else
+    {
+        _64 = _57;
+    }
+    float4 _66;
+    if (_64)
+    {
+        _66 = 0.0f.xxxx;
+    }
+    else
+    {
+        float2 param = p;
+        _66 = tx(param);
+    }
+    return _66;
+}
+
+float hash(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float4 cubeFace(float a)
+{
+    float A = _93_R.x / _93_R.y;
+    float2 s = ((uv * 2.0f) - 1.0f.xx) * float2(A, 1.0f);
+    float camD = 3.0f * A;
+    float F = camD - A;
+    float3 d = float3(s, F);
+    float3 cam = float3(0.0f, 0.0f, -camD);
+    float ca = cos(a);
+    float sa = sin(a);
+    float3 n = float3(-sa, 0.0f, -ca);
+    float nd = dot(n, d);
+    if (nd >= 0.0f)
+    {
+        return 0.0f.xxxx;
+    }
+    float tt = (A - dot(n, cam)) / nd;
+    if (tt <= 0.0f)
+    {
+        return 0.0f.xxxx;
+    }
+    float3 p = cam + (d * tt);
+    float u = (p.x * ca) - (p.z * sa);
+    float v = p.y;
+    bool _190 = abs(u) > A;
+    bool _197;
+    if (!_190)
+    {
+        _197 = abs(v) > 1.0f;
+    }
+    else
+    {
+        _197 = _190;
+    }
+    if (_197)
+    {
+        return 0.0f.xxxx;
+    }
+    float2 param = float2(((u / A) * 0.5f) + 0.5f, (v * 0.5f) + 0.5f);
+    return txc(param);
+}
+
+void frag_main()
+{
+    float k = clamp(_93_P[0], 0.0f, 1.0f);
+    int kind = int(_93_P[1] + 0.5f);
+    bool inn = _93_P[2] > 0.5f;
+    float2 param = uv;
+    float4 c = txc(param);
+    float A = _93_R.x / _93_R.y;
+    if (kind == 12)
+    {
+        if (inn)
+        {
+            float2 d = (uv - 0.5f.xx) * 1.0f.xx;
+            float r = length(d / 0.5f.xx) / 1.41419994831085205078125f;
+            o = c * smoothstep(k + 0.0199999995529651641845703125f, k - 0.0199999995529651641845703125f, r);
+        }
+        else
+        {
+            o = c;
+        }
+        return;
+    }
+    if (kind == 13)
+    {
+        float2 param_1 = floor((uv * _93_R) / 2.0f.xx);
+        float h = hash(param_1);
+        float4 _295;
+        if (inn)
+        {
+            _295 = c * step(h, k);
+        }
+        else
+        {
+            _295 = c * step(k, h);
+        }
+        o = _295;
+        return;
+    }
+    if (kind == 14)
+    {
+        if (inn)
+        {
+            o = c * k;
+            return;
+        }
+        float n = 1.0f + floor(k * 8.0f);
+        float2 param_2 = frac(uv * n);
+        o = txc(param_2) * (1.0f - k);
+        return;
+    }
+    if (kind == 15)
+    {
+        float th = k * 1.5707962512969970703125f;
+        float4 _349;
+        if (inn)
+        {
+            float param_3 = th - 1.5707962512969970703125f;
+            _349 = cubeFace(param_3);
+        }
+        else
+        {
+            float param_4 = th;
+            _349 = cubeFace(param_4);
+        }
+        o = _349;
+        return;
+    }
+    if (kind == 16)
+    {
+        float4 w = 1.0f.xxxx;
+        if (inn)
+        {
+            float4 _374;
+            if (k < 0.5f)
+            {
+                _374 = 0.0f.xxxx;
+            }
+            else
+            {
+                _374 = lerp(w, c, ((2.0f * k) - 1.0f).xxxx);
+            }
+            o = _374;
+        }
+        else
+        {
+            float4 _389;
+            if (k < 0.5f)
+            {
+                _389 = lerp(c, w, (2.0f * k).xxxx);
+            }
+            else
+            {
+                _389 = 0.0f.xxxx;
+            }
+            o = _389;
+        }
+        return;
+    }
+    if (kind == 17)
+    {
+        float s = sin(3.141590118408203125f * k) * 0.0599999986588954925537109375f;
+        float2 param_5 = uv + float2(s, 0.0f);
+        float4 r_1 = txc(param_5);
+        float2 param_6 = uv - float2(s, 0.0f);
+        float4 b = txc(param_6);
+        float4 m = float4(r_1.x, c.y, b.z, max(c.w, max(r_1.w, b.w)));
+        float _446;
+        if (inn)
+        {
+            _446 = k;
+        }
+        else
+        {
+            _446 = 1.0f - k;
+        }
+        o = m * _446;
+        return;
+    }
+    if (kind == 18)
+    {
+        float st = floor(k * 14.0f);
+        float2 param_7 = float2(st, 3.0f);
+        float on = step(0.3499999940395355224609375f, hash(param_7));
+        float2 param_8 = float2(st, 1.0f);
+        float2 param_9 = float2(st, 2.0f);
+        float2 off = (((float2(hash(param_8), hash(param_9)) - 0.5f.xx) * 0.25f) * sin(3.141590118408203125f * k)) * on;
+        float2 param_10 = uv + off;
+        float4 m_1 = txc(param_10);
+        float4 _500;
+        if (inn)
+        {
+            _500 = m_1 * step(0.5f, k);
+        }
+        else
+        {
+            _500 = m_1 * step(k, 0.5f);
+        }
+        o = _500;
+        return;
+    }
+    if (kind == 19)
+    {
+        float px = max(1.0f, floor(lerp(1.0f, 64.0f, sin(3.141590118408203125f * k))));
+        float2 q = ((floor((uv * _93_R) / px.xx) + 0.5f.xx) * px) / _93_R;
+        float2 param_11 = q;
+        float4 m_2 = txc(param_11);
+        float4 _548;
+        if (inn)
+        {
+            _548 = m_2 * step(0.5f, k);
+        }
+        else
+        {
+            _548 = m_2 * step(k, 0.5f);
+        }
+        o = _548;
+        return;
+    }
+    if (kind == 20)
+    {
+        float2 param_12 = floor((uv * _93_R) / 2.0f.xx) + floor(k * 60.0f).xx;
+        float nz = hash(param_12);
+        float am = sin(3.141590118408203125f * k);
+        float4 m_3 = lerp(c, float4(nz.xxx, 1.0f), am.xxxx);
+        float4 _599;
+        if (inn)
+        {
+            _599 = m_3 * step(0.5f, k);
+        }
+        else
+        {
+            _599 = m_3 * step(k, 0.5f);
+        }
+        o = _599;
+        return;
+    }
+    o = c;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},  // переходы-шейдеры слоя (эллипс, растворение, плитки, куб, белое, RGB, дёрганье, пиксели, помехи)
   {"x4_tint", "fx", R"FX(cbuffer UB : register(b0)
 {
     float2 _93_R : packoffset(c0);

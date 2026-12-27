@@ -177,8 +177,8 @@ int prefAuto = 0, prefCso = 0 /*смещение старта клипа, мс*/
 constexpr int kBlendN = 26;  // режимы наложения: первые 6 — как в 1.0.x, дальше — как в Resolume
 const char* kBlend[] = {"Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница", "Вычитание (Subtract)", "Темнее (Darken)", "Светлее (Lighten)", "Затемнение основы (Burn)", "Осветление основы (Dodge)", "Жёсткий свет (Hard Light)", "Мягкий свет (Soft Light)", "Исключение (Exclusion)", "Ключ по яркости (Luma Key)", "Ключ по яркости, обратный (Luma Key I)", "Яркость как альфа (Luma Is Alpha)", "Ч/б (B&W)", "50 Добавить", "50 Умножить", "50 Перекрытие", "50 Разница", "50 Вычитание", "50 Светлее", "50 Затемнение основы", "50 Осветление основы"};
 const int kBMeng[] = {0, 5, 2, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 105, 101, 103, 104, 106, 108, 109, 110};  // → режим композитора
-const char* kTrKind[] = {"Наплыв (Alpha)", "Сдвиг влево (Push Left)", "Сдвиг вправо (Push Right)", "Сдвиг вверх (Push Up)", "Сдвиг вниз (Push Down)", "Наезд (Zoom In)", "Отъезд (Zoom Out)", "Рядом (Side by Side)", "Переворот X (Rotate X)", "Переворот Y (Rotate Y)", "Картинка в картинке (PiP)", "Через чёрное (to Black)"};
-constexpr int kTrKindN = 12;
+const char* kTrKind[] = {"Наплыв (Alpha)", "Сдвиг влево (Push Left)", "Сдвиг вправо (Push Right)", "Сдвиг вверх (Push Up)", "Сдвиг вниз (Push Down)", "Наезд (Zoom In)", "Отъезд (Zoom Out)", "Рядом (Side by Side)", "Переворот X (Rotate X)", "Переворот Y (Rotate Y)", "Картинка в картинке (PiP)", "Через чёрное (to Black)", "Эллипс (Wipe Ellipse)", "Растворение (Dissolve)", "Плитки (Tile)", "Куб (Cube)", "Через белое (to White)", "Сдвиг RGB (Shift RGB)", "Дёрганье (Twitch)", "Пиксели (LoRez)", "Помехи (Static)"};
+constexpr int kTrKindN = 21;
 const char* kBlendClip[] = {"Решает слой", "Альфа", "Добавить", "Экран", "Умножить", "Перекрытие", "Разница", "Вычитание (Subtract)", "Темнее (Darken)", "Светлее (Lighten)", "Затемнение основы (Burn)", "Осветление основы (Dodge)", "Жёсткий свет (Hard Light)", "Мягкий свет (Soft Light)", "Исключение (Exclusion)", "Ключ по яркости (Luma Key)", "Ключ по яркости, обратный (Luma Key I)", "Яркость как альфа (Luma Is Alpha)", "Ч/б (B&W)", "50 Добавить", "50 Умножить", "50 Перекрытие", "50 Разница", "50 Вычитание", "50 Светлее", "50 Затемнение основы", "50 Осветление основы"};
 const char* kFit[] = {"Вписать", "Заполнить", "Растянуть", "Исходный размер"};
 const char* kLoop[] = {"Цикл", "Один раз и убрать", "Пинг-понг", "Один раз и стоп"};
@@ -642,7 +642,7 @@ struct App {
     if (comp.begin(cmp.W, cmp.H)) {
       const float qf0[4] = {-cmp.W / 2.f, -cmp.H / 2.f, float(cmp.W), float(cmp.H)};
       // переход-движение (как Resolume): по ходу k уходящий и входящий клипы сдвигаются, растут, переворачиваются; g = {масштаб X, Y, сдвиг X, Y}
-      auto trGeom = [&](const ms::LayerCfg& c, float& a, float g[4]) -> bool { g[0] = g[1] = 1; g[2] = g[3] = 0; if (!c.fadeDir || c.fadeDur <= 0) return false;
+      auto trGeom = [&](const ms::LayerCfg& c, float& a, float g[4], float sh[3]) -> bool { g[0] = g[1] = 1; g[2] = g[3] = 0; sh[1] = 0; if (!c.fadeDir || c.fadeDur <= 0) return false;
         auto li = idLayer.find(c.id); if (li == idLayer.end() || li->second < 0 || li->second >= (int)layers.size()) return false; const int tk = layers[size_t(li->second)].tkind; if (tk <= 0) return false;
         double k = (t - c.fadeT0) / c.fadeDur; k = k < 0 ? 0 : k > 1 ? 1 : k; const float s = float(k * k * (3 - 2 * k)); const bool in = c.fadeDir > 0; const float W = float(cmp.W), H = float(cmp.H); a = c.alpha;
         switch (tk) {
@@ -655,13 +655,15 @@ struct App {
           case 9: if (in) { if (s < 0.5f) a = 0; else g[0] = 2 * s - 1; } else { if (s >= 0.5f) a = 0; else g[0] = 1 - 2 * s; } break;
           case 10: if (in) { g[0] = g[1] = std::max(0.001f, s); g[2] = (1 - s) * W * 0.35f; g[3] = -(1 - s) * H * 0.35f; } break;
           case 11: a = c.alpha * (in ? std::max(0.f, 2 * s - 1) : std::max(0.f, 1 - 2 * s)); break;
+          default: sh[0] = s; sh[1] = float(tk); sh[2] = in ? 1.f : 0.f; break;  // шейдер _trw
         } return true; };
       int curG = 0, curLi = -1; bool inMask = false;
       auto closeLayer = [&] { if (inMask) { comp.maskEnd(std::max(1, std::min(3, layers[size_t(curLi)].maskMode))); inMask = false; } };
       auto closeGroup = [&] { if (!curG) return; const Group* g = grpById(curG); const float ga = g ? std::min(1.f, g->op * g->mst * cmp.master * cmp.op * (1 - boLevel)) : 1.f; comp.groupEnd(ga, g ? kBMeng[std::max(0, std::min(kBlendN - 1, g->blend))] : 0); curG = 0; };
       // один клип в кадр (основной проход и превью): источник, эффекты, матрица; a — прозрачность, bm — наложение
-      auto drawOne = [&](const ms::EngineCore::Draw& d, float a, int bmOv, const float* tg = nullptr) {
+      auto drawOne = [&](const ms::EngineCore::Draw& d, float a, int bmOv, const float* tg = nullptr, const float* sh = nullptr) {
         const auto& c0 = d.L->cfg; ms::LayerCfg cc = c0; if (bmOv >= 0) cc.bm = bmOv;
+        if (sh && sh[1] > 0 && fxOk) { ms::FxItem f; f.k = "_trw"; f.id = "tr" + std::to_string(c0.id); f.P[0] = sh[0]; f.P[1] = sh[1]; f.P[2] = sh[2]; cc.fx.push_back(f); }
         float qf[4] = {qf0[0], qf0[1], qf0[2], qf0[3]}; if (tg) { for (float* q : {cc.q, qf}) { q[0] = q[0] * tg[0] + tg[2]; q[1] = q[1] * tg[1] + tg[3]; q[2] *= tg[0]; q[3] *= tg[1]; } }
         const auto& c = cc;
         ID3D11ShaderResourceView* gsrc = nullptr;
@@ -705,10 +707,10 @@ struct App {
           if (lix != curLi) { closeLayer(); const int g = lix >= 0 && lix < (int)layers.size() ? layers[size_t(lix)].grp : 0;
             if (g != curG) { closeGroup(); if (g && comp.groupBegin()) curG = g; }
             curLi = lix; if (lix >= 0 && lix < (int)layers.size() && layers[size_t(lix)].maskMode > 0 && comp.maskBegin()) inMask = true; } }
-        float a = c.alphaAt(t); float tg[4]; const bool geo = trGeom(c, a, tg);
+        float a = c.alphaAt(t); float tg[4], tsh[3] = {0, 0, 0}; const bool geo = trGeom(c, a, tg, tsh);
         { auto li = idLayer.find(c.id); if (li != idLayer.end() && rtNeedL.count(li->second) && !rtMap.count(c.id)) snapLayer(d, li->second, t, beats); }
         if (a <= 0.001f) continue;
-        drawOne(d, a, -1, geo ? tg : nullptr);
+        drawOne(d, a, -1, geo && tsh[1] == 0 ? tg : nullptr, geo && tsh[1] > 0 ? tsh : nullptr);
       }
       closeLayer(); closeGroup();
       pvHas = false; if (pvDraw && selL >= 0 && selL < (int)layers.size() && selC >= 0) { const Clip& PC = layers[size_t(selL)].cell(selC);  // превью: клип со всеми своими настройками, без прозрачности слоя
@@ -3362,6 +3364,13 @@ void utBuild() {
     double k = (A.core.now() - trT0) / 6.0; k = std::max(0.1, std::min(0.9, k)); const double sm = k * k * (3 - 2 * k); const int xb = int((1 - sm) * W);  // граница старого и нового
     if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + std::max(2, xb - W / 10)) * 4]; const uint8_t* w = &px[(size_t(H / 2) * W + std::min(W - 3, xb + W / 10)) * 4]; for (int c = 0; c < 3; c++) { l[c] = q[c]; r[c] = w[c]; } }
     char t[96]; snprintf(t, sizeof t, "слева %d,%d,%d справа %d,%d,%d", l[0], l[1], l[2], r[0], r[1], r[2]); utCheck("переход_сдвиг_влево", l[0] > 200 && l[1] < 60 && r[1] > 200 && r[0] < 60, t);
+    A.layers[0].trans = 0; A.layers[0].tkind = 0; A.layers[0].tdur = trTd; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = trK6; A.layers[0].cell(7) = trK7; }, 2);
+  // переход-шейдер «Эллипс»: посередине — в центре уже новый (зелёный), в углу ещё старый (красный)
+  utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); trK6 = A.layers[0].cell(6); trK7 = A.layers[0].cell(7); solid(A.layers[0].cell(6), 1, 0, 0); solid(A.layers[0].cell(7), 0, 1, 0); A.layers[0].trans = 1; A.layers[0].tdur = 6; A.layers[0].tkind = 12; A.layers[0].blend = 0; A.trigger(0, 6); }, 40);
+  utDo([] { A.trigger(0, 7); trT0 = A.core.now(); }, 4);
+  utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int c0[3] = {-1, -1, -1}, c1[3] = {-1, -1, -1}; const double k = (A.core.now() - trT0) / 6.0;
+    if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; const uint8_t* w = &px[(size_t(4) * W + 4) * 4]; for (int c = 0; c < 3; c++) { c0[c] = q[c]; c1[c] = w[c]; } }
+    char t[96]; snprintf(t, sizeof t, "центр %d,%d,%d угол %d,%d,%d, ход %.2f", c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], k); utCheck("переход_эллипс_шейдер", (k > 0.9 || k < 0.1) || (c0[1] > 200 && c1[0] > 200 && c1[1] < 60), t);
     A.layers[0].trans = 0; A.layers[0].tkind = 0; A.layers[0].tdur = trTd; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = trK6; A.layers[0].cell(7) = trK7; }, 2);
   // деформация сеткой (Warping): 3×2 деления, точка сдвигается, сохраняется и уходит в движок
   utDo([] { Screen S = newScreen(1); Slice& l = S.sl[0]; l.corner = true; cornersFromRect(l.out, l.pts); l.gx = 3; l.gy = 2; warpFromCorners(l); l.wp[2 * 5] += 40;
