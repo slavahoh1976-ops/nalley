@@ -171,7 +171,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
       if (fr > 0.001f) { DL()->PathLineTo(ce); DL()->PathArcTo(ce, 8, -IM_PI / 2, -IM_PI / 2 + fr * 2 * IM_PI, 24); DL()->PathFillConvex(C(ACC)); }
       if (ImGui::IsMouseHoveringRect(ImVec2(ce.x - 11, ce.y - 11), ImVec2(ce.x + 11, ce.y + 11))) ImGui::SetTooltip("Автопилот: этот клип запустится следующим"); } }
   if (A.pending(li, c)) DL()->AddRect(a, b, IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 6, 0, 2.5f);  // ждёт доли (Beat Snap)
-  if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? learnColor() : (learnColor() >> 1 & 0x7f7f7f)), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) text(ImVec2(a.x + 4, a.y + 2), ImVec2(b.x - 4, a.y + 18), bk, F.f10b, C(0xffb15a), 0); }
+  if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? learnColor() : (learnColor() >> 1 & 0x7f7f7f)), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) { const ImVec2 m((a.x + b.x) / 2, (a.y + b.y) / 2); DL()->AddRectFilled(ImVec2(a.x + 6, m.y - 11), ImVec2(b.x - 6, m.y + 11), IM_COL32(0, 0, 0, 120), 3); text(ImVec2(a.x, m.y - 11), ImVec2(b.x, m.y + 11), bk, F.f13, C(0xffffff), 1); } }  // как Resolume: клавиша крупно по центру
   const uint32_t bd = on ? LIVE : sel ? ACC : (hovT || hovN) && has ? HOVB : LINE;
   DL()->AddRect(ImVec2(a.x + bw / 2, a.y + bw / 2), ImVec2(b.x - bw / 2, b.y - bw / 2), C(bd), 6, 0, bw);
   if (has && hovT) { if (auto m = K.media >= 0 ? A.byId(K.media) : nullptr) ImGui::SetTooltip("%s\n%s · %dx%d · %.2f к/с · %s", m->name.c_str(), m->codec.c_str(), m->w, m->h, m->fps, fmtTime(m->dur).c_str()); }
@@ -459,6 +459,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
       BtnStyle ch = bs(VW.bigcol ? F.f16 : F.f13m, PAN2, MUTE); ch.onBg = LIVE; char id[16]; const std::string nm = colName(c); snprintf(id, sizeof id, "col%d", c);
       if (p.x + CW > clipL) colRects.push_back({p, ImVec2(p.x + CW, p.y + 30), c});
       if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); A.triggerColumnQ(c); if (A.selL >= 0) A.selC = c; }  // превью идёт за колонкой: пустая ячейка — пустое превью
+        if (learnMode) if (const char* bk = bindLabel(1, 0, c)) { DL()->AddRectFilled(ImVec2(p.x + 4, p.y + 4), ImVec2(p.x + CW - 4, p.y + 26), IM_COL32(0, 0, 0, 150), 3); text(ImVec2(p.x, p.y + 4), ImVec2(p.x + CW, p.y + 26), bk, F.f13, C(0xffffff), 1); }  // ярлык колонки — на заголовке
         if (ImGui::IsItemClicked(1)) { colSel = c; if (learnMode >= 3) { learnPick(1, 0, c); createBindHere(); } else ImGui::OpenPopup("colctx"); }
         if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
         if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);

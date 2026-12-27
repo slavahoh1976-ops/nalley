@@ -2086,7 +2086,9 @@ void ui_learnParam(const std::string& key, float mn, float mx) { if (key.rfind("
 void learnPick(int tg, int li, int c) { learnT = Bind(); learnT.tg = tg; learnT.li = li; learnT.col = c; learnHas = true; pp::learnKey.clear();
   A.status = std::string("Назначение: теперь ") + (learnMode == 1 ? "нажми клавишу" : learnMode == 2 ? "нажми ноту или двинь фейдер на пульте" : learnMode == 4 ? "сдвинь фейдер на DMX-пульте" : "пришли OSC-сообщение"); dmxSnap(); }
 bool learnSel(int tg, int li, int c) { return learnHas && learnT.tg == tg && learnT.li == li && learnT.col == c; }
-const char* bindLabel(int tg, int li, int c) { static std::string s; for (auto& b : BINDS) if (b.tg == tg && (tg != 0 || b.li == li) && b.col == c) { s = bindInName(b); return s.c_str(); } return nullptr; }
+/** Подпись ярлыка на элементе (как Resolume): только ярлыки текущего режима — клавиши, MIDI, OSC или DMX. */
+const char* bindLabel(int tg, int li, int c) { static std::string s; for (auto& b : BINDS) { const bool inOk = !learnMode || (learnMode == 1 && b.in == 0) || (learnMode == 2 && (b.in == 1 || b.in == 2)) || (learnMode == 3 && b.in == 3) || (learnMode == 4 && b.in >= 4);
+    if (inOk && b.tg == tg && (tg != 0 && tg != 3 ? true : b.li == li) && (tg == 3 || b.col == c)) { s = bindInName(b); return s.c_str(); } } return nullptr; }
 void learnBind(Bind in) { if (!learnHas) return; Bind b = learnT; b.in = in.in; b.code = in.code; b.ch = in.ch; b.osc = in.osc;
   BINDS.erase(std::remove_if(BINDS.begin(), BINDS.end(), [&](const Bind& x) { return x.in == b.in && x.code == b.code && x.ch == b.ch && x.osc == b.osc; }), BINDS.end());
   BINDS.push_back(b); learnHas = false; pp::learnKey.clear(); A.status = "Ярлык: " + bindInName(b) + " → " + bindTgName(b); saveSettings(); }
