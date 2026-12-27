@@ -757,15 +757,37 @@ inline void frame() {
   ImGui::DockSpace(ds, ImVec2(x1 - x0, y1 - y0), ImGuiDockNodeFlags_NoWindowMenuButton);
   static const int order[] = {P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 + 0, P_RB0 + 1, P_RB0 + 2, P_RB0 + 3, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 8, P_RB0 + 9, P_RB0 + 7, P_RB0 + 10};
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleColor(ImGuiCol_WindowBg, V(PAN));
+  // перетаскивание панелей как в Resolume: за курсором — полупрозрачный заголовок, на середине панели — зелёные уголки (станет вкладкой),
+  // на границе между панелями — зелёная линия (новый столбец или строка). Своё окно ImGui (крест с мишенями) не показываем: ConfigDockingWithShift.
+  static ImGuiID lastDock[48] = {0}; static int dragP = -1; ImGuiContext& gx = *ImGui::GetCurrentContext(); ImGui::GetIO().ConfigDockingWithShift = true;
   for (int p : order) { if (!panelVisible(p)) continue;
     ImGui::SetNextWindowSize(ImVec2(480, 360), ImGuiCond_FirstUseEver);  // место — из раскладки (DockBuilder), не перебиваем
-    const bool vis = ImGui::Begin(panelWin(p).c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing);
-    ImGuiWindow* w = ImGui::GetCurrentWindow(); tabRc[p] = w->DockIsActive ? w->DC.DockTabItemRect : ImRect(w->Pos, ImVec2(w->Pos.x + w->Size.x, w->Pos.y + 26)); slotRc[p < 5 ? p : 4] = w->Rect();
+    ImGuiWindowFlags wf = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing;
+    if (dragP == p) { wf |= ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoTitleBar; ImGui::SetNextWindowBgAlpha(0); }  // пока тянем — само окно невидимо, виден «призрак»
+    const bool vis0 = ImGui::Begin(panelWin(p).c_str(), nullptr, wf);
+    ImGuiWindow* w = ImGui::GetCurrentWindow(); if (w->DockIsActive && w->DockId) lastDock[p] = w->DockId;
+    const bool floatMove = !w->DockIsActive && gx.MovingWindow && gx.MovingWindow->RootWindowDockTree == w && ImGui::IsMouseDown(0); if (floatMove) dragP = p;
+    const bool vis = vis0 && dragP != p; tabRc[p] = w->DockIsActive ? w->DC.DockTabItemRect : ImRect(w->Pos, ImVec2(w->Pos.x + w->Size.x, w->Pos.y + 26)); slotRc[p < 5 ? p : 4] = w->Rect();
     if (focusP == p) { if (w->DockNode && w->DockNode->TabBar) w->DockNode->TabBar->NextSelectedTabId = w->TabId; ImGui::FocusWindow(w); focusP = -1; }  /* и фокус: иначе вкладку назад перещёлкивает окно, в котором был фокус */
     if (vis) { if (p >= P_RB0 && !panelWasVis[p]) { tabRB = p - P_RB0; lastTabRB = tabRB; } const ImVec2 a = ImGui::GetCursorScreenPos(), av = ImGui::GetContentRegionAvail();
       ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0, 0)); drawPanel(p, a, ImVec2(a.x + av.x, a.y + av.y)); ImGui::PopStyleColor(); }
     panelWasVis[p] = vis; ImGui::End(); }
   ImGui::PopStyleColor(); ImGui::PopStyleVar();
+  if (dragP >= 0) { ImGuiWindow* pw = ImGui::FindWindowByName(panelWin(dragP).c_str()); ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds); const ImVec2 m = ImGui::GetMousePos(); ImDrawList* fg = ImGui::GetForegroundDrawList();
+    const ImU32 GR = IM_COL32(56, 214, 160, 255); ImGuiDockNode* tNode = nullptr; ImGuiDir tDir = ImGuiDir_None; ImGuiDockNode* bestLeaf = nullptr;
+    // граница между двумя половинами разделённого узла — новая полоса перед второй половиной во всю её длину
+    std::function<void(ImGuiDockNode*)> walk = [&](ImGuiDockNode* n) { if (!n) return; if (n->IsSplitNode()) { ImGuiDockNode* a = n->ChildNodes[0]; ImGuiDockNode* b = n->ChildNodes[1];
+        if (a && b && !tNode) { if (n->SplitAxis == ImGuiAxis_X) { const float bx = (a->Pos.x + a->Size.x + b->Pos.x) * 0.5f; if (std::fabs(m.x - bx) < 8 && m.y >= n->Pos.y && m.y <= n->Pos.y + n->Size.y) { tNode = b; tDir = ImGuiDir_Left; fg->AddRectFilled(ImVec2(bx - 2, b->Pos.y), ImVec2(bx + 2, b->Pos.y + b->Size.y), GR); } }
+          else { const float by = (a->Pos.y + a->Size.y + b->Pos.y) * 0.5f; if (std::fabs(m.y - by) < 8 && m.x >= n->Pos.x && m.x <= n->Pos.x + n->Size.x) { tNode = b; tDir = ImGuiDir_Up; fg->AddRectFilled(ImVec2(b->Pos.x, by - 2), ImVec2(b->Pos.x + b->Size.x, by + 2), GR); } } }
+        walk(a); walk(b); } else if (!bestLeaf && m.x >= n->Pos.x && m.y >= n->Pos.y && m.x < n->Pos.x + n->Size.x && m.y < n->Pos.y + n->Size.y) bestLeaf = n; };
+    walk(root);
+    if (!tNode && bestLeaf) { tNode = bestLeaf; const ImVec2 a = bestLeaf->Pos, b(a.x + bestLeaf->Size.x, a.y + bestLeaf->Size.y); const float L = 14;  // зелёные уголки целевой панели
+      fg->AddLine(a, ImVec2(a.x + L, a.y), GR, 2); fg->AddLine(a, ImVec2(a.x, a.y + L), GR, 2); fg->AddLine(ImVec2(b.x, a.y), ImVec2(b.x - L, a.y), GR, 2); fg->AddLine(ImVec2(b.x, a.y), ImVec2(b.x, a.y + L), GR, 2);
+      fg->AddLine(ImVec2(a.x, b.y), ImVec2(a.x + L, b.y), GR, 2); fg->AddLine(ImVec2(a.x, b.y), ImVec2(a.x, b.y - L), GR, 2); fg->AddLine(b, ImVec2(b.x - L, b.y), GR, 2); fg->AddLine(b, ImVec2(b.x, b.y - L), GR, 2); }
+    { const std::string nm = panelName(dragP); const ImVec2 g0(m.x - 110, m.y - 11), g1(m.x + 110, m.y + 11); fg->AddRectFilled(g0, g1, IM_COL32(60, 64, 72, 150), 2);  // «призрак» заголовка
+      const ImVec2 ts = ImGui::CalcTextSize(nm.c_str()); fg->AddText(ImVec2(m.x - ts.x / 2, m.y - ts.y / 2), IM_COL32(220, 224, 230, 200), nm.c_str()); }
+    if (!ImGui::IsMouseDown(0)) { if (pw) { if (!tNode) tNode = lastDock[dragP] ? ImGui::DockBuilderGetNode(lastDock[dragP]) : nullptr; if (!tNode) { std::function<ImGuiDockNode*(ImGuiDockNode*)> fl = [&](ImGuiDockNode* n) -> ImGuiDockNode* { return !n ? nullptr : n->IsSplitNode() ? fl(n->ChildNodes[0]) : n; }; tNode = fl(root); }
+        if (tNode) ImGui::DockContextQueueDock(&gx, nullptr, tNode, pw, tDir, 0.35f, tDir != ImGuiDir_None); } dragP = -1; } }
   // режим ярлыков (как Resolume): весь интерфейс затянут цветом режима, кроме панели «Ярлыки»
   if (learnMode) { const uint32_t lc = learnColor(); const ImU32 tint = (ImU32(lc >> 16 & 255)) | (ImU32(lc >> 8 & 255) << 8) | (ImU32(lc & 255) << 16) | (ImU32(70) << 24); ImDrawList* fg = ImGui::GetForegroundDrawList();
     ImRect sp(0, 0, 0, 0); if (ImGuiWindow* w = ImGui::FindWindowByName(panelWin(P_RB0 + 10).c_str())) if (w->Active || w->WasActive) sp = w->Rect();

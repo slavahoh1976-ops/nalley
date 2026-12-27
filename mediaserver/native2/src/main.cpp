@@ -3307,6 +3307,12 @@ void utBuild() {
   utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_RB0 + 1).c_str()), *b = ImGui::FindWindowByName(ui::panelWin(ui::P_MONP).c_str());
     const bool ok = a && b && a->DockId && a->DockId == b->DockId; char t[96]; snprintf(t, sizeof t, "слой в области %08x, превью %08x", a ? a->DockId : 0, b ? b->DockId : 0);
     utCheck("панель_перетаскивается", ok, t); ui::dockReset = true; ui::lastTabRB = -1; }, 6);
+  // на границу между панелями — новая полоса (как Resolume): «Слой» между сеткой и мониторами
+  utDo([] { ui::tabRB = 1; }, 8);
+  utDrag([] { return ui::tabRc[ui::P_RB0 + 1].GetCenter(); }, [] { return ImVec2(ui::slotRc[1].GetCenter().x, (ui::slotRc[0].Max.y + ui::slotRc[1].Min.y) * 0.5f); });
+  utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_RB0 + 1).c_str()); bool alone = a && a->DockIsActive && a->DockNode && a->DockNode->Windows.Size == 1; float y = a ? a->Pos.y : -1;
+    const bool between = a && y >= ui::slotRc[0].Min.y && a->Pos.y + a->Size.y <= ui::slotRc[1].Max.y + 4; char t[96]; snprintf(t, sizeof t, "отдельно %d, y %.0f, высота %.0f", (int)alone, y, a ? a->Size.y : -1.f);
+    utCheck("панель_на_границу_новая_полоса", alone && between, t); ui::dockReset = true; ui::lastTabRB = -1; }, 6);
   // «Расширенный выход»: соло, блокировка и пресеты сохраняются; дублирование и удаление слайса
   utDo([] { const auto keep = SCR; const std::string keepP = ao::preset; std::string info; bool ok = true;
     Screen S = newScreen(1); S.sl.push_back(S.sl[0]); S.sl[1].name = "Второй"; S.sl[1].solo = true; S.sl[0].lock = true; ok &= scrDesc(S).slices.size() == 1; info += "соло " + std::to_string(scrDesc(S).slices.size());
