@@ -277,8 +277,8 @@ inline void layerLive(Layer& L, int li, ImVec2 a) {
     if (button(id, ImVec2(a.x + 3 + k * 24, a.y + 63), ImVec2(22, 16), lab[k], t10, on) && cur) {
       if (k == 0) L.needPos = true; else if (k == 1) cur->dir = -1; else if (k == 2) cur->dir = 0; else if (k == 3) cur->dir = 1;
       else { for (int c = L.active + 1; c < COLS; c++) if (!L.cell(c).empty()) { A.trigger(li, c); break; } } } }
-  const ImVec2 pa(a.x + 3, a.y + 81), pb(a.x + 121, a.y + 85); DL()->AddRectFilled(pa, pb, C(0x0d0f12), 3);
-  if (L.active >= 0) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(pa, ImVec2(pa.x + float(118 * ps), pb.y), C(ACC), 3); }
+  const ImVec2 pa(a.x + 1, b.y - 5), pb(b.x - 1, b.y - 1); DL()->AddRectFilled(pa, pb, C(0x0d0f12), 3, ImDrawFlags_RoundCornersBottom);  // полоска хода — во всю ширину блока
+  if (L.active >= 0) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(pa, ImVec2(pa.x + float((pb.x - pa.x) * std::max(0.0, std::min(1.0, ps))), pb.y), C(ACC), 3, ImDrawFlags_RoundCornersBottomLeft); }
   ImGui::PopID();
 }
 void toolBar(ImVec2 a, ImVec2 b);
