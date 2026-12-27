@@ -3378,7 +3378,7 @@ void utBuild() {
     const bool ok = a && b && a->DockIsActive && a->Pos.x > b->Pos.x + 10; char t[96]; snprintf(t, sizeof t, "монитор 3 x %.0f, в раскладке %d", a ? a->Pos.x : -1.f, a ? (int)a->DockIsActive : -1);
     utCheck("третий_монитор", ok, t); gMonOn[2] = false; ui::dockReset = true; }, 6);
   // кнопки A/B кроссфейдера (Behaviour как в Resolume): Cut — прыжок; Cut & Return — повтор возвращает; Fade — плавно
-  utDo([] { A.cmp.xbtn = 1; A.cmp.xpos = 0.5f; }, 3);
+  utDo([] { VW.bar = true; A.cmp.xbtn = 1; A.cmp.xpos = 0.5f; }, 4);
   utClick([] { return ui::xfBtnRc[0].GetCenter(); });
   utDo([] { utT0 = A.cmp.xpos; }, 1);
   utClick([] { return ui::xfBtnRc[0].GetCenter(); });
@@ -3387,7 +3387,7 @@ void utBuild() {
   utClick([] { return ui::xfBtnRc[1].GetCenter(); });
   utDo([] { ui::xfMid = A.cmp.xpos; }, 30);
   utDo([] { char t[128]; snprintf(t, sizeof t, "сразу после щелчка %.2f, потом %.2f", ui::xfMid, A.cmp.xpos);
-    utCheck("кроссфейдер_fade", ui::xfMid > 0.01f && ui::xfMid < 0.8f && A.cmp.xpos > 0.99f, t); A.cmp.xbtn = 0; A.cmp.xpos = 0.5f; }, 2);
+    utCheck("кроссфейдер_fade", ui::xfMid > 0.01f && ui::xfMid < 0.8f && A.cmp.xpos > 0.99f, t); A.cmp.xbtn = 0; A.cmp.xpos = 0.5f; VW.bar = false; }, 3);
   // «Расширенный выход»: соло, блокировка и пресеты сохраняются; дублирование и удаление слайса
   utDo([] { const auto keep = SCR; const std::string keepP = ao::preset; std::string info; bool ok = true;
     Screen S = newScreen(1); S.sl.push_back(S.sl[0]); S.sl[1].name = "Второй"; S.sl[1].solo = true; S.sl[0].lock = true; ok &= scrDesc(S).slices.size() == 1; info += "соло " + std::to_string(scrDesc(S).slices.size());
