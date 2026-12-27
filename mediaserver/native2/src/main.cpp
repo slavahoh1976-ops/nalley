@@ -3356,13 +3356,13 @@ void utBuild() {
   utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int r = -1, g = -1, b = -1; if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + W / 2) * 4]; r = q[0]; g = q[1]; b = q[2]; }
     char t[64]; snprintf(t, sizeof t, "%d,%d,%d", r, g, b); utCheck("наложение_новые_режимы_resolume", r < 60 && g < 60 && b < 60, t); A.layers[0].blend = 0; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = Clip(); A.layers[2].cell(6) = Clip(); }, 2);
   // переход-движение «Сдвиг влево»: посередине перехода левая половина кадра — старый клип (красный), правая — новый (зелёный)
-  utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); solid(A.layers[0].cell(6), 1, 0, 0); solid(A.layers[0].cell(7), 0, 1, 0); A.layers[0].trans = 1; A.layers[0].tdur = 2; A.layers[0].tkind = 1; A.layers[0].blend = 0; A.trigger(0, 6); }, 40);
-  static double trT0 = 0; utDo([] { A.trigger(0, 7); trT0 = A.core.now(); }, 50);
+  static Clip trK6, trK7; static float trTd = 0.5f; utDo([=] { for (int i = 0; i < 3; i++) A.stopLayer(i); trK6 = A.layers[0].cell(6); trK7 = A.layers[0].cell(7); trTd = A.layers[0].tdur; solid(A.layers[0].cell(6), 1, 0, 0); solid(A.layers[0].cell(7), 0, 1, 0); A.layers[0].trans = 1; A.layers[0].tdur = 6; A.layers[0].tkind = 1; A.layers[0].blend = 0; A.trigger(0, 6); }, 40);
+  static double trT0 = 0; utDo([] { A.trigger(0, 7); trT0 = A.core.now(); }, 4);
   utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; int l[3] = {-1, -1, -1}, r[3] = {-1, -1, -1};
-    double k = (A.core.now() - trT0) / 2.0; k = std::max(0.15, std::min(0.85, k)); const double sm = k * k * (3 - 2 * k); const int xb = int((1 - sm) * W);  // граница старого и нового
+    double k = (A.core.now() - trT0) / 6.0; k = std::max(0.1, std::min(0.9, k)); const double sm = k * k * (3 - 2 * k); const int xb = int((1 - sm) * W);  // граница старого и нового
     if (px.size() >= size_t(W) * H * 4) { const uint8_t* q = &px[(size_t(H / 2) * W + std::max(2, xb - W / 10)) * 4]; const uint8_t* w = &px[(size_t(H / 2) * W + std::min(W - 3, xb + W / 10)) * 4]; for (int c = 0; c < 3; c++) { l[c] = q[c]; r[c] = w[c]; } }
     char t[96]; snprintf(t, sizeof t, "слева %d,%d,%d справа %d,%d,%d", l[0], l[1], l[2], r[0], r[1], r[2]); utCheck("переход_сдвиг_влево", l[0] > 200 && l[1] < 60 && r[1] > 200 && r[0] < 60, t);
-    A.layers[0].trans = 0; A.layers[0].tkind = 0; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = Clip(); A.layers[0].cell(7) = Clip(); }, 2);
+    A.layers[0].trans = 0; A.layers[0].tkind = 0; A.layers[0].tdur = trTd; for (int i = 0; i < 3; i++) A.stopLayer(i); A.layers[0].cell(6) = trK6; A.layers[0].cell(7) = trK7; }, 2);
   // деформация сеткой (Warping): 3×2 деления, точка сдвигается, сохраняется и уходит в движок
   utDo([] { Screen S = newScreen(1); Slice& l = S.sl[0]; l.corner = true; cornersFromRect(l.out, l.pts); l.gx = 3; l.gy = 2; warpFromCorners(l); l.wp[2 * 5] += 40;
     std::vector<Screen> V; std::istringstream in(scrText({S})); std::string line; while (std::getline(in, line)) scrParse(line, V, false);
