@@ -239,6 +239,18 @@ inline ImRect gTrBar;  // где шкала клипа (для проверок)
 inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
   pp::slider("Громкость", v, 0, 1, fm.c_str(), 1); }
 inline void panRow(float* v) { char f[32]; if (std::fabs(*v) < 0.005f) snprintf(f, sizeof f, "центр"); else snprintf(f, sizeof f, "%s %.0f%%%%", *v < 0 ? "Л" : "П", std::fabs(*v) * 100); pp::slider("Панорама", v, -1, 1, f, 1); }
+/** Кнопка «Сбросить всё» внизу панели: параметры — в исходные (Ctrl+Z возвращает). */
+inline bool resetBtn(const char* id, const char* tip) { ImGui::Dummy(ImVec2(1, 6)); ImVec2 a, b; pp::rowRect(34, a, b);
+  BtnStyle s; s.bg = 0x262626; s.bd = 0x3a3a3a; s.fg = 0xdddddd; s.f = F.f12; bool hov = false;
+  const bool hit = button(id, ImVec2(a.x + 8, a.y + 4), ImVec2(b.x - a.x - 16, 26), "⟲  Сбросить всё", s, false, &hov);
+  if (hov) { DL()->AddRect(ImVec2(a.x + 8, a.y + 4), ImVec2(b.x - 8, a.y + 30), C(0x4a90e8), 3); ImGui::SetTooltip("%s\nВернуть — Ctrl+Z", tip); }
+  ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); ImGui::Dummy(ImVec2(1, 6)); return hit; }
+inline void resetClip(Clip& K) { const Clip d; K.op = d.op; K.speed = d.speed; K.vol = d.vol; K.pan = d.pan; K.dir = d.dir; K.loop = d.loop; K.fit = d.fit; K.blend = d.blend; K.xf = d.xf; K.fx.clear(); K.an.clear();
+  K.ctk = d.ctk; K.ctd = d.ctd; K.trans = d.trans; for (int i = 0; i < 4; i++) K.chm[i] = true; }
+inline void resetLayer(Layer& L) { const Layer d; L.op = d.op; L.vol = d.vol; L.mst = d.mst; L.pan = d.pan; L.apDir = d.apDir; L.apLoops = d.apLoops; L.apLoop = d.apLoop; L.maskMode = d.maskMode; L.xab = d.xab; L.autosize = d.autosize; L.beat = d.beat;
+  L.blend = defBlend; L.trans = defTrans; L.tdur = defTdur; L.tkind = d.tkind; L.tcurve = d.tcurve; L.xf = d.xf; L.fx.clear(); L.an.clear(); }
+inline void resetComp(Comp& c) { const Comp d; c.master = d.master; c.vol = d.vol; c.speed = d.speed; c.pan = d.pan; c.op = d.op; c.boT = d.boT; c.xpos = d.xpos; c.xf = d.xf; c.fx.clear(); c.an.clear();
+  c.apDir = d.apDir; c.apDur = d.apDur; c.apLead = d.apLead; c.apLoop = d.apLoop; c.xbeh = d.xbeh; c.xcurve = d.xcurve; c.xbtn = d.xbtn; c.xfT = d.xfT; }
 inline void clip() {
   begin("Клип");
   if (A.selL < 0 || A.selL >= (int)A.layers.size() || A.selC < 0 || A.layers[A.selL].cell(A.selC).empty()) { dropHint("Выберите клип в сетке — щелчок по подписи ячейки"); end(); return; }
@@ -477,6 +489,7 @@ inline void clip() {
   xform("cltrf", K.xf, 0, 0, &K.fit);
   fxChain("cfx", K.fx);
   dropHint("Перетащи сюда эффект, видео или источник");
+  if (resetBtn("clrst", "Все параметры клипа — в исходные: прозрачность, скорость, звук, размер, наложение, переход, трансформация, эффекты.\nФайл, обрезка и таймкод остаются.")) resetClip(K);
   end();
   acceptFx(K.fx);
 }
@@ -514,6 +527,7 @@ inline void layer() {
   xform("ltrf", L.xf, 0, 0);
   fxChain("lfx", L.fx);
   dropHint("Перетащи сюда эффект — на весь слой");
+  if (resetBtn("lrst", "Все параметры слоя — в исходные: мастер, звук, наложение, переход, автопилот, трансформация, эффекты.\nИмя и клипы остаются.")) resetLayer(L);
   end();
   acceptFx(L.fx);
 }
@@ -550,6 +564,7 @@ inline void comp() {
   xform("ctrf", A.cmp.xf, 0, 0);
   fxChain("sfx", A.cmp.fx);
   dropHint("Перетащи сюда эффект — на всю композицию");
+  if (resetBtn("crst", "Все параметры композиции — в исходные: мастер, звук, скорость, затемнение, кроссфейдер, автопилот, трансформация, эффекты.\nРазмер, BPM, слои и клипы остаются.")) resetComp(A.cmp);
   end();
   acceptFx(A.cmp.fx);
 }
