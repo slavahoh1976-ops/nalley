@@ -544,7 +544,7 @@ struct App {
   }
 
   /** Сцена для движка: слои снизу вверх; наплыв — два экземпляра, прозрачность ведёт движок. */
-  int pvId = 0, pvRun = 0, pvLive = 0; long long pvKey = -1; bool pvNeedPos = false, pvHas = false;  // превью: скрытый плеер / живой слой; pvHas — кадр готов (снимок 62)
+  double pvSeek = -1;  /* перемотка превью со шкалы клипа (время клипа) */ int pvId = 0, pvRun = 0, pvLive = 0; long long pvKey = -1; bool pvNeedPos = false, pvHas = false;  // превью: скрытый плеер / живой слой; pvHas — кадр готов (снимок 62)
   void syncEngine() {
     const double now = core.now();
     std::vector<ms::LayerCfg> list; std::vector<ms::AudioMix::In> auds; std::string sig;
@@ -595,7 +595,7 @@ struct App {
           if (!m || !m->ready || !m->err.empty() || m->w <= 0) return;
           c.path = u8(m->path); c.kind = m->own ? 0 : 4; c.sw = m->w; c.sh = m->h; c.vfps = m->fps; c.vcount = std::max(1, int(m->dur * m->fps + 0.5));
           const double rate = C.tmode == 2 ? 1.0 : double(cmp.speed) * clipRate(C) * C.dir; c.play = C.tmode == 2 ? L.tcPlay : std::fabs(rate) > 1e-6; c.rate = c.play ? rate : 1; c.loop = C.loop == 3 ? 1 : C.loop; c.trim = C.trim;  // «один раз и стоп» — движку как «один раз»
-          if (setPos) { c.setPos = true; c.pos = C.tmode == 2 ? tcTarget(C, m->dur) : L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * clipRate(C), m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, (C.trim.on() ? trimSpan(m->dur, C.trim) : m->dur) - 0.04) : 0; }
+          if (setPos) { c.setPos = true; c.pos = id == pvId && pvSeek >= 0 ? pvSeek : C.tmode == 2 ? tcTarget(C, m->dur) : L.syncSeek && csync.col >= 0 ? std::fmod(std::max(0.0, core.now() - csync.t0) * cmp.speed * clipRate(C), m->dur) : L.seekPos >= 0 ? L.seekPos : C.dir < 0 ? std::max(0.0, (C.trim.on() ? trimSpan(m->dur, C.trim) : m->dur) - 0.04) : 0; }
           fitRect(m->w, m->h, fitOf(C, L), c.q);
         }
         c.alpha = C.noV ? 0.f : std::min(1.f, C.op * L.op * L.mst * compK * xfadeOf(L.xab));
@@ -626,7 +626,7 @@ struct App {
       // превью (как 1.0.x): выбранный клип не в эфире — свой скрытый плеер без звука; в эфире — берём его живой кадр
       if (i == selL && selC >= 0 && selC < COLS && !L.cell(selC).empty()) {
         if (L.isLive(selC) && L.curId && !hidden) { pvLive = L.curId; }
-        else { const long long key = ((long long)VDECK * 1000 + i) * 1000 + selC; if (key != pvKey || !pvRun) { pvKey = key; pvRun = nextId++; pvNeedPos = true; } pvId = pvRun; add(pvId, VDECK, selC, 0, pvNeedPos); pvNeedPos = false; } }
+        else { const long long key = ((long long)VDECK * 1000 + i) * 1000 + selC; if (key != pvKey || !pvRun) { pvKey = key; pvRun = nextId++; pvNeedPos = true; } pvId = pvRun; add(pvId, VDECK, selC, 0, pvNeedPos || pvSeek >= 0); pvNeedPos = false; pvSeek = -1; } }
       // маршрутизатор «слой + колонка»: клип этой ячейки не в эфире — играет скрытно (без звука), маршрутизатор берёт его кадр
       for (auto& tg : rtT) { if (tg.first != i || tg.second < 0 || tg.second >= COLS || L.at(L.deck, tg.second).empty() || (L.isLive(tg.second) && L.curId && !hidden)) continue;
         const long long key = ((long long)L.deck * 1000 + i) * 1000 + tg.second; int& rid = rtRun[key]; const bool fresh = !rid; if (fresh) rid = nextId++;
@@ -3691,7 +3691,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     ImGui::NewFrame(); evDone = GImGui->InputEventsQueue.Size;
     if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl && !learnMode) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false) && !bindKeyUsed(ImGuiKey_F)) toggleOutput();
-      if (ImGui::IsKeyPressed(ImGuiKey_B, false) && !bindKeyUsed(ImGuiKey_B)) A.blackout = !A.blackout;
+      if (ImGui::IsKeyPressed(ImGuiKey_B, false) && !bindKeyUsed(ImGuiKey_B) && !pnl::gClipHover) A.blackout = !A.blackout;  // над панелью «Клип» B — метка обрезки
       for (int c = 0; c < 9 && c < COLS; c++) if (ImGui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + c), false) && !bindKeyUsed(ImGuiKey(ImGuiKey_1 + c))) A.triggerColumnQ(c);
       if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ui::selValid()) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); }
     }
