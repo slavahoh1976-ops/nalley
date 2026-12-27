@@ -173,9 +173,10 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     if (ImGui::IsMouseHoveringRect(p0, p1)) ImGui::SetTooltip("Запуск по таймкоду: %s", K.tcv.c_str()); }
   if (on) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(ImVec2(ta.x, tb.y - 3), ImVec2(ta.x + float((tb.x - ta.x) * ps), tb.y), C(ACC)); }
   { int nc; float fr; if (has && A.apPie(li, nc, fr) && nc == c) {  // круг автопилота (.appie): следующая ячейка и сколько прошло
-      const ImVec2 ce(tb.x - 14, ta.y + 14); DL()->AddCircleFilled(ce, 11, IM_COL32(0, 0, 0, 150)); DL()->AddCircle(ce, 11, C(ACC), 0, 1.5f);
-      if (fr > 0.001f) { DL()->PathLineTo(ce); DL()->PathArcTo(ce, 8, -IM_PI / 2, -IM_PI / 2 + fr * 2 * IM_PI, 24); DL()->PathFillConvex(C(ACC)); }
-      if (ImGui::IsMouseHoveringRect(ImVec2(ce.x - 11, ce.y - 11), ImVec2(ce.x + 11, ce.y + 11))) ImGui::SetTooltip("Автопилот: этот клип запустится следующим"); } }
+      const ImVec2 ce((ta.x + tb.x) / 2, (ta.y + tb.y) / 2); const float R = 16;  // по центру картинки, крупнее и ярче (не наезжает на плашку ТС)
+      DL()->AddCircleFilled(ce, R + 1, IM_COL32(0, 0, 0, 170)); DL()->AddCircle(ce, R, IM_COL32(0x8c, 0xc4, 0xff, 255), 0, 2.5f);
+      if (fr > 0.001f) { DL()->PathLineTo(ce); DL()->PathArcTo(ce, R - 4, -IM_PI / 2, -IM_PI / 2 + fr * 2 * IM_PI, 32); DL()->PathFillConvex(IM_COL32(0x6a, 0xae, 0xff, 255)); }
+      if (ImGui::IsMouseHoveringRect(ImVec2(ce.x - R, ce.y - R), ImVec2(ce.x + R, ce.y + R))) ImGui::SetTooltip("Автопилот: этот клип запустится следующим"); } }
   if (A.pending(li, c)) DL()->AddRect(a, b, IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 6, 0, 2.5f);  // ждёт доли (Beat Snap)
   if (learnMode) { const bool lt = learnSel(0, li, c); DL()->AddRect(a, b, C(lt ? learnColor() : (learnColor() >> 1 & 0x7f7f7f)), 6, 0, lt ? 3.f : 1.f); if (const char* bk = bindLabel(0, li, c)) { const ImVec2 m((a.x + b.x) / 2, (a.y + b.y) / 2); DL()->AddRectFilled(ImVec2(a.x + 6, m.y - 11), ImVec2(b.x - 6, m.y + 11), IM_COL32(0, 0, 0, 120), 3); text(ImVec2(a.x, m.y - 11), ImVec2(b.x, m.y + 11), bk, F.f13, C(0xffffff), 1); } }  // как Resolume: клавиша крупно по центру
   const uint32_t bd = on ? LIVE : sel ? ACC : (hovT || hovN) && has ? HOVB : LINE;

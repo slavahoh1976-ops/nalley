@@ -233,7 +233,8 @@ inline double trimKept(const Clip& K, double full) { const double i0 = std::max(
 inline void clipCutAB(Clip& K) { double& a = clipMarkA(K); double& b = clipMarkB(K);
   if (a < 0 || b < 0) { A.status = "Поставь метки: A — где начинается лишний кусок, B — где кончается. Потом «✂ Вырезать»."; return; }
   const double s0 = std::min(a, b), e0 = std::max(a, b); if (e0 - s0 < 0.02) return; K.trim.cuts.push_back({s0, e0}); std::sort(K.trim.cuts.begin(), K.trim.cuts.end()); a = b = -1; A.status = "Вырезано " + trFmt(s0) + " – " + trFmt(e0); }
-inline bool gClipHover = false;  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
+inline bool gClipHover = false;
+inline ImRect gTrBar;  // где шкала клипа (для проверок)  // мышь над панелью «Клип» — клавиши I, O, A, B, X работают для обрезки
 
 inline void volRow(float* v) { char f[32]; const float d = dB(*v); snprintf(f, sizeof f, d <= -98 ? "−∞ дБ" : "%+.1f дБ", d); std::string fm = f; for (auto& ch : fm) if (ch == '.') ch = ',';
   pp::slider("Громкость", v, 0, 1, fm.c_str(), 1); }
@@ -265,11 +266,12 @@ inline void clip() {
       auto TT = [&](float x) { return std::max(0.0, std::min(full, double(x - ta.x) / W * full)); };
       const double inS = canTrim ? std::max(0.0, std::min(full, K.trim.inS)) : 0, outS = canTrim && K.trim.outS > 0 ? std::max(inS, std::min(full, K.trim.outS)) : full;
       // место просмотра (время файла): клип в эфире — его кадр, не в эфире — кадр скрытого плеера превью
-      const int pid = live ? L.curId : A.pvId; const double ps = pid ? A.posOf(pid) : -1; if (ps >= 0) clipCur(K) = ps * full;
+      static int drag = 0; const int pid = live ? L.curId : A.pvId; const double ps = pid ? A.posOf(pid) : -1; if (ps >= 0 && drag != 3) clipCur(K) = ps * full;  // пока тянешь ползунок — он идёт за мышью
       auto toClip = [&](double ft) { double ct = 0; if (canTrim && K.trim.on()) { double acc = 0, c0 = inS; auto cs = K.trim.cuts; std::sort(cs.begin(), cs.end()); bool done = false;
           for (auto& c2 : cs) { const double x0 = std::max(c0, std::min(outS, c2.first)), x1 = std::max(x0, std::min(outS, c2.second)); if (ft < x0) { ct = acc + std::max(0.0, ft - c0); done = true; break; } acc += x0 - c0; c0 = std::max(c0, x1); if (ft < c0) { ct = acc; done = true; break; } }
           if (!done) ct = acc + std::max(0.0, std::min(outS, ft) - c0); } else ct = ft; return ct; };
       auto seekTo = [&](double ft) { clipCur(K) = ft; if (live) { L.seekPos = toClip(ft); L.needPos = true; } else A.pvSeek = toClip(ft); };
+      gTrBar = ImRect(ta, tb);  // для проверок
       // шкала
       DL()->AddRectFilled(ta, tb, IM_COL32(0x0d, 0x0d, 0x0d, 255), 2);
       if (canTrim) { DL()->AddRectFilled(ImVec2(X(inS), ta.y), ImVec2(X(outS), tb.y), wave ? IM_COL32(0x1f, 0x26, 0x30, 255) : IM_COL32(0x2c, 0x2c, 0x2c, 255));
@@ -287,7 +289,7 @@ inline void clip() {
         for (float dy = y0; dy < y1; dy += 5) { DL()->AddLine(ImVec2(x0, dy), ImVec2(x0, std::min(y1, dy + 3)), rc); DL()->AddLine(ImVec2(x1, dy), ImVec2(x1, std::min(y1, dy + 3)), rc); }
         text(ImVec2(x0 - 6, y1 + 1), ImVec2(x0 + 6, y1 + 12), "A", F.f11b, rc, 1); if (mB >= 0) text(ImVec2(x1 - 6, y1 + 1), ImVec2(x1 + 6, y1 + 12), "B", F.f11b, rc, 1); }
       // мышь: у треугольников — начало/конец, остальное — перемотка (и в эфире, и в превью)
-      static int drag = 0; const float mx = ImGui::GetIO().MousePos.x, my = ImGui::GetIO().MousePos.y;
+      const float mx = ImGui::GetIO().MousePos.x, my = ImGui::GetIO().MousePos.y;
       auto setIn = [&](double v) { K.trim.inS = std::max(0.0, std::min(outS - 0.04, v)); if (K.trim.inS <= 1e-4) K.trim.inS = 0; };
       auto setOut = [&](double v) { v = std::max(inS + 0.04, std::min(full, v)); K.trim.outS = v >= full - 1e-4 ? 0 : v; };
       ImGui::SetCursorScreenPos(ImVec2(ta.x - 8, a.y + 2)); ImGui::SetNextItemAllowOverlap(); ImGui::InvisibleButton("trbar", ImVec2(W + 16, b.y - a.y - 4), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);

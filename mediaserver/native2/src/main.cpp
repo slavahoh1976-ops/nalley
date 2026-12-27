@@ -615,7 +615,7 @@ struct App {
         for (int k = 0; k < 8; k++) { snprintf(b, sizeof b, "%g,", c.gP[k]); sig += b; } for (int k = 0; k < 4; k++) { snprintf(b, sizeof b, "%g,%g,", c.gC0[k], c.gC1[k]); sig += b; }
         for (auto& e : c.fx) { sig += e.k + ":"; for (float v : e.P) { snprintf(b, sizeof b, "%g,", v); sig += b; } for (int k = 0; k < 4; k++) { snprintf(b, sizeof b, "%g,%g,", e.C0[k], e.C1[k]); sig += b; } snprintf(b, sizeof b, "%g,%g,%g,%d,%d,%d,%g;", e.KC, e.tl, e.gw, e.on, e.n, e.effOnly, e.mix); sig += b; }
         if (c.trim.on()) { snprintf(b, sizeof b, "T%.3f,%.3f", c.trim.inS, c.trim.outS); sig += b; for (auto& x : c.trim.cuts) { snprintf(b, sizeof b, ",%.3f-%.3f", x.first, x.second); sig += b; } sig += ";"; }  // обрезка и вырезы — в подписи, иначе играющий клип их не видит
-        if (setPos) sig += "P";
+        if (setPos) { snprintf(b, sizeof b, "P%.3f;", c.pos); sig += b; }  // место перемотки — в подписи: тянешь ползунок — движок перематывает каждый кадр
         sig += ";";
         list.push_back(c);
         if (m && !m->wav.empty() && id != pvId && !rtHid.count(id)) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan + C.pan)); { auto addA = [&](std::vector<FxInst>& v) { for (auto& f : v) { if (!f.on || f.def < 0 || f.def >= m2::kFxN || strcmp(m2::kFx[f.def].st, "audio")) continue; const std::string k = m2::kFx[f.def].key;
@@ -3390,6 +3390,14 @@ void utBuild() {
   utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_MON3).c_str()), *b = ImGui::FindWindowByName(ui::panelWin(ui::P_MONP).c_str());
     const bool ok = a && b && a->DockIsActive && a->Pos.x > b->Pos.x + 10; char t[96]; snprintf(t, sizeof t, "монитор 3 x %.0f, в раскладке %d", a ? a->Pos.x : -1.f, a ? (int)a->DockIsActive : -1);
     utCheck("третий_монитор", ok, t); gMonOn[2] = false; ui::dockReset = true; }, 6);
+  // шкала клипа: щелчок по 80 % — видео в эфире перематывается туда (раньше движок перематывал один раз и не слушал дальше)
+  static int skL = -1, skC = -1; static Clip skKeep;
+  utDo([] { for (int li = 0; li < (int)A.layers.size() && skL < 0; li++) for (int c = 0; c < COLS && skL < 0; c++) { const Clip& K = A.layers[size_t(li)].cell(c); auto m = K.media >= 0 ? A.byId(K.media) : nullptr; if (m && !m->img && m->dur >= 2) { skL = li; skC = c; } }
+    if (skL >= 0) { skKeep = A.layers[size_t(skL)].cell(skC); A.layers[size_t(skL)].cell(skC).trim = ms::Trim(); A.selL = skL; A.selC = skC; A.layers[size_t(skL)].cell(skC).dir = 0; A.trigger(skL, skC); } }, 20);
+  utClick([] { const ImRect r = pnl::gTrBar; return ImVec2(r.Min.x + (r.Max.x - r.Min.x) * 0.8f, (r.Min.y + r.Max.y) / 2); });
+  utDo([] {}, 15);
+  utDo([] { double p = -1; if (skL >= 0) p = A.posOf(A.layers[size_t(skL)].curId); char t[96]; snprintf(t, sizeof t, "клип %d:%d, место %.2f (нужно около 0.80)", skL, skC, p);
+    utCheck("шкала_клипа_перематывает", skL >= 0 && p > 0.7 && p < 0.9, t); if (skL >= 0) { A.stopLayer(skL); A.layers[size_t(skL)].cell(skC) = skKeep; } }, 3);
   // кнопки A/B кроссфейдера (Behaviour как в Resolume): Cut — прыжок; Cut & Return — повтор возвращает; Fade — плавно
   utDo([] { VW.bar = true; A.cmp.xbtn = 1; A.cmp.xpos = 0.5f; }, 4);
   utClick([] { return ui::xfBtnRc[0].GetCenter(); });
