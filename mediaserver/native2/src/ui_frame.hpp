@@ -299,7 +299,7 @@ inline void groupHead(Group& g, ImVec2 a) {
   if (button("byp", ImVec2(x, y), ImVec2(24, 24), "B", bb, g.byp)) g.byp = !g.byp; x += 27;
   if (button("solo", ImVec2(x, y), ImVec2(24, 24), "S", bb, g.solo)) g.solo = !g.solo; x += 29;
   ImGui::SetCursorScreenPos(ImVec2(x, y)); ImGui::InvisibleButton("gn", ImVec2(b.x - 6 - x, 24));
-  if (ImGui::IsItemClicked(0)) { A.selG = g.id; for (int i : A.grpLayers(g.id)) { A.selL = i; break; } }
+  if (ImGui::IsItemClicked(0)) { A.selG = g.id; for (int i : A.grpLayers(g.id)) { A.selL = i; A.selC = -1; break; } tabRB = 1; }  // свойства группы — в панели «Слой», раздел «Группа»
   if (ImGui::IsItemClicked(1)) { A.selG = g.id; ImGui::OpenPopup("gmenu"); }
   if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) { const int id = g.id; askName("Имя группы", g.name, [id](const std::string& n) { if (Group* G = grpById(id)) G->name = n; }); }
   if (MenuSt ms; ImGui::BeginPopup("gmenu")) { groupMenu(); ImGui::EndPopup(); }
@@ -575,6 +575,11 @@ void toolBar(ImVec2 a, ImVec2 b) {
   if (button("tcpa", ImVec2(x + 358, y), ImVec2(40, 28), "❚❚", s13)) { if (!ext && TCS.run) { TCS.base += tcx::nowS() - TCS.t0; TCS.run = false; } }
   if (button("tcz", ImVec2(x + 401, y), ImVec2(29, 28), "⟲", s13)) { if (!ext) { TCS.base = 0; TCS.t0 = tcx::nowS(); tcLast = -1; } }
   // справа: «Затемнение» и «Выход на экран»; узкое окно — короткие подписи, чтобы ничего не наезжало на таймкод
+  if (VW.fft) {  // «Вид → Усиление FFT» (как в 1.0.18): усиление звука для FFT-анимации и уровень прямо в нижней панели
+    const float fx0 = x + 440; text(ImVec2(fx0, y), ImVec2(fx0 + 32, y + 28), "FFT", F.f12b, C(INK), 0);
+    ImGui::SetCursorScreenPos(ImVec2(fx0 + 32, y + 4)); ImGui::SetNextItemWidth(92); float g = LIN.gain * 100; ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 3)); if (ImGui::SliderFloat("##fftbar", &g, 0, 400, "%.0f%%")) LIN.gain = g / 100; ImGui::PopStyleVar();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Усиление FFT — звук, по которому идут FFT-анимации параметров (вход — в «Настройки → Звук»). Правый щелчок — 100%%"); if (ImGui::IsItemClicked(1)) LIN.gain = 1;
+    const float lv = std::min(1.f, std::max(A.afft[0], std::max(A.afft[1], A.afft[2]))); DL()->AddRectFilled(ImVec2(fx0 + 128, y + 6), ImVec2(fx0 + 134, y + 22), C(0x222222)); DL()->AddRectFilled(ImVec2(fx0 + 128, y + 22 - 16 * lv), ImVec2(fx0 + 134, y + 22), C(0x4a90e8)); x += 140; }
   const float leftEnd = x + 436, room = b.x - 6 - leftEnd; const bool narrow = room < 262; const float ow = narrow ? 104 : 140, bw = narrow ? 40 : 113;
   const float bx = b.x - 6 - ow; BtnStyle ob = bs(F.f13b, ACC, 0xffffff); ob.bd = ACC; ob.onBg = LIVE;
   if (button("out", ImVec2(bx, y), ImVec2(ow, 28), narrow ? "Выход (F)" : "Выход на экран (F)", ob, !OUTS.wins.empty())) toggleOutput();

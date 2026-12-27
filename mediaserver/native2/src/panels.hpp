@@ -417,7 +417,7 @@ inline void clip() {
     if (button("cur", ImVec2(a.x + pp::LW + 108, a.y + 1), ImVec2(66, 22), "текущий", t)) { const bool same = K.tmode == 2 && K.tco == K.tcv; K.tcv = tcStr(tcNow()); if (same) K.tco = K.tcv; }
     if (K.tmode == 2) { if (button("fromo", ImVec2(a.x + pp::LW + 178, a.y + 1), ImVec2(86, 22), "из привязки", t)) K.tcv = K.tco; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Взять таймкод из «Ведёт таймкод → Начало клипа» (%s)", K.tco.c_str()); }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
-  if (pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 8); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n);
+  if (VW.ap && pp::section("aps", "Автопилот")) { pp::select("Действие", &K.ap, kApN, 8); float n = float(K.aploops); if (pp::number("Повторов", &n, 1, 1, 999)) K.aploops = int(n);
     if (K.ap == 5) { std::vector<std::string> nm{"— выбери —"}; std::vector<int> ci{-1}; for (int c = 0; c < COLS; c++) { const Clip& o = L.cell(c); if (o.empty() || c == A.selC) continue; nm.push_back(std::to_string(c + 1) + ". " + ui::clipName(o)); ci.push_back(c); }
       std::vector<const char*> op; for (auto& x : nm) op.push_back(x.c_str()); int k = int(std::find(ci.begin(), ci.end(), K.apt) - ci.begin()); if (k >= (int)ci.size()) k = 0;
       if (pp::select("Клип", &k, op.data(), (int)op.size())) K.apt = ci[size_t(k)]; } }
@@ -508,7 +508,12 @@ inline void layer() {
   { ImVec2 a, b; pp::rowRect(42, a, b); char buf[128]; snprintf(buf, sizeof buf, "%s", L.name.c_str());
     ImGui::SetCursorScreenPos(ImVec2(a.x + 8, a.y + 8)); ImGui::SetNextItemWidth((b.x - a.x) * 0.6f); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x0c0c0c)); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 5)); ImGui::PushFont(F.f13b, F.f13b->LegacySize);
     if (ImGui::InputText("##lname", buf, sizeof buf)) L.name = buf; ImGui::PopFont(); ImGui::PopStyleVar(); ImGui::PopStyleColor(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
-  if (pp::section("lap", "Автопилот")) {
+  if (Group* G = grpById(L.grp)) { pp::AnScope ag(nullptr, "", "-"); if (pp::section("lgrp", ("Группа «" + G->name + "»").c_str())) {  // свойства группы слоя (как панель Group в Resolume)
+      if (pp::textField("Имя группы", G->name) && G->name.empty()) G->name = "Группа";
+      pp::slider("Мастер", &G->mst, 0, 1); pp::slider("Прозрачность", &G->op, 0, 1); pp::select("Наложение", &G->blend, kBlend, kBlendN);
+      pp::check("Скрыть (Bypass)", &G->byp); pp::check("Соло", &G->solo); pp::check("Игнорировать запуск колонкой", &G->igncol); pp::check("Заблокировать", &G->lock);
+      char t[96]; snprintf(t, sizeof t, "Слоёв в группе: %d", (int)A.grpLayers(G->id).size()); pp::note(t); } }
+  if (VW.ap && pp::section("lap", "Автопилот")) {
     apDirRow(L.apDir);
     { ImVec2 a, b; pp::rowRect(pp::RH, a, b); rowBgT(a, b); pp::label(a, b, "Длительность"); text(ImVec2(a.x + pp::LW, a.y), b, "Транспорт клипа", F.f12, C(pp::RVAL), 0, 6); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
     float n = float(L.apLoops); if (pp::number("Повторов клипа", &n, 1, 1, 999)) L.apLoops = int(n);
@@ -530,7 +535,7 @@ inline void layer() {
         BtnStyle bs; bs.bg = 0x262626; bs.bd = 0x3a3a3a; bs.fg = 0xdddddd; bs.f = F.f12; if (button("bmp", ImVec2(b.x - 90, a.y + 2), ImVec2(84, b.y - a.y - 4), "Выбрать…", bs)) { const std::wstring f = pickVideo(); if (!f.empty()) { L.bump = Clip(); L.bump.media = A.addFile(f); } }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ролик-заставка: играет поверх, пока клипы меняются (смена — посередине). Длина ролика подгоняется под «Время, с». Лучше ролик с прозрачностью (DXV, HAP Alpha).");
         ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); } } pp::number("Время, с", &L.tdur, 0.1f, 0, 10, "%g"); }
-  if (pp::section("lbl", "Beat Looper")) {
+  if (VW.bl && pp::section("lbl", "Beat Looper")) {
     ImVec2 a, b; pp::rowRect(28, a, b); rowBgT(a, b); const char* bl[] = {"Выкл", "¼", "½", "1", "2", "4", "8"}; float x = a.x + 6;
     for (int i = 0; i < 7; i++) { BtnStyle s; s.bg = 0x262626; s.bd = 0x333333; s.fg = pp::RLAB; s.f = F.f12; s.onBg = pp::RAC; s.onFg = 0x0b0b0b; const float w = i ? 30 : 44; char id[8]; snprintf(id, sizeof id, "bl%d", i);
       if (button(id, ImVec2(x, a.y + 3), ImVec2(w, 22), bl[i], s, L.beat == i)) L.beat = i; x += w + 4; }
@@ -554,7 +559,7 @@ inline void comp() {
       ImGui::Separator(); int wh[2] = {A.cmp.W, A.cmp.H}; ImGui::SetNextItemWidth(160); if (ImGui::InputInt2("##wh", wh)) { A.cmp.W = std::max(16, std::min(16384, wh[0])); A.cmp.H = std::max(16, std::min(16384, wh[1])); }
       ImGui::SameLine(); ImGui::SetNextItemWidth(90); ImGui::InputFloat("BPM", &A.cmp.bpm, 0, 0, "%.1f"); ImGui::EndPopup(); }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
-  if (pp::section("cap", "Автопилот")) {
+  if (VW.ap && pp::section("cap", "Автопилот")) {
     apDirRow(A.cmp.apDir);
     static const char* durN[] = {"Самый длинный клип", "Самый короткий клип"}; pp::select("Длительность", &A.cmp.apDur, durN, 2);
     pp::check("Цикл", &A.cmp.apLoop);
