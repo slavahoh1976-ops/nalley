@@ -3,6 +3,7 @@
 #pragma once
 
 namespace ui {
+inline ImRect xfBtnRc[2]; inline float xfMid = 0;  // кнопки A/B кроссфейдера (для проверок)
 using namespace sk;
 
 // ───────── раскладка панелей (как #dock программы: колонки и стопки со вкладками, разделители 6 px) ─────────
@@ -505,12 +506,27 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
     if (ImGui::IsItemActive()) gridH = std::max(120.f, areaH + ImGui::GetIO().MouseDelta.y);
     const float cx = (a.x + b.x) / 2; DL()->AddRectFilled(ImVec2(cx - 42, s0.y + 2), ImVec2(cx + 42, s0.y + 5), C(0x3a404a), 2); }
   if (barH > 0) {  // кроссфейдер A/B (.bar .cf 1.0.x): A — слева, B — справа; слои со стороной A/B гаснут по нему
-    const float y = b.y - toolH + 4, x = a.x + 10; text(ImVec2(x, y), ImVec2(x + 14, y + 26), "A", F.f13b, C(INK), 0);
+    const float y = b.y - toolH + 4, x = a.x + 10;
+    static float xPrev = .5f; static int xSide = -1; static double fT0 = -1; static float fFrom = 0, fTo = 0;
+    auto xBtn = [&](int s, ImVec2 p0) {  // кнопка A/B на конце фейдера — как Behaviour в Resolume
+      const ImVec2 p1(p0.x + 16, p0.y + 22); xfBtnRc[s] = ImRect(p0, p1); ImGui::SetCursorScreenPos(p0); ImGui::PushID(s); ImGui::InvisibleButton("xs", ImVec2(16, 22)); ImGui::PopID();
+      const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive(); const float t = s ? 1.f : 0.f;
+      if (ImGui::IsItemActivated()) { fT0 = -1;
+        if (A.cmp.xbtn == 0) A.cmp.xpos = t;
+        else if (A.cmp.xbtn == 1) { if (xSide == s && std::fabs(A.cmp.xpos - t) < 1e-3f) { A.cmp.xpos = xPrev; xSide = -1; } else { xPrev = A.cmp.xpos; A.cmp.xpos = t; xSide = s; } }
+        else if (A.cmp.xbtn == 2) { xPrev = A.cmp.xpos; A.cmp.xpos = t; }
+        else { fFrom = A.cmp.xpos; fTo = t; fT0 = ImGui::GetTime(); } }
+      if (A.cmp.xbtn == 2 && ImGui::IsItemDeactivated()) A.cmp.xpos = xPrev;
+      const bool on = act || std::fabs(A.cmp.xpos - t) < 1e-3f;
+      DL()->AddRectFilled(p0, p1, C(on ? ACC : hov ? 0x3a404a : 0x262a31), 2); text(p0, p1, s ? "B" : "A", F.f13b, C(on ? 0x0d0f12 : INK), 0);
+      if (hov) ImGui::SetTooltip("%s", A.cmp.xbtn == 0 ? "Сразу к этой стороне" : A.cmp.xbtn == 1 ? "К этой стороне · ещё раз — обратно" : A.cmp.xbtn == 2 ? "Пока держишь — эта сторона" : "Плавно к этой стороне"); };
+    if (fT0 >= 0) { const double k = A.cmp.xfT > 0 ? (ImGui::GetTime() - fT0) / A.cmp.xfT : 1; A.cmp.xpos = float(fFrom + (fTo - fFrom) * std::min(1.0, k)); if (k >= 1) fT0 = -1; }
+    xBtn(0, ImVec2(x - 2, y + 2));
     const ImVec2 t0(x + 20, y + 11), t1(x + 300, y + 15); DL()->AddRectFilled(t0, t1, C(0x0d0f12), 2); ImGui::SetCursorScreenPos(ImVec2(t0.x - 8, y)); ImGui::InvisibleButton("xf", ImVec2(t1.x - t0.x + 16, 26));
-    if (ImGui::IsItemActive()) A.cmp.xpos = std::max(0.f, std::min(1.f, (ImGui::GetIO().MousePos.x - t0.x) / (t1.x - t0.x))); if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) A.cmp.xpos = .5f;
+    if (ImGui::IsItemActive()) { fT0 = -1; A.cmp.xpos = std::max(0.f, std::min(1.f, (ImGui::GetIO().MousePos.x - t0.x) / (t1.x - t0.x))); } if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(1)) { fT0 = -1; A.cmp.xpos = .5f; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Кроссфейдер: %.0f %% · правый щелчок — середина", A.cmp.xpos * 100);
     const float kx = t0.x + A.cmp.xpos * (t1.x - t0.x); DL()->AddRectFilled(ImVec2(kx - 7, y + 3), ImVec2(kx + 7, y + 23), C(ACC), 3);
-    text(ImVec2(t1.x + 8, y), ImVec2(t1.x + 24, y + 26), "B", F.f13b, C(INK), 0); }
+    xBtn(1, ImVec2(t1.x + 8, y + 2)); }
   if (tlH > 0) tcLine(ImVec2(a.x, b.y - toolH + barH + 2), ImVec2(b.x, b.y - 44));
   toolBar(ImVec2(a.x, b.y - 44), ImVec2(b.x, b.y));
 }

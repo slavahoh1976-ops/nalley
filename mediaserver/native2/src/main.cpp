@@ -231,7 +231,7 @@ struct Layer {
   bool syncSeek = false, fadeWait = false; double syncCool = 0, fadeAsk = 0; int curId = 0, prevId = 0; float ftd = 0.5f /*длительность идущего перехода*/; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
 void anBases(); std::string anSave(const char* who, int code, const AnMap& m); bool anRead(const std::vector<std::string>& v, Anim& a);
-struct Comp { std::string notes; AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0; bool apLoop = true; };
+struct Comp { std::string notes; AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0, xbtn = 0; float xfT = 2; bool apLoop = true; };  /* xbtn — что делают кнопки A/B кроссфейдера (Behaviour в Resolume): 0 Cut, 1 Cut & Return, 2 Jump, 3 Fade; xfT — время Fade, с */
 
 double trimSpan(double full, const ms::Trim& t) { const double a = std::max(0.0, std::min(full, t.inS)), b = t.outS > 0 ? std::max(a, std::min(full, t.outS)) : full; double sp = 0, cur = a; auto cs = t.cuts; std::sort(cs.begin(), cs.end()); for (auto& c : cs) { const double x0 = std::max(cur, std::min(b, c.first)), x1 = std::max(x0, std::min(b, c.second)); sp += x0 - cur; cur = std::max(cur, x1); } sp += std::max(0.0, b - cur); return std::max(0.04, sp); }  // как отрезки в trimMap
 double tcNow(); bool tcRunning(); double tcFpsV(); bool tcClockSrc() /*источник — часы ПК, всегда идёт*/; extern std::atomic<double> metroOff;
@@ -793,7 +793,7 @@ struct App {
     o << "decks|"; for (auto& d : DECKS) o << nm(d) << "\x1e"; o << "\n";
     for (auto& g : GROUPS) o << "group|" << g.id << "|" << nm(g.name) << "|" << g.op << " " << g.mst << " " << g.blend << " " << g.byp << " " << g.solo << " " << g.cl << " " << g.igncol << " " << g.lock << " " << g.color << "\n";
     for (auto& kv : DECKC) if (kv.second) o << "deckc|" << kv.first << "|" << kv.second << "\n";
-    o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << " " << cmp.snap << " " << cmp.deftrig << " " << cmp.deftgt << "|" << xfStr(cmp.xf) << "\n";
+    o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << " " << cmp.snap << " " << cmp.deftrig << " " << cmp.deftgt << " " << cmp.xbtn << " " << cmp.xfT << "|" << xfStr(cmp.xf) << "\n";
     fxSave(o, "s", -1, cmp.fx); o << anSave("s", -1, cmp.an); for (size_t i = 0; i < cmp.fx.size(); i++) o << anSave(("sf" + std::to_string(i)).c_str(), -1, cmp.fx[i].an);
     for (auto& L : layers) {
       o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << " " << L.grp << " " << L.igncol << " " << L.color << " " << L.lock << " " << L.first << " " << L.fstart << " " << L.cmpct << "|" << xfStr(L.xf) << "\n";
@@ -830,7 +830,7 @@ struct App {
       else if (v[0] == "colname" && v.size() >= 3) { const int c = atoi(v[1].c_str()); if (c >= 0 && c < (int)COLM.size()) COLM[size_t(c)].name = v[2]; }
       else if (v[0] == "decks" && v.size() >= 2) { std::vector<std::string> dd; size_t p0 = 0, q0; while ((q0 = v[1].find('\x1e', p0)) != std::string::npos) { dd.push_back(v[1].substr(p0, q0 - p0)); p0 = q0 + 1; } if (!dd.empty()) DECKS = dd; }
       else if (v[0] == "group" && v.size() >= 4) { Group g; g.id = atoi(v[1].c_str()); g.name = v[2]; int by = 0, so = 0, cl = 0, ig = 0, lk = 0; unsigned gc = 0; sscanf(v[3].c_str(), "%f %f %d %d %d %d %d %d %u", &g.op, &g.mst, &g.blend, &by, &so, &cl, &ig, &lk, &gc); g.byp = by; g.solo = so; g.cl = cl; g.igncol = ig; g.lock = lk; g.color = gc; if (g.id > 0) GROUPS.push_back(g); }
-      else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d %d %d %d", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al, &c2.snap, &c2.deftrig, &c2.deftgt); c2.deftgt = c2.deftgt ? 1 : 0; c2.apLoop = al; c2.snap = std::max(0, std::min(2, c2.snap)); c2.deftrig = std::max(0, std::min(2, c2.deftrig)); } xfRead(v[2], c2.xf); }
+      else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d %d %d %d %d %f", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al, &c2.snap, &c2.deftrig, &c2.deftgt, &c2.xbtn, &c2.xfT); c2.xbtn = std::max(0, std::min(3, c2.xbtn)); c2.xfT = std::max(0.f, std::min(60.f, c2.xfT)); c2.deftgt = c2.deftgt ? 1 : 0; c2.apLoop = al; c2.snap = std::max(0, std::min(2, c2.snap)); c2.deftrig = std::max(0, std::min(2, c2.deftrig)); } xfRead(v[2], c2.xf); }
       else if (v[0] == "ltk" && v.size() >= 2 && !ls.empty()) { ls.back().tkind = std::max(0, std::min(kTrKindN - 1, atoi(v[1].c_str()))); if (v.size() >= 3) ls.back().tcurve = std::max(0, std::min(kTrCurveN - 1, atoi(v[2].c_str()))); }
       else if (v[0] == "layer" && v.size() >= 4) { Layer L; L.name = v[1]; int mu = 0, by = 0; int al = 1, so = 0, ig = 0, lk = 0, fi = 0, fs = 0, cp = 0; unsigned lc = 0; sscanf(v[2].c_str(), "%f %f %d %d %d %d %f %f %f %d %d %d %d %d %d %d %d %d %d %u %d %d %d %d", &L.op, &L.vol, &mu, &by, &L.blend, &L.trans, &L.tdur, &L.mst, &L.pan, &L.apDir, &L.apLoops, &L.maskMode, &L.xab, &L.autosize, &L.beat, &al, &so, &L.grp, &ig, &lc, &lk, &fi, &fs, &cp); L.cmpct = cp; L.igncol = ig; L.color = lc; L.lock = lk; L.first = fi; L.fstart = fs; L.fit(); L.mute = mu; L.bypass = by; L.apLoop = al; L.solo = so; xfRead(v[3], L.xf); ls.push_back(L); }
       else if (v[0] == "clip" && v.size() >= 5 && !ls.empty()) { const int cv = atoi(v[1].c_str()), dI = cv / 1000, col = cv % 1000; if (col < 0 || col >= COLS || dI < 0 || dI >= (int)DECKS.size()) continue; Clip C; int na = 0, nv = 0;
@@ -3377,6 +3377,17 @@ void utBuild() {
   utDo([] { ImGuiWindow* a = ImGui::FindWindowByName(ui::panelWin(ui::P_MON3).c_str()), *b = ImGui::FindWindowByName(ui::panelWin(ui::P_MONP).c_str());
     const bool ok = a && b && a->DockIsActive && a->Pos.x > b->Pos.x + 10; char t[96]; snprintf(t, sizeof t, "монитор 3 x %.0f, в раскладке %d", a ? a->Pos.x : -1.f, a ? (int)a->DockIsActive : -1);
     utCheck("третий_монитор", ok, t); gMonOn[2] = false; ui::dockReset = true; }, 6);
+  // кнопки A/B кроссфейдера (Behaviour как в Resolume): Cut — прыжок; Cut & Return — повтор возвращает; Fade — плавно
+  utDo([] { A.cmp.xbtn = 1; A.cmp.xpos = 0.5f; }, 3);
+  utClick([] { return ui::xfBtnRc[0].GetCenter(); });
+  utDo([] { utT0 = A.cmp.xpos; }, 1);
+  utClick([] { return ui::xfBtnRc[0].GetCenter(); });
+  utDo([] { char t[96]; snprintf(t, sizeof t, "после A %.2f, после второго A %.2f", utT0, A.cmp.xpos); utCheck("кроссфейдер_cut_and_return", utT0 < 0.01 && std::fabs(A.cmp.xpos - 0.5f) < 0.01f, t);
+    A.cmp.xbtn = 3; A.cmp.xfT = 2; A.cmp.xpos = 0; }, 3);
+  utClick([] { return ui::xfBtnRc[1].GetCenter(); });
+  utDo([] { ui::xfMid = A.cmp.xpos; }, 30);
+  utDo([] { char t[128]; snprintf(t, sizeof t, "сразу после щелчка %.2f, потом %.2f", ui::xfMid, A.cmp.xpos);
+    utCheck("кроссфейдер_fade", ui::xfMid > 0.01f && ui::xfMid < 0.8f && A.cmp.xpos > 0.99f, t); A.cmp.xbtn = 0; A.cmp.xpos = 0.5f; }, 2);
   // «Расширенный выход»: соло, блокировка и пресеты сохраняются; дублирование и удаление слайса
   utDo([] { const auto keep = SCR; const std::string keepP = ao::preset; std::string info; bool ok = true;
     Screen S = newScreen(1); S.sl.push_back(S.sl[0]); S.sl[1].name = "Второй"; S.sl[1].solo = true; S.sl[0].lock = true; ok &= scrDesc(S).slices.size() == 1; info += "соло " + std::to_string(scrDesc(S).slices.size());

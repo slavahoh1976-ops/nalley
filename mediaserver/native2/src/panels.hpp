@@ -464,7 +464,10 @@ inline void comp() {
   if (pp::section("cvi", "Видео")) { pp::slider("Прозрачность", &A.cmp.op, 0, 1); pp::slider("Затемнение", &A.cmp.boT, 0, 5, "%.2f с", 1); }
   if (pp::section("cxf", "Кроссфейдер")) {
     pp::slider("Положение", &A.cmp.xpos, 0, 1);
-    static const char* bh[] = {"В центре оба 100%", "Классический"}; pp::select("Поведение", &A.cmp.xbeh, bh, 2);
+    static const char* bb[] = {"Cut (сразу к стороне)", "Cut & Return (повтор — обратно)", "Jump (пока держишь)", "Fade (плавно)"}; pp::select("Поведение", &A.cmp.xbtn, bb, 4);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Что делают кнопки A и B на концах кроссфейдера");
+    if (A.cmp.xbtn == 3) pp::slider("Время перехода", &A.cmp.xfT, 0, 10, "%.1f с");
+    static const char* bh[] = {"Оба 100% (как Resolume)", "Классический"}; pp::select("Микс в центре", &A.cmp.xbeh, bh, 2);
     static const char* cv[] = {"Linear (линейная)", "Gentle (мягкая, равная мощность)", "Fast (быстрая в середине)", "Cut (резко на половине)"}; pp::select("Кривая", &A.cmp.xcurve, cv, 4);
   }
   xform("ctrf", A.cmp.xf, 0, 0);
