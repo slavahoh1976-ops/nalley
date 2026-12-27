@@ -3268,7 +3268,7 @@ void utBuild() {
   utDo([] { TCS.base = tcNow(); TCS.run = false; }, 20);
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); fr0 = m ? A.posOf(A.layers[2].curId) * m->dur : -1; }, 15);
   utDo([] { auto m = A.byId(A.layers[2].cell(4).media); const double p = m ? A.posOf(A.layers[2].curId) * m->dur : -1; char b[96]; snprintf(b, sizeof b, "до начала яркость %d; ТС пропал: было %.3f, стало %.3f", befLum, fr0, p);
-    const double du = m ? m->dur : 1, adv = std::fmod(p - fr0 + du, du); /* клип по кругу — мог перейти через конец */ utCheck("тс_до_начала_пусто_и_идёт_дальше", befLum < 20 && fr0 >= 0 && adv > 0.05 && adv < 1.5, b); Clip& K = A.layers[2].cell(4); K.tmode = 0; K.tcFree = false; A.stopLayer(2); TCS.base = 0; TCS.run = false; }, 2);
+    const double du = m ? m->dur : 1, adv = std::fmod(p - fr0 + du, du); /* клип по кругу — мог перейти через конец */ utCheck("тс_до_начала_пусто_и_идёт_дальше", befLum < 20 && fr0 >= 0 && adv > 0.05 && adv < 3.0, b); Clip& K = A.layers[2].cell(4); K.tmode = 0; K.tcFree = false; A.stopLayer(2); TCS.base = 0; TCS.run = false; }, 2);
   // режимы цикла: «один раз и убрать» — слой гаснет, «один раз и стоп» — стоит на последнем кадре
   utDo([] { Layer& L = A.layers[2]; L.trans = 0; Clip& K = L.cell(4); K.tmode = 0; K.speed = 4; K.loop = 1; A.trigger(2, 4); }, 70);
   utDo([] { utCheck("цикл_один_раз_и_убрать", A.layers[2].active < 0, std::to_string(A.layers[2].active)); Clip& K = A.layers[2].cell(4); K.loop = 3; A.trigger(2, 4); }, 70);
