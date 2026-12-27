@@ -167,10 +167,9 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (has) text(na, nb, clipName(K).c_str(), F.f11, C(on ? 0xffffff : INK), 0, 6, 6);
   if (!K.fx.empty()) { const ImVec2 p(tb.x - 16, ta.y + 3); text(p, ImVec2(p.x + 13, p.y + 14), "ƒ", F.f12b, C(0xb9a2ff)); }
   if (has && K.tcOn) {  // запуск по таймкоду — жёлтая плашка «⏱ ЧЧ:ММ:СС:КК» на картинке, как в 1.0.x
-    const char* tl = K.tcv.c_str(); const float w = textSize(F.mono11, tl).x + 22, rx = tb.x - (K.fx.empty() ? 3 : 19); const ImU32 yc = IM_COL32(0xff, 0xe1, 0x4a, 255);
-    const ImVec2 p0(std::max(ta.x + 2, rx - w), ta.y + 3), p1(rx, ta.y + 17); DL()->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 184), 3);
-    const ImVec2 cc(p0.x + 9, (p0.y + p1.y) / 2); DL()->AddCircle(cc, 4.5f, yc, 12, 1.3f); DL()->AddLine(cc, ImVec2(cc.x, cc.y - 3), yc, 1.2f); DL()->AddLine(cc, ImVec2(cc.x + 2.5f, cc.y), yc, 1.2f);  // часики
-    text(ImVec2(p0.x + 16, p0.y), p1, tl, F.mono11, yc, 0);
+    const char* tl = K.tcv.c_str(); const float w = textSize(F.mono11, tl).x + 26, rx = tb.x - (K.fx.empty() ? 3 : 19); const ImU32 yc = C(0xffe14a);
+    const ImVec2 p0(std::max(ta.x + 2, rx - w), ta.y + 3), p1(rx, ta.y + 19); DL()->AddRectFilled(p0, p1, IM_COL32(0, 0, 0, 184), 3);
+    text(ImVec2(p0.x + 5, p0.y), ImVec2(p0.x + 18, p1.y), "⏱", F.f10, C(0xd8d8d8), 0); text(ImVec2(p0.x + 20, p0.y), p1, tl, F.mono11, yc, 0);  // как у колонки: ⏱ и жёлтый таймкод
     if (ImGui::IsMouseHoveringRect(p0, p1)) ImGui::SetTooltip("Запуск по таймкоду: %s", K.tcv.c_str()); }
   if (on) { const double ps = A.posOf(L.curId); if (ps >= 0) DL()->AddRectFilled(ImVec2(ta.x, tb.y - 3), ImVec2(ta.x + float((tb.x - ta.x) * ps), tb.y), C(ACC)); }
   { int nc; float fr; if (has && A.apPie(li, nc, fr) && nc == c) {  // круг автопилота (.appie): следующая ячейка и сколько прошло
