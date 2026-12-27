@@ -23,6 +23,8 @@ struct ScrSlice {
   bool bez = false;       // точки сетки — плавная кривая (Bezier в Resolume), иначе прямые (Linear)
   int flip = 0;          // 1 — по горизонтали, 2 — по вертикали, 3 — оба
   bool soft = false; float sf[5] = {0, 0, 0, 0, 1};  // мягкие края: слева, справа, сверху, снизу (%), гамма
+  int softMode = 0;  // 1 — как Resolume: кривая Бурка (яркость, сила), гамма по каналам, компенсация уровня чёрного
+  float sg[4] = {2, 2, 2, 1}, slum = 0.5f, spow = 2, blc[3] = {0, 0, 0};
   bool bbg = false, fast = true;
   int src = -1;          // откуда берёт картинку: -1 — композиция, n — снимок слоя/группы № n (движок)
   float br = 0, ct = 0, rgb[3] = {0, 0, 0};
@@ -39,7 +41,7 @@ namespace scrc {
 inline const char* const kHlsl = R"(
 SamplerState ss : register(s0);
 Texture2D C : register(t0);
-cbuffer S : register(b0) { float2 SC; float2 CS; float4 INP; float ROT; float FL; float SOFT; float GM; float4 SFE; float BR; float CT; float OP; float BBG; float4 RGBk; float4 IWH; }
+cbuffer S : register(b0) { float2 SC; float2 CS; float4 INP; float ROT; float FL; float SOFT; float GM; float4 SFE; float BR; float CT; float OP; float BBG; float4 RGBk; float4 IWH; float4 SGM; float4 SLP; float4 BLC; }
 struct VI { float2 p : POSITION; float2 uv : TEXCOORD0; };
 struct VO { float2 uv : TEXCOORD0; float4 p : SV_Position; };
 VO vs(VI i) { VO o; o.uv = i.uv; o.p = float4(i.p.x / SC.x * 2 - 1, 1 - i.p.y / SC.y * 2, 0, 1); return o; }
@@ -57,7 +59,13 @@ float4 slice(VO i) : SV_Target {
   float2 q = float2(cs * d.x - sn * d.y, sn * d.x + cs * d.y) + INP.xy;  // точка композиции
   float2 u = q / CS;
   float4 c = (u.x < 0 || u.y < 0 || u.x > 1 || u.y > 1) ? float4(0, 0, 0, 0) : C.SampleLevel(ss, u, 0);
-  if (SOFT > 0.5) {
+  float blz = 1;  // 1 — вне зон перекрытия (для компенсации чёрного)
+  if (SOFT > 0.5 && SLP.z > 0.5) {  // как Resolume: f(x) = x<½ ? L·(2x)^P : 1−(1−L)·(2−2x)^P, затем гамма по каналам
+    float3 m3 = float3(1, 1, 1); float4 tt = float4(SFE.x > 0 ? ib.x / (IWH.x * SFE.x / 100) : 2, SFE.y > 0 ? (IWH.x - ib.x) / (IWH.x * SFE.y / 100) : 2, SFE.z > 0 ? ib.y / (IWH.y * SFE.z / 100) : 2, SFE.w > 0 ? (IWH.y - ib.y) / (IWH.y * SFE.w / 100) : 2);
+    for (int e = 0; e < 4; e++) { float x = tt[e]; if (x >= 1.0) continue; blz = 0; x = saturate(x); float f = x < 0.5 ? SLP.x * pow(2 * x, SLP.y) : 1 - (1 - SLP.x) * pow(2 - 2 * x, SLP.y);
+      m3 *= pow(max(f, 0.0).xxx, 1.0 / max(0.05, SGM.xyz * SGM.w)); }
+    c.rgb *= m3; c.a *= max(m3.r, max(m3.g, m3.b));
+  } else if (SOFT > 0.5) {
     float m = 1;
     if (SFE.x > 0) m *= ramp(ib.x / (IWH.x * SFE.x / 100));
     if (SFE.y > 0) m *= ramp((IWH.x - ib.x) / (IWH.x * SFE.y / 100));
@@ -69,6 +77,7 @@ float4 slice(VO i) : SV_Target {
   if (BR != 0) x = saturate(x * (1 + BR / 100));
   if (CT != 0) x = saturate((x - 0.5) * (1 + CT / 100) + 0.5);
   x = saturate(x * RGBk.xyz);
+  if (SLP.z > 0.5 && blz > 0.5 && c.a > 0) x = saturate(x + BLC.xyz);  // компенсация уровня чёрного вне зон перекрытия
   float al = c.a * OP;
   return float4(x * al, al);
 }
@@ -98,7 +107,7 @@ float4 mask(float4 pos : SV_Position) : SV_Target {
 }
 float4 fsv(uint id : SV_VertexID) : SV_Position { float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? -3.0 : 1.0); return float4(p, 0, 1); }
 )";
-struct CbS { float SC[2], CS[2]; float INP[4]; float ROT, FL, SOFT, GM; float SFE[4]; float BR, CT, OP, BBG; float RGBk[4]; float IWH[4]; };
+struct CbS { float SC[2], CS[2]; float INP[4]; float ROT, FL, SOFT, GM; float SFE[4]; float BR, CT, OP, BBG; float RGBk[4]; float IWH[4]; float SGM[4], SLP[4], BLC[4]; };
 struct CbM { float SC[2], pad0[2]; float MC[4]; float MROT, SHAPE, KEEP, pad1; };
 struct V { float x, y, u, v; };
 }  // namespace scrc
@@ -191,6 +200,7 @@ class ScreenRun {
       // вход: быстрый путь программы берёт прямоугольник композиции как есть, иначе — холст округлённого размера
       c.IWH[0] = sl.fast ? sl.in[2] : std::max(1.f, std::round(sl.in[2])); c.IWH[1] = sl.fast ? sl.in[3] : std::max(1.f, std::round(sl.in[3]));
       c.SOFT = sl.soft ? 1.f : 0.f; for (int i = 0; i < 4; i++) c.SFE[i] = sl.sf[i]; c.GM = sl.sf[4] > 0 ? sl.sf[4] : 1;
+      for (int i = 0; i < 4; i++) c.SGM[i] = sl.sg[i]; c.SLP[0] = sl.slum; c.SLP[1] = sl.spow; c.SLP[2] = sl.softMode ? 1.f : 0.f; for (int i = 0; i < 3; i++) c.BLC[i] = sl.blc[i];
       c.BR = sl.br; c.CT = sl.ct; for (int i = 0; i < 3; i++) c.RGBk[i] = std::max(0.f, 1 + sl.rgb[i] / 100); c.OP = sc.op;
       if (sl.bbg) { c.BBG = 1; drawMesh(v, c, comp); }
       c.BBG = 0; drawMesh(v, c, comp);
