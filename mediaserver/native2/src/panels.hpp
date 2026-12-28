@@ -581,13 +581,10 @@ inline void dashboard() {
     ImGui::Separator(); ImGui::TextDisabled("Привязать: ⚙ у любого параметра → «Панель (Dashboard)» → ручка"); ImGui::PopFont(); ImGui::EndPopup(); } }
 inline void comp() {
   begin("Композиция"); pp::AnScope as0(&A.cmp.an, "", "s");
-  { ImVec2 a, b; pp::rowRect(40, a, b); std::string nm = A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1)); { const size_t d = nm.rfind(".ms2"); if (d != std::string::npos) nm.resize(d); }
+  { ImVec2 a, b; pp::rowRect(40, a, b); std::string nm = !A.cmp.name.empty() ? A.cmp.name : A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1)); { const size_t d = nm.rfind(".ms2"); if (A.cmp.name.empty() && d != std::string::npos) nm.resize(d); }
     char t[200]; snprintf(t, sizeof t, "%s (%d×%d)", nm.c_str(), A.cmp.W, A.cmp.H); text(ImVec2(a.x + 8, a.y), b, t, F.f13b, C(0xffffff), 0);
     BtnStyle g; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = 0xdddddd; g.f = F.f15; if (button("cset", ImVec2(b.x - 34, a.y + 8), ImVec2(26, 24), "⚙", g)) ImGui::OpenPopup("csize");
-    if (ImGui::BeginPopup("csize")) { ImGui::TextDisabled("Размер композиции"); const int pr[][2] = {{1920, 1080}, {3840, 2160}, {1280, 720}, {2560, 1440}, {1536, 768}, {1080, 1920}};
-      for (auto& p : pr) { char s2[32]; snprintf(s2, sizeof s2, "%d × %d", p[0], p[1]); if (ImGui::MenuItem(s2, nullptr, A.cmp.W == p[0] && A.cmp.H == p[1])) { A.cmp.W = p[0]; A.cmp.H = p[1]; } }
-      ImGui::Separator(); int wh[2] = {A.cmp.W, A.cmp.H}; ImGui::SetNextItemWidth(160); if (ImGui::InputInt2("##wh", wh)) { A.cmp.W = std::max(16, std::min(16384, wh[0])); A.cmp.H = std::max(16, std::min(16384, wh[1])); }
-      ImGui::SameLine(); ImGui::SetNextItemWidth(90); ImGui::InputFloat("BPM", &A.cmp.bpm, 0, 0, "%.1f"); ImGui::EndPopup(); }
+    if (ui::MenuSt ms; ImGui::BeginPopup("csize")) { ui::compItems(nm); ImGui::EndPopup(); }  // ⚙ — меню композиции, как в Resolume
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
   if (VW.dash && pp::section("cdash", "Панель (Dashboard)", true, pp::RSH, [](ImVec2 a, ImVec2 b) { BtnStyle g; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = 0xcfcfcf; g.f = F.f13; if (button("dashg", ImVec2(b.x - 28, a.y + 2), ImVec2(24, b.y - a.y - 4), "⚙", g)) ImGui::OpenPopup("dashm"); })) dashboard();
   if (VW.ap && pp::section("cap", "Автопилот")) {
