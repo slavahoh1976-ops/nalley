@@ -72,6 +72,7 @@ std::string fmtTime(double s) { if (s <= 0) return "—"; char b[32]; snprintf(b
 
 // ───────── запуск ffmpeg ─────────
 std::string runCapture(const std::wstring& cmd, DWORD timeoutMs);
+namespace tcq { void stopAll(); }  // медиа-менеджер (transcode.hpp)
 /** Камеры DirectShow (как ms-cams в 1.0.x): ffmpeg -list_devices. */
 std::vector<std::string> listCams(const std::wstring& ff) {
   std::vector<std::string> out; if (ff.empty()) return out; const std::string e = runCapture(L"\"" + ff + L"\" -hide_banner -list_devices true -f dshow -i dummy", 6000);
@@ -1185,7 +1186,7 @@ float* clipField(Clip& K, const std::string& l) {
   if (l == "Прозрачность") return &K.op; if (l == "Скорость") return &K.speed; if (l == "Громкость") return &K.vol; if (l == "Панорама") return &K.pan; return xfField(K.xf, l); }
 float* fxField(FxInst& f, const std::string& l) { if (l == "Сила") return &f.mix; return parField(m2::kFx[f.def].par, m2::kFx[f.def].np, f.v, l); }
 /** Цель «Выбранный слой» (как Resolume Active Layer): в слое играет тот же клип, что в исходной ячейке — правки, анимации и эффекты ячейки сразу идут в эфир. */
-std::map<AnMap*, std::set<std::string>>* gAnSeenP = nullptr; std::vector<int> gGs(7, 0);  // проверка шестерёнок: что вернуть после  // проверки: нарисованные шестерёнки
+std::map<AnMap*, std::set<std::string>>* gAnSeenP = nullptr; std::vector<int> gGs(7, 0); int gTcM = -1; std::string gTcInfo;  // проверка шестерёнок: что вернуть после  // проверки: нарисованные шестерёнки
 Clip* extSrc(Layer& L) { if (L.active != EXTC || L.extL < 0 || L.extL >= (int)A.layers.size() || L.extC < 0 || L.extC >= COLS) return nullptr;
   Clip& K = A.layers[size_t(L.extL)].cell(L.extC); if (K.media != L.ext.media || K.gen != L.ext.gen || K.cgen != L.ext.cgen || K.rtr != L.ext.rtr) return nullptr; return &K; }
 void syncExt(Layer& L, const Clip& K) { Clip& E = L.ext;
@@ -1342,7 +1343,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (li >= 0 && li < (int)A.layers.size()) { while (col < COLS && i > 0 && !A.layers[size_t(li)].cell(col).empty()) col++; if (col >= COLS) A.insCol(COLS); Clip& K = A.layers[size_t(li)].cell(col); K = Clip(); K.media = id; A.selL = li; A.selC = col; col++; } }
       DragFinish(d); return 0; }
     case WM_SYSCOMMAND: if ((wp & 0xfff0) == SC_KEYMENU) return 0; break;
-    case WM_CLOSE: if (!A.selftest) { A.save(dataDir() + L"last.ms2"); saveSettings(); } OUTS.closeAll(); recStop(); NOUT.stop(); SNDI.clear(); break;
+    case WM_CLOSE: tcq::stopAll(); if (!A.selftest) { A.save(dataDir() + L"last.ms2"); saveSettings(); } OUTS.closeAll(); recStop(); NOUT.stop(); SNDI.clear(); break;
     case WM_DESTROY: if (gUpdExit) TerminateProcess(GetCurrentProcess(), 0);  /* ставится обновление: всё сохранено — выходим сразу, не ждём фоновых потоков */ PostQuitMessage(0); return 0;
   }
   return DefWindowProcW(h, msg, wp, lp);
@@ -2192,6 +2193,7 @@ ID3D11ShaderResourceView* liveSrv(Layer& L) {
   if (L.curId) { auto it = A.cl.find(L.curId); if (it != A.cl.end() && it->second.has) return it->second.color.srv.Get(); }
   return nullptr;
 }
+#include "transcode.hpp"
 #include "props.hpp"
 // ───────── ярлыки: клавиатура, MIDI, OSC (как в 1.0.x и Resolume) ─────────
 void saveSettings();
@@ -2338,6 +2340,10 @@ void addScreen() { { Screen t = newScreen(1); t.name = nextScrName(); SCR.push_b
 void addSlice(int si) { if (si < 0 || si >= (int)SCR.size()) return; Screen& T = SCR[size_t(si)]; Slice l; l.name = nextSlName(T);
   l.in[0] = A.cmp.W / 2.f; l.in[1] = A.cmp.H / 2.f; l.in[2] = float(A.cmp.W); l.in[3] = float(A.cmp.H); l.out[0] = T.w / 2.f; l.out[1] = T.h / 2.f; l.out[2] = float(T.w); l.out[3] = float(T.h);
   T.sl.push_back(l); selS = si; selSl = (int)T.sl.size() - 1; selT = 1; scrDirty = true; }
+/** «Полигон (точки)» как в 1.0.18: слайс сразу растянут за четыре угла (25–75 % экрана), выход на вкладке «Выход» — тяни точки. */
+void addPoly(int si) { addSlice(si); if (si < 0 || si >= (int)SCR.size() || SCR[size_t(si)].sl.empty()) return; Screen& T = SCR[size_t(si)]; Slice& l = T.sl.back();
+  l.name = "Полигон " + std::to_string(T.sl.size()); const float x0 = T.w * .25f, x1 = T.w * .75f, y0 = T.h * .25f, y1 = T.h * .75f; const float P[8] = {x0, y0, x1, y0, x1, y1, x0, y1};
+  l.out[0] = T.w / 2.f; l.out[1] = T.h / 2.f; l.out[2] = x1 - x0; l.out[3] = y1 - y0; l.corner = true; l.gx = l.gy = 1; for (int i = 0; i < 8; i++) l.pts[i] = P[i]; warpFromCorners(l); tab = 1; scrDirty = true; }
 void addMask(int si) { if (si < 0 || si >= (int)SCR.size()) return; Screen& T = SCR[size_t(si)]; SMask m; m.c[0] = T.w / 2.f; m.c[1] = T.h / 2.f; m.c[2] = T.w / 2.f; m.c[3] = T.h / 2.f; T.mk.push_back(m); selS = si; selM = (int)T.mk.size() - 1; selT = 2; tab = 1; scrDirty = true; }
 BtnStyle bs0() { BtnStyle b; b.bg = 0x1b1f26; b.bd = 0x2a2f38; b.fg = 0xdddddd; b.f = F.f12; b.r = 4; return b; }
 /** Строка свойства: подпись, поле, «−» «+» (как .ao-pr 1.0.x). */
@@ -2397,6 +2403,7 @@ void uiAdvOut() {
     if (ui::MenuSt ms; ImGui::BeginPopup("aoadd")) { ui::mHead("Добавить");
       if (ui::mItem("Экран (выход)")) o::addScreen();
       if (ui::mItem("Слайс", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addSlice(selS);
+      if (ui::mItem("Полигон (точки)", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addPoly(selS);
       if (ui::mItem("Маска", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addMask(selS);
       ImGui::EndPopup(); }
     if (!DMXO.empty()) { ImGui::Dummy(ImVec2(0, 4)); ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "DMX-экраны (Lumiverse) — Art-Net"); ImGui::TextDisabled("%s", gDmxInfo.c_str());
@@ -2589,6 +2596,7 @@ void uiAdvOut() {
         if (ui::mItem("Дублировать", "Ctrl+D")) o::mkDup(T, o::ctxI); if (ui::mItem("Удалить", "Delete")) o::mkDel(T, o::ctxI); }
       else if (o::ctx == o::CX_SCR) { ui::mHead(T.name);
         if (ui::mItem("Добавить слайс")) o::addSlice(o::ctxS);
+        if (ui::mItem("Добавить полигон")) o::addPoly(o::ctxS);
         if (ui::mItem("Добавить маску")) { SMask m; m.c[0] = T.w / 2.f; m.c[1] = T.h / 2.f; m.c[2] = T.w / 2.f; m.c[3] = T.h / 2.f; T.mk.push_back(m); selS = o::ctxS; o::selM = (int)T.mk.size() - 1; o::selT = 2; o::tab = 1; scrDirty = true; }
         ImGui::Separator();
         if (ui::mItem("Переименовать")) { const int si = o::ctxS; askName("Имя экрана", T.name, [si](const std::string& n) { if (si < (int)SCR.size() && !n.empty()) SCR[size_t(si)].name = n; }); }
@@ -2785,6 +2793,7 @@ void clipMenu() {
   if (mMenu("Размер", has)) { const char* n[] = {"Заполнить (Fill)", "Вписать (Fit)", "Растянуть (Stretch)", "Исходный (Original)"}; const int v[] = {1, 0, 2, 3};  // как Resolume
     for (int k = 0; k < 4; k++) if (mItem(n[k], nullptr, K->fit == v[k])) { K->fit = v[k]; K->xf.scw = K->xf.sch = 1; }
     ImGui::Separator(); if (mItem("По ширине", nullptr, K->fit == 4)) { K->fit = 4; K->xf.scw = K->xf.sch = 1; } if (mItem("По высоте", nullptr, K->fit == 5)) { K->fit = 5; K->xf.scw = K->xf.sch = 1; } if (mItem("Решает слой", nullptr, K->fit < 0)) K->fit = -1; ImGui::EndMenu(); }
+  if (has && K->media >= 0) tcq::menu(K->media);
   if (mMenu("Миниатюра", has)) { if (mItem("Обновить (текущий кадр)", "Ctrl+Shift+T")) thumbFromFrame(); if (mItem("Загрузить из файла…")) { wchar_t fn[MAX_PATH] = L""; OPENFILENAMEW of = {}; of.lStructSize = sizeof of; of.hwndOwner = A.hwnd; of.lpstrFilter = L"Картинки\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0"; of.lpstrFile = fn; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST; if (GetOpenFileNameW(&of)) K->thumbF = u8(fn); } if (mItem("Сбросить", nullptr, false, K && !K->thumbF.empty() ? nullptr : "своей миниатюры нет")) K->thumbF.clear(); ImGui::EndMenu(); }
   ImGui::Separator();
   if (mItem("Постоянный (Persistent)", nullptr, K && K->pers, need)) K->pers = !K->pers;
@@ -3403,6 +3412,10 @@ void utBuild() {
   auto solid = [](Clip& C, float r, float g2, float b) { const int g = genByName("Сплошной цвет"); C = Clip(); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); for (int i = 0; i < m2::kGen[g].np; i++) if (m2::kGen[g].par[i].t == 'c') { C.gv[i * 4] = r; C.gv[i * 4 + 1] = g2; C.gv[i * 4 + 2] = b; } };
   utDo([] { A.newComp(); for (const wchar_t* pat : {L"\\*.mov", L"\\*.mp4"}) { WIN32_FIND_DATAW fd; HANDLE f = FindFirstFileW((A.stDir + pat).c_str(), &fd); if (f != INVALID_HANDLE_VALUE) { do A.addFile(A.stDir + L"\\" + fd.cFileName); while (FindNextFileW(f, &fd)); FindClose(f); } } ui::tabRB = 4; }, 60);
   // 1) генератор из «Источников» в ячейку
+  // медиа-менеджер: перекодировка идёт фоном всё время проверок, результат смотрим в самом конце
+  utDo([] { gTcM = -1; std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; }
+    for (auto& m : l) { const std::string pl = lowerU8(u8(m->path)); if (pl.size() > 4 && pl.compare(pl.size() - 4, 4, ".mp4") == 0) { gTcM = m->id; gTcInfo = m->name; break; } }  // H.264 из набора проверки (сведения о файле ещё могут читаться)
+    if (gTcM >= 0) gTcInfo += tcq::start(gTcM, 2) ? " → в очереди HAP Q" : " → не встало: " + A.status; else gTcInfo = std::to_string(l.size()) + " файлов, ffmpeg " + (A.ffmpeg.empty() ? "нет" : "есть"); }, 2);
   utDo([] { brw::scrollTo = "Плазма"; }, 8);
   utDrag([] { return utItem("Плазма"); }, [] { return utCell(0, 3); });
   utDo([] { const Clip& K = A.layers[0].cell(3); utCheck("источник_генератор_в_ячейку", K.gen >= 0 && std::string(m2::kGen[K.gen].n) == "Плазма", K.gen >= 0 ? m2::kGen[K.gen].n : "пусто"); });
@@ -3767,7 +3780,7 @@ void utBuild() {
     utCheck("импорт_resolume_avc", good, b); }, 30);
   // два таймкода клипа: «разные» — каждый свой, «одинаковые» — правка одного меняет оба; флажок сохраняется
   utDo([] { Clip K; bool ok = !K.tcLink; K.tco = "00:00:10:00"; K.tcv = "00:00:12:05"; ok &= K.tco != K.tcv; K.tcLink = true; K.tcv = K.tco; ok &= K.tcv == "00:00:10:00";
-    int md = -1; for (auto& L : A.layers) for (int c = 0; c < COLS && md < 0; c++) if (L.cell(c).media >= 0) md = L.cell(c).media; A.layers[0].cell(7).media = md; A.layers[0].cell(8).media = md;  /* пустые ячейки не сохраняются — берём ячейки с видео */
+    int md = -1; { std::lock_guard<std::mutex> g(A.mm); for (auto& x : A.media) if (!x->path.empty()) { md = x->id; break; } }  /* в конце проверок ячейки уже пусты — файл берём из медиатеки */ A.layers[0].cell(7).media = md; A.layers[0].cell(8).media = md;  /* пустые ячейки не сохраняются — берём ячейки с видео */
     Clip& C = A.layers[0].cell(7); C.tcLink = true; C.tco = "00:01:00:00"; C.tcv = "00:01:00:00"; Clip& D = A.layers[0].cell(8); D.tcLink = false; D.tco = "00:02:00:00"; D.tcv = "00:02:03:10";
     const std::wstring f = A.stDir + L"\\tclink.ms2c"; const bool sv = A.save(f); std::string info = sv ? "сохранено" : "не сохранилось";
     C.tcLink = false; D.tcv = "x"; if (sv && A.load(f)) { ok &= A.layers[0].cell(7).tcLink && !A.layers[0].cell(8).tcLink && A.layers[0].cell(8).tcv == "00:02:03:10" && A.layers[0].cell(8).tco == "00:02:00:00"; info += ", открыто: одинаковые " + std::to_string(A.layers[0].cell(7).tcLink) + ", разные " + A.layers[0].cell(8).tco + " / " + A.layers[0].cell(8).tcv; } else ok = false;
@@ -3796,6 +3809,14 @@ void utBuild() {
       gDmxRev = true; dmxBuild(D, U); ok &= U[0][510] == 0 && U[1][0] == 255; info += gDmxRev && U[0][510] == 0 ? " · переворот ок" : " · переворот НЕ ТО"; gDmxRev = false;
       DGR.px = keepPx; DGR.w = kw; DGR.h = kh; DGR.ok = kok; }
     gResDmx = keep; dmxParse(); utCheck("dmx_экран_artnet", ok, info); }, 2);
+  utDo([] { const auto keep = SCR; if (SCR.empty()) SCR.push_back(newScreen(1)); const size_t n = SCR[0].sl.size(); ao::addPoly(0); const Slice& l = SCR[0].sl.back();
+    const bool ok = SCR[0].sl.size() == n + 1 && l.corner && std::fabs(l.pts[0] - SCR[0].w * .25f) < 1 && std::fabs(l.pts[5] - SCR[0].h * .75f) < 1 && l.name.rfind("Полигон", 0) == 0;
+    utCheck("полигон_точки_как_в_1018", ok, l.name + (l.corner ? ", углы" : ", без углов")); SCR = keep; scrDirty = true; }, 1);
+  utDo([] { if (gTcM < 0) { utCheck("перекодировка_для_движка", false, "нет видео не в HAP или нет ffmpeg: " + gTcInfo); return; }
+    std::string st; bool done = false; long long sz = 0; std::wstring out; { std::lock_guard<std::mutex> g(tcq::mx); for (auto& J : tcq::all) if (J->media == gTcM) { done = J->state == 2; sz = J->size; out = J->out; st = "состояние " + std::to_string(J->state.load()) + (J->err.empty() ? "" : " " + J->err); } }
+    std::string cod; if (done) { const std::string o = runCapture(L"\"" + wd(A.ffmpeg) + L"\" -hide_banner -i \"" + out + L"\"", 15000); cod = o.find("Video: hap") != std::string::npos ? "hap" : "?"; }  // что внутри нового файла
+    char b[64]; snprintf(b, sizeof b, " · %.1f МБ", sz / 1048576.0);
+    utCheck("перекодировка_для_движка", done && sz > 0 && cod == "hap", gTcInfo + " · " + st + b + " · кодек " + cod); }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
@@ -3979,7 +4000,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep(); tcq::step();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { ImGuiIO& io = ImGui::GetIO(); const float s = uiS(); uiScale = s;  // масштаб интерфейса: всё окно — в логических точках, мышь делим, кадр рисуется в полном разрешении
       if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(evDone, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }

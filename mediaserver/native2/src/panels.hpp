@@ -661,15 +661,20 @@ inline void files() {
         if (!e.dir) { std::shared_ptr<Media> m = A.byPath(full); if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; } }
         const int hit = brw::node("tn", u8(e.name).c_str(), info.c_str(), depth, e.dir, &op, selF == full); if (e.dir) { if (op) openD.insert(full); else openD.erase(full); }
         if (hit) { selF = full; if (e.dir && hit == 1) { if (openD.count(full)) openD.erase(full); else openD.insert(full); } } if (hit == 2 && !e.dir) { gPvFile = Clip(); gPvFile.media = A.addFile(full); gPvFileOn = true; A.selC = -1; }  /* двойной щелчок — в превью */
-        if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
+        if (!e.dir) { if (ImGui::IsItemClicked(1)) { selF = full; ImGui::OpenPopup("fectx"); }  // правый щелчок по файлу папки: перекодировать для движка (как в 1.0.18)
+        if (ui::MenuSt ms; ImGui::BeginPopup("fectx")) { ImGui::TextDisabled("%s", u8(e.name).c_str()); const int id = A.addFile(full); if (id >= 0) tcq::menu(id); ImGui::EndPopup(); } }
+      if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
         ImGui::PopID(); shown++; if (e.dir && openD.count(full) && depth < 8) tree(full, depth + 1); } };
     for (auto& e : ents) if (e.dir) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str()); bool op = openD.count(full) > 0;
       const int hit = brw::node("td", u8(e.name).c_str(), "папка", 0, true, &op, selF == full); if (op) openD.insert(full); else openD.erase(full);
       if (hit == 1) { selF = full; if (openD.count(full)) openD.erase(full); else openD.insert(full); } if (hit == 2) goDir = full; ImGui::PopID(); shown++; if (openD.count(full)) tree(full, 1); }
     for (auto& e : ents) if (!e.dir) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str());
       std::shared_ptr<Media> m = e.dir ? nullptr : A.browseMedia(full); std::string info; if (e.dir) info = "папка"; else if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; }
+      if (m) { if (auto by = A.byPath(full)) { const std::string t = tcq::state(by->id); if (!t.empty()) info = t; } }
       const int hit = brw::listItem("fe", m ? A.thumbTex(*m) : nullptr, e.dir ? "▸" : nullptr, u8(e.name).c_str(), info.c_str(), selF == full);
       if (hit) selF = full; if (hit == 2) { if (e.dir) goDir = full; else { gPvFile = Clip(); gPvFile.media = A.addFile(full); gPvFileOn = true; A.selC = -1; A.status = "Превью: " + u8(e.name) + " — в сетку перетащите на ячейку"; } }  // двойной щелчок — в превью (как Resolume)
+      if (!e.dir) { if (ImGui::IsItemClicked(1)) { selF = full; ImGui::OpenPopup("fectx"); }  // правый щелчок по файлу: перекодировать для движка (как в 1.0.18)
+        if (ui::MenuSt ms; ImGui::BeginPopup("fectx")) { ImGui::TextDisabled("%s", u8(e.name).c_str()); const int id = A.addFile(full); if (id >= 0) tcq::menu(id); ImGui::EndPopup(); } }
       if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
       ImGui::PopID(); shown++; }
     if (!goDir.empty()) { fCur = goDir; saveSettings(); }
@@ -685,6 +690,7 @@ inline void files() {
   static int selM = -1; int shown = 0; const float cw = (ImGui::GetContentRegionAvail().x - 18) / 4;
   for (size_t i = 0; i < l.size(); i++) { auto& m = l[i]; if (!lq.empty() && lowerU8(m->name).find(lq) == std::string::npos) continue;
     std::string info = !m->ready ? "читаю…" : !m->err.empty() ? m->err : m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + " · " + fmtTime(m->dur);
+    { const std::string t = tcq::state(m->id); if (!t.empty()) info = t; }
     std::string nm = m->name; { const size_t d = nm.find_last_of('.'); if (d != std::string::npos) nm.resize(d); }
     int hit = 0; ImGui::PushID(m->id);
     if (grid) { if (shown % 4) ImGui::SameLine(0, 6); const ImVec2 p = ImGui::GetCursorScreenPos(); if (ImGui::InvisibleButton("##g", ImVec2(cw, cw * 9 / 16 + 20))) hit = 1; if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) hit = 2;
@@ -696,6 +702,7 @@ inline void files() {
       const bool cell = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0; Clip* sc = cell ? &A.layers[size_t(A.selL)].cell(A.selC) : nullptr;
       if (ImGui::MenuItem("Поставить в выбранную ячейку", nullptr, false, cell && !A.layers[size_t(A.selL)].lock)) { *sc = Clip(); sc->media = m->id; }
       if (ImGui::MenuItem("Заменить источник выбранного клипа", nullptr, false, sc && !sc->empty())) { Clip k = *sc; k.media = m->id; k.gen = k.cgen = k.rtr = -1; k.ndi.clear(); k.cam.clear(); *sc = k; }
+      ImGui::Separator(); tcq::menu(m->id);
       ImGui::Separator(); if (ImGui::MenuItem("Убрать из медиатеки")) { std::lock_guard<std::mutex> g(A.mm); A.media.erase(std::remove_if(A.media.begin(), A.media.end(), [&](const std::shared_ptr<Media>& x) { return x->id == m->id; }), A.media.end()); }
       ImGui::EndPopup(); }
     if (ImGui::BeginDragDropSource()) { ImGui::SetDragDropPayload("MEDIA", &m->id, sizeof(int)); ImGui::TextUnformatted(m->name.c_str()); ImGui::EndDragDropSource(); }
