@@ -15,6 +15,8 @@ struct MenuSt { MenuSt() { ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1b1e24));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8); ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 8)); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 9)); ImGui::PushFont(F.f13, F.f13->LegacySize); }
   ~MenuSt() { ImGui::PopFont(); ImGui::PopStyleVar(4); ImGui::PopStyleColor(5); } };
 inline Layout LY;
+bool selValid();
+inline std::set<std::pair<int, int>> mSel;  // выделено несколько клипов (Shift+щелчок, Ctrl+A); главный — A.selL/selC
 inline int tabLB = 0, tabRT = 0, tabRB = 0; inline int colSel = 0; inline bool colPropOpen = false;  // выбранные вкладки стопок
 inline float gridH = -1;                     // высота области сетки (как .top программы; −1 — по месту)
 
@@ -119,10 +121,11 @@ inline uint32_t mixC(uint32_t a, uint32_t b, float k) { auto ch = [&](int sh) { 
 inline void slot(Layer& L, int li, int c, ImVec2 a) {
   if (L.cmpct) {  // «в строку» (.slot.cmp): только подпись 26 px; щелчок — запуск, Ctrl — выбрать, правый — меню
     { const ImVec2 cm = DL()->GetClipRectMin(), cx = DL()->GetClipRectMax(); const ImVec2 ra(std::max(a.x, cm.x), std::max(a.y, cm.y)), rb(std::min(a.x + CW, cx.x), std::min(a.y + ROWS, cx.y)); if (rb.x - ra.x > 8 && rb.y - ra.y > 8) cellRects.push_back({ra, rb, li, c}); }
-    Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c; const ImVec2 b(a.x + CW, a.y + ROWS);
+    Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = (A.selL == li && A.selC == c) || mSel.count({li, c}); const ImVec2 b(a.x + CW, a.y + ROWS);
     ImGui::SetCursorScreenPos(a); ImGui::PushID(c); ImGui::InvisibleButton("cc", ImVec2(CW, ROWS));
     if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);  // ярлык: выбрали цель — и мышь работает как обычно
-    if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }
+    if (ImGui::IsItemClicked(0) && ImGui::GetIO().KeyShift && has) { if (mSel.empty() && selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty()) mSel.insert({A.selL, A.selC}); if (!mSel.erase({li, c})) mSel.insert({li, c}); A.selL = li; A.selC = c; colPropOpen = false; }  // Shift — добавить в выделение / убрать
+  else if (ImGui::IsItemClicked(0)) { mSel.clear(); colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }
     if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);
     if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::EndDragDropSource(); }
     cellDrops(L, li, c);
@@ -139,14 +142,15 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     return; }
   { const ImVec2 cm = DL()->GetClipRectMin(), cx = DL()->GetClipRectMax(); const ImVec2 ra(std::max(a.x, cm.x), std::max(a.y, cm.y)), rb(std::min(a.x + CW, cx.x), std::min(a.y + CH, cx.y));
     if (rb.x - ra.x > 8 && rb.y - ra.y > 8) cellRects.push_back({ra, rb, li, c}); }  // только видимая часть ячейки: бросок файла из Проводника не уходит в спрятанную
-  Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = A.selL == li && A.selC == c;
+  Clip& K = L.cell(c); const bool has = !K.empty(), on = L.isLive(c), sel = (A.selL == li && A.selC == c) || mSel.count({li, c});
   const ImVec2 b(a.x + CW, a.y + CH); const float bw = on ? 2.f : 1.f;
   DL()->AddRectFilled(a, b, C(SLOT), 6);
   const ImVec2 ta(a.x + bw, a.y + bw), tb(b.x - bw, a.y + bw + (on ? 64 : 66)), na(a.x + bw, tb.y), nb(b.x - bw, b.y - bw);
   ImGui::SetCursorScreenPos(ta); ImGui::PushID(c);
   ImGui::InvisibleButton("th", ImVec2(tb.x - ta.x, tb.y - ta.y)); const bool hovT = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);  // ярлык: выбрали цель — и мышь работает как обычно
-  if (ImGui::IsItemClicked(0)) { colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
+  if (ImGui::IsItemClicked(0) && ImGui::GetIO().KeyShift && has) { if (mSel.empty() && selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty()) mSel.insert({A.selL, A.selC}); if (!mSel.erase({li, c})) mSel.insert({li, c}); A.selL = li; A.selC = c; colPropOpen = false; }  // Shift — добавить в выделение / убрать
+  else if (ImGui::IsItemClicked(0)) { mSel.clear(); colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   cellDrops(L, li, c);
   if (ImGui::IsItemClicked(1)) { colPropOpen = false; if (learnMode >= 3 && has) { A.selL = li; A.selC = c; learnPick(0, li, c); createBindHere(); }
@@ -154,7 +158,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     else if (learnMode < 3) { A.selL = li; A.selC = c; ImGui::OpenPopup("cm"); } }
   if (MenuSt ms; ImGui::BeginPopup("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
-  if (ImGui::IsItemClicked(0)) { A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
+  if (ImGui::IsItemClicked(0)) { if (!ImGui::GetIO().KeyShift) mSel.clear(); else if (has) { if (mSel.empty() && selValid()) mSel.insert({A.selL, A.selC}); mSel.insert({li, c}); } A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
   if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }
   if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cmn")) { cellMenu(li, c); ImGui::EndPopup(); }  // правый щелчок по подписи — то же меню клипа
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }  // тащить — только за подпись (как 1.0.x): картинка запускает
@@ -976,7 +980,7 @@ void applyLayout(const char* name, Layout ly, std::initializer_list<int> off, in
 void resetUi() {
   VW = ViewOpts(); viewTcl = false; gFilesNoThumbs = false;
   { const int ms[4] = {-1, -2, -1, -2}; for (int k = 0; k < 4; k++) { gMonSrc[k] = ms[k]; gMonChk[k] = true; gMonTw[k] = true; } }
-  tabLB = tabRT = tabRB = 0; colSel = 0; colPropOpen = false; gridH = -1; gridSX = gridSY = 0; gridScrollReset = 1;
+  mSel.clear(); tabLB = tabRT = tabRB = 0; colSel = 0; colPropOpen = false; gridH = -1; gridSX = gridSY = 0; gridScrollReset = 1;
   metro = false; prefsOpen = false; prefsTab = 0; focusP = -1; monAdd = -1; gPvFileOn = false; gPvFile = Clip();
   for (ImGuiWindow* w : GImGui->Windows) { w->StateStorage.Clear(); w->Scroll = ImVec2(0, 0); w->ScrollTarget = ImVec2(FLT_MAX, FLT_MAX); }  // разделы свёрнуты/раскрыты как по умолчанию, прокрутка в начало
   applyLayout("Стандартная", Layout(), {}, 2); }

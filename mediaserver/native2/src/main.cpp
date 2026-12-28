@@ -245,7 +245,8 @@ struct Layer {
   bool syncSeek = false, fadeWait = false; double syncCool = 0, fadeAsk = 0; int curId = 0, prevId = 0; float ftd = 0.5f /*длительность идущего перехода*/; double tStart = -1; bool needPos = false; int prevCol = -1;
 };
 void anBases(); std::string anSave(const char* who, int code, const AnMap& m); bool anRead(const std::vector<std::string>& v, Anim& a);
-struct Comp { std::string notes; AnMap an; int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0, xbtn = 0; float xfT = 2; bool apLoop = true; };  /* xbtn — что делают кнопки A/B кроссфейдера (Behaviour в Resolume): 0 Cut, 1 Cut & Return, 2 Jump, 3 Fade; xfT — время Fade, с */
+std::string dashBindsSave(); void dashBindsLoad(const std::vector<std::string>& lines);  // «Панель (Dashboard)»: привязки ручек в файле композиции
+struct Comp { std::string notes; AnMap an; float dash[8] = {}; std::string dashN[8]; /*«Панель (Dashboard)»: 8 ручек композиции, имена*/ int snap = 0, deftgt = 0, deftrig = 0; int W = 1920, H = 1080; float master = 1, vol = 1, speed = 1, bpm = 120, pan = 0, op = 1, boT = 0.5f, xpos = 0.5f; Xf xf; std::vector<FxInst> fx; int apDir = 0, apDur = 0, apLead = 0, xbeh = 0, xcurve = 0, xbtn = 0; float xfT = 2; bool apLoop = true; };  /* xbtn — что делают кнопки A/B кроссфейдера (Behaviour в Resolume): 0 Cut, 1 Cut & Return, 2 Jump, 3 Fade; xfT — время Fade, с */
 
 double trimSpan(double full, const ms::Trim& t) { const double a = std::max(0.0, std::min(full, t.inS)), b = t.outS > 0 ? std::max(a, std::min(full, t.outS)) : full; double sp = 0, cur = a; auto cs = t.cuts; std::sort(cs.begin(), cs.end()); for (auto& c : cs) { const double x0 = std::max(cur, std::min(b, c.first)), x1 = std::max(x0, std::min(b, c.second)); sp += x0 - cur; cur = std::max(cur, x1); } sp += std::max(0.0, b - cur); return std::max(0.04, sp); }  // как отрезки в trimMap
 double tcNow(); bool tcRunning(); double tcFpsV(); bool tcClockSrc() /*источник — часы ПК, всегда идёт*/; extern std::atomic<double> metroOff;
@@ -852,6 +853,8 @@ struct App {
     for (auto& g : GROUPS) o << "group|" << g.id << "|" << nm(g.name) << "|" << g.op << " " << g.mst << " " << g.blend << " " << g.byp << " " << g.solo << " " << g.cl << " " << g.igncol << " " << g.lock << " " << g.color << "\n";
     for (auto& kv : DECKC) if (kv.second) o << "deckc|" << kv.first << "|" << kv.second << "\n";
     o << "comp|" << cmp.W << " " << cmp.H << " " << cmp.master << " " << cmp.vol << " " << cmp.speed << " " << cmp.bpm << " " << cmp.pan << " " << cmp.op << " " << cmp.boT << " " << cmp.xpos << " " << cmp.apDir << " " << cmp.apDur << " " << cmp.apLead << " " << cmp.xbeh << " " << cmp.xcurve << " " << cmp.apLoop << " " << cmp.snap << " " << cmp.deftrig << " " << cmp.deftgt << " " << cmp.xbtn << " " << cmp.xfT << "|" << xfStr(cmp.xf) << "\n";
+    { bool any = false; for (int k = 0; k < 8; k++) any |= cmp.dash[k] != 0 || !cmp.dashN[k].empty(); if (any) { o << "dash|"; for (int k = 0; k < 8; k++) o << cmp.dash[k] << (k < 7 ? " " : "|"); for (int k = 0; k < 8; k++) { std::string x = cmp.dashN[k]; for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\x1e') ch = ' '; o << x << (k < 7 ? "\x1e" : "\n"); } } }
+    o << dashBindsSave();  // привязки ручек панели — часть композиции
     fxSave(o, "s", -1, cmp.fx); o << anSave("s", -1, cmp.an); for (size_t i = 0; i < cmp.fx.size(); i++) o << anSave(("sf" + std::to_string(i)).c_str(), -1, cmp.fx[i].an);
     for (auto& L : layers) {
       o << "layer|" << L.name << "|" << L.op << " " << L.vol << " " << L.mute << " " << L.bypass << " " << L.blend << " " << L.trans << " " << L.tdur << " " << L.mst << " " << L.pan << " " << L.apDir << " " << L.apLoops << " " << L.maskMode << " " << L.xab << " " << L.autosize << " " << L.beat << " " << L.apLoop << " " << L.solo << " " << L.grp << " " << L.igncol << " " << L.color << " " << L.lock << " " << L.first << " " << L.fstart << " " << L.cmpct << "|" << xfStr(L.xf) << "\n";
@@ -877,6 +880,7 @@ struct App {
     if (s.rfind("MS2", 0) != 0) return false;
     const int oCols = COLS; const auto oDecks = DECKS; const auto oGroups = GROUPS;
     const auto oColm = COLM; COLS = 9; COLM.assign(9, ColM()); DECKS = {"Дека 1"}; GROUPS.clear(); DECKC.clear();
+    std::vector<std::string> dB;  // привязки ручек панели из файла (строки dbind|…)
     std::vector<Layer> ls; Comp c2; std::istringstream in(s); std::string line;
     auto split = [](const std::string& l) { std::vector<std::string> v; size_t a = 0, k; while ((k = l.find('|', a)) != std::string::npos) { v.push_back(l.substr(a, k - a)); a = k + 1; } v.push_back(l.substr(a)); return v; };
     while (std::getline(in, line)) {
@@ -890,6 +894,9 @@ struct App {
       else if (v[0] == "colname" && v.size() >= 3) { const int c = atoi(v[1].c_str()); if (c >= 0 && c < (int)COLM.size()) COLM[size_t(c)].name = v[2]; }
       else if (v[0] == "decks" && v.size() >= 2) { std::vector<std::string> dd; size_t p0 = 0, q0; while ((q0 = v[1].find('\x1e', p0)) != std::string::npos) { dd.push_back(v[1].substr(p0, q0 - p0)); p0 = q0 + 1; } if (!dd.empty()) DECKS = dd; }
       else if (v[0] == "group" && v.size() >= 4) { Group g; g.id = atoi(v[1].c_str()); g.name = v[2]; int by = 0, so = 0, cl = 0, ig = 0, lk = 0; unsigned gc = 0; sscanf(v[3].c_str(), "%f %f %d %d %d %d %d %d %u", &g.op, &g.mst, &g.blend, &by, &so, &cl, &ig, &lk, &gc); g.byp = by; g.solo = so; g.cl = cl; g.igncol = ig; g.lock = lk; g.color = gc; if (g.id > 0) GROUPS.push_back(g); }
+      else if (v[0] == "dbind" && v.size() >= 3) dB.push_back(line);
+      else if (v[0] == "dash" && v.size() >= 2) { sscanf(v[1].c_str(), "%f %f %f %f %f %f %f %f", &c2.dash[0], &c2.dash[1], &c2.dash[2], &c2.dash[3], &c2.dash[4], &c2.dash[5], &c2.dash[6], &c2.dash[7]);
+        if (v.size() >= 3) { size_t p0 = 0; for (int k = 0; k < 8; k++) { const size_t e = v[2].find('\x1e', p0); c2.dashN[k] = v[2].substr(p0, e == std::string::npos ? std::string::npos : e - p0); if (e == std::string::npos) break; p0 = e + 1; } } }
       else if (v[0] == "comp" && v.size() >= 3) { { int al = 1; sscanf(v[1].c_str(), "%d %d %f %f %f %f %f %f %f %f %d %d %d %d %d %d %d %d %d %d %f", &c2.W, &c2.H, &c2.master, &c2.vol, &c2.speed, &c2.bpm, &c2.pan, &c2.op, &c2.boT, &c2.xpos, &c2.apDir, &c2.apDur, &c2.apLead, &c2.xbeh, &c2.xcurve, &al, &c2.snap, &c2.deftrig, &c2.deftgt, &c2.xbtn, &c2.xfT); c2.xbtn = std::max(0, std::min(3, c2.xbtn)); c2.xfT = std::max(0.f, std::min(60.f, c2.xfT)); c2.deftgt = std::max(0, std::min(2, c2.deftgt)); c2.apLoop = al; c2.snap = std::max(0, std::min(2, c2.snap)); c2.deftrig = std::max(0, std::min(2, c2.deftrig)); } xfRead(v[2], c2.xf); }
       else if (v[0] == "lbump" && v.size() >= 2 && !ls.empty() && !v[1].empty()) { ls.back().bump = Clip(); ls.back().bump.media = addFile(wd(v[1])); }
       else if (v[0] == "ltk" && v.size() >= 2 && !ls.empty()) { ls.back().tkind = std::max(0, std::min(kTrKindN - 1, atoi(v[1].c_str()))); if (v.size() >= 3) ls.back().tcurve = std::max(0, std::min(kTrCurveN - 1, atoi(v[2].c_str()))); }
@@ -922,7 +929,7 @@ struct App {
     c2.W = std::max(16, std::min(8192, c2.W)); c2.H = std::max(16, std::min(8192, c2.H));
     if (keep) { for (size_t i = 0; i < ls.size() && i < layers.size(); i++) { Layer& o = layers[i]; Layer& n = ls[i]; n.active = o.active; n.ext = o.ext; n.extPrev = o.extPrev; n.deck = std::min(o.deck, (int)DECKS.size() - 1); n.prevDeck = o.prevDeck; n.curId = o.curId; n.prevId = o.prevId; n.prevCol = o.prevCol; n.tStart = o.tStart; n.apLp = o.apLp; if (n.active >= COLS || n.at(n.deck, std::max(0, n.active)).empty()) { n.active = -1; n.curId = 0; } }
       const int sl = selL, sc = selC; layers = ls; cmp = c2; selL = std::min(sl, (int)layers.size() - 1); selC = std::min(sc, COLS - 1); VDECK = std::min(VDECK, (int)DECKS.size() - 1); return true; }
-    layers = ls; cmp = c2; selL = 0; selC = -1; VDECK = 0; curCol = -1;
+    layers = ls; cmp = c2; selL = 0; selC = -1; VDECK = 0; curCol = -1; dashBindsLoad(dB);  // ручки панели — из этой композиции
     for (int i = 0; i < (int)layers.size(); i++) if (layers[size_t(i)].first) for (int c = 0; c < COLS; c++) if (!layers[size_t(i)].cell(c).empty()) { trigger(i, c); break; }  // «Запускать первый клип при загрузке»
     selL = 0; selC = -1; return true;
   }
@@ -938,7 +945,7 @@ struct App {
   void undo() { undoWatch0(); if (!canUndo()) return; undoI--; deserialize(undoSt[size_t(undoI)], true); status = "Отменено"; }
   void redo() { if (!canRedo()) return; undoI++; deserialize(undoSt[size_t(undoI)], true); status = "Повторено"; }
   void undoWatch0() { std::string s = serialize(); if (undoI >= 0 && undoSt[size_t(undoI)] != s) { undoSt.resize(size_t(undoI + 1)); undoSt.push_back(s); undoI++; } }
-  void newComp() { COLM.assign(9, ColM()); COLS = 9; DECKS = {"Дека 1"}; GROUPS.clear(); VDECK = 0; curCol = -1; layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); undoReset(); }
+  void newComp() { dashBindsLoad({}); COLM.assign(9, ColM()); COLS = 9; DECKS = {"Дека 1"}; GROUPS.clear(); VDECK = 0; curCol = -1; layers.clear(); cmp = Comp(); for (int i = 0; i < 3; i++) addLayer(); selL = 0; selC = -1; compPath.clear(); undoReset(); }
 };
 App A;
 bool mmOpen = false;  // окно «Медиаменеджер»
@@ -1226,7 +1233,7 @@ volatile bool gUpdExit = false;  // ставится обновление — п
 bool gFilesNoThumbs = false;  // «Файлы»: список строками, без миниатюр
 bool gPanelOff[32] = {};  // панели, убранные через правый щелчок по названию или «Вид» (номер панели как в ui::P_*)
 std::string gLayoutName = "Стандартная", gPendingIni;  // раскладка: имя; своя — загрузить перед следующим кадром
-struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false, bar = false, fft = false, ap = true, bl = true; } VW;  // «Вид» (S.V 1.0.x)
+struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false, bar = false, fft = false, ap = true, bl = true, dash = true; } VW;  // «Вид» (S.V 1.0.x)
 bool viewTcl = false;  // «Вид → Таймлайн таймкода»
 std::string audioDevId;
 std::string gDock;  // расположение панелей (ui::dockSave)
@@ -1252,13 +1259,13 @@ bool scrParse(const std::string& line, std::vector<Screen>& V, bool openOuts) {
 void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
   { auto nm0 = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
-    o << "view|" << VW.trans << VW.ltr << VW.audio << VW.spd << VW.stats << VW.undo << VW.bigcol << viewTcl << VW.bar << VW.fft << VW.ap << VW.bl << "\n";
+    o << "view|" << VW.trans << VW.ltr << VW.audio << VW.spd << VW.stats << VW.undo << VW.bigcol << viewTcl << VW.bar << VW.fft << VW.ap << VW.bl << VW.dash << "\n";
     { o << "poff|"; for (bool b : gPanelOff) o << (b ? 1 : 0); o << "\n"; }
     o << "fthumbs|" << (gFilesNoThumbs ? 0 : 1) << "\n";
     o << "osc|" << oscOn << " " << oscPort << " " << oscOutOn << " " << oscOutPort << "|" << nm0(oscOutHost) << "\n";
     o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
     for (auto& d : DMXI) o << "dmx|" << d.proto << " " << d.net << " " << d.sub << " " << d.uni << " " << d.off << " " << d.on << "\n";
-    for (auto& b : BINDS) o << "bind|" << b.in << " " << b.code << " " << b.ch << " " << b.tg << " " << b.li << " " << b.col << " " << b.mn << " " << b.mx << " " << b.mode << " " << b.inv << " " << b.b16 << " " << b.val << "|" << nm0(b.osc) << "|" << nm0(b.key) << "\n";
+    for (auto& b : BINDS) if (b.in != 5) o << "bind|" << b.in << " " << b.code << " " << b.ch << " " << b.tg << " " << b.li << " " << b.col << " " << b.mn << " " << b.mx << " " << b.mode << " " << b.inv << " " << b.b16 << " " << b.val << "|" << nm0(b.osc) << "|" << nm0(b.key) << "\n";
     o << "mon|"; for (int k = 0; k < 4; k++) o << gMonOn[k] << " " << gMonSrc[k] << " " << gMonChk[k] << " "; o << "\n";
     o << "tc|" << TCS.src << " " << TCS.fps << " " << TCS.artPort << "|" << nm0(TCS.mtcDev) << "|" << nm0(TCS.ltcDev) << "|" << nm0(TCS.artIp) << "|" << nm0(TCS.artFrom) << "\n"; }
   for (auto& w : OUTS.wins) if (w.screen < 0) o << "out|" << w.r.left << " " << w.r.top << " " << w.r.right << " " << w.r.bottom << "\n";
@@ -1274,7 +1281,7 @@ void loadSettings(bool openOuts) {
     else if (line.rfind("dmx|", 0) == 0) { DmxIn d; int on = 1; sscanf(line.c_str() + 4, "%d %d %d %d %d %d", &d.proto, &d.net, &d.sub, &d.uni, &d.off, &on); d.on = on; DMXI.push_back(d); dmxApply(); }
     else if (line.rfind("fthumbs|", 0) == 0) gFilesNoThumbs = line.size() > 8 && line[8] == '0';
     else if (line.rfind("poff|", 0) == 0) { const std::string v = line.substr(5); for (size_t k = 0; k < 32 && k < v.size(); k++) gPanelOff[k] = v[k] == '1'; }
-    else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl, &VW.bar, &VW.fft, &VW.ap, &VW.bl}; for (size_t k = 0; k < 12 && k < v.size(); k++) *f[k] = v[k] == '1'; }
+    else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl, &VW.bar, &VW.fft, &VW.ap, &VW.bl, &VW.dash}; for (size_t k = 0; k < 13 && k < v.size(); k++) *f[k] = v[k] == '1'; }
     else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
     else if (line.rfind("mon|", 0) == 0) { std::istringstream v(line.substr(4)); for (int k = 0; k < 4; k++) { int on = k < 2, sr = gMonSrc[k], ck = 1; if (!(v >> on >> sr >> ck)) break; gMonOn[k] = k < 2 ? true : on; gMonSrc[k] = sr; gMonChk[k] = ck; } }
     else if (line.rfind("osc|", 0) == 0) { int on = 1, oo = 0; sscanf(line.c_str() + 4, "%d %d %d %d", &on, &oscPort, &oo, &oscOutPort); oscOutOn = oo; if (oscOutPort <= 0 || oscOutPort > 65535) oscOutPort = 7001; { const size_t q = line.find('|', 4); if (q != std::string::npos && q + 1 < line.size()) oscOutHost = line.substr(q + 1); } oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
@@ -2199,7 +2206,8 @@ ID3D11ShaderResourceView* liveSrv(Layer& L) {
 void saveSettings();
 const char* kBindIn[] = {"Клавиша", "MIDI нота", "MIDI контроллер", "OSC", "DMX"};
 std::vector<std::array<int, 512>> dmxLearn0;  // снимок каналов при выборе цели (назначение DMX — какой канал сдвинули)
-std::string bindInName(const Bind& b) { if (b.in == 4) return "DMX вход " + std::to_string(b.ch + 1) + " · канал " + std::to_string(b.code); if (b.in == 0) return ImGui::GetKeyName(ImGuiKey(b.code)); if (b.in == 1) return "нота " + std::to_string(b.code) + " · к" + std::to_string(b.ch + 1); if (b.in == 2) return "CC " + std::to_string(b.code) + " · к" + std::to_string(b.ch + 1); return b.osc; }
+const char* dashNm(int k);
+std::string bindInName(const Bind& b) { if (b.in == 5) return std::string("Панель · ") + dashNm(b.code); if (b.in == 4) return "DMX вход " + std::to_string(b.ch + 1) + " · канал " + std::to_string(b.code); if (b.in == 0) return ImGui::GetKeyName(ImGuiKey(b.code)); if (b.in == 1) return "нота " + std::to_string(b.code) + " · к" + std::to_string(b.ch + 1); if (b.in == 2) return "CC " + std::to_string(b.code) + " · к" + std::to_string(b.ch + 1); return b.osc; }
 std::string bindTgName(const Bind& b) {
   switch (b.tg) { case 0: return "клип: " + (b.li < (int)A.layers.size() ? A.layers[size_t(b.li)].name : "?") + " · колонка " + std::to_string(b.col + 1); case 1: return "колонка " + std::to_string(b.col + 1);
     case 2: { const size_t p = b.key.find('|'); return "параметр: " + (p == std::string::npos ? b.key : b.key.substr(p + 1)) + " (" + b.key.substr(0, p) + ")"; }
@@ -2223,9 +2231,28 @@ float* bindParam(const Bind& b) { const size_t p = b.key.find('|'); if (p == std
     if (!ch) return nullptr; for (auto& f : *ch) if (f.id == fid) { if (l == "Сила") return &f.mix; const m2::FxDef& D = m2::kFx[f.def]; if ((int)f.v.size() != D.np * 4) return nullptr; for (int k = 0; k < D.np; k++) if (l == D.par[k].l) return &f.v[size_t(k) * 4]; } return nullptr; }
   if (who == "s") return compField(A.cmp, l); if (who[0] == 'l') { const int li = atoi(who.c_str() + 1); return li >= 0 && li < (int)A.layers.size() ? layerField(A.layers[size_t(li)], l) : nullptr; }
   if (who[0] == 'c') { int li = 0, c = 0; sscanf(who.c_str() + 1, "%d,%d", &li, &c); if (li < 0 || li >= (int)A.layers.size() || c < 0 || c >= COLS) return nullptr; return clipField(A.layers[size_t(li)].cell(c), l); } return nullptr; }
+void bindFire(Bind& b, float v, bool press, bool release = false);
+// ───────── «Панель (Dashboard)»: ручки композиции — ещё один вход ярлыков (in = 5, code = ручка), значение за ручкой ─────────
+const char* dashNm(int k) { static std::string t[8]; t[k] = A.cmp.dashN[k].empty() ? "Ручка " + std::to_string(k + 1) : A.cmp.dashN[k]; return t[k].c_str(); }
+int dashLinks(int k) { int n = 0; for (auto& b : BINDS) n += b.in == 5 && b.code == k; return n; }
+std::string dashList(int k) { std::string s; for (auto& b : BINDS) if (b.in == 5 && b.code == k) { const size_t p = b.key.find('|'); const std::string who = p == std::string::npos ? "" : b.key.substr(0, p), l = p == std::string::npos ? b.key : b.key.substr(p + 1);
+    std::string ow = who == "s" ? "композиция" : who.size() > 1 && who[0] == 'l' ? "слой " + std::to_string(atoi(who.c_str() + 1) + 1) : who.size() > 1 && who[0] == 'c' ? "клип" : who.size() > 1 && who[0] == 'f' ? "эффект" : who;
+    s += (s.empty() ? "" : "\n") + l + " — " + ow; } return s; }
+void dashUnlink(int k) { BINDS.erase(std::remove_if(BINDS.begin(), BINDS.end(), [&](const Bind& b) { return b.in == 5 && b.code == k; }), BINDS.end()); }
+void dashLinkFn(int k, const std::string& key, const char* label, float mn, float mx) {
+  for (auto& b : BINDS) if (b.in == 5 && b.code == k && b.key == key) { A.status = std::string("«") + label + "» уже на ручке «" + dashNm(k) + "»"; return; }
+  Bind b; b.in = 5; b.code = k; b.tg = 2; b.key = key; b.mn = mn; b.mx = mx;
+  if (float* f = bindParam(b)) { if (mx - mn > 4000) { b.mn = std::max(mn, *f - 960); b.mx = std::min(mx, *f + 960); } A.cmp.dash[k] = std::max(0.f, std::min(1.f, (*f - b.mn) / std::max(1e-6f, b.mx - b.mn))); }  // ручка встаёт туда, где сейчас параметр
+  b.last = -1; BINDS.push_back(b); A.status = std::string("«") + label + "» привязан к ручке «" + dashNm(k) + "» панели композиции"; }
+/** Каждый кадр: ручка сдвинулась — параметры за ней. */
+std::string dashBindsSave() { std::ostringstream o; for (auto& b : BINDS) if (b.in == 5) o << "dbind|" << b.code << " " << b.mn << " " << b.mx << "|" << b.key << "\n"; return o.str(); }
+void dashBindsLoad(const std::vector<std::string>& lines) { BINDS.erase(std::remove_if(BINDS.begin(), BINDS.end(), [](const Bind& b) { return b.in == 5; }), BINDS.end());
+  for (auto& ln : lines) { const size_t p1 = ln.find('|'), p2 = p1 == std::string::npos ? p1 : ln.find('|', p1 + 1); if (p2 == std::string::npos) continue; Bind b; b.in = 5; b.tg = 2;
+    sscanf(ln.c_str() + p1 + 1, "%d %f %f", &b.code, &b.mn, &b.mx); b.key = ln.substr(p2 + 1); b.last = -1; if (b.code >= 0 && b.code < 8) BINDS.push_back(b); } }
+void dashTick() { for (auto& b : BINDS) if (b.in == 5 && b.code >= 0 && b.code < 8) { const int v = int(A.cmp.dash[b.code] * 100000); if (v == b.last) continue; b.last = v; bindFire(b, A.cmp.dash[b.code], false, false); } }
 /** Срабатывание: v — 0..1 (фейдер), press — нажатие (клавиша, нота, кнопка). */
 /** Срабатывание (как в Resolume): v — 0..1, press — нажатие, release — отпускание. Инверсия переворачивает вход; режимы — переключатель, пианино, значение, кнопка. */
-void bindFire(Bind& b, float v, bool press, bool release = false) {
+void bindFire(Bind& b, float v, bool press, bool release) {
   struct Off { Off(bool on) { A.startOff = on ? prefCso / 1000.0 : 0; } ~Off() { A.startOff = 0; } } off(b.in != 0);
   if (b.inv) { v = 1 - v; std::swap(press, release); }
   const bool btn = b.in == 0 || b.in == 1 || (b.in == 2 && b.mode == 1);  // кнопочный вход
@@ -2256,6 +2283,7 @@ bool oscBuiltin(const tcx::OscMsg& m) {
 }
 uint32_t learnColorG() { return learnMode == 1 ? 0x2f86d6 : learnMode == 2 ? 0x2fb38f : learnMode == 3 ? 0xb5506c : 0xe8c84a; }  // как Resolume: клавиатура — синий, MIDI — зелёный, OSC — бордовый; DMX — жёлтый
 void shortcutsTick() {
+  dashTick();
   // OSC: вход по порту; MIDI: все входы (лениво — когда есть MIDI-ярлыки, назначение или MTC)
   if (oscOn && !OSCRX.on() && OSCRX.port != oscPort) { if (!OSCRX.start(oscPort)) { static double t = 0; if (tcx::nowS() - t > 5) { t = tcx::nowS(); A.status = "OSC: " + OSCRX.err; } OSCRX.port = oscPort; } } else if (!oscOn && OSCRX.on()) OSCRX.stop();
   bool needMidi = learnMode == 2 || TCS.src == 2; for (auto& b : BINDS) needMidi |= b.in == 1 || b.in == 2;
@@ -2777,8 +2805,21 @@ void colMenu(int c) {
   if (c < (int)COLM.size()) colorRow(COLM[size_t(c)].color);
 }
 bool selValid() { return A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 && A.selC < COLS; }
-void clipCopy(bool cut) { if (!selValid() || A.layers[size_t(A.selL)].cell(A.selC).empty()) return; clipBuf = A.layers[size_t(A.selL)].cell(A.selC); clipBufHas = true; if (cut) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); } }
-void clipPaste() { if (!selValid() || !clipBufHas) return; A.layers[size_t(A.selL)].cell(A.selC) = clipBuf; }
+struct ClipBufIt { int dl, dc; Clip k; }; std::vector<ClipBufIt> clipBufM;  // несколько клипов: место относительно левого верхнего
+/** Выделить все клипы текущей деки (Ctrl+A, как в Resolume). */
+void selectAll() { mSel.clear(); for (int li = 0; li < (int)A.layers.size(); li++) for (int c = 0; c < COLS; c++) if (!A.layers[size_t(li)].cell(c).empty()) mSel.insert({li, c});
+  if (!mSel.empty() && (!selValid() || !mSel.count({A.selL, A.selC}))) { A.selL = mSel.begin()->first; A.selC = mSel.begin()->second; } A.status = "Выделено клипов: " + std::to_string(mSel.size()); }
+/** Удалить выделенные (Delete): играющие — стоп; закрытые слои не трогаем. */
+void delSelected() { for (auto [li, c] : mSel) { if (li < 0 || li >= (int)A.layers.size() || c >= COLS) continue; Layer& L = A.layers[size_t(li)]; if (L.lock) continue; if (L.isLive(c)) A.stopLayer(li); L.cell(c) = Clip(); } mSel.clear(); }
+void clipCopy(bool cut) {
+  if (mSel.size() > 1) { int l0 = 1 << 30, c0 = 1 << 30; for (auto [li, c] : mSel) { l0 = std::min(l0, li); c0 = std::min(c0, c); } clipBufM.clear();
+    for (auto [li, c] : mSel) if (li < (int)A.layers.size() && c < COLS && !A.layers[size_t(li)].cell(c).empty()) clipBufM.push_back({li - l0, c - c0, A.layers[size_t(li)].cell(c)});
+    clipBufHas = !clipBufM.empty(); A.status = std::string(cut ? "Вырезано" : "Скопировано") + " клипов: " + std::to_string(clipBufM.size()); if (cut) delSelected(); return; }
+  if (!selValid() || A.layers[size_t(A.selL)].cell(A.selC).empty()) return; clipBufM.clear(); clipBuf = A.layers[size_t(A.selL)].cell(A.selC); clipBufHas = true; if (cut) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); } }
+void clipPaste() { if (!selValid() || !clipBufHas) return;
+  if (!clipBufM.empty()) { mSel.clear(); int n = 0; for (auto& it : clipBufM) { const int li = A.selL + it.dl, c = A.selC + it.dc; if (li >= (int)A.layers.size() || c >= COLS || A.layers[size_t(li)].lock) continue; A.layers[size_t(li)].cell(c) = it.k; mSel.insert({li, c}); n++; }
+    A.status = "Вставлено клипов: " + std::to_string(n) + (n < (int)clipBufM.size() ? " (не влезли: " + std::to_string(clipBufM.size() - n) + ")" : ""); return; }
+  A.layers[size_t(A.selL)].cell(A.selC) = clipBuf; }
 void clipMenu() {
   const bool has = selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty(); Clip* K = has ? &A.layers[size_t(A.selL)].cell(A.selC) : nullptr; const char* need = has ? nullptr : "сначала выбери клип";
   mHead(K ? (K->name.empty() ? ui::clipName(*K) : K->name) : "Клип не выбран");
@@ -2798,7 +2839,8 @@ void clipMenu() {
   ImGui::Separator();
   if (mItem("Постоянный (Persistent)", nullptr, K && K->pers, need)) K->pers = !K->pers;
   ImGui::Separator();
-  mItem("Выделить все", "Ctrl+A", false, NS);
+  if (mItem("Выделить все", "Ctrl+A")) selectAll();
+  if (!mSel.empty() && mItem(("Снять выделение (" + std::to_string(mSel.size()) + ")").c_str(), "Esc")) mSel.clear();
   if (mItem("Вырезать", "Ctrl+X", false, need)) clipCopy(true);
   if (mItem("Копировать", "Ctrl+C", false, need)) clipCopy(false);
   if (mItem("Вставить", "Ctrl+V", false, !clipBufHas ? "буфер пуст" : !selValid() ? "выбери ячейку" : nullptr)) clipPaste();
@@ -3261,7 +3303,8 @@ void menuItems(int i) {
       if (mItem("Закончить назначение", "Esc", false, learnMode ? nullptr : "режим назначения выключен")) setLearn(0);
       break; }
     case 9: {  // Вид
-      for (const char* t : {"Ableton Link", "Метки", "Denon StageLinQ", "Панель (Dashboard)", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
+      if (mItem("Панель (Dashboard)", nullptr, VW.dash)) { VW.dash = !VW.dash; saveSettings(); }
+      for (const char* t : {"Ableton Link", "Метки", "Denon StageLinQ", "Pioneer TCNet"}) mItem(t, nullptr, false, NS);
       if (mItem("Автопилот", nullptr, VW.ap)) { VW.ap = !VW.ap; saveSettings(); } if (mItem("Beat Looper", nullptr, VW.bl)) { VW.bl = !VW.bl; saveSettings(); }  /* разделы в панелях клипа, слоя и композиции */
       if (mItem("Усиление FFT", nullptr, VW.fft)) { VW.fft = !VW.fft; saveSettings(); }
       if (mItem("Справка (панель)", nullptr, helpOpen) || mItem("Руководство…")) helpOpen = true;
@@ -3780,7 +3823,7 @@ void utBuild() {
     utCheck("импорт_resolume_avc", good, b); }, 30);
   // два таймкода клипа: «разные» — каждый свой, «одинаковые» — правка одного меняет оба; флажок сохраняется
   utDo([] { Clip K; bool ok = !K.tcLink; K.tco = "00:00:10:00"; K.tcv = "00:00:12:05"; ok &= K.tco != K.tcv; K.tcLink = true; K.tcv = K.tco; ok &= K.tcv == "00:00:10:00";
-    int md = -1; { std::lock_guard<std::mutex> g(A.mm); for (auto& x : A.media) if (!x->path.empty()) { md = x->id; break; } }  /* в конце проверок ячейки уже пусты — файл берём из медиатеки */ A.layers[0].cell(7).media = md; A.layers[0].cell(8).media = md;  /* пустые ячейки не сохраняются — берём ячейки с видео */
+    int md = -1; { std::lock_guard<std::mutex> g(A.mm); for (auto& x : A.media) if (!x->path.empty()) { md = x->id; break; } }  /* в конце проверок ячейки уже пусты — файл берём из медиатеки */ VDECK = 0; A.layers[0].cell(7).media = md; A.layers[0].cell(8).media = md;  /* пустые ячейки не сохраняются — берём ячейки с видео */
     Clip& C = A.layers[0].cell(7); C.tcLink = true; C.tco = "00:01:00:00"; C.tcv = "00:01:00:00"; Clip& D = A.layers[0].cell(8); D.tcLink = false; D.tco = "00:02:00:00"; D.tcv = "00:02:03:10";
     const std::wstring f = A.stDir + L"\\tclink.ms2c"; const bool sv = A.save(f); std::string info = sv ? "сохранено" : "не сохранилось";
     C.tcLink = false; D.tcv = "x"; if (sv && A.load(f)) { ok &= A.layers[0].cell(7).tcLink && !A.layers[0].cell(8).tcLink && A.layers[0].cell(8).tcv == "00:02:03:10" && A.layers[0].cell(8).tco == "00:02:00:00"; info += ", открыто: одинаковые " + std::to_string(A.layers[0].cell(7).tcLink) + ", разные " + A.layers[0].cell(8).tco + " / " + A.layers[0].cell(8).tcv; } else ok = false;
@@ -3817,6 +3860,19 @@ void utBuild() {
     std::string cod; if (done) { const std::string o = runCapture(L"\"" + wd(A.ffmpeg) + L"\" -hide_banner -i \"" + out + L"\"", 15000); cod = o.find("Video: hap") != std::string::npos ? "hap" : "?"; }  // что внутри нового файла
     char b[64]; snprintf(b, sizeof b, " · %.1f МБ", sz / 1048576.0);
     utCheck("перекодировка_для_движка", done && sz > 0 && cod == "hap", gTcInfo + " · " + st + b + " · кодек " + cod); }, 2);
+  // несколько клипов: выделить, скопировать, вставить с тем же расположением, удалить разом; Ctrl+A — все
+  utDo([] { int md = -1; { std::lock_guard<std::mutex> g(A.mm); for (auto& x : A.media) if (!x->path.empty()) { md = x->id; break; } } bool ok = md >= 0 && A.layers.size() >= 2 && COLS >= 6; std::string info;
+    if (ok) { for (auto& L : A.layers) { L.lock = false; for (int c = 0; c < COLS; c++) { if (L.isLive(c)) {} L.cell(c) = Clip(); } } for (int i = 0; i < (int)A.layers.size(); i++) A.stopLayer(i);
+      A.layers[0].cell(1).media = md; A.layers[1].cell(2).media = md; ui::mSel = {{0, 1}, {1, 2}}; A.selL = 0; A.selC = 1; ui::clipCopy(false); A.selL = 0; A.selC = 3; ui::clipPaste();
+      const bool pasted = A.layers[0].cell(3).media == md && A.layers[1].cell(4).media == md && ui::mSel.size() == 2; ui::delSelected(); const bool deleted = A.layers[0].cell(3).empty() && A.layers[1].cell(4).empty() && !A.layers[0].cell(1).empty();
+      ui::selectAll(); const size_t all = ui::mSel.size(); ok = pasted && deleted && all == 2; ui::mSel.clear(); A.layers[0].cell(1) = Clip(); A.layers[1].cell(2) = Clip();
+      info = std::string("вставка ") + (pasted ? "ок" : "НЕТ") + ", удаление " + (deleted ? "ок" : "НЕТ") + ", «Выделить все»: " + std::to_string(all); } else info = "нет файла";
+    utCheck("несколько_клипов_выделить_копировать", ok, info); }, 2);
+  // «Панель (Dashboard)»: ручка → «Мастер» композиции; привязка и положение — в файле композиции
+  utDo([] { dashBindsLoad({}); A.cmp.master = 1; dashLinkFn(0, "s|Мастер", "Мастер", 0, 1); A.cmp.dash[0] = 0.25f; dashTick(); const float m1 = A.cmp.master;
+    const std::wstring f = A.stDir + L"\\dash.ms2c"; const bool sv = A.save(f); A.cmp.dash[0] = 0; dashBindsLoad({}); const bool ld = sv && A.load(f); const int nl = dashLinks(0); const float d0 = A.cmp.dash[0];
+    A.cmp.dash[0] = 0.75f; dashTick(); const float m2 = A.cmp.master; char b[160]; snprintf(b, sizeof b, "ручка 25%% → мастер %.2f; после открытия: привязок %d, ручка %.2f; ручка 75%% → мастер %.2f", m1, nl, d0, m2);
+    utCheck("панель_dashboard_ручка", std::fabs(m1 - .25f) < .01f && ld && nl == 1 && std::fabs(d0 - .25f) < .01f && std::fabs(m2 - .75f) < .01f, b); dashBindsLoad({}); A.cmp.master = 1; A.cmp.dash[0] = 0; }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
@@ -3983,7 +4039,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   { const std::wstring ff = exeDir() + L"ffmpeg\\ffmpeg.exe"; if (GetFileAttributesW(ff.c_str()) != INVALID_FILE_ATTRIBUTES) A.ffmpeg = u8(ff); }
   A.core.ffmpeg = A.ffmpeg; A.core.tickSec = 1.0 / 60; A.core.cacheBytes = size_t(512) << 20;
   if (!A.comp.init(A.dev.Get(), A.ctx.Get())) { MessageBoxW(A.hwnd, wd("Композитор не запустился: " + A.comp.err).c_str(), L"Медиасервер 2", MB_ICONERROR); return 1; }
-  pp::animNow = tcx::nowS; pp::learnParam = ui_learnParam; pp::learnCreate = ui::createBindHere;
+  pp::animNow = tcx::nowS; pp::learnParam = ui_learnParam; pp::learnCreate = ui::createBindHere; pp::dashLink = dashLinkFn; pp::dashName = dashNm;
   A.cgrOk = A.cgr.init(A.dev.Get()); if (!A.cgrOk) A.lastErr = "рисование текста: " + A.cgr.err;
   A.fxOk = A.fx.init(A.dev.Get(), A.ctx.Get()); if (!A.fxOk) A.lastErr = "эффекты: " + A.fx.err;
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
@@ -4011,13 +4067,16 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyPressed(ImGuiKey_F, false) && !bindKeyUsed(ImGuiKey_F)) toggleOutput();
       if (ImGui::IsKeyPressed(ImGuiKey_B, false) && !bindKeyUsed(ImGuiKey_B) && !pnl::gClipHover) A.blackout = !A.blackout;  // над панелью «Клип» B — метка обрезки
       for (int c = 0; c < 9 && c < COLS; c++) if (ImGui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + c), false) && !bindKeyUsed(ImGuiKey(ImGuiKey_1 + c))) A.triggerColumnQ(c);
-      if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ui::selValid()) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); }
+      if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ui::mSel.size() > 1) ui::delSelected();
+      else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ui::mSel.empty()) ui::mSel.clear();
+      else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ui::selValid()) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); }
     }
     if (!ImGui::GetIO().WantTextInput) {
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Comma)) ui::prefsOpen = true;
       { const int lk[] = {ImGuiKey_K, ImGuiKey_M, ImGuiKey_O, ImGuiKey_X}; for (int m = 0; m < 4; m++) if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey(lk[m]))) ui::setLearn(learnMode == m + 1 ? 0 : m + 1); }  // как Resolume
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_L)) testCard = !testCard; if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P)) snapshot(); if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_H)) ShowWindow(A.hwnd, SW_MINIMIZE);
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) A.undo();
+      if (!pnl::advOpen && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A)) ui::selectAll();
       if (!pnl::advOpen) {  // Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S — как написано в меню «Композиция» (в «Расширенном выходе» Ctrl+S — пресет выхода)
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N)) newShow();
         if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) compDialog(false);

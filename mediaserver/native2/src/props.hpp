@@ -28,7 +28,9 @@ inline float W() { return ImGui::GetContentRegionAvail().x; }
 inline void rowRect(float h, ImVec2& a, ImVec2& b) { a = ImGui::GetCursorScreenPos(); b = ImVec2(a.x + W(), a.y + h); ImGui::Dummy(ImVec2(W(), h)); }
 inline void rowBg(ImVec2 a, ImVec2 b, uint32_t bg = RROW) { DL()->AddRectFilled(a, b, C(bg)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(RLN)); }
 inline bool noAnIcon = false;
-inline bool forceOpen = false;  // проверки: все группы и разделы раскрыты
+inline bool forceOpen = false;
+inline void (*dashLink)(int knob, const std::string& key, const char* label, float mn, float mx) = nullptr;  // «Панель (Dashboard)»: привязать параметр к ручке
+inline const char* (*dashName)(int knob) = nullptr;  // проверки: все группы и разделы раскрыты
 inline void (*anSeen)(AnMap*, const std::string&) = nullptr;  // проверки: какие шестерёнки нарисованы  // строка внутри свёрнутой группы: слева стрелка, шестерёнки нет
 /** Шестерёнка доп. опций (как в Resolume) — рисуем линиями, шрифт её не знает. */
 inline void gearIcon(ImVec2 c, float r, ImU32 col) { for (int k = 0; k < 8; k++) { const float t = k * 0.785398f; DL()->AddLine(ImVec2(c.x + std::cos(t) * r * 0.55f, c.y + std::sin(t) * r * 0.55f), ImVec2(c.x + std::cos(t) * r, c.y + std::sin(t) * r), col, 2.2f); }
@@ -100,6 +102,7 @@ inline void animCtl(ImVec2 a, ImVec2 b, const char* l, float* v, float mn, float
       static const int order[] = {1, 5, 2, 3, 4, 7, 6};
       for (int m : order) { std::string t = std::string(kAnIcon[m]) + "  " + kAnName[m];
         if (ImGui::MenuItem(t.c_str(), nullptr, an && an->mode == m)) { if (!an) { Anim n; n.base = *v; n.lo = mn; n.hi = mx; if (mx - mn > 4000) { n.lo = std::max(mn, *v - 960); n.hi = std::min(mx, *v + 960); }  /* позиция и т. п.: не весь ±16384, а разумный размах */ n.T0 = animNow ? animNow() : 0; an = &((*am)[key] = n); } an->mode = m; an->T0 = animNow ? animNow() : 0; } }
+      if (dashLink && !curPath.empty()) { ImGui::Separator(); if (ImGui::BeginMenu("Панель (Dashboard)")) { for (int k = 0; k < 8; k++) if (ImGui::MenuItem(dashName ? dashName(k) : "Ручка")) dashLink(k, curPath + "|" + key, l, mn, mx); ImGui::EndMenu(); } }
       ImGui::Separator(); if (ImGui::MenuItem("Сбросить по умолчанию")) { if (an) { am->erase(key); an = nullptr; } *v = std::isnan(nextDef) ? defFor(l, mn, mx) : nextDef; ch = true; }
       ImGui::PopFont(); ImGui::EndPopup(); }
     ImGui::PopStyleVar(); ImGui::PopStyleColor(); }

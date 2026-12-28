@@ -559,6 +559,26 @@ inline void layer() {
 }
 
 // ───────── Композиция ─────────
+/** «Панель (Dashboard)» композиции, как в Resolume: 8 ручек; к ручке привязывают любой параметр (⚙ у параметра → «Панель»).
+ *  Ручка — тянуть вверх/вниз (Shift — точнее), правый щелчок — 0; подсказка — что привязано. */
+inline void dashboard() {
+  ImVec2 a, b; pp::rowRect(78, a, b); pp::rowBg(a, b); const float w = (b.x - a.x - 8) / 8;
+  for (int k = 0; k < 8; k++) { const ImVec2 c(a.x + 4 + w * k + w / 2, a.y + 28); const float R = std::min(18.f, w / 2 - 4); float& v = A.cmp.dash[k];
+    ImGui::SetCursorScreenPos(ImVec2(c.x - R - 2, c.y - R - 2)); ImGui::PushID(k); ImGui::InvisibleButton("kn", ImVec2(2 * R + 4, 2 * R + 4));
+    if (ImGui::IsItemActive()) { const float dy = -ImGui::GetIO().MouseDelta.y; v = std::max(0.f, std::min(1.f, v + dy * (ImGui::GetIO().KeyShift ? 0.0015f : 0.006f))); }
+    if (ImGui::IsItemClicked(1)) v = 0;  // правый щелчок — по умолчанию
+    const int nl = dashLinks(k); if (ImGui::IsItemHovered()) { std::string t = std::string(dashNm(k)) + " · " + std::to_string(int(v * 100 + .5f)) + " %"; t += nl ? "\n" + dashList(k) : "\nНичего не привязано: ⚙ у параметра → «Панель (Dashboard)»"; ImGui::SetTooltip("%s", t.c_str()); }
+    ImDrawList* d = DL(); const float a0 = 3.14159f * 0.75f, a1 = 3.14159f * 2.25f; d->PathArcTo(c, R, a0, a1, 32); d->PathStroke(C(0x2a2f38), 0, 4.f);
+    if (v > 0.002f) { d->PathArcTo(c, R, a0, a0 + (a1 - a0) * v, 32); d->PathStroke(C(nl ? 0x4a90e8 : 0x5a6270), 0, 4.f); }
+    d->AddCircleFilled(c, R - 6, C(ImGui::IsItemActive() ? 0x2b3442 : 0x1e232b), 24); const float an = a0 + (a1 - a0) * v; d->AddLine(ImVec2(c.x + std::cos(an) * (R - 12), c.y + std::sin(an) * (R - 12)), ImVec2(c.x + std::cos(an) * (R - 6), c.y + std::sin(an) * (R - 6)), C(0xffffff), 2.f);
+    char pv[16]; snprintf(pv, sizeof pv, "%d", int(v * 100 + .5f)); text(ImVec2(c.x - R, c.y - 8), ImVec2(c.x + R, c.y + 8), pv, F.f11, C(0xcfd5de), 1);
+    text(ImVec2(c.x - w / 2 + 2, c.y + R + 4), ImVec2(c.x + w / 2 - 2, c.y + R + 22), dashNm(k), F.f11, C(nl ? 0xe8ecf3 : 0x8792a6), 1); ImGui::PopID(); }
+  ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
+  if (ui::MenuSt ms; ImGui::BeginPopup("dashm")) { ui::mHead("Панель (Dashboard)"); ImGui::PushFont(F.f13, F.f13->LegacySize);
+    for (int k = 0; k < 8; k++) { ImGui::PushID(k); char nb[64]; snprintf(nb, sizeof nb, "%s", A.cmp.dashN[k].c_str()); ImGui::SetNextItemWidth(150); char hint[16]; snprintf(hint, sizeof hint, "Ручка %d", k + 1);
+      if (ImGui::InputTextWithHint("##n", hint, nb, sizeof nb)) A.cmp.dashN[k] = nb; ImGui::SameLine(); const int nl = dashLinks(k); ImGui::TextDisabled(nl ? "привязано: %d" : "—", nl);
+      if (nl) { ImGui::SameLine(); if (ImGui::SmallButton("снять")) dashUnlink(k); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", dashList(k).c_str()); } ImGui::PopID(); }
+    ImGui::Separator(); ImGui::TextDisabled("Привязать: ⚙ у любого параметра → «Панель (Dashboard)» → ручка"); ImGui::PopFont(); ImGui::EndPopup(); } }
 inline void comp() {
   begin("Композиция"); pp::AnScope as0(&A.cmp.an, "", "s");
   { ImVec2 a, b; pp::rowRect(40, a, b); std::string nm = A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1)); { const size_t d = nm.rfind(".ms2"); if (d != std::string::npos) nm.resize(d); }
@@ -569,6 +589,7 @@ inline void comp() {
       ImGui::Separator(); int wh[2] = {A.cmp.W, A.cmp.H}; ImGui::SetNextItemWidth(160); if (ImGui::InputInt2("##wh", wh)) { A.cmp.W = std::max(16, std::min(16384, wh[0])); A.cmp.H = std::max(16, std::min(16384, wh[1])); }
       ImGui::SameLine(); ImGui::SetNextItemWidth(90); ImGui::InputFloat("BPM", &A.cmp.bpm, 0, 0, "%.1f"); ImGui::EndPopup(); }
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
+  if (VW.dash && pp::section("cdash", "Панель (Dashboard)", true, pp::RSH, [](ImVec2 a, ImVec2 b) { BtnStyle g; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = 0xcfcfcf; g.f = F.f13; if (button("dashg", ImVec2(b.x - 28, a.y + 2), ImVec2(24, b.y - a.y - 4), "⚙", g)) ImGui::OpenPopup("dashm"); })) dashboard();
   if (VW.ap && pp::section("cap", "Автопилот")) {
     apDirRow(A.cmp.apDir);
     static const char* durN[] = {"Самый длинный клип", "Самый короткий клип"}; pp::select("Длительность", &A.cmp.apDur, durN, 2);
