@@ -3758,6 +3758,7 @@ void utBuild() {
     utCheck("импорт_resolume_avc", good, b); }, 30);
   // два таймкода клипа: «разные» — каждый свой, «одинаковые» — правка одного меняет оба; флажок сохраняется
   utDo([] { Clip K; bool ok = !K.tcLink; K.tco = "00:00:10:00"; K.tcv = "00:00:12:05"; ok &= K.tco != K.tcv; K.tcLink = true; K.tcv = K.tco; ok &= K.tcv == "00:00:10:00";
+    int md = -1; for (auto& L : A.layers) for (int c = 0; c < COLS && md < 0; c++) if (L.cell(c).media >= 0) md = L.cell(c).media; A.layers[0].cell(7).media = md; A.layers[0].cell(8).media = md;  /* пустые ячейки не сохраняются — берём ячейки с видео */
     Clip& C = A.layers[0].cell(7); C.tcLink = true; C.tco = "00:01:00:00"; C.tcv = "00:01:00:00"; Clip& D = A.layers[0].cell(8); D.tcLink = false; D.tco = "00:02:00:00"; D.tcv = "00:02:03:10";
     const std::wstring f = A.stDir + L"\\tclink.ms2c"; const bool sv = A.save(f); std::string info = sv ? "сохранено" : "не сохранилось";
     C.tcLink = false; D.tcv = "x"; if (sv && A.load(f)) { ok &= A.layers[0].cell(7).tcLink && !A.layers[0].cell(8).tcLink && A.layers[0].cell(8).tcv == "00:02:03:10" && A.layers[0].cell(8).tco == "00:02:00:00"; info += ", открыто: одинаковые " + std::to_string(A.layers[0].cell(7).tcLink) + ", разные " + A.layers[0].cell(8).tco + " / " + A.layers[0].cell(8).tcv; } else ok = false;
