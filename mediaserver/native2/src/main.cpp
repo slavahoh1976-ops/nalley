@@ -1543,6 +1543,11 @@ bool importAvc(const std::wstring& path, std::string& msg) {
   msg = "Импортировано из Resolume: " + std::to_string(nL) + " сл., " + std::to_string(files.size()) + " файл."; mmOpen = true; return true; }  // как в 1.0.x — сразу медиаменеджер
 void avcDialog() { wchar_t buf[MAX_PATH * 2] = {0}; OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH * 2; of.lpstrFilter = L"Композиция Resolume\0*.avc;*.xml\0"; of.Flags = OFN_FILEMUSTEXIST;
   if (GetOpenFileNameW(&of)) { std::string m; if (importAvc(buf, m)) A.status = m; else MessageBoxW(A.hwnd, wd(m).c_str(), L"Импорт из Resolume", MB_OK | MB_ICONWARNING); } }
+void compDialog(bool saveAs);
+namespace ui { void resetUi(); }
+/** «Композиция → Новая» (Ctrl+N): новое шоу — пустая композиция и весь интерфейс по умолчанию. */
+void newShow() { if (prefConfirmNew && MessageBoxW(A.hwnd, L"Создать новое шоу? Несохранённые изменения пропадут, интерфейс вернётся к стандартному виду.", L"Медиасервер 2", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
+  A.newComp(); ui::resetUi(); A.status = "Новое шоу: композиция и интерфейс — по умолчанию"; }
 void compDialog(bool saveAs) {
   wchar_t buf[MAX_PATH * 2] = {0}; if (!A.compPath.empty()) wcsncpy(buf, A.compPath.c_str(), MAX_PATH * 2 - 1);
   OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH * 2; of.lpstrFilter = L"Композиция Медиасервера 2\0*.ms2\0"; of.lpstrDefExt = L"ms2";
@@ -2282,6 +2287,7 @@ namespace ui { std::wstring pickFolder(); }
 
 // ───────── «Расширенный выход» — как в 1.0.x: весь экран, слева дерево экранов, в центре поле (вход / выход), справа свойства ─────────
 #include "resxml.hpp"
+#include "dmxout.hpp"
 namespace ao {
 int tab = 0, selT = 0 /*0 экран, 1 слайс, 2 маска*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
 using namespace sk;
@@ -2393,7 +2399,10 @@ void uiAdvOut() {
       if (ui::mItem("Слайс", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addSlice(selS);
       if (ui::mItem("Маска", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addMask(selS);
       ImGui::EndPopup(); }
-    if (!gResDmx.empty()) { ImGui::Dummy(ImVec2(0, 4)); ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "DMX-экранов Resolume (Lumiverse): %d", (int)gResDmx.size()); ImGui::TextDisabled("сохраняются в пресете как есть; вывод по Art-Net — в следующей версии"); ImGui::PopTextWrapPos(); }
+    if (!DMXO.empty()) { ImGui::Dummy(ImVec2(0, 4)); ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "DMX-экраны (Lumiverse) — Art-Net"); ImGui::TextDisabled("%s", gDmxInfo.c_str());
+      ImGui::Checkbox("Отправлять по Art-Net", &gDmxSend); ImGui::Checkbox("Перевернуть порядок пикселей", &gDmxRev); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Если полосы светятся «вверх ногами» — пиксели идут не с той стороны");
+      for (auto& D : DMXO) ImGui::TextDisabled("%s: %d св., вселенная %d…%d → %s", D.name.c_str(), (int)D.fx.size(), D.port, D.port + std::max(0, D.universes - 1), dmxIpStr(D).c_str());
+      ImGui::PopTextWrapPos(); }
     ImGui::Dummy(ImVec2(W, 34));
     auto mons = listMonitors();
     for (int si = 0; si < (int)SCR.size(); si++) { Screen& T = SCR[size_t(si)]; ImGui::PushID(si); const ImVec2 r = ImGui::GetCursorScreenPos(); const bool sel = si == selS && o::selT == 0;
@@ -3200,7 +3209,7 @@ void menuItems(int i) {
       if (mItem("Отменить", "Ctrl+Z", false, A.canUndo() ? nullptr : "нечего отменять")) A.undo();
       if (mItem("Повторить", "Ctrl+Shift+Z", false, A.canRedo() ? nullptr : "нечего повторять")) A.redo();
       ImGui::Separator();
-      if (mItem("Новая", "Ctrl+N")) { if (!prefConfirmNew || MessageBoxW(A.hwnd, L"Создать новую композицию? Несохранённые изменения пропадут.", L"Медиасервер 2", MB_OKCANCEL | MB_ICONQUESTION) == IDOK) A.newComp(); }
+      if (mItem("Новая", "Ctrl+N")) newShow();
       if (mItem("Открыть…", "Ctrl+O")) compDialog(false);
       if (mMenu("Открыть недавние")) { const std::wstring dir = dataDir(); WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + L"*.ms2").c_str(), &fd); int n = 0;
         if (h != INVALID_HANDLE_VALUE) { do { std::wstring p = dir + fd.cFileName; std::string fn = u8(fd.cFileName); if (fn == "selftest.ms2" || fn == "last.ms2") continue; if (mItem(fn.c_str(), nullptr, p == A.compPath)) A.status = A.load(p) ? "Открыто" : "Не удалось открыть"; n++; } while (FindNextFileW(h, &fd) && n < 10); FindClose(h); }
@@ -3763,6 +3772,30 @@ void utBuild() {
     const std::wstring f = A.stDir + L"\\tclink.ms2c"; const bool sv = A.save(f); std::string info = sv ? "сохранено" : "не сохранилось";
     C.tcLink = false; D.tcv = "x"; if (sv && A.load(f)) { ok &= A.layers[0].cell(7).tcLink && !A.layers[0].cell(8).tcLink && A.layers[0].cell(8).tcv == "00:02:03:10" && A.layers[0].cell(8).tco == "00:02:00:00"; info += ", открыто: одинаковые " + std::to_string(A.layers[0].cell(7).tcLink) + ", разные " + A.layers[0].cell(8).tco + " / " + A.layers[0].cell(8).tcv; } else ok = false;
     utCheck("таймкоды_клипа_одинаковые_или_разные", ok, info); }, 2);
+  // новое шоу: интерфейс — по умолчанию (вид, панели, вкладки, мониторы, миниатюры, раскладка)
+  utDo([] { VW.fft = true; VW.ap = false; viewTcl = true; gPanelOff[3] = true; ui::tabRB = 4; gFilesNoThumbs = true; gMonSrc[0] = 5; gMonOn[2] = true; gLayoutName = "Большая сетка"; ui::resetUi(); }, 4);
+  utDo([] { bool p = false; for (bool b : gPanelOff) p |= b; const bool ok = !VW.fft && VW.ap && !viewTcl && !p && ui::tabRB == 0 && !gFilesNoThumbs && gMonSrc[0] == -1 && !gMonOn[2] && gLayoutName == "Стандартная";
+    char b[160]; snprintf(b, sizeof b, "FFT %d, панель убрана %d, вкладка %d, миниатюры %d, монитор %d, 3-й монитор %d, раскладка %s", VW.fft, p, ui::tabRB, !gFilesNoThumbs, gMonSrc[0], gMonOn[2], gLayoutName.c_str());
+    utCheck("новое_шоу_интерфейс_по_умолчанию", ok, b); }, 2);
+  // DMX-экран Resolume: адрес узла, вселенные, порядок пикселей, каналы через границу вселенной, гамма
+  utDo([] { const auto keep = gResDmx; const std::string raw = "<DmxScreen name=\"Lumiverse 1\" LumiverseId=\"0\"><Params name=\"Params\"><Param name=\"Name\" T=\"STRING\" default=\"\" value=\"Тест\"/></Params><layers>"
+      "<DmxSlice><Params name=\"Common\"><Param name=\"Name\" T=\"STRING\" value=\"полоса\"/></Params><Params name=\"Input\"><ParamRange name=\"Start Channel\" T=\"DOUBLE\" default=\"1\" value=\"511\"/></Params>"
+      "<InputRect orientation=\"0\"><v x=\"0\" y=\"0\"/><v x=\"100\" y=\"0\"/><v x=\"100\" y=\"400\"/><v x=\"0\" y=\"400\"/></InputRect>"
+      "<FixtureInstance><Fixture><Params name=\"Params\"><ParamFixturePixels name=\"Pixels\"><ParamRange name=\"Width\" T=\"DOUBLE\" default=\"1\" value=\"1\"/><ParamRange name=\"Height\" T=\"DOUBLE\" default=\"1\" value=\"4\"/>"
+      "<ParamChoice name=\"Color Format\" T=\"STRING\" default=\"rgb\" value=\"rgb\"/><ParamChoice name=\"Distribution\" T=\"INT32\" default=\"170\" value=\"166\"/><ParamRange name=\"Gamma\" T=\"DOUBLE\" default=\"2.5\" value=\"1\"/></ParamFixturePixels></Params></Fixture></FixtureInstance></DmxSlice></layers>"
+      "<OutputDevice><OutputDeviceDmx name=\"Lumiverse\"><Params name=\"Params\"><ParamRange name=\"Framerate\" T=\"DOUBLE\" default=\"30\" value=\"30\"/></Params><DmxOutputParams name=\"Params\"><Param name=\"TargetIP\" default=\"TT_DISABLED\" value=\"TT_IP&#10;16777343\"/>"
+      "<ParamRange name=\"Subnet\" T=\"DOUBLE\" default=\"0\" value=\"1\"/><ParamRange name=\"Universe\" T=\"DOUBLE\" default=\"0\" value=\"3\"/></DmxOutputParams></OutputDeviceDmx></OutputDevice></DmxScreen>";
+    gResDmx = {raw}; dmxParse(); bool ok = DMXO.size() == 1 && DMXO[0].fx.size() == 1; std::string info;
+    if (ok) { const DmxScr& D = DMXO[0]; info = "узел " + dmxIpStr(D) + ", порт " + std::to_string(D.port) + ", вселенных " + std::to_string(D.universes); ok &= dmxIpStr(D) == "127.0.0.1" && D.port == 19 && D.universes == 2;
+      // картинка: верхняя четверть красная, остальное синее — пиксель 0 полосы (сверху) красный
+      const auto keepPx = DGR.px; const int kw = DGR.w, kh = DGR.h; const bool kok = DGR.ok; DGR.w = A.cmp.W / 8; DGR.h = A.cmp.H / 8; DGR.px.assign(size_t(DGR.w) * DGR.h * 4, 0);
+      for (int y = 0; y < DGR.h; y++) for (int x = 0; x < DGR.w; x++) { uint8_t* q = &DGR.px[(size_t(y) * DGR.w + x) * 4]; const bool top = y * 8 < 100; q[0] = top ? 255 : 0; q[2] = top ? 0 : 255; q[3] = 255; } DGR.ok = true;
+      std::vector<std::array<uint8_t, 512>> U; dmxBuild(D, U); char b[160];
+      snprintf(b, sizeof b, " · кан.511-513: %d %d %d, след. вселенная 1-3: %d %d %d", U[0][510], U[0][511], U.size() > 1 ? U[1][0] : -1, U.size() > 1 ? U[1][1] : -1, U.size() > 1 ? U[1][2] : -1, U.size() > 1 ? U[1][3] : -1); info += b;
+      ok &= U.size() == 2 && U[0][510] == 255 && U[0][511] == 0 && U[1][0] == 0 && U[1][1] == 0 && U[1][3] == 255;  // пиксель 0 — красный (511,512,513), пиксель 1 — синий (514..516 → 1,2,3)
+      gDmxRev = true; dmxBuild(D, U); ok &= U[0][510] == 0 && U[1][0] == 255; info += gDmxRev && U[0][510] == 0 ? " · переворот ок" : " · переворот НЕ ТО"; gDmxRev = false;
+      DGR.px = keepPx; DGR.w = kw; DGR.h = kh; DGR.ok = kok; }
+    gResDmx = keep; dmxParse(); utCheck("dmx_экран_artnet", ok, info); }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
@@ -3946,7 +3979,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { ImGuiIO& io = ImGui::GetIO(); const float s = uiS(); uiScale = s;  // масштаб интерфейса: всё окно — в логических точках, мышь делим, кадр рисуется в полном разрешении
       if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(evDone, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }
@@ -3964,6 +3997,11 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       { const int lk[] = {ImGuiKey_K, ImGuiKey_M, ImGuiKey_O, ImGuiKey_X}; for (int m = 0; m < 4; m++) if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey(lk[m]))) ui::setLearn(learnMode == m + 1 ? 0 : m + 1); }  // как Resolume
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_L)) testCard = !testCard; if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P)) snapshot(); if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_H)) ShowWindow(A.hwnd, SW_MINIMIZE);
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) A.undo();
+      if (!pnl::advOpen) {  // Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S — как написано в меню «Композиция» (в «Расширенном выходе» Ctrl+S — пресет выхода)
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N)) newShow();
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) compDialog(false);
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) { if (A.compPath.empty()) compDialog(true); else A.status = A.save(A.compPath) ? "Сохранено" : "Не сохранилось"; }
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) compDialog(true); }
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z) || ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) A.redo();
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) A.insDeck((int)DECKS.size());
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_L)) A.insLayer(0);

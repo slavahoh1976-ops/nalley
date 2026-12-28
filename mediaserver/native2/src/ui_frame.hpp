@@ -971,6 +971,15 @@ void applyLayout(const char* name, Layout ly, std::initializer_list<int> off, in
   for (bool& b : gPanelOff) b = false; for (int p : off) gPanelOff[p] = true; gMonOn[2] = mons > 2; gMonOn[3] = mons > 3;
   if (mons > 2) { const int n = (int)A.layers.size(); gMonSrc[2] = n >= 1 ? n - 1 : -1; gMonSrc[3] = n >= 2 ? n - 2 : -1; }
   LY = ly; dockReset = true; lastTabRB = -1; gLayoutName = name; saveSettings(); A.status = std::string("Раскладка: ") + name; }
+/** Новое шоу: весь интерфейс — как при первом запуске (раскладка «Стандартная», все панели, «Вид», мониторы, вкладки,
+ *  свёрнутые разделы, прокрутка, миниатюры «Файлов», превью файла). Настройки программы, звук, OSC/MIDI/DMX, таймкод и выход не трогаем. */
+void resetUi() {
+  VW = ViewOpts(); viewTcl = false; gFilesNoThumbs = false;
+  { const int ms[4] = {-1, -2, -1, -2}; for (int k = 0; k < 4; k++) { gMonSrc[k] = ms[k]; gMonChk[k] = true; gMonTw[k] = true; } }
+  tabLB = tabRT = tabRB = 0; colSel = 0; colPropOpen = false; gridH = -1; gridSX = gridSY = 0; gridScrollReset = 1;
+  metro = false; prefsOpen = false; prefsTab = 0; focusP = -1; monAdd = -1; gPvFileOn = false; gPvFile = Clip();
+  for (ImGuiWindow* w : GImGui->Windows) { w->StateStorage.Clear(); w->Scroll = ImVec2(0, 0); w->ScrollTarget = ImVec2(FLT_MAX, FLT_MAX); }  // разделы свёрнуты/раскрыты как по умолчанию, прокрутка в начало
+  applyLayout("Стандартная", Layout(), {}, 2); }
 void layoutMenu() {
   mHead("Готовые");
   auto it = [](const char* n, Layout ly, std::initializer_list<int> off, int mons) { if (mItem(n, nullptr, gLayoutName == n)) applyLayout(n, ly, off, mons); };
