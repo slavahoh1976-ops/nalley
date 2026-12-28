@@ -782,7 +782,7 @@ enum { P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 }; constexpr int P_MON3 = P_RB0 + 1
 inline const char* panelName(int p) { static const char* n[] = {"Сетка клипов", "Монитор композиции", "Монитор превью", "Клип"}; const int mi = p == P_MONC ? 0 : p == P_MONP ? 1 : p == P_MON3 ? 2 : p == P_MON4 ? 3 : -1;
   if (mi >= 0) { const int ms = gMonSrc[mi]; return ms == -1 ? "Монитор композиции" : ms == -2 ? "Монитор превью" : ms == -4 ? "Шина A" : ms == -5 ? "Шина B" : ms <= -10 ? "Монитор экрана" : "Монитор слоя"; }  // как Resolume: имя по источнику
   if (p < P_RB0) return n[p]; for (int d = 0; d < 11; d++) if (kOrdRB[d] == p - P_RB0) return kTabsRB[d]; return "?"; }  // kTabsRB — по порядку показа, панель — по номеру
-inline bool panelVisible(int p) { if (p == P_MON3) return gMonOn[2]; if (p == P_MON4) return gMonOn[3]; return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
+inline bool panelVisible(int p) { if (p >= 0 && p < 32 && gPanelOff[p]) return false; if (p == P_MON3) return gMonOn[2]; if (p == P_MON4) return gMonOn[3]; return p != P_RB0 + 10 || learnMode; }  // «Ярлыки» — только в режиме назначения
 struct Dock { std::vector<int> p; int cur = 0; };
 inline Dock DK[5];  // 0 — слева сверху, 1 и 2 — слева снизу, 3 — справа сверху, 4 — справа снизу
 inline void dockDefault() { DK[0] = {{P_GRID}, 0}; DK[1] = {{P_MONC}, 0}; DK[2] = {{P_MONP}, 0}; DK[3] = {{P_CLIP}, 0}; DK[4] = {{}, 0}; for (int i : kOrdRB) DK[4].p.push_back(P_RB0 + i); }
@@ -793,6 +793,10 @@ inline void dockLoad(const std::string& s) { size_t a = 0; for (int i = 0; i < 5
     if (e == std::string::npos) { for (int j = i + 1; j < 5; j++) DK[j] = {}; break; } a = e + 1; }
   if (!dockOk()) dockDefault(); }
 inline void showPanel(int p) { for (auto& d : DK) for (size_t k = 0; k < d.p.size(); k++) if (d.p[k] == p) d.cur = int(k); }
+/** «Вид → Раскладка»: готовые раскладки (как в Resolume) и свои, сохранённые. */
+void applyLayout(const char* name, Layout ly, std::initializer_list<int> off, int mons = 2);
+inline std::wstring layoutDir() { const std::wstring d = dataDir() + L"layouts\\"; CreateDirectoryW(d.c_str(), nullptr); return d; }
+void layoutMenu();
 inline int monAdd = -1;  // новый монитор: встать справа от монитора превью
 inline int focusP = -1; inline bool dockReset = false, panelWasVis[P_RB0 + 13] = {};
 inline std::string panelWin(int p) { return std::string(panelName(p)) + "###p" + std::to_string(p); }  // окно панели: подпись + постоянный id
@@ -895,6 +899,20 @@ inline void frame() {
       ImGui::PushStyleColor(ImGuiCol_WindowBg, V(0, 0)); drawPanel(p, a, ImVec2(a.x + av.x, a.y + av.y)); ImGui::PopStyleColor(); }
     panelWasVis[p] = vis; ImGui::End(); }
   ImGui::PopStyleColor(); ImGui::PopStyleVar();
+  {  // правый щелчок по названию панели (как в Resolume): куда поставить и «Убрать»; вернуть — «Вид»
+    static int ctxP = -1; const ImVec2 m = ImGui::GetMousePos();
+    if (ImGui::IsMouseClicked(1) && dragP < 0) for (int p : order) if (panelVisible(p) && tabRc[p].GetWidth() > 0 && tabRc[p].Contains(m)) { ctxP = p; ImGui::OpenPopup("##pnlctx"); break; }
+    if (MenuSt ms; ctxP >= 0 && ImGui::BeginPopup("##pnlctx")) { mHead(panelName(ctxP)); ImGuiWindow* pw = ImGui::FindWindowByName(panelWin(ctxP).c_str()); ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds);
+      if (mMenu("Вкладкой в блок", pw != nullptr)) {  // блоки — по их вкладкам
+        std::vector<ImGuiDockNode*> seen; for (int q : order) { if (q == ctxP || !panelVisible(q)) continue; ImGuiWindow* qw = ImGui::FindWindowByName(panelWin(q).c_str()); if (!qw || !qw->DockNode || (pw && qw->DockNode == pw->DockNode)) continue;
+          ImGuiDockNode* nd = qw->DockNode; if (std::find(seen.begin(), seen.end(), nd) != seen.end()) continue; seen.push_back(nd);
+          std::string lb; for (ImGuiWindow* w2 : nd->Windows) { if (!lb.empty()) lb += " · "; std::string n2 = w2->Name; lb += n2.substr(0, n2.find("###")); } if (lb.size() > 60) lb = lb.substr(0, 57) + "…";
+          ImGui::PushID(nd); if (mItem(lb.c_str())) ImGui::DockContextQueueDock(&gx, nullptr, nd, pw, ImGuiDir_None, 0.5f, false); ImGui::PopID(); }
+        if (seen.empty()) mItem("других блоков нет", nullptr, false, ""); ImGui::EndMenu(); }
+      if (mMenu("К краю окна", pw && root != nullptr)) { const char* nn[] = {"Слева", "Справа", "Сверху", "Снизу"}; const ImGuiDir dd[] = {ImGuiDir_Left, ImGuiDir_Right, ImGuiDir_Up, ImGuiDir_Down};
+        for (int k = 0; k < 4; k++) if (mItem(nn[k])) ImGui::DockContextQueueDock(&gx, nullptr, root, pw, dd[k], 0.25f, true); ImGui::EndMenu(); }
+      ImGui::Separator(); if (mItem("Убрать")) { gPanelOff[ctxP] = true; saveSettings(); A.status = std::string("Панель «") + panelName(ctxP) + "» убрана — вернуть: «Вид»"; }
+      ImGui::EndPopup(); } }
   // подсказку ImGui «Hold SHIFT to enable Docking window» при перетаскивании не показываем: стыкуем сами, как Resolume
   if (dragP >= 0) for (int t = 0; t < 4; t++) { char tn[24]; snprintf(tn, sizeof tn, "##Tooltip_%02d", t); if (ImGuiWindow* tw = ImGui::FindWindowByName(tn)) if (tw->Active) ImGui::SetWindowHiddenAndSkipItemsForCurrentFrame(tw); }
   if (dragP >= 0) { ImGuiWindow* pw = ImGui::FindWindowByName(panelWin(dragP).c_str()); ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds); const ImVec2 m = ImGui::GetMousePos(); ImDrawList* fg = ImGui::GetForegroundDrawList();
@@ -935,4 +953,36 @@ inline void frame() {
   ImGui::End();
 }
 
+}  // namespace ui
+
+namespace ui {
+void applyLayout(const char* name, Layout ly, std::initializer_list<int> off, int mons) {
+  for (bool& b : gPanelOff) b = false; for (int p : off) gPanelOff[p] = true; gMonOn[2] = mons > 2; gMonOn[3] = mons > 3;
+  if (mons > 2) { const int n = (int)A.layers.size(); gMonSrc[2] = n >= 1 ? n - 1 : -1; gMonSrc[3] = n >= 2 ? n - 2 : -1; }
+  LY = ly; dockReset = true; lastTabRB = -1; gLayoutName = name; saveSettings(); A.status = std::string("Раскладка: ") + name; }
+void layoutMenu() {
+  mHead("Готовые");
+  auto it = [](const char* n, Layout ly, std::initializer_list<int> off, int mons) { if (mItem(n, nullptr, gLayoutName == n)) applyLayout(n, ly, off, mons); };
+  it("Стандартная", Layout(), {}, 2);
+  it("Большие мониторы", Layout{0.62f, 0.42f, 0.5351f, 0.5f}, {}, 2);
+  it("Большая сетка", Layout{0.74f, 0.74f, 0.55f, 0.5f}, {}, 2);
+  it("4 монитора", Layout{0.75f, 0.5f, 0.5351f, 0.5f}, {}, 4);
+  it("Минимальная", Layout{0.68f, 0.66f, 0.5f, 1.f}, {P_MONP, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 2);
+  it("Сетка и свойства", Layout{0.7f, 1.f, 0.6f, 0.5f}, {P_MONC, P_MONP}, 2);
+  ImGui::Separator(); mHead("Свои");
+  { WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((layoutDir() + L"*.ini").c_str(), &fd); int n = 0;
+    if (h != INVALID_HANDLE_VALUE) { do { std::wstring fn = fd.cFileName; const std::string nm = u8(fn.substr(0, fn.size() - 4)); n++;
+        if (mItem(nm.c_str(), nullptr, gLayoutName == nm)) { std::string all; if (FILE* f = _wfopen((layoutDir() + fn).c_str(), L"rb")) { char bf[4096]; size_t k; while ((k = fread(bf, 1, sizeof bf, f)) > 0) all.append(bf, k); fclose(f); }
+          const size_t e = all.find('\n'); if (all.rfind(";ms2|", 0) == 0 && e != std::string::npos) { float v[4]; char off[40] = {};  // первая строка: размеры областей и убранные панели
+            if (sscanf(all.c_str() + 5, "%f %f %f %f %39s", &v[0], &v[1], &v[2], &v[3], off) >= 4) { LY = Layout{v[0], v[1], v[2], v[3]}; for (int k = 0; k < 32; k++) gPanelOff[k] = off[k] == '1'; } }
+          gPendingIni = all; gLayoutName = nm; saveSettings(); A.status = "Раскладка: " + nm; } } while (FindNextFileW(h, &fd)); FindClose(h); }
+    if (!n) mItem("пока нет — «Сохранить текущую…»", nullptr, false, ""); }
+  ImGui::Separator(); static char nb[64] = "";
+  if (mMenu("Сохранить текущую…")) { ImGui::SetNextItemWidth(200); if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(); const bool ent = ImGui::InputTextWithHint("##lyn", "имя раскладки", nb, sizeof nb, ImGuiInputTextFlags_EnterReturnsTrue);
+    if ((ent || ImGui::Button("Сохранить")) && nb[0]) { std::string nm = nb; for (char& c : nm) if (strchr("\\/:*?\"<>|", c)) c = '_';
+      size_t sz = 0; const char* ini = ImGui::SaveIniSettingsToMemory(&sz); char hd[160]; std::string off; for (bool b : gPanelOff) off += b ? '1' : '0';
+      snprintf(hd, sizeof hd, ";ms2|%.4f %.4f %.4f %.4f %s\n", LY.colL, LY.topL, LY.topR, LY.monL, off.c_str());
+      if (FILE* f = _wfopen((layoutDir() + wd(nm) + L".ini").c_str(), L"wb")) { fputs(hd, f); fwrite(ini, 1, sz, f); fclose(f); } gLayoutName = nm; nb[0] = 0; A.status = "Раскладка сохранена: " + nm; ImGui::CloseCurrentPopup(); }
+    ImGui::EndMenu(); }
+}
 }  // namespace ui
