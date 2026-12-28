@@ -3639,8 +3639,8 @@ void utBuild() {
     BINDS.resize(n0); utCheck("ярлыки_создание_правой", tab && okD && okO, b); }, 4);
   utDo([] { utCheck("ярлык_dmx_запускает", A.layers[2].isLive(4), A.layers[2].isLive(4) ? "клип запущен" : "не запущен"); A.stopLayer(2); }, 1);
   // переход «Видеозаставка» (Video Bumper): при смене клипа поверх играет ролик-заставка
-  static Clip bmKeep; utDo([] { Layer& L = A.layers[2]; bmKeep = L.cell(6); L.cell(6) = L.cell(4); L.cell(6).ctk = -1; L.bump = Clip(); L.bump.media = L.cell(4).media; L.trans = 1; L.tkind = kTrBumper; L.tdur = 2; L.cell(4).trans = 0; L.cell(6).trans = 0; A.trigger(2, 4); }, 40);
-  utDo([] { A.trigger(2, 6); }, 20);
+  static Clip bmKeep; utDo([] { Layer& L = A.layers[2]; bmKeep = L.cell(6); L.cell(6) = L.cell(4); L.cell(6).ctk = -1; L.bump = Clip(); L.bump.media = L.cell(4).media; L.trans = 1; L.tkind = kTrBumper; L.tdur = 5; L.cell(4).trans = 0; L.cell(6).trans = 0; A.trigger(2, 4); }, 40);
+  utDo([] { A.trigger(2, 6); }, 6);  // замер сразу: на медленной машине переход мог успеть кончиться
   utDo([] { Layer& L = A.layers[2]; ms::LayerClock k; const bool on = L.bumpId > 0 && A.core.clock(L.bumpId, k); char b[96]; snprintf(b, sizeof b, "заставка %d, в движке %d, уходит %d", L.bumpId, on, L.prevId);
     utCheck("переход_видеозаставка", on && L.prevId > 0, b); A.stopLayer(2); L.tkind = 0; L.bump = Clip(); L.cell(6) = bmKeep; }, 4);
   // синхронизация колонки: один клип «убежал» — его подтягивают к общему времени
