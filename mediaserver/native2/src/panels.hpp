@@ -17,7 +17,7 @@ inline float dB(float v) { return v <= 0.0001f ? -99 : 20 * std::log10(v); }
 
 // ───────── трансформация как в Resolume: Позиция X/Y, Масштаб ▸ (ширина, высота), Поворот ▸ (X, Y), Привязка ▸ (Y); «P» справа — сброс ─────────
 inline bool expRow(const char* id, const std::function<void()>& row, const char* title = nullptr) {  // группа как в Resolume: свёрнута — стрелка и главный параметр в строке; раскрыта — заголовок со стрелкой, под ним строки
-  ImGuiStorage* st = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID(id); bool open = st->GetBool(key, false);
+  ImGuiStorage* st = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID(id); bool open = st->GetBool(key, false) || pp::forceOpen;
   const ImVec2 p = ImGui::GetCursorScreenPos(); bool hov = false;
   if (open && title) { ImVec2 a, b; pp::rowRect(pp::RH, a, b); DL()->AddRectFilled(a, b, C(0x1c1c1c)); text(ImVec2(a.x + 20, a.y), ImVec2(b.x, b.y), title, F.f12, C(pp::RLAB), 0);
     ImGui::SetCursorScreenPos(a); ImGui::PushID(id); if (ImGui::InvisibleButton("##hd", ImVec2(b.x - a.x, pp::RH))) { open = false; st->SetBool(key, open); } hov = ImGui::IsItemHovered(); ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); row(); }

@@ -27,7 +27,9 @@ inline float W() { return ImGui::GetContentRegionAvail().x; }
 /** Новая строка: прямоугольник высотой h на всю ширину; курсор — ниже. */
 inline void rowRect(float h, ImVec2& a, ImVec2& b) { a = ImGui::GetCursorScreenPos(); b = ImVec2(a.x + W(), a.y + h); ImGui::Dummy(ImVec2(W(), h)); }
 inline void rowBg(ImVec2 a, ImVec2 b, uint32_t bg = RROW) { DL()->AddRectFilled(a, b, C(bg)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(RLN)); }
-inline bool noAnIcon = false;  // строка внутри свёрнутой группы: слева стрелка, шестерёнки нет
+inline bool noAnIcon = false;
+inline bool forceOpen = false;  // проверки: все группы и разделы раскрыты
+inline void (*anSeen)(AnMap*, const std::string&) = nullptr;  // проверки: какие шестерёнки нарисованы  // строка внутри свёрнутой группы: слева стрелка, шестерёнки нет
 /** Шестерёнка доп. опций (как в Resolume) — рисуем линиями, шрифт её не знает. */
 inline void gearIcon(ImVec2 c, float r, ImU32 col) { for (int k = 0; k < 8; k++) { const float t = k * 0.785398f; DL()->AddLine(ImVec2(c.x + std::cos(t) * r * 0.55f, c.y + std::sin(t) * r * 0.55f), ImVec2(c.x + std::cos(t) * r, c.y + std::sin(t) * r), col, 2.2f); }
   DL()->AddCircle(c, r * 0.62f, col, 14, 1.8f); DL()->AddCircleFilled(c, r * 0.22f, col, 8); }
@@ -45,7 +47,7 @@ inline void label(ImVec2 a, ImVec2 b, const char* l, bool anim = false) {
 /** Раздел: возвращает true, если открыт. Справа можно нарисовать своё (right). */
 inline bool section(const char* id, const char* title, bool defOpen = true, uint32_t bg = RSH, const std::function<void(ImVec2, ImVec2)>& right = nullptr) {
   ImVec2 a, b; rowRect(RH, a, b); ImGuiStorage* st = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID(id);
-  bool open = st->GetBool(key, defOpen);
+  bool open = st->GetBool(key, defOpen) || forceOpen;
   DL()->AddRectFilled(a, b, C(bg)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
   ImGui::SetCursorScreenPos(a); ImGui::PushID(id); if (ImGui::InvisibleButton("##sec", ImVec2(right ? W() * 0.7f : W(), RH))) { open = !open; st->SetBool(key, open); } ImGui::PopID();
   const float cx = a.x + 13, cy = a.y + RH / 2; const ImU32 tc = C(bg == RGR ? 0xd3e3fa : RTRI);
@@ -86,6 +88,7 @@ void animRow(const char* l, Anim& an, float mn, float mx, const char* fmt, float
 inline bool number(const char* l, float* v, float step, float mn, float mx, const char* fmt, bool anim, std::initializer_list<const char*> extra, int* extraHit, float vw);
 /** Значок слева (шестерёнка / режим анимации) и его меню — у ползунков и чисел. */
 inline void animCtl(ImVec2 a, ImVec2 b, const char* l, float* v, float mn, float mx, AnMap* am, Anim*& an, const std::string& key, bool& ch) {
+  if (am && anSeen) anSeen(am, key);
   if (an) text(ImVec2(a.x + 3, a.y), ImVec2(a.x + 17, b.y), kAnIcon[std::max(1, std::min(7, an->mode))], F.f12b, C(0x4a90e8), 0);
   if (am && !noAnIcon) { ImGui::SetCursorScreenPos(ImVec2(a.x + 1, a.y)); ImGui::InvisibleButton("##ag", ImVec2(17, RH - 1));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Режим параметра: таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая");

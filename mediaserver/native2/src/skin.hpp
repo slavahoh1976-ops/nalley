@@ -136,4 +136,51 @@ inline bool wheelOk() {
 /** В конце кадра: щелчок не по выбранному полю — выбор колеса снимается. */
 inline void wheelFrameEnd() { if ((ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1)) && wheelArmF != ImGui::GetFrameCount()) wheelArmed = 0; }
 
+
+// ───────── единый стиль окон-диалогов (обновление, ход загрузки, имя…): карточка, синяя полоса, значок «S» ─────────
+inline int dlgPushC = 0, dlgPushV = 0;
+inline void dlgStyle() {
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x14171d)); ImGui::PushStyleColor(ImGuiCol_Border, V(0x2a3a58)); ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.02f, 0.03f, 0.06f, 0.55f));
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x0d1017)); ImGui::PushStyleColor(ImGuiCol_Text, V(0xe8ecf3)); ImGui::PushStyleColor(ImGuiCol_TextDisabled, V(0x8792a6));
+  dlgPushC = 6;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22, 20)); ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12, 8)); ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10, 8));
+  dlgPushV = 6; }
+inline void dlgUnstyle() { ImGui::PopStyleVar(dlgPushV); ImGui::PopStyleColor(dlgPushC); }
+/** Открыть диалог: заголовок, подзаголовок, значок. Ширина фиксированная, высота по содержимому. */
+inline bool dlgBegin(const char* id, const char* title, const char* sub = nullptr, float w = 480) {
+  dlgStyle(); ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0), ImVec2(w, 4000));
+  if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) { dlgUnstyle(); return false; }
+  ImDrawList* d = ImGui::GetWindowDrawList(); const ImVec2 p = ImGui::GetWindowPos(); const float W = ImGui::GetWindowWidth();
+  d->AddRectFilledMultiColor(ImVec2(p.x + 12, p.y + 1), ImVec2(p.x + W - 12, p.y + 4), C(0x2b5fd0), C(0x6aaeff), C(0x6aaeff), C(0x2b5fd0));  // синяя полоса сверху
+  const ImVec2 c = ImGui::GetCursorScreenPos(); const float S = 38;
+  d->AddRectFilled(c, ImVec2(c.x + S, c.y + S), C(0x1d3e7a), 9); d->AddRect(c, ImVec2(c.x + S, c.y + S), C(0x3a6fd8), 9, 0, 1.f);
+  text(c, ImVec2(c.x + S, c.y + S), "S", F.f18b ? F.f18b : F.f14b, C(0xffffff), 1);
+  const float tx = c.x + S + 14; const float tw = W - 44 - S - 14;
+  if (sub && *sub) { text(ImVec2(tx, c.y - 1), ImVec2(tx + tw, c.y + 21), title, F.f16 ? F.f16 : F.f14b, C(0xffffff), 0); text(ImVec2(tx, c.y + 20), ImVec2(tx + tw, c.y + S), sub, F.f12, C(0x8792a6), 0); }
+  else text(ImVec2(tx, c.y), ImVec2(tx + tw, c.y + S), title, F.f16 ? F.f16 : F.f14b, C(0xffffff), 0);
+  ImGui::Dummy(ImVec2(W - 44, S + 6));
+  const ImVec2 l = ImGui::GetCursorScreenPos(); d->AddLine(ImVec2(p.x + 1, l.y), ImVec2(p.x + W - 1, l.y), C(0x232a37)); ImGui::Dummy(ImVec2(0, 8));
+  return true; }
+inline void dlgEnd() { ImGui::EndPopup(); dlgUnstyle(); }
+/** Кнопка диалога: основная — синяя, обычная — тёмная. */
+inline bool dlgButton(const char* l, bool primary, float w = 0) {
+  ImGui::PushStyleColor(ImGuiCol_Button, V(primary ? 0x2b5fd0 : 0x232a37)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, V(primary ? 0x3a73ea : 0x2e3748)); ImGui::PushStyleColor(ImGuiCol_ButtonActive, V(primary ? 0x2251b8 : 0x1b212c));
+  ImGui::PushStyleColor(ImGuiCol_Text, V(primary ? 0xffffff : 0xd5dbe6)); const bool r = ImGui::Button(l, ImVec2(w, 0)); ImGui::PopStyleColor(4); return r; }
+/** Кнопки справа внизу: курсор в позицию, чтобы ряд шириной total встал вправо. */
+inline void dlgRight(float total) { ImGui::Dummy(ImVec2(0, 4)); const float avail = ImGui::GetContentRegionAvail().x; ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, avail - total)); }
+/** Полоса хода: скруглённая, с бликом; fr<0 — бегущая (размер ещё неизвестен). Подписи слева и справа под полосой. */
+inline void dlgProgress(float fr, const char* left, const char* right) {
+  ImDrawList* d = ImGui::GetWindowDrawList(); const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x, h = 10;
+  d->AddRectFilled(a, ImVec2(a.x + w, a.y + h), C(0x0b0e14), h / 2); d->AddRect(a, ImVec2(a.x + w, a.y + h), C(0x222a38), h / 2);
+  if (fr >= 0) { const float x = a.x + w * std::max(0.f, std::min(1.f, fr)); if (x > a.x + 2) {
+      d->AddRectFilled(a, ImVec2(std::max(x, a.x + h), a.y + h), C(0x2b5fd0), h / 2);
+      d->AddRectFilled(ImVec2(a.x + 3, a.y + 2), ImVec2(std::max(x - 3, a.x + 4), a.y + 4), IM_COL32(255, 255, 255, 46), 2);
+      const float t = float(ImGui::GetTime()); const float sx = a.x + std::fmod(t * 160.f, std::max(1.f, x - a.x + 60)) - 30;  // бегущий блик по заполненной части
+      d->PushClipRect(a, ImVec2(x, a.y + h), true); d->AddRectFilledMultiColor(ImVec2(sx, a.y), ImVec2(sx + 30, a.y + h), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 60), IM_COL32(255, 255, 255, 60), IM_COL32(255, 255, 255, 0)); d->PopClipRect(); } }
+  else { const float t = float(ImGui::GetTime()); const float bw = w * 0.28f, sx = a.x + std::fmod(t * 0.6f, 1.f) * (w + bw) - bw; d->PushClipRect(a, ImVec2(a.x + w, a.y + h), true); d->AddRectFilled(ImVec2(sx, a.y), ImVec2(sx + bw, a.y + h), C(0x2b5fd0), h / 2); d->PopClipRect(); }
+  ImGui::Dummy(ImVec2(w, h + 6)); const ImVec2 b = ImGui::GetCursorScreenPos();
+  if (left) text(b, ImVec2(b.x + w, b.y + 18), left, F.f12, C(0xc7cfdc), 0);
+  if (right) text(b, ImVec2(b.x + w, b.y + 18), right, F.f12b ? F.f12b : F.f12, C(0x6aaeff), 2);
+  ImGui::Dummy(ImVec2(w, 20)); }
 }  // namespace sk

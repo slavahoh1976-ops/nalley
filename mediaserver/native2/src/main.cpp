@@ -1184,6 +1184,14 @@ float* clipField(Clip& K, const std::string& l) {
   if (l.rfind("g:", 0) == 0) { const std::string q = l.substr(2); if (K.gen >= 0) return parField(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv, q); if (K.cgen >= 0) return parField(cg::kG[K.cgen].par, cg::kG[K.cgen].np, K.gv, q); return nullptr; }
   if (l == "Прозрачность") return &K.op; if (l == "Скорость") return &K.speed; if (l == "Громкость") return &K.vol; if (l == "Панорама") return &K.pan; return xfField(K.xf, l); }
 float* fxField(FxInst& f, const std::string& l) { if (l == "Сила") return &f.mix; return parField(m2::kFx[f.def].par, m2::kFx[f.def].np, f.v, l); }
+/** Цель «Выбранный слой» (как Resolume Active Layer): в слое играет тот же клип, что в исходной ячейке — правки, анимации и эффекты ячейки сразу идут в эфир. */
+std::map<AnMap*, std::set<std::string>>* gAnSeenP = nullptr;  // проверки: нарисованные шестерёнки
+Clip* extSrc(Layer& L) { if (L.active != EXTC || L.extL < 0 || L.extL >= (int)A.layers.size() || L.extC < 0 || L.extC >= COLS) return nullptr;
+  Clip& K = A.layers[size_t(L.extL)].cell(L.extC); if (K.media != L.ext.media || K.gen != L.ext.gen || K.cgen != L.ext.cgen || K.rtr != L.ext.rtr) return nullptr; return &K; }
+void syncExt(Layer& L, const Clip& K) { Clip& E = L.ext;
+  E.an = K.an; E.xf = K.xf; E.op = K.op; E.speed = K.speed; E.vol = K.vol; E.pan = K.pan; E.fit = K.fit; E.blend = K.blend; E.gv = K.gv; E.gtx = K.gtx; E.noA = K.noA; E.noV = K.noV;
+  bool same = E.fx.size() == K.fx.size(); for (size_t i = 0; same && i < K.fx.size(); i++) same = E.fx[i].id == K.fx[i].id;
+  if (same) { for (size_t i = 0; i < K.fx.size(); i++) { E.fx[i].v = K.fx[i].v; E.fx[i].an = K.fx[i].an; E.fx[i].on = K.fx[i].on; E.fx[i].mix = K.fx[i].mix; } } else E.fx = K.fx; }
 void stepAnim() {
   const double now = tcx::nowS(), beat = A.core.now() * A.cmp.bpm / 60.0, tc = tcNow(), fps = tcFpsV();
   bool needFft = false; float fft[4] = {0, 0, 0, 0};
@@ -1195,7 +1203,7 @@ void stepAnim() {
   run(A.cmp.an, -1, [&](const std::string& l) { return compField(A.cmp, l); }); chain(A.cmp.fx, -1);
   for (auto& L : A.layers) { const double pos = L.active >= 0 ? A.posOf(L.curId) : -1;
     run(L.an, pos, [&](const std::string& l) { return layerField(L, l); }); chain(L.fx, pos);
-    if (L.active >= 0) { Clip& K = L.live(); run(K.an, pos, [&](const std::string& l) { return clipField(K, l); }); chain(K.fx, pos); } }
+    if (L.active >= 0) { Clip* src = extSrc(L); Clip& K = src ? *src : L.live(); run(K.an, pos, [&](const std::string& l) { return clipField(K, l); }); chain(K.fx, pos); if (src) syncExt(L, K); } }
   if (needFft && !LIN.wantFft) { LIN.wantFft = true; if (!LIN.running()) { LIN.now = tcx::nowS; LIN.start(TCS.src == 3 ? TCS.ltcDev : fftDev); } }
 }
 /** В анимированные поля — исходное значение (для файла и отмены: анимация не засоряет историю). */
@@ -2273,6 +2281,7 @@ namespace ui { std::wstring pickFolder(); }
 #include "panels.hpp"
 
 // ───────── «Расширенный выход» — как в 1.0.x: весь экран, слева дерево экранов, в центре поле (вход / выход), справа свойства ─────────
+#include "resxml.hpp"
 namespace ao {
 int tab = 0, selT = 0 /*0 экран, 1 слайс, 2 маска*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
 using namespace sk;
@@ -2284,12 +2293,34 @@ void openCtx(int t, int si, int i) { ctx = t; ctxS = si; ctxI = i; ImGui::OpenPo
 int renS = -1, renI = -1, renT = 0; char renBuf[96] = {};  // переименование в списке двойным щелчком
 std::string preset;  // имя открытого пресета ("" — без пресета)
 std::wstring presetDir() { const std::wstring d = dataDir() + L"Пресеты выхода\\"; CreateDirectoryW(d.c_str(), nullptr); return d; }
-std::vector<std::string> presetList() { std::vector<std::string> v; WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((presetDir() + L"*.txt").c_str(), &fd);
-  if (h != INVALID_HANDLE_VALUE) { do { std::wstring n = fd.cFileName; n.resize(n.size() - 4); v.push_back(u8(n)); } while (FindNextFileW(h, &fd)); FindClose(h); } std::sort(v.begin(), v.end()); return v; }
-bool presetSave(const std::string& n) { const std::string t = scrText(SCR); FILE* f = _wfopen((presetDir() + wd(n) + L".txt").c_str(), L"wb"); if (!f) return false; fwrite(t.data(), 1, t.size(), f); fclose(f); preset = n; return true; }
-bool presetLoad(const std::string& n) { FILE* f = _wfopen((presetDir() + wd(n) + L".txt").c_str(), L"rb"); if (!f) return false; std::string s; char b[4096]; size_t k; while ((k = fread(b, 1, sizeof b, f)) > 0) s.append(b, k); fclose(f);
+bool presetRes = false;  // открытый пресет — из папки Resolume (сохраняется туда же)
+std::wstring presetPath(const std::string& n, const wchar_t* ext) { return (presetRes ? resPresetDir() : presetDir()) + wd(n) + ext; }
+std::vector<std::string> listXml(const std::wstring& dir, bool withTxt) { std::vector<std::string> v; if (dir.empty()) return v;
+  for (const wchar_t* ext : {L"*.xml", L"*.txt"}) { if (!withTxt && ext[2] == L't') continue; WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + ext).c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) { do { std::wstring n = fd.cFileName; n.resize(n.size() - 4); const std::string u = u8(n); if (std::find(v.begin(), v.end(), u) == v.end()) v.push_back(u); } while (FindNextFileW(h, &fd)); FindClose(h); } }
+  std::sort(v.begin(), v.end()); return v; }
+std::vector<std::string> presetList() { return listXml(presetDir(), true); }
+std::vector<std::string> resPresetList() { const std::wstring d = resPresetDir(); if (d.empty() || GetFileAttributesW(d.c_str()) == INVALID_FILE_ATTRIBUTES) return {}; return listXml(d, false); }
+std::string readAll(const std::wstring& p) { std::string s; FILE* f = _wfopen(p.c_str(), L"rb"); if (!f) return s; char b[65536]; size_t k; while ((k = fread(b, 1, sizeof b, f)) > 0) s.append(b, k); fclose(f); return s; }
+bool writeAll(const std::wstring& p, const std::string& t) { FILE* f = _wfopen(p.c_str(), L"wb"); if (!f) return false; const bool ok = fwrite(t.data(), 1, t.size(), f) == t.size(); fclose(f); return ok; }
+/** Пресет пишется в формате Resolume (Advanced Output .xml): тот же файл открывает и Resolume. */
+bool presetSave(const std::string& n) { if (presetRes) CreateDirectoryW(resPresetDir().c_str(), nullptr); if (!writeAll(presetPath(n, L".xml"), resExport(SCR, n))) return false; if (!presetRes) DeleteFileW((presetDir() + wd(n) + L".txt").c_str()); preset = n; return true; }
+bool loadXml(const std::wstring& path, std::string& info) { std::vector<Screen> V; if (!resImport(readAll(path), V, info)) return false; if (V.empty()) V.push_back(newScreen(1));
+  SCR = V; selS = 0; selSl = 0; scrDirty = true; return true; }
+bool presetLoad(const std::string& n, bool fromRes = false) { presetRes = fromRes; std::string info;
+  if (GetFileAttributesW(presetPath(n, L".xml").c_str()) != INVALID_FILE_ATTRIBUTES) { if (!loadXml(presetPath(n, L".xml"), info)) { A.status = "Пресет «" + n + "» не открылся: " + info; return false; } preset = n; A.status = "Пресет «" + n + "»: " + info; return true; }
+  gResDmx.clear(); const std::string s = readAll(presetPath(n, L".txt")); if (s.empty()) return false;  // старый формат (до 2.0.16)
   std::vector<Screen> V; std::istringstream in(s); std::string line; while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back(); scrParse(line, V, true); }
   if (V.empty()) return false; SCR = V; selS = 0; selSl = 0; scrDirty = true; preset = n; return true; }
+void xmlOpenDlg() { wchar_t buf[MAX_PATH] = {}; OPENFILENAMEW of = {}; of.lStructSize = sizeof of; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH; const std::wstring d = resPresetDir(); if (!d.empty()) of.lpstrInitialDir = d.c_str();
+  of.lpstrFilter = L"Пресет выхода Resolume (*.xml)\0*.xml\0Все файлы\0*.*\0"; of.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR; if (!GetOpenFileNameW(&of)) return;
+  std::string info; if (loadXml(buf, info)) { std::wstring n = buf; const size_t sl = n.find_last_of(L"\\/"); n = n.substr(sl + 1); if (n.size() > 4) n.resize(n.size() - 4); preset = u8(n); presetRes = false; A.status = "Открыт пресет Resolume: " + info + " · «Сохранить» запишет его в свои пресеты"; }
+  else MessageBoxW(A.hwnd, wd("Не получилось открыть: " + info).c_str(), L"Пресет выхода Resolume", MB_OK | MB_ICONWARNING); }
+void xmlSaveDlg() { wchar_t buf[MAX_PATH] = {}; const std::wstring nm = wd(preset.empty() ? std::string("Медиасервер 2") : preset) + L".xml"; wcsncpy(buf, nm.c_str(), MAX_PATH - 1);
+  OPENFILENAMEW of = {}; of.lStructSize = sizeof of; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH; const std::wstring d = resPresetDir(); if (!d.empty()) { CreateDirectoryW((d.substr(0, d.size() - 17)).c_str(), nullptr); CreateDirectoryW(d.c_str(), nullptr); of.lpstrInitialDir = d.c_str(); }
+  of.lpstrFilter = L"Пресет выхода Resolume (*.xml)\0*.xml\0"; of.lpstrDefExt = L"xml"; of.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR; if (!GetSaveFileNameW(&of)) return;
+  std::wstring n = buf; const size_t sl = n.find_last_of(L"\\/"); n = n.substr(sl + 1); if (n.size() > 4) n.resize(n.size() - 4);
+  A.status = writeAll(buf, resExport(SCR, u8(n))) ? "Сохранено для Resolume: " + u8(buf) : "Не удалось записать файл"; }
 /** Действия над слайсом (меню, клавиши). */
 void slDup(Screen& T, int i) { Slice c = T.sl[size_t(i)]; c.name = nextSlName(T); c.lock = false; T.sl.insert(T.sl.begin() + i + 1, c); selSl = i + 1; scrDirty = true; }
 void slDel(Screen& T, int i) { T.sl.erase(T.sl.begin() + i); selSl = std::max(0, std::min(i, (int)T.sl.size() - 1)); scrDirty = true; }
@@ -2340,16 +2371,20 @@ void uiAdvOut() {
     ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("pre", ImVec2(W, 30))) ImGui::OpenPopup("aopr");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Пресеты выхода: новый, открыть, сохранить");
     if (ui::MenuSt ms; ImGui::BeginPopup("aopr")) {
-      if (ui::mItem("Новый пресет…")) askName("Имя нового пресета", "Пресет " + std::to_string(o::presetList().size() + 1), [](const std::string& n) { if (n.empty()) return; SCR.clear(); SCR.push_back(newScreen(1)); selS = 0; selSl = 0; ao::selT = 0; scrDirty = true; ao::presetSave(n); });
+      if (ui::mItem("Новый пресет…")) askName("Имя нового пресета", "Пресет " + std::to_string(o::presetList().size() + 1), [](const std::string& n) { if (n.empty()) return; ao::presetRes = false; gResDmx.clear(); SCR.clear(); SCR.push_back(newScreen(1)); selS = 0; selSl = 0; ao::selT = 0; scrDirty = true; ao::presetSave(n); });
       if (ui::mItem("Новый на основе текущего…")) askName("Имя нового пресета", (o::preset.empty() ? std::string("Пресет") : o::preset) + " копия", [](const std::string& n) { if (!n.empty()) ao::presetSave(n); });
       ImGui::Separator(); ui::mHead("Пресеты выхода"); const auto pl = o::presetList();
       if (pl.empty()) ImGui::TextDisabled("        пока нет сохранённых"); for (auto& n : pl) if (ui::mItem(n.c_str(), nullptr, n == o::preset)) { if (!o::presetLoad(n)) A.status = "Пресет не открылся"; }
+      { const auto rl = o::resPresetList(); if (!rl.empty()) { ImGui::Separator(); ui::mHead("Пресеты Resolume Arena"); for (auto& n : rl) if (ui::mItem((n + "##res").c_str(), nullptr, o::presetRes && n == o::preset)) { if (!o::presetLoad(n, true)) A.status = "Пресет Resolume не открылся"; } } }
+      ImGui::Separator();
+      if (ui::mItem("Открыть пресет Resolume (.xml)…")) o::xmlOpenDlg();
+      if (ui::mItem("Сохранить для Resolume (.xml)…")) o::xmlSaveDlg();
       ImGui::Separator();
       if (ui::mItem("Сохранить", "Ctrl+S", false, o::preset.empty() ? "сначала «Сохранить как…»" : nullptr)) o::presetSave(o::preset);
       if (ui::mItem("Сохранить как…")) askName("Имя пресета выхода", o::preset.empty() ? "Пресет 1" : o::preset, [](const std::string& n) { if (!n.empty()) ao::presetSave(n); });
-      if (ui::mItem("Переименовать…", nullptr, false, o::preset.empty() ? "пресет не выбран" : nullptr)) askName("Новое имя пресета", o::preset, [](const std::string& n) { if (n.empty()) return; MoveFileW((ao::presetDir() + wd(ao::preset) + L".txt").c_str(), (ao::presetDir() + wd(n) + L".txt").c_str()); ao::preset = n; });
-      if (ui::mItem("Удалить пресет", nullptr, false, o::preset.empty() ? "пресет не выбран" : nullptr)) { DeleteFileW((o::presetDir() + wd(o::preset) + L".txt").c_str()); o::preset.clear(); }
-      if (ui::mItem("Без пресета")) o::preset.clear();
+      if (ui::mItem("Переименовать…", nullptr, false, o::preset.empty() ? "пресет не выбран" : nullptr)) askName("Новое имя пресета", o::preset, [](const std::string& n) { if (n.empty()) return; for (const wchar_t* x : {L".xml", L".txt"}) MoveFileW(ao::presetPath(ao::preset, x).c_str(), ao::presetPath(n, x).c_str()); ao::preset = n; });
+      if (ui::mItem("Удалить пресет", nullptr, false, o::preset.empty() ? "пресет не выбран" : nullptr)) { for (const wchar_t* x : {L".xml", L".txt"}) DeleteFileW(o::presetPath(o::preset, x).c_str()); o::preset.clear(); o::presetRes = false; }
+      if (ui::mItem("Без пресета")) { o::preset.clear(); o::presetRes = false; gResDmx.clear(); }
       ImGui::Separator(); if (ui::mItem("Открыть папку пресетов")) ShellExecuteW(nullptr, L"open", o::presetDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       ImGui::EndPopup(); }
     ImGui::Dummy(ImVec2(W, 36)); const ImVec2 b = ImGui::GetCursorScreenPos(); BtnStyle pl = o::bs0(); pl.f = F.f15; if (button("add", b, ImVec2(W, 28), "+  Добавить  ▾", pl)) ImGui::OpenPopup("aoadd"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Экран (выход), слайс или маска");
@@ -2358,6 +2393,7 @@ void uiAdvOut() {
       if (ui::mItem("Слайс", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addSlice(selS);
       if (ui::mItem("Маска", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addMask(selS);
       ImGui::EndPopup(); }
+    if (!gResDmx.empty()) { ImGui::Dummy(ImVec2(0, 4)); ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "DMX-экранов Resolume (Lumiverse): %d", (int)gResDmx.size()); ImGui::TextDisabled("сохраняются в пресете как есть; вывод по Art-Net — в следующей версии"); ImGui::PopTextWrapPos(); }
     ImGui::Dummy(ImVec2(W, 34));
     auto mons = listMonitors();
     for (int si = 0; si < (int)SCR.size(); si++) { Screen& T = SCR[size_t(si)]; ImGui::PushID(si); const ImVec2 r = ImGui::GetCursorScreenPos(); const bool sel = si == selS && o::selT == 0;
@@ -2796,16 +2832,14 @@ void cellMenu(int li, int c) {
 /** Окно ввода имени (askName): Enter — принять, Esc — отмена. */
 void askNameFrame() {
   if (askOpen) { ImGui::OpenPopup("##askname"); askOpen = false; }
-  ImGui::SetNextWindowSize(ImVec2(380, 0)); ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(.5f, .5f));
-  ImGui::PushStyleColor(ImGuiCol_PopupBg, sk::V(sk::PAN)); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 14)); ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8);
-  if (ImGui::BeginPopupModal("##askname", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::PushFont(sk::F.f14b, sk::F.f14b->LegacySize); ImGui::TextUnformatted(askTitle.c_str()); ImGui::PopFont(); ImGui::Dummy(ImVec2(0, 4));
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(.5f, .5f));
+  if (sk::dlgBegin("##askname", askTitle.c_str(), "Enter — сохранить, Esc — отмена", 420)) {
     char b[160]; snprintf(b, sizeof b, "%s", askBuf.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-    const bool enter = ImGui::InputText("##n", b, sizeof b, ImGuiInputTextFlags_EnterReturnsTrue); askBuf = b; ImGui::Dummy(ImVec2(0, 6));
-    const bool ok = ImGui::Button("OK", ImVec2(80, 0)) || enter; ImGui::SameLine(); const bool no = ImGui::Button("Отмена", ImVec2(80, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    ImGui::PushStyleColor(ImGuiCol_Border, sk::V(0x2b5fd0)); ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
+    const bool enter = ImGui::InputText("##n", b, sizeof b, ImGuiInputTextFlags_EnterReturnsTrue); askBuf = b; ImGui::PopStyleVar(); ImGui::PopStyleColor();
+    sk::dlgRight(100 + 120 + 10); const bool no = sk::dlgButton("Отмена", false, 100) || ImGui::IsKeyPressed(ImGuiKey_Escape); ImGui::SameLine(); const bool ok = sk::dlgButton("OK", true, 120) || enter;
     if (ok && !askBuf.empty() && askDo) { askDo(askBuf); askDo = nullptr; ImGui::CloseCurrentPopup(); } else if (no) { askDo = nullptr; ImGui::CloseCurrentPopup(); }
-    ImGui::EndPopup(); }
-  ImGui::PopStyleVar(2); ImGui::PopStyleColor();
+    sk::dlgEnd(); }
 }
 inline bool bindsOpen = false;
 // ───────── окно «Настройки»: таймкод (LTC, MTC, Art-Net с выбором карты, порта, фильтра и индикатором) ─────────
@@ -3379,6 +3413,48 @@ void utBuild() {
     for (const char* n : {"Мастер", "Прозрачность", "Громкость", "Панорама", "Позиция X", "Масштаб", "Ширина", "Поворот", "Привязка"}) if (!layerField(L, n)) miss += std::string(" слой:") + n;
     for (const char* n : {"Мастер", "Скорость", "Прозрачность", "Положение", "Затемнение", "Время перехода", "Громкость", "Панорама"}) if (!compField(A.cmp, n)) miss += std::string(" комп:") + n;
     utCheck("шестерёнка_везде_работает", miss.empty(), miss.empty() ? "все параметры находятся" : miss); }, 1);
+  // шестерёнки по-настоящему: раскрыть всё, собрать каждую нарисованную ⚙ клипа/слоя/композиции и проверить, что её анимация находит поле
+  utDo([] { static std::map<AnMap*, std::set<std::string>>* seen = new std::map<AnMap*, std::set<std::string>>(); gAnSeenP = seen; seen->clear();
+    pp::anSeen = [](AnMap* m, const std::string& k) { if (gAnSeenP) (*gAnSeenP)[m].insert(k); }; pp::forceOpen = true;
+    for (int li = 0; li < (int)A.layers.size(); li++) for (int c = 0; c < COLS; c++) if (A.layers[size_t(li)].cell(c).media >= 0) { A.selL = li; A.selC = c; if (A.layers[size_t(li)].active < 0) A.trigger(li, c); goto found; }
+    found: { Clip& K = A.layers[size_t(std::max(0, A.selL))].cell(std::max(0, A.selC)); if (K.fx.empty()) addFx(K.fx, 0, -1); if (A.cmp.fx.empty()) addFx(A.cmp.fx, 0, -1); if (A.layers[size_t(std::max(0, A.selL))].fx.empty()) addFx(A.layers[size_t(std::max(0, A.selL))].fx, 0, -1); }
+    ui::tabRB = 1; }, 8);
+  utDo([] { ui::tabRB = 0; }, 8);
+  utDo([] { pp::forceOpen = false; pp::anSeen = nullptr; std::string miss; int n = 0, unk = 0;
+    for (auto& kv : *gAnSeenP) { AnMap* m = kv.first; std::function<float*(const std::string&)> f;
+      if (m == &A.cmp.an) f = [](const std::string& k) { return compField(A.cmp, k); };
+      for (auto& x : A.cmp.fx) if (m == &x.an) f = [&x](const std::string& k) { return fxField(x, k); };
+      for (auto& L : A.layers) { if (m == &L.an) f = [&L](const std::string& k) { return layerField(L, k); }; for (auto& x : L.fx) if (m == &x.an) f = [&x](const std::string& k) { return fxField(x, k); };
+        for (auto& row : L.dk) for (auto& K : row) { if (m == &K.an) f = [&K](const std::string& k) { return clipField(K, k); }; for (auto& x : K.fx) if (m == &x.an) f = [&x](const std::string& k) { return fxField(x, k); }; } }
+      if (!f) { unk += (int)kv.second.size(); continue; }
+      for (auto& k : kv.second) { n++; if (!f(k)) miss += " «" + k + "»"; } }
+    char b[96]; snprintf(b, sizeof b, "шестерёнок %d, чужих карт %d", n, unk);
+    utCheck("каждая_шестерёнка_анимирует", miss.empty() && n >= 20, std::string(b) + (miss.empty() ? "" : " · не находятся:" + miss)); gAnSeenP = nullptr; }, 1);
+  // пресет выхода = формат Resolume: свой XML туда-обратно, чужой (без нашего комментария) по геометрии, настоящий срез из Resolume с поворотом, DMX-экран сохраняется
+  utDo([] { std::string info; bool ok = true; const auto keep = SCR; const auto keepD = gResDmx;
+    Screen S = newScreen(1); S.name = "Стена"; S.w = 3584; S.h = 1536; Slice a = S.sl[0]; a.name = "Поворот"; a.in[0] = 1280; a.in[1] = 256; a.in[2] = 1536; a.in[3] = 512; a.out[0] = 2816; a.out[1] = 768; a.out[2] = 1536; a.out[3] = 512; a.out[4] = -90; a.br = 25; a.rgb[2] = -40; a.flip = 1; a.src = 2;
+    Slice g = S.sl[0]; g.name = "Сетка"; g.corner = true; g.gx = 2; g.gy = 2; const float P[8] = {10, 20, 1900, 5, 1910, 1070, 0, 1060}; for (int i = 0; i < 8; i++) g.pts[i] = P[i]; warpFromCorners(g); g.wp[8] += 37; g.wp[9] -= 21; g.bez = true;
+    S.sl = {a, g}; SMask m; S.mk.push_back(m); gResDmx = {"<DmxScreen name=\"Lumiverse 1\" uniqueId=\"1\" LumiverseId=\"0\"><layers><DmxSlice uniqueId=\"2\"/></layers></DmxScreen>"};
+    const std::string x = resExport({S}, "проверка");
+    std::vector<Screen> V; std::string inf; ok &= resImport(x, V, inf) && V.size() == 1 && V[0].sl.size() == 2 && V[0].mk.size() == 1 && gResDmx.size() == 1; info += "свой: " + inf;
+    // как из Resolume: без нашего комментария
+    std::string y = x; const size_t c0 = y.find("<!-- ms2:"); if (c0 != std::string::npos) y.erase(c0, y.find("-->", c0) + 3 - c0);
+    std::vector<Screen> W; ok &= resImport(y, W, inf) && W.size() == 1 && W[0].sl.size() == 2 && W[0].w == 3584; info += " · чужой: " + inf;
+    if (W.size() == 1 && W[0].sl.size() == 2) { const Slice& r = W[0].sl[0]; const Slice& q = W[0].sl[1]; char b[200];
+      const bool geo = std::fabs(r.out[0] - 2816) < 1 && std::fabs(r.out[1] - 768) < 1 && std::fabs(r.out[2] - 1536) < 1 && std::fabs(r.out[3] - 512) < 1 && std::fabs(r.out[4] + 90) < .1f && std::fabs(r.br - 25) < .5f && std::fabs(r.rgb[2] + 40) < .5f && r.flip == 1 && r.src == 2;
+      const bool grd = q.corner && q.gx == 2 && q.gy == 2 && q.wp.size() == 18 && std::fabs(q.wp[8] - g.wp[8]) < .5f && q.bez;
+      snprintf(b, sizeof b, " · поворот %.0f°, центр %.0f,%.0f, %s, сетка %s", r.out[4], r.out[0], r.out[1], geo ? "цвет/flip/слой ок" : "НЕ ТО", grd ? "ок" : "НЕ ТА"); info += b; ok &= geo && grd; }
+    // настоящий срез из Resolume 7.18 (nora out, Slice 2 — повёрнут на −90°)
+    const std::string real = "<?xml version=\"1.0\" encoding=\"utf-8\"?><XmlState name=\"nora out\"><ScreenSetup name=\"ScreenSetup\"><screens><Screen name=\"Screen 1\"><Params name=\"Params\"><Param name=\"Name\" T=\"STRING\" default=\"\" value=\"Screen 1\"/></Params><layers>"
+      "<Slice uniqueId=\"1\"><Params name=\"Common\"><Param name=\"Name\" T=\"STRING\" default=\"Layer\" value=\"Slice 2\"/></Params><Params name=\"Input\"><ParamChoice name=\"Input Source\" default=\"0:1\" value=\"0:1\" storeChoices=\"0\"/></Params>"
+      "<InputRect orientation=\"0\"><v x=\"512\" y=\"0\"/><v x=\"2048\" y=\"0\"/><v x=\"2048\" y=\"512\"/><v x=\"512\" y=\"512\"/></InputRect>"
+      "<OutputRect orientation=\"-1.5707700252532958984\"><v x=\"2559.95947265625\" y=\"1535.986572265625\"/><v x=\"2560\" y=\"-0.013447064906358718872\"/><v x=\"3072.00048828125\" y=\"1.933053135871887207e-05\"/><v x=\"3071.9599609375\" y=\"1536\"/></OutputRect>"
+      "</Slice></layers><OutputDevice><OutputDeviceVirtual name=\"Screen 1\" deviceId=\"VirtualScreen 1\" width=\"3584\" height=\"1536\"/></OutputDevice></Screen></screens></ScreenSetup></XmlState>";
+    std::vector<Screen> R; ok &= resImport(real, R, inf) && R.size() == 1 && R[0].sl.size() == 1 && R[0].w == 3584;
+    if (R.size() == 1 && R[0].sl.size() == 1) { const Slice& r = R[0].sl[0]; char b[160]; const bool rr = std::fabs(r.out[4] + 90) < .1f && std::fabs(r.out[0] - 2816) < 1 && std::fabs(r.out[2] - 1536) < 1 && std::fabs(r.out[3] - 512) < 1 && std::fabs(r.in[0] - 1280) < 1 && !r.corner;
+      snprintf(b, sizeof b, " · Resolume: «%s» %.1f° %.0f×%.0f в %.0f,%.0f%s", r.name.c_str(), r.out[4], r.out[2], r.out[3], r.out[0], r.out[1], rr ? "" : " НЕ ТО"); info += b; ok &= rr; }
+    SCR = keep; gResDmx = keepD; scrDirty = true;
+    utCheck("пресет_выхода_как_resolume", ok, info); }, 1);
   utDrag([] { return utItem("a_hap"); }, [] { return utCell(2, 4); });
   utDo([] { utCheck("файл_из_браузера_в_ячейку", A.layers[2].cell(4).media >= 0); ui::tabRB = 3; }, 20);
   // 4) эффект на клип
@@ -3565,7 +3641,7 @@ void utBuild() {
     ok &= V.size() == 1 && V[0].sl.size() == 2 && V[0].sl[1].solo && V[0].sl[0].lock; info += V.size() == 1 && V[0].sl.size() == 2 ? ", запись ок" : ", запись не та";
     SCR = {S}; ao::slDup(SCR[0], 1); ok &= SCR[0].sl.size() == 3 && SCR[0].sl[2].name == "Слайс 3"; ao::slDel(SCR[0], 2); ok &= SCR[0].sl.size() == 2;
     ok &= ao::presetSave("проверка-uitest"); SCR[0].name = "Другой"; ok &= ao::presetLoad("проверка-uitest") && SCR[0].name == S.name && SCR[0].sl.size() == 2; info += ", пресет " + std::string(SCR[0].name == S.name ? "ок" : "не открылся");
-    DeleteFileW((ao::presetDir() + L"проверка-uitest.txt").c_str()); SCR = keep; ao::preset = keepP; scrDirty = true;
+    DeleteFileW((ao::presetDir() + L"проверка-uitest.xml").c_str()); SCR = keep; ao::preset = keepP; scrDirty = true;
     utCheck("выход_соло_замок_пресет", ok, info); }, 2);
   utDo([] { const std::string f = u8(A.cgr.ledFont()); utCheck("шрифт_масок_как_в_тз", !A.cgrOk || f == "HohSans", f); }, 0);
   utDo([] { const auto keep = SCR; const int s0 = selS; SCR = {newScreen(1)}; ao::addScreen(); const bool scrOk = SCR.size() == 2 && SCR[1].sl.size() == 1 && selS == 1;
