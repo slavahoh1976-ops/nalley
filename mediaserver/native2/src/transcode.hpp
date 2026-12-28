@@ -8,7 +8,7 @@ namespace tcq {
 const char* kFmtN[] = {"Авто (HAP Q, с прозрачностью — HAP Alpha)", "HAP — меньше данных, быстрее", "HAP Q — лучше цвет", "HAP Alpha — с прозрачностью"};
 struct Job { int media = 0; std::wstring src, out; int fmt = 0; std::string label, err; double dur = 0;
   std::atomic<float> pct{0}; std::atomic<int> state{0}; /*0 в очереди, 1 идёт, 2 готово, 3 ошибка, 4 отменено*/ std::atomic<double> eta{0}, speed{0}; std::atomic<bool> cancel{false}; HANDLE proc = nullptr; bool applied = false; double t0 = 0; long long size = 0; };
-std::mutex mx; std::deque<std::shared_ptr<Job>> q; std::vector<std::shared_ptr<Job>> all; std::atomic<bool> busy{false};
+std::mutex mx; std::deque<std::shared_ptr<Job>> q; std::vector<std::shared_ptr<Job>> all; std::atomic<bool> busy{false}; double gLimitS = 0;  // проверки: перекодировать только начало файла (секунд), чтобы не грузить машину
 
 inline std::wstring outPath(const std::wstring& src, const char* suf) { const size_t sl = src.find_last_of(L"\\/"); const std::wstring dir = (sl == std::wstring::npos ? L"." : src.substr(0, sl)) + L"\\HAP";
   CreateDirectoryW(dir.c_str(), nullptr); std::wstring nm = src.substr(sl == std::wstring::npos ? 0 : sl + 1); const size_t dot = nm.find_last_of(L'.'); if (dot != std::wstring::npos) nm.resize(dot); return dir + L"\\" + nm + wd(suf) + L".mov"; }
@@ -17,7 +17,7 @@ inline std::wstring outPath(const std::wstring& src, const char* suf) { const si
 void runJob(Job& J) {
   const bool alpha = J.fmt == 3; const char* hf = J.fmt == 1 ? "hap" : alpha ? "hap_alpha" : "hap_q";
   J.label = J.fmt == 1 ? "HAP" : alpha ? "HAP Alpha" : "HAP Q";
-  const std::wstring cmd = L"\"" + wd(A.ffmpeg) + L"\" -hide_banner -nostats -y -i \"" + J.src + L"\" -map 0:v:0 -map 0:a? -vf \"scale=trunc(iw/4)*4:trunc(ih/4)*4\" -c:v hap -format " + wd(hf) +
+  const std::wstring cmd = L"\"" + wd(A.ffmpeg) + L"\" -hide_banner -nostats -y -i \"" + J.src + L"\"" + (gLimitS > 0 ? L" -t " + std::to_wstring(gLimitS) : std::wstring()) + L" -map 0:v:0 -map 0:a? -vf \"scale=trunc(iw/4)*4:trunc(ih/4)*4\" -c:v hap -format " + wd(hf) +
     L" -chunks 4 -c:a pcm_s16le -progress pipe:1 \"" + J.out + L"\"";
   SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE}; HANDLE r = nullptr, w = nullptr; if (!CreatePipe(&r, &w, &sa, 1 << 16)) { J.err = "нет канала"; J.state = 3; return; }
   SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0); HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
@@ -46,7 +46,7 @@ bool start(int media, int fmt) {
   if (!m || m->path.empty() || m->img) { A.status = "Перекодировать можно видеофайл с диска"; return false; }
   if (jobOf(media)) { A.status = "Уже перекодируется: " + m->name; return false; }
   if (fmt == 0) fmt = (m->vinfo.find("Alpha") != std::string::npos && m->vinfo.find("No Alpha") == std::string::npos) || m->vinfo.find("rgba") != std::string::npos || m->vinfo.find("yuva") != std::string::npos ? 3 : 2;
-  auto J = std::make_shared<Job>(); J->media = media; J->src = m->path; J->fmt = fmt; J->dur = m->dur; J->out = outPath(m->path, fmt == 1 ? "_hap" : fmt == 3 ? "_hapalpha" : "_hapq");
+  auto J = std::make_shared<Job>(); J->media = media; J->src = m->path; J->fmt = fmt; J->dur = gLimitS > 0 ? gLimitS : m->dur; J->out = outPath(m->path, fmt == 1 ? "_hap" : fmt == 3 ? "_hapalpha" : "_hapq");
   J->label = fmt == 1 ? "HAP" : fmt == 3 ? "HAP Alpha" : "HAP Q";
   { std::lock_guard<std::mutex> g(mx); q.push_back(J); all.push_back(J); }
   if (!busy.exchange(true)) std::thread(worker).detach();  // свой поток на очередь; закончится сам

@@ -2318,6 +2318,36 @@ namespace ui { std::wstring pickFolder(); }
 // ───────── «Расширенный выход» — как в 1.0.x: весь экран, слева дерево экранов, в центре поле (вход / выход), справа свойства ─────────
 #include "resxml.hpp"
 #include "dmxout.hpp"
+// ───────── окно «DMX-экран»: светильник, расстановка, адрес — и сразу в пресет (формат Resolume) ─────────
+DmxGen gDG; int gDGi = -1; bool gDGopen = false;
+void dmxDlgOpen(int i) { gDGi = i; if (i >= 0 && i < (int)DMXO.size()) gDG = dmxGenFrom(DMXO[size_t(i)]); else { gDG = DmxGen(); snprintf(gDG.name, sizeof gDG.name, "Lumiverse %d", (int)gResDmx.size() + 1); gDG.area[2] = float(A.cmp.W); gDG.area[3] = float(A.cmp.H); } gDGopen = true; }
+void dmxDialog() {
+  if (gDGopen) { ImGui::OpenPopup("##dmxdlg"); gDGopen = false; }
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(.5f, .5f));
+  if (!sk::dlgBegin("##dmxdlg", gDGi >= 0 ? "Изменить DMX-экран" : "Новый DMX-экран", "Светильники берут цвет из композиции и уходят по Art-Net — как Lumiverse в Resolume", 580)) return;
+  DmxGen& g = gDG; const float L = 190; auto row = [&](const char* t) { ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", t); ImGui::SameLine(L); ImGui::SetNextItemWidth(-1); };
+  auto hd = [](const char* t) { ImGui::Dummy(ImVec2(0, 2)); ImGui::PushFont(sk::F.f12b, sk::F.f12b->LegacySize); ImGui::TextColored(sk::V(0x6aaeff), "%s", t); ImGui::PopFont(); };
+  hd("ЭКРАН И АДРЕС"); row("Название"); ImGui::InputText("##nm", g.name, sizeof g.name);
+  row("Узел (IP)"); ImGui::InputTextWithHint("##ip", "2.0.0.3 — пусто: не отправлять", g.ip, sizeof g.ip);
+  row("Net · Subnet · Universe"); { int a[3] = {g.net, g.sub, g.uni}; if (ImGui::InputInt3("##adr", a)) { g.net = std::max(0, std::min(127, a[0])); g.sub = std::max(0, std::min(15, a[1])); g.uni = std::max(0, std::min(15, a[2])); } }
+  hd("СВЕТИЛЬНИК"); row("Пикселей (ш × в)"); { int a[2] = {g.pw, g.ph}; if (ImGui::InputInt2("##px", a)) { g.pw = std::max(1, std::min(1024, a[0])); g.ph = std::max(1, std::min(1024, a[1])); } }
+  row("Цвет"); ImGui::Combo("##fmt", &g.fmt, kDmxFmt, 5);
+  row("Первый пиксель"); { const char* sx[] = {"слева сверху", "справа сверху", "слева снизу", "справа снизу"}; int v = g.startX + 2 * g.startY; if (ImGui::Combo("##st", &v, sx, 4)) { g.startX = v & 1; g.startY = v >> 1; } }
+  row("Порядок"); { const char* od[] = {"по строкам", "по столбцам", "по строкам, змейкой", "по столбцам, змейкой"}; int v = g.vert + 2 * g.snake; if (ImGui::Combo("##od", &v, od, 4)) { g.vert = v & 1; g.snake = v >> 1; } }
+  row("Гамма"); ImGui::SliderFloat("##gm", &g.gamma, 1, 4, "%.1f"); if (ImGui::IsItemClicked(1)) g.gamma = 2.5f;
+  hd("РАССТАНОВКА"); row("Светильников"); ImGui::InputInt("##cnt", &g.count); g.count = std::max(1, std::min(4096, g.count));
+  row("Как стоят"); { const char* ar[] = {"полосы слева направо", "ряды сверху вниз"}; ImGui::Combo("##ar", &g.arr, ar, 2); }
+  row("Область композиции"); { float a[4] = {g.area[0], g.area[1], g.area[2], g.area[3]}; ImGui::SetNextItemWidth(-110); if (ImGui::InputFloat4("##ar4", a, "%.0f")) for (int i = 0; i < 4; i++) g.area[i] = i >= 2 ? std::max(1.f, a[i]) : a[i];
+    ImGui::SameLine(); if (sk::dlgButton("вся", false, 100)) { g.area[0] = g.area[1] = 0; g.area[2] = float(A.cmp.W); g.area[3] = float(A.cmp.H); } }
+  row("Каналы"); ImGui::Checkbox("светильник не рвётся через границу вселенной", &g.noSplit);
+  row("Частота, к/с"); { float f = float(g.fps); if (ImGui::SliderFloat("##fps", &f, 10, 60, "%.0f")) g.fps = f; if (ImGui::IsItemClicked(1)) g.fps = 30; }
+  { const auto st = dmxStarts(g); const int cpp = (int)strlen(kDmxFmt[g.fmt]), len = g.pw * g.ph * cpp, last = st.empty() ? 0 : st.back() + len - 1, nu = (last + 511) / 512; const int base = g.net * 256 + g.sub * 16 + g.uni;
+    char b[200]; snprintf(b, sizeof b, "%d светильников по %d каналов · вселенных %d (%d…%d) · клетка %.1f × %.1f px", g.count, len, nu, base, base + nu - 1, (g.arr == 0 ? g.area[2] / g.count : g.area[2]) / g.pw, (g.arr == 0 ? g.area[3] : g.area[3] / g.count) / g.ph);
+    ImGui::Dummy(ImVec2(0, 2)); ImGui::PushTextWrapPos(0); ImGui::TextColored(sk::V(0xc7cfdc), "%s", b); ImGui::PopTextWrapPos(); }
+  sk::dlgRight(110 + 150 + 10); if (sk::dlgButton("Отмена", false, 110) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup(); ImGui::SameLine();
+  if (sk::dlgButton(gDGi >= 0 ? "Сохранить" : "Создать", true, 150)) { const std::string x = dmxScreenXml(g, gDGi >= 0 ? gDGi : (int)gResDmx.size());
+    if (gDGi >= 0 && gDGi < (int)gResDmx.size()) gResDmx[size_t(gDGi)] = x; else gResDmx.push_back(x); dmxParse(); A.status = std::string("DMX-экран «") + g.name + "»: светильников " + std::to_string(g.count) + " — сохраните пресет выхода, чтобы он остался"; ImGui::CloseCurrentPopup(); }
+  sk::dlgEnd(); }
 namespace ao {
 int tab = 0, selT = 0 /*0 экран, 1 слайс, 2 маска*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
 using namespace sk;
@@ -2432,12 +2462,15 @@ void uiAdvOut() {
       if (ui::mItem("Экран (выход)")) o::addScreen();
       if (ui::mItem("Слайс", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addSlice(selS);
       if (ui::mItem("Полигон (точки)", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addPoly(selS);
+      if (ui::mItem("DMX-экран (светильники)…")) dmxDlgOpen(-1);
       if (ui::mItem("Маска", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addMask(selS);
       ImGui::EndPopup(); }
     if (!DMXO.empty()) { ImGui::Dummy(ImVec2(0, 4)); ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "DMX-экраны (Lumiverse) — Art-Net"); ImGui::TextDisabled("%s", gDmxInfo.c_str());
       ImGui::Checkbox("Отправлять по Art-Net", &gDmxSend); ImGui::Checkbox("Перевернуть порядок пикселей", &gDmxRev); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Если полосы светятся «вверх ногами» — пиксели идут не с той стороны");
-      for (auto& D : DMXO) ImGui::TextDisabled("%s: %d св., вселенная %d…%d → %s", D.name.c_str(), (int)D.fx.size(), D.port, D.port + std::max(0, D.universes - 1), dmxIpStr(D).c_str());
+      for (int i = 0; i < (int)DMXO.size(); i++) { const DmxScr& D = DMXO[size_t(i)]; ImGui::PushID(i); ImGui::TextDisabled("%s: %d св., вселенная %d…%d → %s", D.name.c_str(), (int)D.fx.size(), D.port, D.port + std::max(0, D.universes - 1), dmxIpStr(D).c_str());
+        if (ImGui::SmallButton("Изменить…")) dmxDlgOpen(i); ImGui::SameLine(); if (ImGui::SmallButton("Удалить") && i < (int)gResDmx.size()) { gResDmx.erase(gResDmx.begin() + i); ImGui::PopID(); break; } ImGui::PopID(); }
       ImGui::PopTextWrapPos(); }
+    dmxDialog();
     ImGui::Dummy(ImVec2(W, 34));
     auto mons = listMonitors();
     for (int si = 0; si < (int)SCR.size(); si++) { Screen& T = SCR[size_t(si)]; ImGui::PushID(si); const ImVec2 r = ImGui::GetCursorScreenPos(); const bool sel = si == selS && o::selT == 0;
@@ -3458,7 +3491,7 @@ void utBuild() {
   // медиа-менеджер: перекодировка идёт фоном всё время проверок, результат смотрим в самом конце
   utDo([] { gTcM = -1; std::vector<std::shared_ptr<Media>> l; { std::lock_guard<std::mutex> g(A.mm); l = A.media; }
     for (auto& m : l) { const std::string pl = lowerU8(u8(m->path)); if (pl.size() > 4 && pl.compare(pl.size() - 4, 4, ".mp4") == 0) { gTcM = m->id; gTcInfo = m->name; break; } }  // H.264 из набора проверки (сведения о файле ещё могут читаться)
-    if (gTcM >= 0) gTcInfo += tcq::start(gTcM, 2) ? " → в очереди HAP Q" : " → не встало: " + A.status; else gTcInfo = std::to_string(l.size()) + " файлов, ffmpeg " + (A.ffmpeg.empty() ? "нет" : "есть"); }, 2);
+    tcq::gLimitS = 1.5; if (gTcM >= 0) gTcInfo += tcq::start(gTcM, 2) ? " → в очереди HAP Q" : " → не встало: " + A.status; else gTcInfo = std::to_string(l.size()) + " файлов, ffmpeg " + (A.ffmpeg.empty() ? "нет" : "есть"); }, 2);
   utDo([] { brw::scrollTo = "Плазма"; }, 8);
   utDrag([] { return utItem("Плазма"); }, [] { return utCell(0, 3); });
   utDo([] { const Clip& K = A.layers[0].cell(3); utCheck("источник_генератор_в_ячейку", K.gen >= 0 && std::string(m2::kGen[K.gen].n) == "Плазма", K.gen >= 0 ? m2::kGen[K.gen].n : "пусто"); });
@@ -3873,6 +3906,15 @@ void utBuild() {
     const std::wstring f = A.stDir + L"\\dash.ms2c"; const bool sv = A.save(f); A.cmp.dash[0] = 0; dashBindsLoad({}); const bool ld = sv && A.load(f); const int nl = dashLinks(0); const float d0 = A.cmp.dash[0];
     A.cmp.dash[0] = 0.75f; dashTick(); const float m2 = A.cmp.master; char b[160]; snprintf(b, sizeof b, "ручка 25%% → мастер %.2f; после открытия: привязок %d, ручка %.2f; ручка 75%% → мастер %.2f", m1, nl, d0, m2);
     utCheck("панель_dashboard_ручка", std::fabs(m1 - .25f) < .01f && ld && nl == 1 && std::fabs(d0 - .25f) < .01f && std::fabs(m2 - .75f) < .01f, b); dashBindsLoad({}); A.cmp.master = 1; A.cmp.dash[0] = 0; }, 2);
+  // «Редактор фикстур»: DMX-экран как 64x64_volumetrik (64 полосы 1×64 rgb, по столбцам, 2.0.0.3) — каналы 1, 193, 513, 705…, вселенных 32, порядок 166
+  utDo([] { const auto keep = gResDmx; DmxGen g; g.count = 64; g.pw = 1; g.ph = 64; g.fmt = 0; g.vert = 1; snprintf(g.ip, sizeof g.ip, "2.0.0.3"); g.area[2] = 1920; g.area[3] = 1080;
+    gResDmx = {dmxScreenXml(g, 0)}; dmxParse(); bool ok = DMXO.size() == 1 && DMXO[0].fx.size() == 64; std::string info;
+    if (ok) { const DmxScr& D = DMXO[0]; const int s0 = D.fx[0].start, s1 = D.fx[1].start, s2 = D.fx[2].start, s3 = D.fx[3].start; char b[200];
+      snprintf(b, sizeof b, "каналы %d %d %d %d, вселенных %d, узел %s, порядок %d, полоса 1: x %.0f ш %.0f", s0, s1, s2, s3, D.universes, dmxIpStr(D).c_str(), D.fx[0].dist, D.fx[0].in[0], D.fx[0].in[2]); info = b;
+      ok = s0 == 1 && s1 == 193 && s2 == 513 && s3 == 705 && D.universes == 32 && dmxIpStr(D) == "2.0.0.3" && D.fx[0].dist == 166 && std::fabs(D.fx[0].in[2] - 30) < .01f;
+      const DmxGen r = dmxGenFrom(D); ok &= r.count == 64 && r.ph == 64 && r.vert == 1 && std::string(r.ip) == "2.0.0.3"; info += ok ? " · «Изменить» читает обратно" : "";
+      std::vector<Screen> V; std::string inf; ok &= resImport(resExport(SCR, "dmx"), V, inf) && gResDmx.size() == 1; }
+    gResDmx = keep; dmxParse(); utCheck("dmx_экран_свой_редактор", ok, info); }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
