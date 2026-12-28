@@ -27,6 +27,10 @@ inline float W() { return ImGui::GetContentRegionAvail().x; }
 /** Новая строка: прямоугольник высотой h на всю ширину; курсор — ниже. */
 inline void rowRect(float h, ImVec2& a, ImVec2& b) { a = ImGui::GetCursorScreenPos(); b = ImVec2(a.x + W(), a.y + h); ImGui::Dummy(ImVec2(W(), h)); }
 inline void rowBg(ImVec2 a, ImVec2 b, uint32_t bg = RROW) { DL()->AddRectFilled(a, b, C(bg)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(RLN)); }
+inline bool noAnIcon = false;  // строка внутри свёрнутой группы: слева стрелка, шестерёнки нет
+/** Шестерёнка доп. опций (как в Resolume) — рисуем линиями, шрифт её не знает. */
+inline void gearIcon(ImVec2 c, float r, ImU32 col) { for (int k = 0; k < 8; k++) { const float t = k * 0.785398f; DL()->AddLine(ImVec2(c.x + std::cos(t) * r * 0.55f, c.y + std::sin(t) * r * 0.55f), ImVec2(c.x + std::cos(t) * r, c.y + std::sin(t) * r), col, 2.2f); }
+  DL()->AddCircle(c, r * 0.62f, col, 14, 1.8f); DL()->AddCircleFilled(c, r * 0.22f, col, 8); }
 inline void label(ImVec2 a, ImVec2 b, const char* l, bool anim = false) {
   const ImVec2 q(a.x + LW, b.y);
   if (textSize(F.f12, l).x > LW - 11) {  // длинная подпись — в две строки, как в 1.0.x
@@ -35,7 +39,8 @@ inline void label(ImVec2 a, ImVec2 b, const char* l, bool anim = false) {
     text(ImVec2(a.x, y0), ImVec2(q.x, y0 + h), l1.c_str(), F.f12, C(RLAB), 2, 4, 7); text(ImVec2(a.x, y0 + h), ImVec2(q.x, y0 + 2 * h), l2.c_str(), F.f12, C(RLAB), 2, 4, 7);
   } else text(a, ImVec2(q.x, q.y - 1), l, F.f12, C(RLAB), 2, 4, 7);
   DL()->AddLine(ImVec2(q.x - .5f, a.y), ImVec2(q.x - .5f, b.y - 1), C(RLN));
-  if (anim) text(ImVec2(a.x + 4, a.y), ImVec2(a.x + 16, b.y), "⚙", F.f11, C(0x666666), 0);
+  if (anim && !noAnIcon && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseHoveringRect(a, b)) {  // шестерёнка — при наведении на строку, как в Resolume
+    const bool on = ImGui::IsMouseHoveringRect(a, ImVec2(a.x + 18, b.y)); gearIcon(ImVec2(a.x + 9, (a.y + b.y) / 2), 5.5f, C(on ? 0xdddddd : 0x7a7a7a)); }
 }
 /** Раздел: возвращает true, если открыт. Справа можно нарисовать своё (right). */
 inline bool section(const char* id, const char* title, bool defOpen = true, uint32_t bg = RSH, const std::function<void(ImVec2, ImVec2)>& right = nullptr) {
@@ -69,23 +74,19 @@ inline bool editNumber(const char* id, ImVec2 a, ImVec2 b, float* v, float scale
   ImGui::PopStyleVar(); ImGui::PopStyleColor();
   // колесо мыши в поле ввода: число выделено, крутишь — меняется сразу (Shift — ×10), как в 1.0.x
   if (sk::wheelOk() /* колесо — только если на поле нажали, как просили */) { const float stp = (wstep > 0 ? wstep : (mx - mn) / 100 * scale) * (ImGui::GetIO().KeyShift ? 10.f : 1.f);
-    std::string t = buf; for (auto& ch : t) if (ch == ',') ch = '.'; const float nv = std::max(mn, std::min(mx, (float(atof(t.c_str())) + ImGui::GetIO().MouseWheel * stp) / scale));
+    const float nv = std::max(mn, std::min(mx, (float(calcNum(buf)) + ImGui::GetIO().MouseWheel * stp) / scale));
     *v = nv; snprintf(buf, sizeof buf, "%g", double(std::round(nv * scale * 1e4f) / 1e4f)); if (ImGuiInputTextState* is = ImGui::GetInputTextState(ImGui::GetItemID())) is->ReloadUserBufAndSelectAll(); return true; }
   if (!done && ImGui::IsItemDeactivatedAfterEdit() && !ImGui::IsKeyPressed(ImGuiKey_Escape)) done = true;  // ушёл щелчком — значение принимается
-  if (done) { std::string t = buf; for (auto& ch : t) if (ch == ',') ch = '.'; *v = std::max(mn, std::min(mx, float(atof(t.c_str())) / scale)); }
+  if (done) *v = std::max(mn, std::min(mx, float(calcNum(buf)) / scale));  // калькулятор: «128*8», «1920/2»
   if (done || ImGui::IsItemDeactivated()) { st->SetBool(key, false); bufFor = 0; }
   return done;
 }
 /** Ползунок (.pr с input[type=range]): значение слева 62 px, полоса справа. disp — как показать значение. */
 void animRow(const char* l, Anim& an, float mn, float mx, const char* fmt, float dispScale);
-inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt = "%.0f%%", float dispScale = 100, bool anim = true) {
-  ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); AnMap* am = anim ? curAn : nullptr; Anim* an = nullptr; const std::string key = std::string(anPre) + l; if (am) { auto it = am->find(key); if (it != am->end()) an = &it->second; }
-  label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false;
-  if (learnOn && !curPath.empty()) { const std::string lk = curPath + "|" + anPre + l; const bool sel = lk == learnKey; DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(sel ? learnCol : (learnCol >> 1 & 0x7f7f7f)), 3, 0, sel ? 2.f : 1.f);
-    if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx);
-    if (learnRClick && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && learnParam && learnCreate) { learnParam(lk, mn, mx); learnCreate(); } }  // правый щелчок — ярлык сразу (DMX: следующий канал, OSC: адрес)
+/** Значок слева (шестерёнка / режим анимации) и его меню — у ползунков и чисел. */
+inline void animCtl(ImVec2 a, ImVec2 b, const char* l, float* v, float mn, float mx, AnMap* am, Anim*& an, const std::string& key, bool& ch) {
   if (an) text(ImVec2(a.x + 3, a.y), ImVec2(a.x + 17, b.y), kAnIcon[std::max(1, std::min(7, an->mode))], F.f12b, C(0x4a90e8), 0);
-  if (am) { ImGui::SetCursorScreenPos(ImVec2(a.x + 1, a.y)); ImGui::InvisibleButton("##ag", ImVec2(17, RH - 1));
+  if (am && !noAnIcon) { ImGui::SetCursorScreenPos(ImVec2(a.x + 1, a.y)); ImGui::InvisibleButton("##ag", ImVec2(17, RH - 1));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Режим параметра: таймлайн, BPM, позиция клипа, FFT, кроссфейдер, огибающая");
     if (ImGui::IsItemClicked(0)) ImGui::OpenPopup("##anm");  // режим параметра — левым щелчком по значку (правый — сброс)
     ImGui::PushStyleColor(ImGuiCol_PopupBg, V(0x1a1a1a)); ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6, 6));
@@ -98,6 +99,14 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
       ImGui::Separator(); if (ImGui::MenuItem("Сбросить по умолчанию")) { if (an) { am->erase(key); an = nullptr; } *v = std::isnan(nextDef) ? defFor(l, mn, mx) : nextDef; ch = true; }
       ImGui::PopFont(); ImGui::EndPopup(); }
     ImGui::PopStyleVar(); ImGui::PopStyleColor(); }
+}
+inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt = "%.0f%%", float dispScale = 100, bool anim = true) {
+  ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); AnMap* am = anim ? curAn : nullptr; Anim* an = nullptr; const std::string key = std::string(anPre) + l; if (am) { auto it = am->find(key); if (it != am->end()) an = &it->second; }
+  label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false;
+  if (learnOn && !curPath.empty()) { const std::string lk = curPath + "|" + anPre + l; const bool sel = lk == learnKey; DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(sel ? learnCol : (learnCol >> 1 & 0x7f7f7f)), 3, 0, sel ? 2.f : 1.f);
+    if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx);
+    if (learnRClick && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && learnParam && learnCreate) { learnParam(lk, mn, mx); learnCreate(); } }  // правый щелчок — ярлык сразу (DMX: следующий канал, OSC: адрес)
+  animCtl(a, b, l, v, mn, mx, am, an, key, ch);
   const ImVec2 va(a.x + LW, a.y), vb(a.x + LW + VW, b.y - 1);
   char t[48]; snprintf(t, sizeof t, fmt, *v * dispScale); for (char* p = t; *p; p++) if (*p == '.') *p = ',';
   ImGuiStorage* st = ImGui::GetStateStorage();
@@ -170,7 +179,8 @@ inline bool pmButtons(ImVec2 p, float* v, float step, float mn, float mx, std::i
 }
 /** Число (.pr.n): значение 62 px (двойной щелчок — ввести), кнопки «−» «+». */
 inline bool number(const char* l, float* v, float step, float mn, float mx, const char* fmt = "%.0f", bool anim = false, std::initializer_list<const char*> extra = {}, int* extraHit = nullptr, float vw = VW) {
-  ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); label(a, b, l, anim); ImGui::PushID(l); bool ch = false;
+  ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); AnMap* am = anim ? curAn : nullptr; Anim* an = nullptr; const std::string key = std::string(anPre) + l; if (am) { auto it = am->find(key); if (it != am->end()) an = &it->second; }
+  label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false; animCtl(a, b, l, v, mn, mx, am, an, key, ch);
   const ImVec2 va(a.x + LW, a.y), vb(a.x + LW + vw, b.y - 1);
   if (!editNumber("##ed", va, vb, v, 1, mn, mx, step)) {
     char t[48]; snprintf(t, sizeof t, fmt, *v); for (char* p = t; *p; p++) if (*p == '.') *p = ',';

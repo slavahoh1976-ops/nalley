@@ -49,6 +49,7 @@
 #include "core/rec.hpp"
 #include "core/ndi.hpp"
 #include "spout.hpp"
+#include "calc.hpp"
 #include <functional>
 #include "fxmeta.hpp"
 #include "cgen.hpp"
@@ -415,7 +416,13 @@ struct App {
         runCapture(ff + L" -hide_banner -loglevel error -y -ss " + wd(ss) + L" -i \"" + m.path + L"\" -frames:v 1 -vf \"scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2\" -f rawvideo -pix_fmt rgba \"" + th + L"\"", 20000);
       }
       FILE* f = _wfopen(th.c_str(), L"rb"); if (f) { m.thumb.resize(TW * TH * 4); if (fread(m.thumb.data(), 1, m.thumb.size(), f) != m.thumb.size()) m.thumb.clear(); fclose(f); }
-      for (size_t i = 0; i + 3 < m.thumb.size(); i += 4) { const unsigned a = m.thumb[i + 3]; for (int k = 0; k < 3; k++) m.thumb[i + k] = uint8_t(m.thumb[i + k] * a / 255); m.thumb[i + 3] = 255; }  // видео с прозрачностью: картинка на чёрном, как в Resolume
+      auto flat = [](std::vector<uint8_t>& t) {  // видео с прозрачностью: картинка на чёрном, как в Resolume; если прозрачность пустая (так бывает у DXV) — просто картинка
+        unsigned long long sa = 0, sc = 0; for (size_t i = 0; i + 3 < t.size(); i += 4) { sa += t[i + 3]; sc += t[i] + t[i + 1] + t[i + 2]; } const bool noA = sa < t.size() / 4 * 6 && sc > t.size() / 4 * 9;
+        unsigned long long lum = 0; for (size_t i = 0; i + 3 < t.size(); i += 4) { const unsigned a = noA ? 255 : t[i + 3]; for (int k = 0; k < 3; k++) { t[i + k] = uint8_t(t[i + k] * a / 255); lum += t[i + k]; } t[i + 3] = 255; } return lum / std::max<size_t>(1, t.size() / 4 * 3); };
+      if (!m.thumb.empty() && flat(m.thumb) < 4 && m.dur > 1.5) {  // почти чёрный кадр (ролик проявляется не сразу) — берём середину ролика
+        const std::wstring th2 = base + L"-mid.rgba"; if (GetFileAttributesW(th2.c_str()) == INVALID_FILE_ATTRIBUTES) { char ss2[32]; snprintf(ss2, sizeof ss2, "%.2f", m.dur * 0.5);
+          runCapture(ff + L" -hide_banner -loglevel error -y -ss " + wd(ss2) + L" -i \"" + m.path + L"\" -frames:v 1 -vf \"scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2\" -f rawvideo -pix_fmt rgba \"" + th2 + L"\"", 20000); }
+        std::vector<uint8_t> t2(TW * TH * 4); if (FILE* f2 = _wfopen(th2.c_str(), L"rb")) { if (fread(t2.data(), 1, t2.size(), f2) == t2.size()) { flat(t2); m.thumb.swap(t2); } fclose(f2); } }
     }
     if (m.audio && !m.lite) {
       const std::wstring wav = base + L".wav";

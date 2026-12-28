@@ -16,13 +16,16 @@ inline void dropHint(const char* t) { ImGui::Dummy(ImVec2(1, 30)); ImVec2 a, b; 
 inline float dB(float v) { return v <= 0.0001f ? -99 : 20 * std::log10(v); }
 
 // ───────── трансформация как в Resolume: Позиция X/Y, Масштаб ▸ (ширина, высота), Поворот ▸ (X, Y), Привязка ▸ (Y); «P» справа — сброс ─────────
-inline bool expRow(const char* id, const std::function<void()>& row) {  // строка со стрелкой слева: раскрывает подстроки
-  const ImVec2 p = ImGui::GetCursorScreenPos(); ImGuiStorage* st = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID(id); bool open = st->GetBool(key, false);
-  row(); const ImVec2 q = ImGui::GetCursorScreenPos();
-  ImGui::SetCursorScreenPos(p); ImGui::PushID(id); if (ImGui::InvisibleButton("##ex", ImVec2(18, pp::RH))) { open = !open; st->SetBool(key, open); } const bool hov = ImGui::IsItemHovered(); ImGui::PopID();
+inline bool expRow(const char* id, const std::function<void()>& row, const char* title = nullptr) {  // группа как в Resolume: свёрнута — стрелка и главный параметр в строке; раскрыта — заголовок со стрелкой, под ним строки
+  ImGuiStorage* st = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID(id); bool open = st->GetBool(key, false);
+  const ImVec2 p = ImGui::GetCursorScreenPos(); bool hov = false;
+  if (open && title) { ImVec2 a, b; pp::rowRect(pp::RH, a, b); DL()->AddRectFilled(a, b, C(0x1c1c1c)); text(ImVec2(a.x + 20, a.y), ImVec2(b.x, b.y), title, F.f12, C(pp::RLAB), 0);
+    ImGui::SetCursorScreenPos(a); ImGui::PushID(id); if (ImGui::InvisibleButton("##hd", ImVec2(b.x - a.x, pp::RH))) { open = false; st->SetBool(key, open); } hov = ImGui::IsItemHovered(); ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); row(); }
+  else { pp::noAnIcon = true; row(); pp::noAnIcon = false; const ImVec2 q = ImGui::GetCursorScreenPos();  // свёрнута: значка опций нет, стрелка — свободна
+    ImGui::SetCursorScreenPos(p); ImGui::PushID(id); if (ImGui::InvisibleButton("##ex", ImVec2(18, pp::RH))) { open = !open; st->SetBool(key, open); } hov = ImGui::IsItemHovered(); if (hov) ImGui::SetTooltip("Раскрыть"); ImGui::PopID(); ImGui::SetCursorScreenPos(q); }
   const float cx = p.x + 9, cy = p.y + pp::RH / 2; const ImU32 tc = C(hov ? 0xdddddd : pp::RTRI);
   if (open) DL()->AddTriangleFilled(ImVec2(cx - 4, cy - 2), ImVec2(cx + 4, cy - 2), ImVec2(cx, cy + 3), tc); else DL()->AddTriangleFilled(ImVec2(cx - 2, cy - 4), ImVec2(cx - 2, cy + 4), ImVec2(cx + 3, cy), tc);
-  ImGui::SetCursorScreenPos(q); return open; }
+  return open; }
 inline void xform(const char* id, Xf& x, float natW, float natH, int* fit = nullptr) {
   ImGui::PushID(id);
   const bool open = pp::section("trf", "Трансформация", true, pp::RGR, [&](ImVec2 a, ImVec2 b) {
@@ -34,9 +37,9 @@ inline void xform(const char* id, Xf& x, float natW, float natH, int* fit = null
     if (ui::mItem("Сбросить поворот")) { x.rot = x.rx = x.ry = 0; } if (ui::mItem("Сбросить привязку")) { x.ax = x.ay = 0; } ImGui::EndPopup(); }
   if (open) {
     pp::number("Позиция X", &x.tx, 1, -16384, 16384, "%.0f", true); pp::number("Позиция Y", &x.ty, 1, -16384, 16384, "%.0f", true);
-    if (expRow("sc", [&] { pp::slider("Масштаб", &x.sc, 0, 4); })) { pp::slider("Ширина", &x.scw, 0, 4); pp::slider("Высота", &x.sch, 0, 4); }
-    if (expRow("rot", [&] { pp::slider("Поворот", &x.rot, -180, 180, "%.0f°", 1); })) { pp::slider("Поворот X", &x.rx, -180, 180, "%.0f°", 1); pp::slider("Поворот Y", &x.ry, -180, 180, "%.0f°", 1); }
-    if (expRow("anc", [&] { pp::slider("Привязка", &x.ax, -4096, 4096, "%.0f", 1); })) { pp::slider("Привязка Y", &x.ay, -4096, 4096, "%.0f", 1); }
+    if (expRow("sc", [&] { pp::slider("Масштаб", &x.sc, 0, 4); }, "Масштаб")) { pp::slider("Ширина", &x.scw, 0, 4); pp::slider("Высота", &x.sch, 0, 4); }
+    if (expRow("rot", [&] { pp::slider("Поворот", &x.rot, -180, 180, "%.0f°", 1); }, "Поворот")) { pp::slider("Поворот X", &x.rx, -180, 180, "%.0f°", 1); pp::slider("Поворот Y", &x.ry, -180, 180, "%.0f°", 1); }
+    if (expRow("anc", [&] { pp::slider("Привязка", &x.ax, -4096, 4096, "%.0f", 1); }, "Привязка")) { pp::slider("Привязка Y", &x.ay, -4096, 4096, "%.0f", 1); }
   }
   (void)natW; (void)natH; ImGui::PopID();
 }
