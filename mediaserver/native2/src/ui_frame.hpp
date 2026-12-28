@@ -819,16 +819,17 @@ inline void dockSlot(int s, ImVec2 a, ImVec2 b) {
   if (!hidden.empty()) { const ImVec2 mp(a.x + 1 + W - more, ty); if (button("more", mp, ImVec2(more, 26), "»", bs(F.f13))) ImGui::OpenPopup("dkmore");
     if (MenuSt ms; ImGui::BeginPopup("dkmore")) { for (int i : hidden) { const int k = vis[size_t(i)], p = D.p[size_t(k)]; if (mItem(panelName(p))) { D.cur = k; if (p >= P_RB0) { tabRB = p - P_RB0; lastTabRB = tabRB; } } } ImGui::EndPopup(); } }
   // приём перетаскиваемой вкладки: на полосу вкладок — в это место, на тело — в конец
-  if (const ImGuiPayload* pl = ImGui::GetDragDropPayload(); pl && pl->IsDataType("MS2PANEL")) {
-    if (ImGui::BeginDragDropTargetCustom(ImRect(a, b), ImGui::GetID("drop"))) {
-      const float mx = ImGui::GetIO().MousePos.x; const bool onStrip = ImGui::GetIO().MousePos.y < a.y + 28;
-      int at = (int)D.p.size(); if (onStrip) { for (size_t i = 0; i < tabX.size(); i++) if (mx < (tabX[i].first + tabX[i].second) / 2) { at = vis[size_t(shown[i])]; break; } }
-      if (onStrip) { float lx = tabX.empty() ? a.x + 2 : tabX.back().second; for (size_t i = 0; i < tabX.size(); i++) if (vis[size_t(shown[i])] == at) { lx = tabX[i].first; break; } DL()->AddRectFilled(ImVec2(lx - 1, a.y + 2), ImVec2(lx + 2, a.y + 26), C(ACC)); }
-      else DL()->AddRectFilled(ImVec2(a.x + 1, a.y + 28), ImVec2(b.x - 1, b.y - 1), IM_COL32(74, 144, 232, 40));
-      if (const ImGuiPayload* got = ImGui::AcceptDragDropPayload("MS2PANEL", ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) { const int p = *(const int*)got->Data;
-        for (int s2 = 0; s2 < 5; s2++) { auto& v = DK[s2].p; for (size_t k = 0; k < v.size(); k++) if (v[k] == p) { if (s2 == s && int(k) < at) at--; v.erase(v.begin() + long(k)); if (DK[s2].cur >= (int)v.size()) DK[s2].cur = std::max(0, (int)v.size() - 1); break; } }
-        at = std::max(0, std::min(at, (int)D.p.size())); D.p.insert(D.p.begin() + at, p); D.cur = at; if (p >= P_RB0) { tabRB = p - P_RB0; lastTabRB = tabRB; } dockDirty = true; }
-      ImGui::EndDragDropTarget(); } }
+  if (const ImGuiPayload* pl = ImGui::GetDragDropPayload(); pl && pl->IsDataType("MS2PANEL") && ImGui::IsMouseHoveringRect(a, b, false)) {
+    // бросить панель вкладкой в этот блок — куда угодно: на полосу вкладок (на место) или на середину (в конец), как в Resolume.
+    // Тело панели — отдельное окно поверх, поэтому ловим сами, по прямоугольнику блока, и рисуем поверх всего.
+    ImDrawList* fg = ImGui::GetForegroundDrawList(); const float mx = ImGui::GetIO().MousePos.x; const bool onStrip = ImGui::GetIO().MousePos.y < a.y + 28;
+    int at = (int)D.p.size(); if (onStrip) { for (size_t i = 0; i < tabX.size(); i++) if (mx < (tabX[i].first + tabX[i].second) / 2) { at = vis[size_t(shown[i])]; break; } }
+    fg->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), IM_COL32(74, 144, 232, 46)); fg->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(ACC), 4, 0, 2.f);
+    if (onStrip) { float lx = tabX.empty() ? a.x + 2 : tabX.back().second; for (size_t i = 0; i < tabX.size(); i++) if (vis[size_t(shown[i])] == at) { lx = tabX[i].first; break; } fg->AddRectFilled(ImVec2(lx - 1, a.y + 2), ImVec2(lx + 2, a.y + 26), C(ACC)); }
+    { const char* t = "Отпустите — вкладкой в этот блок"; const ImVec2 ts = ImGui::CalcTextSize(t); const ImVec2 c((a.x + b.x) / 2, (a.y + b.y) / 2); fg->AddRectFilled(ImVec2(c.x - ts.x / 2 - 12, c.y - 16), ImVec2(c.x + ts.x / 2 + 12, c.y + 16), IM_COL32(20, 28, 40, 230), 6); fg->AddText(ImVec2(c.x - ts.x / 2, c.y - ts.y / 2), IM_COL32(255, 255, 255, 255), t); }
+    if (ImGui::IsMouseReleased(0)) { const int p = *(const int*)pl->Data;
+      for (int s2 = 0; s2 < 5; s2++) { auto& v = DK[s2].p; for (size_t k = 0; k < v.size(); k++) if (v[k] == p) { if (s2 == s && int(k) < at) at--; v.erase(v.begin() + long(k)); if (DK[s2].cur >= (int)v.size()) DK[s2].cur = std::max(0, (int)v.size() - 1); break; } }
+      at = std::max(0, std::min(at, (int)D.p.size())); D.p.insert(D.p.begin() + at, p); D.cur = at; if (p >= P_RB0) { tabRB = p - P_RB0; lastTabRB = tabRB; } dockDirty = true; ImGui::ClearDragDrop(); } }
   ImGui::PopID();
   const ImVec2 ba(a.x + 1, a.y + 28), bb(b.x - 1, b.y - 1);
   if (vis.empty()) { text(ba, bb, "Перетащи сюда вкладку панели", F.f12, C(MUTE), 1); return; }
