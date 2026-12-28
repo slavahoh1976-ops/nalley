@@ -659,7 +659,7 @@ struct App {
         if (setPos) { snprintf(b, sizeof b, "P%.3f;", c.pos); sig += b; }  // место перемотки — в подписи: тянешь ползунок — движок перематывает каждый кадр
         sig += ";";
         list.push_back(c);
-        if (m && !m->wav.empty() && id != pvId && !rtHid.count(id)) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol; a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan + C.pan)); { auto addA = [&](std::vector<FxInst>& v) { for (auto& f : v) { if (!f.on || f.def < 0 || f.def >= m2::kFxN || strcmp(m2::kFx[f.def].st, "audio")) continue; const std::string k = m2::kFx[f.def].key;
+        if (m && !m->wav.empty() && id != pvId && !rtHid.count(id)) { ms::AudioMix::In a; a.id = id; a.path = m->wav; a.vol = (L.mute || C.noA) ? 0.f : cmp.vol * L.vol * C.vol * cmp.master * L.mst * (G ? G->mst : 1.f);  /* мастер (M) — и звук, и видео: у слоя, группы и общий */ a.fadeDir = fadeDir; a.fadeT0 = L.tStart; a.fadeDur = L.ftd; a.pan = std::max(-1.f, std::min(1.f, L.pan + C.pan)); { auto addA = [&](std::vector<FxInst>& v) { for (auto& f : v) { if (!f.on || f.def < 0 || f.def >= m2::kFxN || strcmp(m2::kFx[f.def].st, "audio")) continue; const std::string k = m2::kFx[f.def].key;
             ms::AudioMix::AFx x; x.k = k == "a_bitcrush" ? 1 : k == "a_dist" ? 2 : k == "a_eq3" ? 3 : k == "a_flanger" ? 4 : k == "a_hipass" ? 5 : k == "a_lopass" ? 6 : 0; if (!x.k) continue;
             for (int q2 = 0; q2 < std::min(4, m2::kFx[f.def].np); q2++) x.p[q2] = f.v[size_t(q2) * 4]; x.mix = f.mix; a.fx.push_back(x); } };
           addA(C.fx); addA(L.fx); addA(cmp.fx); } auds.push_back(a); }
@@ -1208,10 +1208,10 @@ void anBases() {
 }
 /** Сохранение режимов: строка «an|кто|номер|ключ|числа|таймкод|огибающая». */
 std::string anSave(const char* who, int code, const AnMap& m) {
-  std::ostringstream o; for (auto& kv : m) { const Anim& a = kv.second; o << "an|" << who << "|" << code << "|" << kv.first << "|" << a.mode << " " << a.lo << " " << a.hi << " " << a.base << " " << a.dir << " " << a.once << " " << a.dur << " " << a.beats << " " << a.gain << " " << a.band << " " << a.esrc << "|" << a.t0s << "|";
+  std::ostringstream o; for (auto& kv : m) { const Anim& a = kv.second; o << "an|" << who << "|" << code << "|" << kv.first << "|" << a.mode << " " << a.lo << " " << a.hi << " " << a.base << " " << a.dir << " " << a.once << " " << a.dur << " " << a.beats << " " << a.gain << " " << a.band << " " << a.esrc << " " << a.spd << "|" << a.t0s << "|";
     for (float e : a.env) o << e << " "; o << "\n"; } return o.str(); }
-bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) return false; int on = 0; if (sscanf(v[4].c_str(), "%d %f %f %f %d %d %f %f %f %d %d", &a.mode, &a.lo, &a.hi, &a.base, &a.dir, &on, &a.dur, &a.beats, &a.gain, &a.band, &a.esrc) < 3) return false;
-  a.once = on; a.mode = std::max(1, std::min(7, a.mode)); a.t0s = v[5]; std::istringstream in(v[6]); std::vector<float> e; float x; while (in >> x) e.push_back(x); if (e.size() >= 4) a.env = e; a.T0 = tcx::nowS(); return true; }
+bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) return false; int on = 0; if (sscanf(v[4].c_str(), "%d %f %f %f %d %d %f %f %f %d %d %f", &a.mode, &a.lo, &a.hi, &a.base, &a.dir, &on, &a.dur, &a.beats, &a.gain, &a.band, &a.esrc, &a.spd) < 3) return false;
+  a.once = on; if (!(a.spd > 0.001f)) a.spd = 1; a.mode = std::max(1, std::min(7, a.mode)); a.t0s = v[5]; std::istringstream in(v[6]); std::vector<float> e; float x; while (in >> x) e.push_back(x); if (e.size() >= 4) a.env = e; a.T0 = tcx::nowS(); return true; }
 // ───────── настройки программы: звуковое устройство, выходы ─────────
 volatile bool gUpdExit = false;  // ставится обновление — после сохранения выйти сразу
 bool gFilesNoThumbs = false;  // «Файлы»: список строками, без миниатюр
