@@ -648,6 +648,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   else if (ms == -1) { snprintf(cap, sizeof cap, "Композиция · %d×%d", A.cmp.W, A.cmp.H); text(pa, pb, cap, F.f12, C(MUTE), 0);
     const bool live = std::any_of(A.layers.begin(), A.layers.end(), [](const Layer& L) { return L.active >= 0; });
     if (live) text(ImVec2(pb.x - 81, pa.y), ImVec2(pb.x - 30, pb.y), "● эфир", F.f12, C(LIVE), 2); }
+  else if (gPvFileOn && A.selC < 0) { auto fm = A.byId(gPvFile.media); snprintf(cap, sizeof cap, "Превью · файл %s", fm ? fm->name.c_str() : ""); }
   else { if (sc && !sc->empty()) snprintf(cap, sizeof cap, "Превью · %s · %s, колонка %d", clipName(*sc).c_str(), A.layers[A.selL].name.c_str(), A.selC + 1); else snprintf(cap, sizeof cap, "Превью · нет клипа");
     text(pa, ImVec2(capR, pb.y), cap, F.f12, C(MUTE), 0); }
   BtnStyle g; g.f = F.f13; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = MUTE; char pid[8]; snprintf(pid, sizeof pid, "monm%d", mi); char gid[8]; snprintf(gid, sizeof gid, "mg%d", mi);

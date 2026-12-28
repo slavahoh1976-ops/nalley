@@ -52,11 +52,14 @@ inline int node(const char* id, const char* name, const char* sub, int depth, bo
   ImGui::PopID(); return r;
 }
 /** Строка списка (.li 44 px): картинка 56×32, имя 13/500, подпись 11. */
+// gFilesNoThumbs — «Файлы» без миниатюр: глобальный gFilesNoThumbs (запоминается в настройках)
 inline int listItem(const char* id, ID3D11ShaderResourceView* thumb, const char* icon, const char* name, const char* info, bool sel) {
+  const float RHh = gFilesNoThumbs ? 24.f : 44.f;
   const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x; int r = 0;
-  ImGui::PushID(id); if (ImGui::InvisibleButton("##li", ImVec2(w, 44))) r = 1; const bool hov = ImGui::IsItemHovered(); if (hov && ImGui::IsMouseDoubleClicked(0)) r = 2; ImGui::PopID();
-  const ImVec2 b(a.x + w, a.y + 44); rects[name] = {a, b}; rectsF[name] = ImGui::GetFrameCount(); if (!scrollTo.empty() && std::string(name).find(scrollTo) != std::string::npos) { ImGui::SetScrollHereY(0.5f); scrollTo.clear(); }
+  ImGui::PushID(id); if (ImGui::InvisibleButton("##li", ImVec2(w, RHh))) r = 1; const bool hov = ImGui::IsItemHovered(); if (hov && ImGui::IsMouseDoubleClicked(0)) r = 2; ImGui::PopID();
+  const ImVec2 b(a.x + w, a.y + RHh); rects[name] = {a, b}; rectsF[name] = ImGui::GetFrameCount(); if (!scrollTo.empty() && std::string(name).find(scrollTo) != std::string::npos) { ImGui::SetScrollHereY(0.5f); scrollTo.clear(); }
   if (sel) { DL()->AddRectFilled(a, b, C(SLOTF), 5); DL()->AddRect(ImVec2(a.x + .5f, a.y + .5f), ImVec2(b.x - .5f, b.y - .5f), C(ACC), 5); } else if (hov) DL()->AddRectFilled(a, b, C(PAN2), 5);
+  if (gFilesNoThumbs) { text(ImVec2(a.x + 10, a.y), ImVec2(b.x - 170, b.y), name, F.f13m, C(INK), 0); text(ImVec2(b.x - 168, a.y), ImVec2(b.x - 8, b.y), info, F.f11, C(MUTE), 2); return r; }  // строкой: имя слева, сведения справа
   const ImVec2 ta(a.x + 5, a.y + 6), tb(ta.x + 56, ta.y + 32);
   if (thumb) DL()->AddImage((ImTextureID)(intptr_t)thumb, ta, tb); else { DL()->AddRectFilled(ta, tb, C(0x241d3a), 3); if (icon) text(ta, tb, icon, F.f13b, C(0xb9a2ff)); }
   text(ImVec2(tb.x + 8, a.y + 4), ImVec2(b.x - 6, a.y + 22), name, F.f13m, C(INK), 0);

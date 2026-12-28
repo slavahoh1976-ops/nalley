@@ -627,6 +627,8 @@ inline void files() {
   if (mode == 0) { brBg(); const ImVec2 a = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x;
     BtnStyle sb = ui::bs(F.f12, PAN2, INK); BtnStyle sbo = sb; sbo.bg = ACC; sbo.fg = 0xffffff;
     if (button("fm0", ImVec2(a.x + 8, a.y + 8), ImVec2(80, 26), "Папки", sbo)) mode = 0; if (button("fm1", ImVec2(a.x + 92, a.y + 8), ImVec2(130, 26), "В композиции", sb)) mode = 1;
+    { BtnStyle tb = gFilesNoThumbs ? sb : sbo; if (button("fthm", ImVec2(a.x + w - 36, a.y + 8), ImVec2(30, 26), "▦", tb)) { gFilesNoThumbs = !gFilesNoThumbs; saveSettings(); }  // миниатюры показывать / нет — как в Resolume
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip(gFilesNoThumbs ? "Показать миниатюры" : "Скрыть миниатюры — список строками"); }
     if (fCur.empty() && !FDIRS.empty()) fCur = FDIRS[0];
     // строка папки: выбор из своих папок, «+ папка», убрать, вверх
     std::string cur = fCur.empty() ? "Папка не выбрана" : u8(fCur); { const size_t s2 = cur.find_last_of("\\/"); if (s2 != std::string::npos && s2 + 1 < cur.size()) cur = cur.substr(s2 + 1); }
@@ -652,7 +654,7 @@ inline void files() {
       for (auto& e : c.second) { const std::wstring full = d + L"\\" + e.name; ImGui::PushID(u8(full).c_str()); bool op = openD.count(full) > 0; std::string info;
         if (!e.dir) { std::shared_ptr<Media> m = A.byPath(full); if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; } }
         const int hit = brw::node("tn", u8(e.name).c_str(), info.c_str(), depth, e.dir, &op, selF == full); if (e.dir) { if (op) openD.insert(full); else openD.erase(full); }
-        if (hit) { selF = full; if (e.dir && hit == 1) { if (openD.count(full)) openD.erase(full); else openD.insert(full); } } if (hit == 2 && !e.dir) { const int cc = freeCell(A.selL); if (cc >= 0) putFileCell(A.selL, cc, full); }
+        if (hit) { selF = full; if (e.dir && hit == 1) { if (openD.count(full)) openD.erase(full); else openD.insert(full); } } if (hit == 2 && !e.dir) { gPvFile = Clip(); gPvFile.media = A.addFile(full); gPvFileOn = true; A.selC = -1; }  /* двойной щелчок — в превью */
         if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
         ImGui::PopID(); shown++; if (e.dir && openD.count(full) && depth < 8) tree(full, depth + 1); } };
     for (auto& e : ents) if (e.dir) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str()); bool op = openD.count(full) > 0;
@@ -661,7 +663,7 @@ inline void files() {
     for (auto& e : ents) if (!e.dir) { const std::wstring full = fCur + L"\\" + e.name; ImGui::PushID(u8(full).c_str());
       std::shared_ptr<Media> m = e.dir ? nullptr : A.browseMedia(full); std::string info; if (e.dir) info = "папка"; else if (m && m->ready && m->err.empty()) info = m->codec + " · " + std::to_string(m->w) + "×" + std::to_string(m->h) + (m->img ? std::string() : " · " + fmtTime(m->dur)); else { char b[32]; snprintf(b, sizeof b, "%.1f МБ", e.size / 1048576.0); info = b; }
       const int hit = brw::listItem("fe", m ? A.thumbTex(*m) : nullptr, e.dir ? "▸" : nullptr, u8(e.name).c_str(), info.c_str(), selF == full);
-      if (hit) selF = full; if (hit == 2) { if (e.dir) goDir = full; else { const int c = freeCell(A.selL); if (c >= 0) putFileCell(A.selL, c, full); } }
+      if (hit) selF = full; if (hit == 2) { if (e.dir) goDir = full; else { gPvFile = Clip(); gPvFile.media = A.addFile(full); gPvFileOn = true; A.selC = -1; A.status = "Превью: " + u8(e.name) + " — в сетку перетащите на ячейку"; } }  // двойной щелчок — в превью (как Resolume)
       if (!e.dir && ImGui::BeginDragDropSource()) { const std::string s8 = u8(full); ImGui::SetDragDropPayload("FPATH", s8.c_str(), s8.size() + 1); ImGui::TextUnformatted(u8(e.name).c_str()); ImGui::EndDragDropSource(); }
       ImGui::PopID(); shown++; }
     if (!goDir.empty()) { fCur = goDir; saveSettings(); }
