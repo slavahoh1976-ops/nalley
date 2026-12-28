@@ -76,7 +76,7 @@ inline void fxChain(const char* id, std::vector<FxInst>& ch) {
       if (button("u", ImVec2(x, a.y + 1), ImVec2(22, 22), "▲", s)) up = i; x -= 26;
       checkbox("on", ImVec2(x, a.y + 3), &f.on, 18);
       if (D.notch) text(ImVec2(x - 60, a.y), ImVec2(x - 6, b.y), "Notch", F.f11, C(0xff8a3d), 2); });
-    if (open) { if (!f.on) ImGui::BeginDisabled(); pp::nextDef = 1; pp::slider("Сила", &f.mix, 0, 1, "%.0f%%", 100, false);  // 0 — без эффекта, 100 — полностью (как Opacity эффекта в Resolume)
+    if (open) { if (!f.on) ImGui::BeginDisabled(); pp::nextDef = 1; { pp::AnScope sa(&f.an, "", pp::curPath.empty() || pp::curPath[0] == '-' ? std::string("-") : "f" + pp::curPath + "#" + f.id); pp::slider("Сила", &f.mix, 0, 1, "%.0f%%", 100, true); }  /* сила эффекта — тоже с шестерёнкой */  // 0 — без эффекта, 100 — полностью (как Opacity эффекта в Resolume)
       { pp::AnScope as(&f.an, "", pp::curPath.empty() || pp::curPath[0] == '-' ? std::string("-") : "f" + pp::curPath + "#" + f.id); params(D.par, D.np, f.v); }  /* ярлык на параметр эффекта: «f<чей>#<эффект>|<параметр>» */ if (!f.on) ImGui::EndDisabled(); }
     ImGui::PopID(); }
   if (del >= 0) ch.erase(ch.begin() + del); else if (up > 0) std::swap(ch[up], ch[up - 1]);

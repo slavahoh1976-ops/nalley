@@ -1175,15 +1175,15 @@ void masterAudio(float* o, int n, int sr, double t0) {
 }
 // ───────── режимы параметров (⚙): каждый кадр — значение из формулы движка в поле объекта ─────────
 float* xfField(Xf& x, const std::string& l) {
-  static const char* n[] = {"Позиция X", "Позиция Y", "Масштаб", "Масштаб Ш", "Масштаб В", "Поворот X", "Поворот Y", "Поворот Z", "Привязка X", "Привязка Y"};
-  float* f[] = {&x.tx, &x.ty, &x.sc, &x.scw, &x.sch, &x.rx, &x.ry, &x.rot, &x.ax, &x.ay}; for (int i = 0; i < 10; i++) if (l == n[i]) return f[i]; return nullptr; }
+  static const char* n[] = {"Позиция X", "Позиция Y", "Масштаб", "Масштаб Ш", "Масштаб В", "Поворот X", "Поворот Y", "Поворот Z", "Привязка X", "Привязка Y", "Ширина", "Высота", "Поворот", "Привязка"};  // и старые имена, и как строки называются в панели сейчас
+  float* f[] = {&x.tx, &x.ty, &x.sc, &x.scw, &x.sch, &x.rx, &x.ry, &x.rot, &x.ax, &x.ay, &x.scw, &x.sch, &x.rot, &x.ax}; for (int i = 0; i < 14; i++) if (l == n[i]) return f[i]; return nullptr; }
 float* parField(const m2::PDef* par, int np, PVals& v, const std::string& l) { if ((int)v.size() < np * 4) return nullptr; for (int i = 0; i < np; i++) if (l == par[i].l) return &v[size_t(i) * 4]; return nullptr; }
-float* compField(Comp& c, const std::string& l) { if (l == "Мастер") return &c.master; if (l == "Скорость") return &c.speed; if (l == "Прозрачность") return &c.op; if (l == "Положение") return &c.xpos; if (l == "Затемнение") return &c.boT; if (l == "Громкость") return &c.vol; if (l == "Панорама") return &c.pan; return xfField(c.xf, l); }
+float* compField(Comp& c, const std::string& l) { if (l == "Мастер") return &c.master; if (l == "Скорость") return &c.speed; if (l == "Прозрачность") return &c.op; if (l == "Положение") return &c.xpos; if (l == "Затемнение") return &c.boT; if (l == "Время перехода") return &c.xfT; if (l == "Громкость") return &c.vol; if (l == "Панорама") return &c.pan; return xfField(c.xf, l); }
 float* layerField(Layer& L, const std::string& l) { if (l == "Мастер") return &L.mst; if (l == "Прозрачность") return &L.op; if (l == "Громкость") return &L.vol; if (l == "Панорама") return &L.pan; return xfField(L.xf, l); }
 float* clipField(Clip& K, const std::string& l) {
   if (l.rfind("g:", 0) == 0) { const std::string q = l.substr(2); if (K.gen >= 0) return parField(m2::kGen[K.gen].par, m2::kGen[K.gen].np, K.gv, q); if (K.cgen >= 0) return parField(cg::kG[K.cgen].par, cg::kG[K.cgen].np, K.gv, q); return nullptr; }
-  if (l == "Прозрачность") return &K.op; if (l == "Скорость") return &K.speed; if (l == "Громкость") return &K.vol; return xfField(K.xf, l); }
-float* fxField(FxInst& f, const std::string& l) { return parField(m2::kFx[f.def].par, m2::kFx[f.def].np, f.v, l); }
+  if (l == "Прозрачность") return &K.op; if (l == "Скорость") return &K.speed; if (l == "Громкость") return &K.vol; if (l == "Панорама") return &K.pan; return xfField(K.xf, l); }
+float* fxField(FxInst& f, const std::string& l) { if (l == "Сила") return &f.mix; return parField(m2::kFx[f.def].par, m2::kFx[f.def].np, f.v, l); }
 void stepAnim() {
   const double now = tcx::nowS(), beat = A.core.now() * A.cmp.bpm / 60.0, tc = tcNow(), fps = tcFpsV();
   bool needFft = false; float fft[4] = {0, 0, 0, 0};
@@ -3374,6 +3374,11 @@ void utBuild() {
     char b[96]; snprintf(b, sizeof b, "свой декодер %d, яркость %llu", ok, t.empty() ? 0ull : lum / (t.size() / 4 * 3)); utCheck("миниатюра_своим_декодером", ok && lum / std::max<size_t>(1, t.size() / 4 * 3) > 10, b); }, 1);
   utDo([] { gPvFile = Clip(); gPvFile.media = A.addFile(A.stDir + L"\\a_hap.mov"); gPvFileOn = true; A.selC = -1; }, 50);  // двойной щелчок в «Файлах» — файл в превью
   utDo([] { char b[64]; snprintf(b, sizeof b, "кадр превью %d, файл %d", int(A.pvHas), int(gPvFileOn)); utCheck("файл_в_превью", A.pvHas && gPvFileOn, b); gPvFileOn = false; }, 2);
+  utDo([] { std::string miss; Clip K; Layer& L = A.layers[0];  // шестерёнка везде: каждое имя параметра из панелей находится анимацией
+    for (const char* n : {"Прозрачность", "Скорость", "Громкость", "Панорама", "Позиция X", "Позиция Y", "Масштаб", "Ширина", "Высота", "Поворот", "Поворот X", "Поворот Y", "Привязка", "Привязка Y"}) if (!clipField(K, n)) miss += std::string(" клип:") + n;
+    for (const char* n : {"Мастер", "Прозрачность", "Громкость", "Панорама", "Позиция X", "Масштаб", "Ширина", "Поворот", "Привязка"}) if (!layerField(L, n)) miss += std::string(" слой:") + n;
+    for (const char* n : {"Мастер", "Скорость", "Прозрачность", "Положение", "Затемнение", "Время перехода", "Громкость", "Панорама"}) if (!compField(A.cmp, n)) miss += std::string(" комп:") + n;
+    utCheck("шестерёнка_везде_работает", miss.empty(), miss.empty() ? "все параметры находятся" : miss); }, 1);
   utDrag([] { return utItem("a_hap"); }, [] { return utCell(2, 4); });
   utDo([] { utCheck("файл_из_браузера_в_ячейку", A.layers[2].cell(4).media >= 0); ui::tabRB = 3; }, 20);
   // 4) эффект на клип
