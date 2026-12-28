@@ -1868,7 +1868,10 @@ void cornersFromRect(const float* r, float* pts) { const float a = r[4] * 3.1415
   for (int i = 0; i < 4; i++) { pts[i * 2] = r[0] + cs * X[i] - sn * Y[i]; pts[i * 2 + 1] = r[1] + sn * X[i] + cs * Y[i]; } }
 /** Имя источника среза. */
 std::string srcName(int s) { if (s == -1) return "Композиция"; if (s == 62) return "Превью"; if (s == 63) return "Выбранный слой"; if (s >= 0 && s < (int)A.layers.size()) return "Слой: " + A.layers[size_t(s)].name; if (s <= -10 && -10 - s < (int)SCR.size()) return "Экран: " + SCR[size_t(-10 - s)].name; return "Композиция"; }
-ID3D11ShaderResourceView* srcTex(int s) { if (s == 63) s = A.selL >= 0 && A.selL < 60 ? A.selL : -1; if (s >= 0 && s < 64) { if (s == 62 && !A.pvHas) return nullptr; return A.comp.capSrv(s); } if (s <= -10) return SRUN.srvAt(size_t(-10 - s)); return A.comp.outSrv(); }
+/** Что показывает композиция: кадр — или тестовая таблица (Выход → «Показать тестовую таблицу», как в Resolume: и монитор, и вход «Расширенного выхода», и выходы). */
+ID3D11ShaderResourceView* compView() { if (testCard && A.cgrOk) { static const int g = cg::byName("Тестовая сетка"); if (g >= 0) { static std::vector<float> v; if (v.empty()) v = defVals(cg::kG[g].par, cg::kG[g].np); int W = 0, H = 0;
+      if (auto t = A.cgr.draw(g, v, cg::defText(g), ImGui::GetTime(), A.cmp.W, A.cmp.H, W, H, "testcardC")) return t; } } return A.comp.outSrv(); }
+ID3D11ShaderResourceView* srcTex(int s) { if (s == 63) s = A.selL >= 0 && A.selL < 60 ? A.selL : -1; if (s >= 0 && s < 64) { if (s == 62 && !A.pvHas) return nullptr; return A.comp.capSrv(s); } if (s <= -10) return SRUN.srvAt(size_t(-10 - s)); return compView(); }
 /** Поле предпросмотра: картинка W×H вписана в область; возвращает левый верхний угол и масштаб. */
 void previewBox(const char* title, ImTextureID tex, int W, int H, ImVec2 sz, ImVec2& p0, float& k) {
   ImGui::BeginGroup(); ImGui::TextDisabled("%s — %d×%d", title, W, H);
@@ -1920,7 +1923,7 @@ void uiScreens(bool& vis) {
   // два поля: вход (композиция) и выход (экран)
   const ImVec2 av = ImGui::GetContentRegionAvail(); const ImVec2 box((av.x - 12) / 2, std::max(160.f, av.y * 0.55f));
   ImVec2 pi, po; float ki, ko;
-  ImGui::BeginGroup(); previewBox("Вход: композиция", (ImTextureID)(intptr_t)A.comp.outSrv(), A.cmp.W, A.cmp.H, box, pi, ki); ImGui::EndGroup();
+  ImGui::BeginGroup(); previewBox("Вход: композиция", (ImTextureID)(intptr_t)compView(), A.cmp.W, A.cmp.H, box, pi, ki); ImGui::EndGroup();
   ImGui::SameLine(0, 12);
   ImGui::BeginGroup(); previewBox("Выход: экран", (ImTextureID)(intptr_t)SRUN.srvAt(size_t(selS)), S.w, S.h, box, po, ko); ImGui::EndGroup();
   const ImVec2 after = ImGui::GetCursorScreenPos();
@@ -2324,6 +2327,8 @@ namespace ui { void compItems(const std::string& nm); }
 #include "resxml.hpp"
 #include "dmxout.hpp"
 // ───────── окно «DMX-экран»: светильник, расстановка, адрес — и сразу в пресет (формат Resolume) ─────────
+namespace ao { extern int selT; }
+int gSelD = 0, gSelF = 0; std::vector<std::string> gUtDmxKeep;  // «Расширенный выход»: выбранный DMX-экран (selT 3) и светильник (selT 4)
 DmxGen gDG; int gDGi = -1; bool gDGopen = false;
 void dmxDlgOpen(int i) { gDGi = i; if (i >= 0 && i < (int)DMXO.size()) gDG = dmxGenFrom(DMXO[size_t(i)]); else { gDG = DmxGen(); snprintf(gDG.name, sizeof gDG.name, "Lumiverse %d", (int)gResDmx.size() + 1); gDG.area[2] = float(A.cmp.W); gDG.area[3] = float(A.cmp.H); } gDGopen = true; }
 void dmxDialog() {
@@ -2350,11 +2355,11 @@ void dmxDialog() {
     char b[200]; snprintf(b, sizeof b, "%d светильников по %d каналов · вселенных %d (%d…%d) · клетка %.1f × %.1f px", g.count, len, nu, base, base + nu - 1, (g.arr == 0 ? g.area[2] / g.count : g.area[2]) / g.pw, (g.arr == 0 ? g.area[3] : g.area[3] / g.count) / g.ph);
     ImGui::Dummy(ImVec2(0, 2)); ImGui::PushTextWrapPos(0); ImGui::TextColored(sk::V(0xc7cfdc), "%s", b); ImGui::PopTextWrapPos(); }
   sk::dlgRight(110 + 150 + 10); if (sk::dlgButton("Отмена", false, 110) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup(); ImGui::SameLine();
-  if (sk::dlgButton(gDGi >= 0 ? "Сохранить" : "Создать", true, 150)) { const std::string x = dmxScreenXml(g, gDGi >= 0 ? gDGi : (int)gResDmx.size());
-    if (gDGi >= 0 && gDGi < (int)gResDmx.size()) gResDmx[size_t(gDGi)] = x; else gResDmx.push_back(x); dmxParse(); A.status = std::string("DMX-экран «") + g.name + "»: светильников " + std::to_string(g.count) + " — сохраните пресет выхода, чтобы он остался"; ImGui::CloseCurrentPopup(); }
+  if (sk::dlgButton(gDGi >= 0 ? "Сохранить" : "Создать", true, 150)) { const int x = 0;
+    (void)x; { DmxScr D = dmxFromGen(g, gDGi >= 0 && gDGi < (int)DMXO.size() ? DMXO[size_t(gDGi)].lum : (int)DMXO.size()); if (gDGi >= 0 && gDGi < (int)DMXO.size()) { D.on = DMXO[size_t(gDGi)].on; DMXO[size_t(gDGi)] = D; } else { DMXO.push_back(D); gSelD = (int)DMXO.size() - 1; ao::selT = 3; } dmxTouch(DMXO.back()); dmxFlush(); } A.status = std::string("DMX-экран «") + g.name + "»: светильников " + std::to_string(g.count) + " — сохраните пресет выхода, чтобы он остался"; ImGui::CloseCurrentPopup(); }
   sk::dlgEnd(); }
 namespace ao {
-int tab = 0, selT = 0 /*0 экран, 1 слайс, 2 маска*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
+int tab = 0, selT = 0 /*0 экран, 1 слайс, 2 маска, 3 DMX-экран, 4 DMX-светильник*/, selM = -1; float zoom = 0 /*0 — вписать*/; ImVec2 pan(0, 0); bool hand = false, grid = false; std::vector<Screen> undo0; bool opened = false;
 using namespace sk;
 inline float io_wheel() { return ImGui::GetIO().MouseWheel; }
 // контекстные меню (как Resolume): общий id, чтобы открывать из любого места окна
@@ -2424,6 +2429,100 @@ bool btns(std::initializer_list<const char*> ls, int* hit) { const ImVec2 a = Im
 void close(bool keep) { if (!keep && opened) { SCR = undo0; scrDirty = true; } pnl::advOpen = false; opened = false; saveSettings(); }
 }  // namespace ao
 bool aoWinUse = false;  // «Расширенный выход» — отдельное окно Windows (как в Resolume); в проверках — внутри главного окна
+// ───────── DMX в «Расширенном выходе», как в Resolume: Lumiverse и его светильники в дереве, светильники на поле входа, «DMX-выход» — каналы по вселенным ─────────
+namespace ao {
+std::vector<char> dmxOpen;  // раскрыт ли Lumiverse в дереве
+/** Следующий свободный канал после последнего светильника (светильник не рвётся через вселенную). */
+int dmxNextCh(const DmxScr& D, int len) { int ch = 1; for (auto& F : D.fx) ch = std::max(ch, F.start + F.w * F.h * (int)F.fmt.size()); if (len <= 512 && (ch - 1) % 512 + len > 512) ch = ((ch - 1) / 512 + 1) * 512 + 1; return ch; }
+void dmxAddLum() { DmxScr D; D.name = "Lumiverse " + std::to_string(DMXO.size() + 1); D.lum = (int)DMXO.size(); DMXO.push_back(D); gSelD = (int)DMXO.size() - 1; selT = 3; dmxTouch(DMXO.back()); }
+void dmxAddFix() { if (gSelD < 0 || gSelD >= (int)DMXO.size()) dmxAddLum(); DmxScr& D = DMXO[size_t(gSelD)]; DmxFix F; F.w = 1; F.h = 32; F.fmt = "rgb"; F.dist = 166;
+  if (!D.fx.empty()) { const DmxFix& L = D.fx.back(); F.w = L.w; F.h = L.h; F.fmt = L.fmt; F.dist = L.dist; F.gamma = L.gamma; F.in[2] = L.in[2]; F.in[3] = L.in[3]; F.in[0] = L.in[0] + L.in[2]; F.in[1] = L.in[1]; }  // рядом с прошлым, та же фикстура
+  else { F.in[2] = 32; F.in[3] = std::min(1024.f, float(A.cmp.H)); F.in[0] = A.cmp.W / 2.f; F.in[1] = A.cmp.H / 2.f; }
+  F.start = dmxNextCh(D, F.w * F.h * 3); char nm[64]; snprintf(nm, sizeof nm, "%d - %d LED %d", F.start, F.start + F.w * F.h * (int)F.fmt.size() - 1, F.h); F.name = nm; D.fx.push_back(F); gSelF = (int)D.fx.size() - 1; selT = 4; dmxTouch(D); }
+/** Дерево: Lumiverse (оранжевый, как DMX у Resolume) и его светильники. */
+void dmxTree(float W) { ImDrawList* dl = ImGui::GetWindowDrawList(); if (dmxOpen.size() < DMXO.size()) dmxOpen.resize(DMXO.size(), 1);
+  for (int di = 0; di < (int)DMXO.size(); di++) { DmxScr& D = DMXO[size_t(di)]; ImGui::PushID(5000 + di); const ImVec2 r = ImGui::GetCursorScreenPos(); const bool sel = selT == 3 && gSelD == di;
+    if (sel) dl->AddRectFilled(r, ImVec2(r.x + W, r.y + 38), C(0xffb02e), 5);
+    if (checkbox("on", ImVec2(r.x + 8, r.y + 4), &D.on, 18)) dmxTouch(D);
+    char sub[96]; snprintf(sub, sizeof sub, "%s · вселенная %d–%d · %d св.", dmxIpStr(D).c_str(), D.port, D.port + std::max(0, D.universes - 1), (int)D.fx.size());
+    text(ImVec2(r.x + 34, r.y + 1), ImVec2(r.x + W - 30, r.y + 20), D.name.c_str(), F.f13b, C(sel ? 0x1a1000 : 0xffb02e), 0); text(ImVec2(r.x + 34, r.y + 19), ImVec2(r.x + W - 30, r.y + 36), sub, F.f11, C(sel ? 0x3a2600 : 0xaeb4bd), 0);
+    ImGui::SetCursorScreenPos(ImVec2(r.x + 30, r.y)); if (ImGui::InvisibleButton("d", ImVec2(W - 66, 38))) { gSelD = di; selT = 3; } if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) dmxOpen[size_t(di)] = !dmxOpen[size_t(di)];
+    { BtnStyle pb = bs0(); pb.f = F.f13; if (button("addf", ImVec2(r.x + W - 30, r.y + 6), ImVec2(26, 26), "+", pb)) { gSelD = di; dmxAddFix(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Добавить светильник в «%s»", D.name.c_str()); }
+    { BtnStyle ob = bs0(); ob.f = F.f11; ob.bg = 0xFFFFFFFF; ob.bd = 0xFFFFFFFF; if (button("opn", ImVec2(r.x + W - 54, r.y + 9), ImVec2(20, 20), dmxOpen[size_t(di)] ? "▾" : "▸", ob)) dmxOpen[size_t(di)] = !dmxOpen[size_t(di)]; }
+    ImGui::SetCursorScreenPos(ImVec2(r.x, r.y + 40));
+    if (dmxOpen[size_t(di)]) { ImGuiListClipper clip; clip.Begin((int)D.fx.size(), 32); while (clip.Step()) for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) { DmxFix& Fx = D.fx[size_t(i)]; ImGui::PushID(i); const ImVec2 q = ImGui::GetCursorScreenPos(); const bool ss = selT == 4 && gSelD == di && gSelF == i;
+        if (ss) dl->AddRectFilled(q, ImVec2(q.x + W, q.y + 30), C(0xffb02e), 4);
+        if (checkbox("on", ImVec2(q.x + 28, q.y + 6), &Fx.on, 18)) dmxTouch(D); text(ImVec2(q.x + 54, q.y), ImVec2(q.x + W, q.y + 30), Fx.name.c_str(), F.f13, C(ss ? 0x1a1000 : 0xe6e6e6), 0);
+        ImGui::SetCursorScreenPos(ImVec2(q.x + 50, q.y)); if (ImGui::InvisibleButton("f", ImVec2(W - 50, 30))) { gSelD = di; gSelF = i; selT = 4; }
+        ImGui::SetCursorScreenPos(ImVec2(q.x, q.y + 32)); ImGui::PopID(); } }
+    ImGui::Dummy(ImVec2(W, 4)); ImGui::PopID(); } }
+/** «DMX-выход» (как в Resolume): каждая вселенная — полоса из 512 каналов, светильники — блоки; наложение каналов — красным. Щелчок по блоку — выбрать светильник. */
+void dmxGrid(ImDrawList* dl, DmxScr& D, ImVec2 f0, ImVec2 f1) {
+  const int nu = std::max(1, D.universes); const float x0 = f0.x + 16, x1 = f1.x - 16, top = f0.y + 12; const float rh = std::max(12.f, std::min(34.f, (f1.y - f0.y - 24) / nu)); const float cwid = (x1 - x0) / 512;
+  std::vector<int> use(size_t(nu) * 512, 0); for (auto& Q : D.fx) { if (!Q.on) continue; const int len = Q.w * Q.h * (int)Q.fmt.size(); for (int c = 0; c < len; c++) { const int a = Q.start - 1 + c; if (a >= 0 && a < nu * 512) use[size_t(a)]++; } }
+  for (int u = 0; u < nu; u++) { const float y = top + u * rh; dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + rh - 3), C(0x1d2128), 2);
+    const int port = D.port + u; char t[64]; snprintf(t, sizeof t, "Net %d · Subnet %d · Universe %d", port >> 8, (port >> 4) & 15, port & 15); if (rh >= 16) text(ImVec2(x0 + 4, y), ImVec2(x1, y + rh - 3), t, F.f11, C(0x6e7682), 0);
+    for (int c = 0; c < 512; c++) if (use[size_t(u * 512 + c)] > 1) dl->AddRectFilled(ImVec2(x0 + c * cwid, y), ImVec2(x0 + (c + 1) * cwid, y + rh - 3), C(0xe0464a)); }
+  for (int i = 0; i < (int)D.fx.size(); i++) { DmxFix& Q = D.fx[size_t(i)]; const int len = Q.w * Q.h * (int)Q.fmt.size(); const bool sel = selT == 4 && gSelF == i; int a = Q.start - 1, left = len;
+    while (left > 0 && a < nu * 512) { const int u = a / 512, c0 = a % 512, n = std::min(left, 512 - c0); const float y = top + u * rh; const ImVec2 qa(x0 + c0 * cwid, y + 1), qb(x0 + (c0 + n) * cwid, y + rh - 4);
+      dl->AddRectFilled(qa, qb, C(!Q.on ? 0x3a3f48 : sel ? 0xffb02e : 0x3ad29f), 2); dl->AddRect(qa, qb, C(0x101317), 2);
+      if (qb.x - qa.x > 40 && rh >= 16) { char t[48]; snprintf(t, sizeof t, "%d", Q.start); text(ImVec2(qa.x + 3, qa.y), qb, t, F.f11, C(sel ? 0x1a1000 : 0x05140e), 0); }
+      if (ImGui::IsMouseHoveringRect(qa, qb)) { ImGui::SetTooltip("%s\nканалы %d–%d", Q.name.c_str(), Q.start, Q.start + len - 1); if (ImGui::IsMouseClicked(0)) { gSelF = i; selT = 4; } }
+      a += n; left -= n; } }
+  const float yb = top + nu * rh + 6; if (yb < f1.y - 20) text(ImVec2(x0, yb), ImVec2(x1, yb + 20), "Красным — каналы, занятые двумя светильниками. Стартовый канал — в свойствах справа.", F.f11, C(0x8a919c), 0); }
+/** Поле входа: светильники выбранного Lumiverse поверх кадра — тянуть, менять размер; у выбранного — сетка пикселей и первый пиксель. */
+void dmxField(ImDrawList* dl, ImVec2 p0, float k, float cw, float chh, ImVec2 f0, ImVec2 f1) {
+  if (gSelD < 0 || gSelD >= (int)DMXO.size()) return; DmxScr& D = DMXO[size_t(gSelD)]; if (tab == 1) { dmxGrid(dl, D, f0, f1); return; }
+  rectSnapX = {0, cw / 2, cw}; rectSnapY = {0, chh / 2, chh}; for (int i = 0; i < (int)D.fx.size(); i++) { const DmxFix& F = D.fx[size_t(i)]; if (i == gSelF || F.in[4] != 0) continue; rectSnapX.push_back(F.in[0] - F.in[2] / 2); rectSnapX.push_back(F.in[0] + F.in[2] / 2); rectSnapY.push_back(F.in[1] - F.in[3] / 2); rectSnapY.push_back(F.in[1] + F.in[3] / 2); }
+  for (int pass = 0; pass < 2; pass++) for (int i = 0; i < (int)D.fx.size(); i++) { DmxFix& F = D.fx[size_t(i)]; const bool sel = selT == 4 && i == gSelF; if ((pass == 1) != sel) continue;
+      char id[24]; snprintf(id, sizeof id, "fx%d", i); const ImU32 col = !F.on ? IM_COL32(120, 125, 135, 150) : sel ? C(0xffb02e) : IM_COL32(255, 176, 46, 170);
+      if (rectEdit(dl, p0, k, F.in, col, id, sel, sel ? F.name.c_str() : "", cw, chh)) { gSelF = i; selT = 4; }
+      if (sel && ImGui::IsAnyItemActive()) dmxTouch(D);
+      if (sel) { const float a = F.in[4] * 3.14159265f / 180, cs = std::cos(a), sn = std::sin(a); auto P = [&](float x, float y) { return ImVec2(p0.x + (F.in[0] + cs * x - sn * y) * k, p0.y + (F.in[1] + sn * x + cs * y) * k); };
+        const float hw = F.in[2] / 2, hh = F.in[3] / 2, cx = F.in[2] / F.w, cy = F.in[3] / F.h;
+        if (cx * k >= 4) for (int x = 1; x < F.w; x++) dl->AddLine(P(-hw + cx * x, -hh), P(-hw + cx * x, hh), IM_COL32(255, 176, 46, 90));
+        if (cy * k >= 4) for (int y = 1; y < F.h; y++) dl->AddLine(P(-hw, -hh + cy * y), P(hw, -hh + cy * y), IM_COL32(255, 176, 46, 90));
+        int px, py; dmxPixXY(0, F.w, F.h, F.dist, gDmxRev, px, py); dl->AddCircleFilled(P(-hw + cx * (px + .5f), -hh + cy * (py + .5f)), std::max(3.f, std::min(cx, cy) * k * .35f), C(0xffffff)); } } }
+/** Свойства справа: Lumiverse или светильник. */
+void dmxProps() { if (gSelD < 0 || gSelD >= (int)DMXO.size()) return; DmxScr& D = DMXO[size_t(gSelD)]; int hit = -1;
+  auto txt = [&](const char* l, std::string& v, const char* hint) { const ImVec2 a = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x; text(a, ImVec2(a.x + 96, a.y + 28), l, F.f13, C(0xe6e6e6), 0);
+    char b[96]; snprintf(b, sizeof b, "%s", v.c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 2)); ImGui::SetNextItemWidth(W - 98); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x1b1f26));
+    const bool ch = ImGui::InputTextWithHint((std::string("##") + l).c_str(), hint, b, sizeof b); ImGui::PopStyleColor(); if (ch) v = b; ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 32)); ImGui::Dummy(ImVec2(W, 0)); return ch; };
+  auto chk = [&](const char* l, bool* v, const char* t) { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), l, F.f13, C(0xe6e6e6), 0); const bool c = checkbox(l, ImVec2(a.x + 100, a.y + 5), v, 18); text(ImVec2(a.x + 124, a.y), ImVec2(a.x + 400, a.y + 28), t, F.f13, C(0xcfd5de), 0); ImGui::Dummy(ImVec2(10, 32)); return c; };
+  auto inum = [&](const char* l, int* v, int mn, int mx) { float f = float(*v); if (num(l, &f, 1, float(mn), float(mx))) { *v = std::max(mn, std::min(mx, int(f + .5f))); return true; } return false; };
+  if (selT == 3) { head(D.name.c_str()); if (txt("Имя", D.name, "Lumiverse")) dmxTouch(D); if (chk("Включён", &D.on, "отправлять этот DMX-экран")) dmxTouch(D);
+    { std::string ip = D.ipOn && D.ip != 0xFFFFFFFFu ? dmxIpStr(D) : std::string(); if (txt("Узел (IP)", ip, "2.0.0.3 — пусто: не отправлять")) { D.ip = dmxIpParse(ip.c_str()); D.ipOn = D.ip != 0; dmxTouch(D); } }
+    head("Начальная вселенная"); { int net = D.port >> 8, sub = (D.port >> 4) & 15, uni = D.port & 15; bool c = inum("Net", &net, 0, 127); c |= inum("Subnet", &sub, 0, 15); c |= inum("Universe", &uni, 0, 15); if (c) { D.port = net * 256 + sub * 16 + uni; dmxTouch(D); } }
+    head("Вывод"); { float f = float(D.fps); if (num("Частота, к/с", &f, 1, 1, 60)) { D.fps = f; dmxTouch(D); } float op = D.op * 100; if (num("Прозрачность", &op, 1, 0, 100, "%.0f%%")) { D.op = op / 100; dmxTouch(D); } }
+    chk("Art-Net", &gDmxSend, "отправлять все DMX-экраны"); chk("Порядок", &gDmxRev, "перевернуть порядок пикселей");
+    { char b[96]; snprintf(b, sizeof b, "%d светильников · вселенных %d (%d…%d)", (int)D.fx.size(), D.universes, D.port, D.port + std::max(0, D.universes - 1)); ImGui::TextColored(V(0x8a919c), "%s", b); }
+    if (btns({"+ Светильник", "Много светильников…", "Удалить"}, &hit)) { if (hit == 0) dmxAddFix(); else if (hit == 1) dmxDlgOpen(gSelD); else { DMXO.erase(DMXO.begin() + gSelD); gDmxDirty = true; gSelD = std::max(0, gSelD - 1); selT = DMXO.empty() ? 0 : 3; } }
+    return; }
+  if (gSelF < 0 || gSelF >= (int)D.fx.size()) { selT = 3; return; } DmxFix& Fx = D.fx[size_t(gSelF)]; bool c = false; float* r = Fx.in;
+  head(Fx.name.c_str()); c |= txt("Имя", Fx.name, "светильник"); c |= chk("Включён", &Fx.on, "светится");
+  head("Где берёт цвет (композиция)"); c |= num("X (центр)", &r[0], 1, -16384, 16384); c |= num("Y (центр)", &r[1], 1, -16384, 16384);
+  { float lft = r[0] - r[2] / 2, tp = r[1] - r[3] / 2; if (num("Слева", &lft, 1, -16384, 16384)) { r[0] = lft + r[2] / 2; c = true; } if (num("Сверху", &tp, 1, -16384, 16384)) { r[1] = tp + r[3] / 2; c = true; } }
+  c |= num("Ширина", &r[2], 1, 1, 16384); c |= num("Высота", &r[3], 1, 1, 16384); c |= num("Поворот", &r[4], 1, -360, 360);
+  head("Светильник (фикстура)"); c |= inum("Старт. канал", &Fx.start, 1, 32768);
+  c |= inum("Пикселей ш", &Fx.w, 1, 1024); c |= inum("Пикселей в", &Fx.h, 1, 1024);
+  { int fi = 0; for (int i = 0; i < 5; i++) if (Fx.fmt == kDmxFmt[i]) fi = i; const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Цвет", F.f13, C(0xe6e6e6), 0); ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 2)); ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    if (ImGui::Combo("##fmt", &fi, kDmxFmt, 5)) { Fx.fmt = kDmxFmt[fi]; c = true; } ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 32)); ImGui::Dummy(ImVec2(10, 0)); }
+  { int sx = ((Fx.dist >> 6) & 3) == 1, sy = ((Fx.dist >> 4) & 3) == 1, vt = ((Fx.dist >> 2) & 3) == 1, sk2 = (Fx.dist & 3) == 1; int v1 = sx + 2 * sy, v2 = vt + 2 * sk2;
+    static const char* st[] = {"слева сверху", "справа сверху", "слева снизу", "справа снизу"}; static const char* od[] = {"по строкам", "по столбцам", "по строкам, змейкой", "по столбцам, змейкой"};
+    const ImVec2 a = ImGui::GetCursorScreenPos(); const float wv = ImGui::GetContentRegionAvail().x - 98; text(a, ImVec2(a.x + 96, a.y + 28), "Первый пиксель", F.f13, C(0xe6e6e6), 0); ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 2)); ImGui::SetNextItemWidth(wv);
+    bool cc = ImGui::Combo("##st", &v1, st, 4); ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 32)); text(ImGui::GetCursorScreenPos(), ImVec2(a.x + 96, a.y + 60), "Порядок", F.f13, C(0xe6e6e6), 0); ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 34)); ImGui::SetNextItemWidth(wv);
+    cc |= ImGui::Combo("##od", &v2, od, 4); ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 64)); ImGui::Dummy(ImVec2(10, 0));
+    if (cc) { DmxGen g; g.startX = v1 & 1; g.startY = v1 >> 1; g.vert = v2 & 1; g.snake = v2 >> 1; Fx.dist = dmxDist(g); c = true; } }
+  c |= num("Гамма", &Fx.gamma, 0.1f, 1, 4, "%.1f");
+  { const int len = Fx.w * Fx.h * (int)Fx.fmt.size(), u0 = (Fx.start - 1) / 512, u1 = (Fx.start - 1 + len - 1) / 512; char b[160]; snprintf(b, sizeof b, "каналы %d–%d (%d шт.) · вселенная %d%s", Fx.start, Fx.start + len - 1, len, D.port + u0, u1 != u0 ? " и дальше" : ""); ImGui::TextColored(V(0x8a919c), "%s", b); }
+  { const int n = Fx.w * Fx.h; if (n <= 1024) { const ImVec2 a = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x, cs = std::max(4.f, std::min(18.f, std::min((W - 8) / Fx.w, 260.f / Fx.h)));  // схема порядка пикселей (как «Pixels» в редакторе фикстур Resolume)
+      ImDrawList* d = ImGui::GetWindowDrawList(); for (int q = 0; q < n; q++) { int x, y; dmxPixXY(q, Fx.w, Fx.h, Fx.dist, gDmxRev, x, y); const ImVec2 qa(a.x + 4 + x * cs, a.y + 4 + y * cs); d->AddRectFilled(qa, ImVec2(qa.x + cs - 1, qa.y + cs - 1), C(q == 0 ? 0xffb02e : 0x2a5f4c), 2);
+        if (cs >= 16 && (q < 9 || q == n - 1)) { char t[8]; snprintf(t, sizeof t, "%d", q + 1); text(qa, ImVec2(qa.x + cs - 1, qa.y + cs - 1), t, F.f11, C(0xffffff), 1); } }
+      ImGui::Dummy(ImVec2(W, Fx.h * cs + 10)); } }
+  if (btns({"Дублировать", "Удалить"}, &hit)) { if (hit == 0) { DmxFix n2 = Fx; n2.in[0] += n2.in[2]; n2.start = dmxNextCh(D, n2.w * n2.h * (int)n2.fmt.size()); char nm[64]; snprintf(nm, sizeof nm, "%d - %d LED %d", n2.start, n2.start + n2.w * n2.h * (int)n2.fmt.size() - 1, n2.h); n2.name = nm; D.fx.insert(D.fx.begin() + gSelF + 1, n2); gSelF++; }
+    else { D.fx.erase(D.fx.begin() + gSelF); gSelF = std::min(gSelF, (int)D.fx.size() - 1); if (gSelF < 0) selT = 3; } c = true; }
+  if (c) dmxTouch(D); }
+}  // namespace ao
 void uiAdvOut() {
   using namespace sk; namespace o = ao;
   if (!pnl::advOpen) { o::opened = false; return; }
@@ -2467,14 +2566,9 @@ void uiAdvOut() {
       if (ui::mItem("Экран (выход)")) o::addScreen();
       if (ui::mItem("Слайс", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addSlice(selS);
       if (ui::mItem("Полигон (точки)", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addPoly(selS);
-      if (ui::mItem("DMX-экран (светильники)…")) dmxDlgOpen(-1);
+      ImGui::Separator(); if (ui::mItem("DMX Lumiverse")) o::dmxAddLum(); if (ui::mItem("DMX-светильник")) o::dmxAddFix(); if (ui::mItem("DMX: много светильников…")) dmxDlgOpen(-1);
       if (ui::mItem("Маска", nullptr, false, SCR.empty() ? "сначала экран" : nullptr)) o::addMask(selS);
       ImGui::EndPopup(); }
-    if (!DMXO.empty()) { ImGui::Dummy(ImVec2(0, 4)); ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1, .69f, .18f, 1), "DMX-экраны (Lumiverse) — Art-Net"); ImGui::TextDisabled("%s", gDmxInfo.c_str());
-      ImGui::Checkbox("Отправлять по Art-Net", &gDmxSend); ImGui::Checkbox("Перевернуть порядок пикселей", &gDmxRev); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Если полосы светятся «вверх ногами» — пиксели идут не с той стороны");
-      for (int i = 0; i < (int)DMXO.size(); i++) { const DmxScr& D = DMXO[size_t(i)]; ImGui::PushID(i); ImGui::TextDisabled("%s: %d св., вселенная %d…%d → %s", D.name.c_str(), (int)D.fx.size(), D.port, D.port + std::max(0, D.universes - 1), dmxIpStr(D).c_str());
-        if (ImGui::SmallButton("Изменить…")) dmxDlgOpen(i); ImGui::SameLine(); if (ImGui::SmallButton("Удалить") && i < (int)gResDmx.size()) { gResDmx.erase(gResDmx.begin() + i); ImGui::PopID(); break; } ImGui::PopID(); }
-      ImGui::PopTextWrapPos(); }
     dmxDialog();
     ImGui::Dummy(ImVec2(W, 34));
     auto mons = listMonitors();
@@ -2502,6 +2596,7 @@ void uiAdvOut() {
         ImGui::SetCursorScreenPos(ImVec2(q.x + 50, q.y)); if (ImGui::InvisibleButton("m", ImVec2(W - 50, 30))) { selS = si; o::selM = i; o::selT = 2; o::tab = 1; } if (ImGui::IsItemClicked(1)) { selS = si; o::selM = i; o::selT = 2; o::openCtx(o::CX_MK, si, i); }
         ImGui::SetCursorScreenPos(ImVec2(q.x, q.y + 32)); ImGui::PopID(); }
       ImGui::Dummy(ImVec2(W, 4)); ImGui::PopID(); }
+    o::dmxTree(W);
   }
   ImGui::EndChild();
   { const ImVec2 a(L0.x + 7, L1.y - 128), b(L1.x - 7, L1.y - 7); DL()->AddRectFilled(a, b, C(0x171a1f), 5);
@@ -2510,7 +2605,7 @@ void uiAdvOut() {
     ImGui::TextColored(ImVec4(.72f, .75f, .8f, 1), "%s", o::tab == 0 ? "Выбери, какой кусок композиции берёт каждый слайс. Тяни рамку мышью, размер — за любой угол; края прилипают (Alt — без прилипания). Правый щелчок — меню, стрелки — сдвиг." : "Расставь слайсы на экране: позиция, размер, поворот. Маски вырезают или оставляют часть экрана. Правый щелчок — меню.");
     ImGui::PopFont(); ImGui::PopTextWrapPos(); }
   // ── в центре: вкладки, инструменты, поле ──
-  { const float tx = C0.x + 2; const char* tn[2] = {"Выбор входа", "Трансформация выхода"}; float x = tx;
+  { const float tx = C0.x + 2; const char* tn[2] = {"Выбор входа", o::selT >= 3 ? "DMX-выход" : "Трансформация выхода"}; float x = tx;
     for (int i = 0; i < 2; i++) { const float w = textSize(F.f13, tn[i]).x + 44; const ImVec2 a(x, C0.y + 1), b(x + w, C0.y + 36); if (i == o::tab) { DL()->AddRectFilled(a, b, C(0x1b1f26)); DL()->AddRectFilled(ImVec2(a.x, b.y - 2), b, C(0x3ad29f)); }
       text(a, b, tn[i], F.f13, C(i == o::tab ? 0xffffff : 0xaeb4bd), 1); ImGui::SetCursorScreenPos(a); char id[8]; snprintf(id, sizeof id, "t%d", i); if (ImGui::InvisibleButton(id, ImVec2(w, 35))) { o::tab = i; o::zoom = 0; o::pan = ImVec2(0, 0); } x += w; }
     char inf[64]; if (o::tab == 0) snprintf(inf, sizeof inf, "Композиция %d×%d", A.cmp.W, A.cmp.H); else snprintf(inf, sizeof inf, "%s %d×%d", S.name.c_str(), S.w, S.h);
@@ -2530,12 +2625,13 @@ void uiAdvOut() {
     const float fit = std::min((f1.x - f0.x - 60) / cw, (f1.y - f0.y - 50) / chh), k = o::zoom > 0 ? o::zoom : fit;
     const ImVec2 p0((f0.x + f1.x) / 2 - cw * k / 2 + o::pan.x, (f0.y + f1.y) / 2 - chh * k / 2 + o::pan.y);
     dl = ImGui::GetWindowDrawList(); dl->PushClipRect(f0, f1, true);
-    ID3D11ShaderResourceView* tex = o::tab == 0 ? (o::selT == 1 && selSl >= 0 && selSl < (int)S.sl.size() ? srcTex(S.sl[size_t(selSl)].src) : A.comp.outSrv()) : SRUN.srvAt(size_t(selS));  // вход показывает источник выбранного слайса
+    ID3D11ShaderResourceView* tex = o::tab == 0 ? (o::selT == 1 && selSl >= 0 && selSl < (int)S.sl.size() ? srcTex(S.sl[size_t(selSl)].src) : compView()) : SRUN.srvAt(size_t(selS));  // вход показывает источник выбранного слайса
     dl->AddRectFilled(p0, ImVec2(p0.x + cw * k, p0.y + chh * k), C(0x000000)); if (tex) dl->AddImage((ImTextureID)(intptr_t)tex, p0, ImVec2(p0.x + cw * k, p0.y + chh * k));
     if (o::grid) for (int g = 1; g < 10; g++) { dl->AddLine(ImVec2(p0.x + cw * k * g / 10, p0.y), ImVec2(p0.x + cw * k * g / 10, p0.y + chh * k), IM_COL32(255, 255, 255, 40)); dl->AddLine(ImVec2(p0.x, p0.y + chh * k * g / 10), ImVec2(p0.x + cw * k, p0.y + chh * k * g / 10), IM_COL32(255, 255, 255, 40)); }
     dl->AddRect(p0, ImVec2(p0.x + cw * k, p0.y + chh * k), C(0x4a5060));
     if (o::hand || ImGui::IsMouseDown(2)) { ImGui::SetCursorScreenPos(f0); ImGui::InvisibleButton("panb", ImVec2(f1.x - f0.x, f1.y - f0.y), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
       if (ImGui::IsItemActive()) { o::pan.x += ImGui::GetIO().MouseDelta.x; o::pan.y += ImGui::GetIO().MouseDelta.y; } }
+    else if (o::selT >= 3) o::dmxField(dl, p0, k, cw, chh, f0, f1);
     else { // линии прилипания: края поля, его середина и края других рамок
       rectSnapX = {0, cw / 2, cw}; rectSnapY = {0, chh / 2, chh}; auto addSn = [&](const float* q, int skip, int i) { if (i == skip || q[4] != 0) return; rectSnapX.push_back(q[0] - q[2] / 2); rectSnapX.push_back(q[0] + q[2] / 2); rectSnapY.push_back(q[1] - q[3] / 2); rectSnapY.push_back(q[1] + q[3] / 2); };
       for (int i = 0; i < (int)S.sl.size(); i++) if (S.sl[size_t(i)].on) addSn(o::tab == 0 ? S.sl[size_t(i)].in : S.sl[size_t(i)].out, o::selT == 1 ? selSl : -1, i);
@@ -2559,7 +2655,8 @@ void uiAdvOut() {
   { int hit; auto nameRow = [&](std::string& n) { const ImVec2 a = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x; text(a, ImVec2(a.x + 96, a.y + 28), "Имя", F.f13, C(0xe6e6e6), 0);
       char b[96]; snprintf(b, sizeof b, "%s", n.c_str()); ImGui::SetCursorScreenPos(ImVec2(a.x + 98, a.y + 2)); ImGui::SetNextItemWidth(W - 98); ImGui::PushStyleColor(ImGuiCol_FrameBg, V(0x1b1f26)); ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4); ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 4)); ImGui::PushFont(F.f13, F.f13->LegacySize);
       if (ImGui::InputText("##nm", b, sizeof b)) n = b; ImGui::PopFont(); ImGui::PopStyleVar(2); ImGui::PopStyleColor(); ImGui::SetCursorScreenPos(ImVec2(a.x, a.y + 32)); ImGui::Dummy(ImVec2(W, 0)); };
-    if (o::selT == 1 && selSl >= 0 && selSl < (int)S.sl.size()) { Slice& l = S.sl[size_t(selSl)]; float* r = o::tab == 0 ? l.in : l.out; const float W = o::tab == 0 ? float(A.cmp.W) : float(S.w), H = o::tab == 0 ? float(A.cmp.H) : float(S.h);
+    if (o::selT >= 3) o::dmxProps();
+    else if (o::selT == 1 && selSl >= 0 && selSl < (int)S.sl.size()) { Slice& l = S.sl[size_t(selSl)]; float* r = o::tab == 0 ? l.in : l.out; const float W = o::tab == 0 ? float(A.cmp.W) : float(S.w), H = o::tab == 0 ? float(A.cmp.H) : float(S.h);
       o::head(l.name.c_str()); nameRow(l.name);
       { const ImVec2 a = ImGui::GetCursorScreenPos(); text(a, ImVec2(a.x + 96, a.y + 28), "Режим", F.f13, C(0xe6e6e6), 0);
         if (checkbox("solo", ImVec2(a.x + 100, a.y + 5), &l.solo, 18)) scrDirty = true; text(ImVec2(a.x + 124, a.y), ImVec2(a.x + 180, a.y + 28), "Соло", F.f13, C(0xcfd5de), 0);
@@ -3816,7 +3913,7 @@ void utBuild() {
   utDo([] { utCheck("правый_щелчок_запускает_клип", A.layers[0].active == 3, "активна " + std::to_string(A.layers[0].active)); A.stopLayer(0); }, 2);
   // щелчок по пустой колонке: на выходе пусто, превью тоже (как Resolume)
   static int emptyCol = -1;
-  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); emptyCol = -1; for (int c = COLS - 1; c >= 0 && emptyCol < 0; c--) { bool e = true; for (auto& L : A.layers) e &= L.cell(c).empty(); if (e) emptyCol = c; }
+  utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); emptyCol = -1; for (int c = 0; c < COLS && emptyCol < 0; c++) { bool e = true; for (auto& L : A.layers) e &= L.cell(c).empty(); if (e) emptyCol = c; }
     A.layers[1].trans = 0; A.trigger(1, 2); A.selL = 1; A.selC = 2; }, 20);
   utClick([] { for (auto& r : colRects) if (r.c == emptyCol) return ImVec2((r.a.x + r.b.x) / 2, (r.a.y + r.b.y) / 2); return ImVec2(-1, -1); });
   utDo([] { bool any = false; for (auto& L : A.layers) any |= L.active >= 0; char t[64]; snprintf(t, sizeof t, "колонка %d, слоёв в эфире %d, превью %d", emptyCol + 1, int(any), int(A.pvHas));
@@ -3965,6 +4062,14 @@ void utBuild() {
     const bool ok = COLS == c0 + 3 && lastEmpty && !A.layers[0].cell(c0 + 1).empty();  // 3 клипа с последней колонки: +2 под них и +1 запасная
     utCheck("колонки_сами_и_запасная", ok, "было колонок " + std::to_string(c0) + ", стало " + std::to_string(COLS) + (lastEmpty ? ", последняя пустая" : ", последняя ЗАНЯТА"));
     ui::mSel.clear(); for (auto& L : A.layers) for (int c = 0; c < COLS; c++) L.cell(c) = Clip(); }, 2);
+  // DMX как в Resolume: Lumiverse и светильники в дереве, светильник на поле, «DMX-выход»; правки → XML Resolume → обратно то же
+  utDo([] { gGs[1] = (int)gResDmx.size(); gUtDmxKeep = gResDmx; DMXO.clear(); gResDmx.clear(); gDmxDirty = false; gDmxSig = 0; ao::dmxAddLum(); ao::dmxAddFix(); ao::dmxAddFix(); DMXO[0].fx[1].in[0] += 100; dmxTouch(DMXO[0]);
+    pnl::advOpen = true; ao::tab = 0; ao::selT = 4; gSelD = 0; gSelF = 1; }, 6);
+  utDo([] { ao::tab = 1; }, 6);
+  utDo([] { pnl::advOpen = false; ao::tab = 0; dmxFlush(); const float x1 = DMXO[0].fx[1].in[0]; const int s0 = DMXO[0].fx[0].start, s1 = DMXO[0].fx[1].start; const size_t nraw = gResDmx.size();
+    gDmxSig = 0; dmxParse(); const bool back = DMXO.size() == 1 && DMXO[0].fx.size() == 2 && std::fabs(DMXO[0].fx[1].in[0] - x1) < .5f && DMXO[0].fx[1].start == s1;
+    char b[160]; snprintf(b, sizeof b, "каналы %d и %d, XML экранов %zu, после разбора: светильников %zu, сдвиг %s", s0, s1, nraw, DMXO.empty() ? 0 : DMXO[0].fx.size(), back ? "сохранился" : "ПОТЕРЯН");
+    utCheck("dmx_дерево_поле_как_resolume", s0 == 1 && s1 == 97 && nraw == 1 && back, b); gResDmx = gUtDmxKeep; gDmxDirty = false; gDmxSig = 0; dmxParse(); ao::selT = 0; }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
@@ -4215,7 +4320,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (testCard) { static const int g = cg::byName("Тестовая сетка"); if (g >= 0 && A.cgrOk) { static std::vector<float> v; if (v.empty()) v = defVals(cg::kG[g].par, cg::kG[g].np);  // тестовая таблица на все выходы
           const int tw = sc >= 0 && sc < (int)SCR.size() ? SCR[sc].w : A.cmp.W, th = sc >= 0 && sc < (int)SCR.size() ? SCR[sc].h : A.cmp.H; if (auto t = A.cgr.draw(g, v, cg::defText(g), ImGui::GetTime(), tw, th, W, H, "testcard" + std::to_string(sc))) return t; } }
       if (sc >= 0 && sc < (int)SCR.size()) { W = SCR[sc].w; H = SCR[sc].h; return SRUN.srvAt(size_t(sc)); }
-      W = A.cmp.W; H = A.cmp.H; return A.comp.outSrv(); });
+      W = A.cmp.W; H = A.cmp.H; return compView(); });
   }
   A.aout.stop();
   ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();

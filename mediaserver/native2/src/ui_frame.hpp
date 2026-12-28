@@ -599,7 +599,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   ID3D11ShaderResourceView* src = nullptr; int W = A.cmp.W, H = A.cmp.H;
   Clip* sc = A.selL >= 0 && A.selL < (int)A.layers.size() && A.selC >= 0 ? &A.layers[A.selL].cell(A.selC) : nullptr;
   const int ms = gMonSrc[mi];
-  if (ms == -1) src = A.comp.outSrv(); else if (ms == -2) src = previewSrv(W, H);
+  if (ms == -1) src = compView(); else if (ms == -2) src = previewSrv(W, H);
   else if (ms >= 0) src = ms < (int)A.layers.size() ? A.comp.capSrv(ms) : nullptr;
   else if (ms == -4 || ms == -5) src = A.comp.capSrv(-4 - ms + 60);  // шина кроссфейдера A / B
   else if (ms == -3) src = A.selL >= 0 && A.selL < (int)A.layers.size() ? A.comp.capSrv(A.selL) : nullptr;  // выбранный слой

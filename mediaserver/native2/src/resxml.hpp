@@ -57,6 +57,7 @@ inline std::string unb64(const std::string& s) { std::string o; int val = 0, bit
     val = (val << 6) + d; bits += 6; if (bits >= 0) { o += char((val >> bits) & 255); bits -= 8; } } return o; }
 }  // namespace rx
 
+bool gDmxDirty = false;  // DMX-экраны поправлены в окне — XML пересобрать (когда отпустили мышь / при сохранении)
 std::vector<std::string> gResDmx;  // DMX-экраны (Lumiverse) из пресета Resolume — как есть, пишутся обратно
 std::string gResInfo;  // что было при последнем открытии XML (для строки состояния)
 
@@ -65,7 +66,7 @@ bool resImport(const std::string& xml, std::vector<Screen>& out, std::string& in
   rx::Node root; std::string cm; if (!rx::parse(xml, root, cm)) { info = "файл не похож на XML"; return false; }
   const rx::Node* xs = root.kid("XmlState"); const rx::Node* ss = xs ? xs->kid("ScreenSetup") : nullptr; const rx::Node* scs = ss ? ss->kid("screens") : nullptr;
   if (!scs) { info = "в файле нет раздела ScreenSetup/screens (это не пресет «Advanced Output»)"; return false; }
-  gResDmx.clear(); int nScr = 0, nSl = 0, nDmx = 0, nFix = 0;
+  gResDmx.clear(); gDmxDirty = false; int nScr = 0, nSl = 0, nDmx = 0, nFix = 0;
   for (auto& sc : scs->kids) if (sc.name == "DmxScreen") { gResDmx.push_back(xml.substr(sc.b, sc.e - sc.b)); nDmx++; std::function<void(const rx::Node&)> cnt = [&](const rx::Node& n) { if (n.name == "DmxSlice") nFix++; for (auto& k : n.kids) cnt(k); }; cnt(sc); }
   if (!cm.empty()) {  // наш файл: всё целиком из комментария (маски, NDI, соло…)
     const std::string t = rx::unb64(cm); std::vector<Screen> V; std::istringstream in(t); std::string line; while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back(); scrParse(line, V, true); }
@@ -114,8 +115,10 @@ bool resImport(const std::string& xml, std::vector<Screen>& out, std::string& in
   out = V; info = "экранов " + std::to_string(nScr) + ", слайсов " + std::to_string(nSl) + (nDmx ? ", DMX-экранов " + std::to_string(nDmx) + " (светильников " + std::to_string(nFix) + ") — сохранены как есть" : "");
   return true; }
 
+void dmxFlush();  // dmxout.hpp: свои правки DMX-экранов — в XML перед записью
 /** Записать экраны в XML Resolume Advanced Output (+ наш комментарий с полными данными). */
 std::string resExport(const std::vector<Screen>& V, const std::string& name) {
+  dmxFlush();
   std::ostringstream o; o.precision(9); unsigned long long uid = 1798000000000ULL + (unsigned long long)(GetTickCount64() % 100000000ULL) * 10;
   auto T = [&](int n) { for (int i = 0; i < n; i++) o << '\t'; };
   auto PR = [&](int d, const char* nm, double def, double val, double mn, double mx, const char* alt = nullptr) { T(d); o << "<ParamRange name=\"" << nm << "\""; if (alt) o << " altName=\"" << alt << "\""; o << " T=\"DOUBLE\" default=\"" << def << "\" value=\"" << val << "\">\n";

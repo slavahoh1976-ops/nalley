@@ -4,7 +4,7 @@
 #pragma once
 
 struct DmxFix { std::string name; bool on = true; float in[5] = {0, 0, 1, 1, 0}; int w = 1, h = 1, start = 1, dist = 170; std::string fmt = "rgb"; float gamma = 2.5f; };
-struct DmxScr { std::string name; bool on = true; float op = 1; int port = 0; uint32_t ip = 0; bool ipOn = false; double fps = 30; std::vector<DmxFix> fx; int universes = 0; };
+struct DmxScr { std::string name; bool on = true; float op = 1; int port = 0; uint32_t ip = 0; bool ipOn = false; double fps = 30; std::vector<DmxFix> fx; int universes = 0; int lum = 0; };
 std::vector<DmxScr> DMXO; size_t gDmxSig = 0;  // разобранные DMX-экраны и «подпись» сырых, по которой видно, что пресет сменился
 bool gDmxSend = true;  // «Отправлять DMX по Art-Net»
 bool gDmxRev = false;  // «Перевернуть порядок пикселей» (если полосы идут не с той стороны)
@@ -19,8 +19,8 @@ inline void dmxPixXY(int k, int w, int h, int dist, bool rev, int& x, int& y) {
 
 void dmxParse() {
   size_t sig = gResDmx.size(); for (auto& r : gResDmx) sig = sig * 131 + std::hash<std::string>()(r);
-  if (sig == gDmxSig) return; gDmxSig = sig; DMXO.clear();
-  for (auto& raw : gResDmx) { rx::Node root; std::string cm; if (!rx::parse(raw, root, cm) || root.kids.empty()) continue; const rx::Node& S = root.kids[0]; DmxScr D;
+  if (gDmxDirty || sig == gDmxSig) return; gDmxSig = sig; DMXO.clear();
+  for (auto& raw : gResDmx) { rx::Node root; std::string cm; if (!rx::parse(raw, root, cm) || root.kids.empty()) continue; const rx::Node& S = root.kids[0]; DmxScr D; D.lum = atoi(S.a("LumiverseId", "0"));
     const rx::Node* pp0 = S.kid("Params", "Params"); D.name = rx::pstr(pp0, "Name", S.a("name", "Lumiverse")); D.on = rx::pval(pp0, "Enabled", 1) != 0; D.op = float(rx::pval(S.kid("Params", "Output"), "Opacity", 1));
     std::function<const rx::Node*(const rx::Node&, const char*)> find = [&](const rx::Node& n, const char* t) -> const rx::Node* { if (n.name == t) return &n; for (auto& k : n.kids) if (const rx::Node* f = find(k, t)) return f; return nullptr; };
     if (const rx::Node* dv = find(S, "OutputDeviceDmx")) { if (const rx::Node* p = dv->kid("Params", "Params")) D.fps = std::max(1.0, std::min(60.0, rx::pval(p, "Framerate", 30))); }
@@ -78,7 +78,7 @@ void dmxBuild(const DmxScr& D, std::vector<std::array<uint8_t, 512>>& U) {
 
 /** Каждый кадр: если в пресете есть DMX-экраны с адресом — забрать кадр и отправить по Art-Net с их частотой. */
 void dmxOutStep() {
-  dmxParse(); if (DMXO.empty()) { gDmxInfo.clear(); return; }
+  if (gDmxDirty && !ImGui::IsMouseDown(0)) dmxFlush(); dmxParse(); if (DMXO.empty()) { gDmxInfo.clear(); return; }
   int fix = 0, uni = 0, live = 0; for (auto& D : DMXO) { fix += (int)D.fx.size(); uni += D.universes; live += D.on && D.ipOn; }
   char b[160]; snprintf(b, sizeof b, "светильников %d, вселенных %d, на узлы: %d из %zu%s", fix, uni, live, DMXO.size(), gDmxSend && live ? "" : " — не отправляется"); gDmxInfo = b;
   if (!gDmxSend || !live || A.selftest) return;
@@ -98,31 +98,42 @@ inline int dmxDist(const DmxGen& g) { return ((g.startX ? 1 : 2) << 6) | ((g.sta
 inline std::vector<int> dmxStarts(const DmxGen& g) { const int cpp = (int)strlen(kDmxFmt[std::max(0, std::min(4, g.fmt))]), len = g.pw * g.ph * cpp; std::vector<int> st; int ch = 1;
   for (int i = 0; i < g.count; i++) { if (g.noSplit && len <= 512 && (ch - 1) % 512 + len > 512) ch = ((ch - 1) / 512 + 1) * 512 + 1; st.push_back(ch); ch += len; } return st; }
 inline uint32_t dmxIpParse(const char* s) { unsigned a = 0, b = 0, c = 0, d = 0; if (sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) return 0; return (a & 255) | ((b & 255) << 8) | ((c & 255) << 16) | ((d & 255) << 24); }
-std::string dmxScreenXml(const DmxGen& g, int lumId) {
-  std::ostringstream o; o.precision(9); const std::string fmt = kDmxFmt[std::max(0, std::min(4, g.fmt))]; const int dist = dmxDist(g); const auto st = dmxStarts(g);
+/** Расстановка из окна «Много светильников» → наши данные (светильники по порядку, каналы без разрыва). */
+DmxScr dmxFromGen(const DmxGen& g, int lumId) { DmxScr D; D.name = g.name; D.lum = lumId; D.fps = g.fps; D.port = g.net * 256 + g.sub * 16 + g.uni; D.ip = dmxIpParse(g.ip); D.ipOn = D.ip != 0;
+  const std::string fmt = kDmxFmt[std::max(0, std::min(4, g.fmt))]; const auto st = dmxStarts(g);
+  for (int i = 0; i < g.count; i++) { DmxFix F; float x0, y0, w, h; if (g.arr == 0) { w = g.area[2] / g.count; h = g.area[3]; x0 = g.area[0] + w * i; y0 = g.area[1]; } else { w = g.area[2]; h = g.area[3] / g.count; x0 = g.area[0]; y0 = g.area[1] + h * i; }
+    F.in[0] = x0 + w / 2; F.in[1] = y0 + h / 2; F.in[2] = w; F.in[3] = h; F.in[4] = 0; F.w = g.pw; F.h = g.ph; F.fmt = fmt; F.dist = dmxDist(g); F.gamma = g.gamma; F.start = st[size_t(i)];
+    char nm[64]; snprintf(nm, sizeof nm, "%d - %d %s", F.start, F.start + g.pw * g.ph * (int)fmt.size() - 1, i == 0 ? "LED" : "LED"); F.name = nm; D.fx.push_back(F); }
+  return D; }
+inline void dmxRecalc(DmxScr& D) { D.universes = 0; for (auto& F : D.fx) { const int endCh = F.start - 1 + F.w * F.h * int(F.fmt.size()); D.universes = std::max(D.universes, (endCh + 511) / 512); } }
+/** Наши данные → XML Resolume (DmxScreen): каждый светильник со своим местом, поворотом, каналом и фикстурой. */
+std::string dmxXml(const DmxScr& D) {
+  std::ostringstream o; o.precision(9);
   auto PR = [&](const char* nm, double def, double v, double mn, double mx) { o << "<ParamRange name=\"" << nm << "\" T=\"DOUBLE\" default=\"" << def << "\" value=\"" << v << "\"><PhaseSourceStatic name=\"PhaseSourceStatic\"/><BehaviourDouble name=\"BehaviourDouble\"/>"
       << "<ValueRange name=\"defaultRange\" min=\"" << mn << "\" max=\"" << mx << "\"/><ValueRange name=\"minMax\" min=\"" << mn << "\" max=\"" << mx << "\"/><ValueRange name=\"startStop\" min=\"" << mn << "\" max=\"" << mx << "\"/></ParamRange>"; };
   unsigned long long uid = 1798500000000ULL + (unsigned long long)(GetTickCount64() % 100000000ULL) * 10;
-  o << "<DmxScreen name=\"" << rx::esc(g.name) << "\" uniqueId=\"" << uid++ << "\" LumiverseId=\"" << lumId << "\"><Params name=\"Params\"><Param name=\"Name\" T=\"STRING\" default=\"\" value=\"" << rx::esc(g.name) << "\"/>"
-    << "<Param name=\"Enabled\" T=\"BOOL\" default=\"1\" value=\"1\"/><Param name=\"Hidden\" T=\"BOOL\" default=\"0\" value=\"0\"/><Param name=\"Auto Span\" T=\"BOOL\" default=\"1\" value=\"1\"/><Param name=\"Align Output\" T=\"BOOL\" default=\"1\" value=\"1\"/></Params>";
-  o << "<Params name=\"Output\">"; PR("Opacity", 1, 1, 0, 1); for (const char* n : {"Brightness", "Contrast", "Red", "Green", "Blue"}) PR(n, 0, 0, -1, 1); o << "</Params><layers>";
-  for (int i = 0; i < g.count; i++) {
-    float x0, y0, w, h; if (g.arr == 0) { w = g.area[2] / g.count; h = g.area[3]; x0 = g.area[0] + w * i; y0 = g.area[1]; } else { w = g.area[2]; h = g.area[3] / g.count; x0 = g.area[0]; y0 = g.area[1] + h * i; }
-    const int c0 = st[size_t(i)], len = g.pw * g.ph * (int)fmt.size(); char nm[64]; snprintf(nm, sizeof nm, "%d - %d %d", c0, c0 + len - 1, i + 1);
-    o << "<DmxSlice uniqueId=\"" << uid++ << "\"><Params name=\"Common\"><Param name=\"Name\" T=\"STRING\" default=\"Layer\" value=\"" << nm << "\"/><Param name=\"Enabled\" T=\"BOOL\" default=\"1\" value=\"1\"/></Params>"
+  o << "<DmxScreen name=\"" << rx::esc(D.name) << "\" uniqueId=\"" << uid++ << "\" LumiverseId=\"" << D.lum << "\"><Params name=\"Params\"><Param name=\"Name\" T=\"STRING\" default=\"\" value=\"" << rx::esc(D.name) << "\"/>"
+    << "<Param name=\"Enabled\" T=\"BOOL\" default=\"1\" value=\"" << (D.on ? 1 : 0) << "\"/><Param name=\"Hidden\" T=\"BOOL\" default=\"0\" value=\"0\"/><Param name=\"Auto Span\" T=\"BOOL\" default=\"1\" value=\"1\"/><Param name=\"Align Output\" T=\"BOOL\" default=\"1\" value=\"1\"/></Params>";
+  o << "<Params name=\"Output\">"; PR("Opacity", 1, D.op, 0, 1); for (const char* n : {"Brightness", "Contrast", "Red", "Green", "Blue"}) PR(n, 0, 0, -1, 1); o << "</Params><layers>";
+  for (auto& F : D.fx) { const int len = F.w * F.h * (int)F.fmt.size(); float c[8]; rx::rectCorners(F.in, c);
+    o << "<DmxSlice uniqueId=\"" << uid++ << "\"><Params name=\"Common\"><Param name=\"Name\" T=\"STRING\" default=\"Layer\" value=\"" << rx::esc(F.name) << "\"/><Param name=\"Enabled\" T=\"BOOL\" default=\"1\" value=\"" << (F.on ? 1 : 0) << "\"/></Params>"
       << "<Params name=\"Input\"><ParamChoice name=\"Input Source\" default=\"0:1\" value=\"0:1\" storeChoices=\"0\"/><Param name=\"Input Opacity\" T=\"BOOL\" default=\"1\" value=\"1\"/><Param name=\"Input Bypass/Solo\" T=\"BOOL\" default=\"1\" value=\"1\"/>"
-      << "<ParamChoice name=\"Fixture\" T=\"STRING\" default=\"\" value=\"ms2fixture\" storeChoices=\"0\"/>"; PR("Start Channel", 1, c0, 1, 32768); o << "<ParamChoice name=\"Filter Mode\" T=\"INT32\" default=\"0\" value=\"0\" storeChoices=\"0\"/></Params>";
+      << "<ParamChoice name=\"Fixture\" T=\"STRING\" default=\"\" value=\"ms2fixture\" storeChoices=\"0\"/>"; PR("Start Channel", 1, F.start, 1, 32768); o << "<ParamChoice name=\"Filter Mode\" T=\"INT32\" default=\"0\" value=\"0\" storeChoices=\"0\"/></Params>";
     o << "<Params name=\"Output\"><Param name=\"Flip\" T=\"UINT8\" default=\"0\" value=\"0\"/>"; for (const char* n : {"Brightness", "Contrast", "Red", "Green", "Blue"}) PR(n, 0, 0, -1, 1); o << "</Params>";
-    o << "<InputRect orientation=\"0\"><v x=\"" << x0 << "\" y=\"" << y0 << "\"/><v x=\"" << x0 + w << "\" y=\"" << y0 << "\"/><v x=\"" << x0 + w << "\" y=\"" << y0 + h << "\"/><v x=\"" << x0 << "\" y=\"" << y0 + h << "\"/></InputRect>"
+    o << "<InputRect orientation=\"" << F.in[4] * 3.14159265 / 180 << "\">"; for (int k = 0; k < 4; k++) o << "<v x=\"" << c[2 * k] << "\" y=\"" << c[2 * k + 1] << "\"/>"; o << "</InputRect>"
       << "<OutputRect orientation=\"0\"><v x=\"-0.5\" y=\"-0.5\"/><v x=\"0.5\" y=\"-0.5\"/><v x=\"0.5\" y=\"0.5\"/><v x=\"-0.5\" y=\"0.5\"/></OutputRect>";
-    o << "<FixtureInstance name=\"FixtureInstance\"><Fixture name=\"Fixture\" uuid=\"ms2fixture\" fixtureName=\"\"><Params name=\"Params\"><ParamFixturePixels storage=\"0\" name=\"Pixels\">"; PR("Width", 1, g.pw, 1, 1024); PR("Height", 1, g.ph, 1, 1024);
-    o << "<ParamChoice name=\"Color Format\" T=\"STRING\" default=\"rgb\" value=\"" << fmt << "\" storeChoices=\"0\"/><ParamChoice name=\"Distribution\" T=\"INT32\" default=\"170\" value=\"" << dist << "\" storeChoices=\"0\"/>"; PR("Gamma", 2.5, g.gamma, 1, 4);
-    o << "</ParamFixturePixels></Params></Fixture></FixtureInstance></DmxSlice>"; }
-  const uint32_t ip = dmxIpParse(g.ip);
-  o << "</layers><OutputDevice><OutputDeviceDmx name=\"Lumiverse\" deviceId=\"Lumiverse\" idHash=\"0\"><Params name=\"Params\">"; PR("Framerate", 30, g.fps, 1, 60); PR("Delay", 40, 40, 0, 1000);
-  o << "<ParamChoice name=\"Dmx Interface\" T=\"INT32\" default=\"0\" value=\"0\" storeChoices=\"0\"/></Params><DmxOutputParams name=\"Params\"><Param name=\"TargetIP\" default=\"TT_DISABLED\" value=\"" << (ip ? "TT_IP&#10;" + std::to_string(ip) : std::string("TT_DISABLED")) << "\"/>";
-  PR("Net", 0, g.net, 0, 127); PR("Subnet", 0, g.sub, 0, 15); PR("Universe", 0, g.uni, 0, 15); o << "</DmxOutputParams></OutputDeviceDmx></OutputDevice></DmxScreen>";
+    o << "<FixtureInstance name=\"FixtureInstance\"><Fixture name=\"Fixture\" uuid=\"ms2fixture\" fixtureName=\"\"><Params name=\"Params\"><ParamFixturePixels storage=\"0\" name=\"Pixels\">"; PR("Width", 1, F.w, 1, 1024); PR("Height", 1, F.h, 1, 1024);
+    o << "<ParamChoice name=\"Color Format\" T=\"STRING\" default=\"rgb\" value=\"" << F.fmt << "\" storeChoices=\"0\"/><ParamChoice name=\"Distribution\" T=\"INT32\" default=\"170\" value=\"" << F.dist << "\" storeChoices=\"0\"/>"; PR("Gamma", 2.5, F.gamma, 1, 4);
+    o << "</ParamFixturePixels></Params></Fixture></FixtureInstance></DmxSlice>"; (void)len; }
+  o << "</layers><OutputDevice><OutputDeviceDmx name=\"Lumiverse\" deviceId=\"Lumiverse\" idHash=\"0\"><Params name=\"Params\">"; PR("Framerate", 30, D.fps, 1, 60); PR("Delay", 40, 40, 0, 1000);
+  o << "<ParamChoice name=\"Dmx Interface\" T=\"INT32\" default=\"0\" value=\"0\" storeChoices=\"0\"/></Params><DmxOutputParams name=\"Params\"><Param name=\"TargetIP\" default=\"TT_DISABLED\" value=\"" << (D.ipOn && D.ip ? "TT_IP&#10;" + std::to_string(D.ip) : std::string("TT_DISABLED")) << "\"/>";
+  PR("Net", 0, D.port >> 8, 0, 127); PR("Subnet", 0, (D.port >> 4) & 15, 0, 15); PR("Universe", 0, D.port & 15, 0, 15); o << "</DmxOutputParams></OutputDeviceDmx></OutputDevice></DmxScreen>";
   return o.str(); }
+std::string dmxScreenXml(const DmxGen& g, int lumId) { return dmxXml(dmxFromGen(g, lumId)); }
+/** Окно поправило светильники: отметить (XML пересоберётся потом), сразу пересчитать вселенные. */
+inline void dmxTouch(DmxScr& D) { dmxRecalc(D); gDmxDirty = true; }
+/** Наши данные → сырые XML (по одному на экран), подпись — чтобы разбор не перезаписал данные. */
+void dmxFlush() { if (!gDmxDirty) return; gResDmx.clear(); for (auto& D : DMXO) gResDmx.push_back(dmxXml(D)); size_t sig = gResDmx.size(); for (auto& r : gResDmx) sig = sig * 131 + std::hash<std::string>()(r); gDmxSig = sig; gDmxDirty = false; }
 /** Параметры уже существующего экрана — чтобы «Изменить…» открывал то, что есть (по первому светильнику). */
 DmxGen dmxGenFrom(const DmxScr& D) { DmxGen g; snprintf(g.name, sizeof g.name, "%s", D.name.c_str()); const std::string ip = dmxIpStr(D); snprintf(g.ip, sizeof g.ip, "%s", D.ipOn && D.ip != 0xFFFFFFFFu ? ip.c_str() : "");
   g.net = D.port >> 8; g.sub = (D.port >> 4) & 15; g.uni = D.port & 15; g.fps = D.fps; g.count = std::max(1, (int)D.fx.size());
