@@ -59,13 +59,19 @@ inline void install() {
     state = 6;
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH); std::wstring app(exe); const std::wstring dir = app.substr(0, app.find_last_of(L"\\/"));
     const std::wstring cmd = d + L"\\update.cmd"; const DWORD pid = GetCurrentProcessId();
-    std::wstring sc = L"@echo off\r\nchcp 65001 >nul\r\nset P=" + std::to_wstring(pid) + L"\r\npowershell -NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id %P% -ErrorAction SilentlyContinue\"\r\n"
-      L"rmdir /s /q \"" + x + L"\" 2>nul\r\npowershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" + zip + L"' -DestinationPath '" + x + L"' -Force\"\r\n"
-      L"robocopy \"" + x + L"\" \"" + dir + L"\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS >nul\r\nstart \"\" \"" + app + L"\"\r\n";
+    const std::wstring lg = d + L"\\update.log";  // журнал шагов установки (если что-то пойдёт не так — видно, где)
+    std::wstring sc = L"@echo off\r\nchcp 65001 >nul\r\nset P=" + std::to_wstring(pid) + L"\r\n"
+      L"echo %date% %time% start > \"" + lg + L"\"\r\n"
+      L"powershell -NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id %P% -Timeout 20 -ErrorAction SilentlyContinue; Stop-Process -Id %P% -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800\"\r\n"  // программа не закрылась за 20 с — закрываем сами
+      L"echo %time% closed >> \"" + lg + L"\"\r\n"
+      L"rmdir /s /q \"" + x + L"\" 2>nul\r\npowershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" + zip + L"' -DestinationPath '" + x + L"' -Force\" >> \"" + lg + L"\" 2>&1\r\n"
+      L"echo %time% unzipped >> \"" + lg + L"\"\r\n"
+      L"robocopy \"" + x + L"\" \"" + dir + L"\" /E /R:15 /W:1 /NFL /NDL /NJH /NJS >> \"" + lg + L"\"\r\necho %time% robocopy %ERRORLEVEL% >> \"" + lg + L"\"\r\n"
+      L"start \"\" \"" + app + L"\"\r\necho %time% restarted >> \"" + lg + L"\"\r\n";
     { FILE* fp = _wfopen(cmd.c_str(), L"wb"); if (fp) { const std::string sc8 = u8(sc); fwrite(sc8.data(), 1, sc8.size(), fp); fclose(fp); } }
     STARTUPINFOW si = {sizeof si}; si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; PROCESS_INFORMATION pi = {};
     std::wstring cl = L"cmd.exe /c \"" + cmd + L"\"";
-    if (CreateProcessW(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); PostMessageW(A.hwnd, WM_CLOSE, 0, 0); }
+    if (CreateProcessW(nullptr, cl.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); Sleep(1500); gUpdExit = true; PostMessageW(A.hwnd, WM_CLOSE, 0, 0); }  // полторы секунды — видно «100 %, ставлю»
     else { std::lock_guard<std::mutex> g(mx); err = "не удалось запустить установку"; state = 4; }
   }).detach();
 }

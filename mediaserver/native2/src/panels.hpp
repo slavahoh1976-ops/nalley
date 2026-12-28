@@ -436,6 +436,20 @@ inline void clip() {
       if (ld) { DL()->AddLine(ImVec2(b0.x + 3, b0.y + 7), ImVec2(b0.x + 6, b0.y + 10), C(0xffffff), 2); DL()->AddLine(ImVec2(b0.x + 6, b0.y + 10), ImVec2(b0.x + 11, b0.y + 3), C(0xffffff), 2); }
       text(ImVec2(b1.x + 6, cb.y), ImVec2(cb.x + 122, cb.y + 18), "Решает слой", F.f12, C(ld ? 0xdddddd : 0x999999), 0); }
     ImGui::SetCursorScreenPos(ImVec2(r0.x, r0.y + pp::RH)); }
+  if (m && m->audio && !K.noA) {  // звук — сверху, как в Resolume (блок того же вида, что видео); ✕ — убрать звук, пока клип не положат из папки заново
+    ImVec2 a, b; pp::rowRect(58, a, b); DL()->AddRectFilled(a, b, C(0x3a1f2b)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
+    ImGuiStorage* stg = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID("audb"); bool open = stg->GetBool(key, true);
+    ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("##audb", ImVec2(std::max(40.f, std::min((b.x - a.x) * 0.7f, b.x - a.x - 100)), 58))) { open = !open; stg->SetBool(key, open); }
+    const float cx = a.x + 13, cy = (a.y + b.y) / 2; if (open) DL()->AddTriangleFilled(ImVec2(cx - 5, cy - 3), ImVec2(cx + 5, cy - 3), ImVec2(cx, cy + 3), C(0xf3d3e3)); else DL()->AddTriangleFilled(ImVec2(cx - 2, cy - 5), ImVec2(cx - 2, cy + 5), ImVec2(cx + 4, cy), C(0xf3d3e3));
+    const ImVec2 th(a.x + 26, a.y + 9), th2(th.x + 72, th.y + 40); DL()->AddRectFilled(th, th2, C(0x1a0c12)); DL()->AddRect(th, th2, C(0x5a3344)); auto wi = m->wav.empty() ? nullptr : wavInfo(*m);
+    if (wi && wi->done && !wi->pk.empty()) { const int n = (int)wi->pk.size(); for (int x = 0; x < 72; x++) { const float v = wi->pk[size_t(x * n / 72)]; DL()->AddLine(ImVec2(th.x + x, (th.y + th2.y) / 2 - v * 18), ImVec2(th.x + x, (th.y + th2.y) / 2 + v * 18 + 1), IM_COL32(230, 130, 175, 255)); } }
+    const std::string fnm = u8(m->path.substr(m->path.find_last_of(L"\\/") + 1)); text(ImVec2(th2.x + 9, a.y + 5), ImVec2(b.x - 40, a.y + 21), fnm.c_str(), F.f12, C(0xf0e4ea), 0);
+    std::string inf = m->ainfo; if (inf.empty() && wi && wi->done && wi->sr > 0) { char t[64]; snprintf(t, sizeof t, "%.3f кГц, %s", wi->sr / 1000.0, wi->ch == 1 ? "моно" : wi->ch == 2 ? "стерео" : "многоканальный"); inf = t; for (auto& ch : inf) if (ch == '.') ch = ','; } if (inf.empty()) inf = "звук";
+    text(ImVec2(th2.x + 9, a.y + 21), ImVec2(b.x - 40, a.y + 37), inf.c_str(), F.f11, C(0xe4b8cc), 0);
+    { char fb[64]; const double d = m->dur; snprintf(fb, sizeof fb, "%02d:%02d:%02d.%03d, %.2f BPM", int(d / 3600), int(d / 60) % 60, int(d) % 60, int((d - std::floor(d)) * 1000), A.cmp.bpm); text(ImVec2(th2.x + 9, a.y + 37), ImVec2(b.x - 40, a.y + 53), fb, F.mono11, C(0xe4b8cc), 0); }
+    BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15; if (button("audx", ImVec2(b.x - 32, a.y + 4), ImVec2(26, 20), "✕", x)) K.noA = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Убрать звук из этого клипа (вернуть — положить файл из папки заново)");
+    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); if (open && !K.noA) { volRow(&K.vol); panRow(&K.pan); } }
   // источник (.srcb): синий заголовок с картинкой, имя, тип; ⤢ ✕ и RGBA
   if (gFitScroll) { ImGui::SetScrollHereY(0.2f); gFitScroll = false; }  // проверка: прокрутить панель к блоку источника
   { ImVec2 a, b; pp::rowRect(58, a, b); DL()->AddRectFilled(a, b, C(pp::RGR)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
@@ -450,7 +464,7 @@ inline void clip() {
     const std::string nm = K.gen >= 0 ? std::string(m2::kGen[K.gen].n) : K.cgen >= 0 ? std::string(cg::kG[K.cgen].n) : m ? m->name : ui::clipName(K);
     text(ImVec2(th2.x + 9, a.y + 5), ImVec2(b.x - 100, a.y + 21), nm.c_str(), F.f12, C(0xe9e9e9), 0);
     std::string info; char fb[64];
-    if (isGen) info = "генератор"; else if (isNdi) info = "приём NDI"; else if (m) { snprintf(fb, sizeof fb, "%dx%d", m->w, m->h); info = (m->img ? "картинка " : "") + m->codec + ", " + fb; if (!m->img) { snprintf(fb, sizeof fb, ", %.2f Fps", m->fps); info += fb; } }
+    if (isGen) info = "генератор"; else if (isNdi) info = "приём NDI"; else if (m) { snprintf(fb, sizeof fb, "%dx%d", m->w, m->h); info = (m->img ? "картинка " : "") + (m->vinfo.empty() ? m->codec : m->vinfo) + ", " + fb; if (!m->img) { snprintf(fb, sizeof fb, ", %.2f Fps", m->fps); for (char* c = fb; *c; c++) if (*c == '.') *c = ','; info += fb; } }
     text(ImVec2(th2.x + 9, a.y + 21), ImVec2(b.x - 100, a.y + 37), info.c_str(), F.f11, C(0xb8c9e4), 0);
     if (m && !m->img && m->dur > 0) { const double d = m->dur; snprintf(fb, sizeof fb, "%02d:%02d:%02d.%03d", int(d / 3600), int(d / 60) % 60, int(d) % 60, int((d - std::floor(d)) * 1000)); text(ImVec2(th2.x + 9, a.y + 37), ImVec2(b.x - 100, a.y + 53), fb, F.mono11, C(0xb8c9e4), 0); }
     BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15;
@@ -482,19 +496,6 @@ inline void clip() {
       if (K.cgen == cg::MASK) maskRows(K); else if (K.cgen >= 0) { pp::AnScope ag(&K.an, "g:"); params(cg::kG[K.cgen].par, cg::kG[K.cgen].np, K.gv, &K.gtx); }
     }
   }
-  if (m && m->audio && !K.noA) {  // ✕ убрал звук — блока нет, пока клип не положат из папки заново. Звук клипа — отдельный розовый блок, как в Resolume: волна, кодек, частота, каналы; громкость и панорама
-    ImVec2 a, b; pp::rowRect(46, a, b); DL()->AddRectFilled(a, b, C(0x6b3550)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(0x000000));
-    ImGuiStorage* stg = ImGui::GetStateStorage(); const ImGuiID key = ImGui::GetID("audb"); bool open = stg->GetBool(key, true);
-    ImGui::SetCursorScreenPos(a); if (ImGui::InvisibleButton("##audb", ImVec2((b.x - a.x) * 0.7f, 46))) { open = !open; stg->SetBool(key, open); }
-    const float cx = a.x + 19, cy = (a.y + b.y) / 2; if (open) DL()->AddTriangleFilled(ImVec2(cx - 5, cy - 3), ImVec2(cx + 5, cy - 3), ImVec2(cx, cy + 3), C(0xf3d3e3)); else DL()->AddTriangleFilled(ImVec2(cx - 2, cy - 5), ImVec2(cx - 2, cy + 5), ImVec2(cx + 4, cy), C(0xf3d3e3));
-    const ImVec2 th(a.x + 32, a.y + 8), th2(th.x + 52, th.y + 29); DL()->AddRectFilled(th, th2, C(0x1a0c12)); auto wi = m->wav.empty() ? nullptr : wavInfo(*m);
-    if (wi && wi->done && !wi->pk.empty()) { const int n = (int)wi->pk.size(); for (int x = 0; x < 52; x++) { const float v = wi->pk[size_t(x * n / 52)]; DL()->AddLine(ImVec2(th.x + x, (th.y + th2.y) / 2 - v * 13), ImVec2(th.x + x, (th.y + th2.y) / 2 + v * 13 + 1), IM_COL32(230, 130, 175, 255)); } }
-    text(ImVec2(th2.x + 8, a.y + 6), ImVec2(b.x - 40, a.y + 24), ui::clipName(K).c_str(), F.f12, C(0xf0e4ea), 0);
-    char inf[96]; if (wi && wi->done && wi->sr > 0) snprintf(inf, sizeof inf, "звук · %.3f кГц · %s · %s", wi->sr / 1000.0, wi->ch == 1 ? "моно" : wi->ch == 2 ? "стерео" : (std::to_string(wi->ch) + " кан.").c_str(), fmtTime(m->dur).c_str()); else snprintf(inf, sizeof inf, "звук · %s", fmtTime(m->dur).c_str());
-    text(ImVec2(th2.x + 8, a.y + 23), ImVec2(b.x - 40, a.y + 40), inf, F.f11, C(0xe4b8cc), 0);
-    BtnStyle x; x.bg = 0xFFFFFFFF; x.bd = 0xFFFFFFFF; x.fg = 0xffffff; x.f = F.f15; if (button("audx", ImVec2(b.x - 32, a.y + 3), ImVec2(26, 20), "✕", x)) K.noA = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Убрать звук из этого клипа (вернуть — положить файл из папки заново)");
-    ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); if (open && !K.noA) { volRow(&K.vol); panRow(&K.pan); } }
   xform("cltrf", K.xf, 0, 0, &K.fit);
   fxChain("cfx", K.fx);
   dropHint("Перетащи сюда эффект, видео или источник");

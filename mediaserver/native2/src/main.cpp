@@ -102,7 +102,7 @@ constexpr int TW = 160, TH = 90;  // миниатюра
 struct Media {
   int id = 0; std::wstring path; std::string name, codec, err;
   int w = 0, h = 0; double fps = 25, dur = 0; bool own = false, audio = false, img = false /*картинка (PNG, JPG…): длина — «Цикл, с», как у генератора*/; std::vector<uint8_t> px /*картинка RGBA*/; ComPtr<ID3D11ShaderResourceView> full;
-  std::string wav; std::vector<uint8_t> thumb; ComPtr<ID3D11ShaderResourceView> tex; std::atomic<bool> ready{false}; bool lite = false /*только для браузера «Файлы»: миниатюра и сведения, без звука*/;
+  std::string vinfo, ainfo /*как в Resolume: «DXV 3.0 Normal Quality, No Alpha», «aac, 48,000 кГц, стерео»*/; std::string wav; std::vector<uint8_t> thumb; ComPtr<ID3D11ShaderResourceView> tex; std::atomic<bool> ready{false}; bool lite = false /*только для браузера «Файлы»: миниатюра и сведения, без звука*/;
 };
 struct Xf { float tx = 0, ty = 0, ax = 0, ay = 0, rot = 0, sc = 1, scw = 1, sch = 1, rx = 0, ry = 0; };
 
@@ -407,6 +407,17 @@ struct App {
     if (m.fps < 1 || m.fps > 300) m.fps = 25;
     size_t d = o.find("Duration: "); if (d != std::string::npos) { int hh = 0, mi = 0; double ss = 0; if (sscanf(o.c_str() + d + 10, "%d:%d:%lf", &hh, &mi, &ss) == 3) m.dur = hh * 3600 + mi * 60 + ss; }
     m.audio = o.find("Audio: ") != std::string::npos;
+    if (m.audio) { const size_t aq = o.find("Audio: "); const std::string al = o.substr(aq + 7, o.find('\n', aq) - aq - 7); std::string ac = al.substr(0, al.find_first_of(" ,(")); int hz = 0; std::string chs;  // сведения о звуке
+      { const size_t hp = al.find(" Hz"); if (hp != std::string::npos) { size_t s0 = al.rfind(' ', hp - 1); hz = atoi(al.c_str() + (s0 == std::string::npos ? 0 : s0 + 1)); } }
+      chs = al.find("stereo") != std::string::npos ? "стерео" : al.find("mono") != std::string::npos ? "моно" : al.find("5.1") != std::string::npos ? "5.1" : "";
+      char ab[96]; snprintf(ab, sizeof ab, "%s%s%.3f кГц%s%s", ac.c_str(), hz ? ", " : "", hz / 1000.0, chs.empty() ? "" : ", ", chs.c_str()); if (!hz) snprintf(ab, sizeof ab, "%s%s%s", ac.c_str(), chs.empty() ? "" : ", ", chs.c_str());
+      std::string t = ab; for (auto& ch : t) if (ch == '.') ch = ','; m.ainfo = t; }
+    if (m.codec == "dxv" || m.codec == "hap") {  // вариант DXV / HAP — по первому кадру, как пишет Resolume
+      ms::MovIndex ix; if (ms::movIndex(u8(m.path), ix) && ix.count()) { std::string q; const std::string fc = ix.fourcc;
+        if (m.codec == "hap") q = fc == "Hap1" ? "HAP" : fc == "Hap5" ? "HAP Alpha" : fc == "HapY" ? "HAP Q" : fc == "HapM" ? "HAP Q Alpha" : fc == "HapA" ? "HAP Alpha-Only" : "HAP";
+        else if (FILE* f = _wfopen(m.path.c_str(), L"rb")) { uint8_t h4[8] = {}; if (_fseeki64(f, (long long)ix.offs[0], SEEK_SET) == 0 && fread(h4, 1, 8, f) == 8) { const char s4[5] = {char(h4[3]), char(h4[2]), char(h4[1]), char(h4[0]), 0};
+            q = !strcmp(s4, "DXT1") ? "DXV 3.0 Normal Quality, No Alpha" : !strcmp(s4, "DXT5") ? "DXV 3.0 Normal Quality, With Alpha" : !strcmp(s4, "YCG6") ? "DXV 3.0 High Quality, No Alpha" : !strcmp(s4, "YG10") ? "DXV 3.0 High Quality, With Alpha" : (h4[3] & 0x40) ? "DXV, With Alpha" : "DXV, No Alpha"; } fclose(f); }
+        m.vinfo = q; } }
     wchar_t tp[MAX_PATH]; GetTempPathW(MAX_PATH, tp);
     WIN32_FILE_ATTRIBUTE_DATA fa = {}; GetFileAttributesExW(m.path.c_str(), GetFileExInfoStandard, &fa);
     const unsigned long long hsh = std::hash<std::wstring>()(m.path) ^ (unsigned long long)fa.nFileSizeLow * 1315423911ull ^ fa.ftLastWriteTime.dwLowDateTime;
@@ -1199,6 +1210,7 @@ std::string anSave(const char* who, int code, const AnMap& m) {
 bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) return false; int on = 0; if (sscanf(v[4].c_str(), "%d %f %f %f %d %d %f %f %f %d %d", &a.mode, &a.lo, &a.hi, &a.base, &a.dir, &on, &a.dur, &a.beats, &a.gain, &a.band, &a.esrc) < 3) return false;
   a.once = on; a.mode = std::max(1, std::min(7, a.mode)); a.t0s = v[5]; std::istringstream in(v[6]); std::vector<float> e; float x; while (in >> x) e.push_back(x); if (e.size() >= 4) a.env = e; a.T0 = tcx::nowS(); return true; }
 // ───────── настройки программы: звуковое устройство, выходы ─────────
+volatile bool gUpdExit = false;  // ставится обновление — после сохранения выйти сразу
 bool gPanelOff[32] = {};  // панели, убранные через правый щелчок по названию или «Вид» (номер панели как в ui::P_*)
 std::string gLayoutName = "Стандартная", gPendingIni;  // раскладка: имя; своя — загрузить перед следующим кадром
 struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false, bar = false, fft = false, ap = true, bl = true; } VW;  // «Вид» (S.V 1.0.x)
@@ -1317,7 +1329,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
       DragFinish(d); return 0; }
     case WM_SYSCOMMAND: if ((wp & 0xfff0) == SC_KEYMENU) return 0; break;
     case WM_CLOSE: if (!A.selftest) { A.save(dataDir() + L"last.ms2"); saveSettings(); } OUTS.closeAll(); recStop(); NOUT.stop(); SNDI.clear(); break;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_DESTROY: if (gUpdExit) TerminateProcess(GetCurrentProcess(), 0);  /* ставится обновление: всё сохранено — выходим сразу, не ждём фоновых потоков */ PostQuitMessage(0); return 0;
   }
   return DefWindowProcW(h, msg, wp, lp);
 }
