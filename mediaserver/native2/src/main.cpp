@@ -2220,9 +2220,12 @@ std::string bindTgName(const Bind& b) {
     case 2: { const size_t p = b.key.find('|'); return "параметр: " + (p == std::string::npos ? b.key : b.key.substr(p + 1)) + " (" + b.key.substr(0, p) + ")"; }
     case 3: return "очистить слой " + std::to_string(b.li + 1); case 4: return "затемнение"; case 5: return "выход на экран"; case 6: return "следующая колонка"; case 7: return "предыдущая колонка"; default: return "остановить всё"; } }
 void dmxSnap() { dmxLearn0.assign(DMXI.size(), {}); for (int i = 0; i < (int)DMXI.size(); i++) for (int c = 0; c < 512; c++) dmxLearn0[size_t(i)][size_t(c)] = dmxVal(i, c + 1); }
-void ui_learnParam(const std::string& key, float mn, float mx) { if (key.rfind("-|", 0) == 0) { A.status = "Ярлык: у этого параметра нет владельца — выберите клип, слой или композицию"; return; } learnT = Bind(); learnT.tg = 2; learnT.key = key; learnT.mn = mn; learnT.mx = mx; learnHas = true; pp::learnKey = key; dmxSnap();
+int gDupBind = -1;  // «Дублировать ярлык»: копия ждёт, на что ещё её поставить (следующий щелчок)
+bool dupTake(int tg, int li, int c, const std::string& key, float mn, float mx) { if (gDupBind < 0 || gDupBind >= (int)BINDS.size()) { gDupBind = -1; return false; }
+  Bind& b = BINDS[size_t(gDupBind)]; b.tg = tg; b.li = li; b.col = c; b.key = key; if (tg == 2) { b.mn = mn; b.mx = mx; } gDupBind = -1; saveSettings(); A.status = "Ярлык продублирован: " + bindInName(b) + " → ещё и " + bindTgName(b); return true; }
+void ui_learnParam(const std::string& key, float mn, float mx) { if (gDupBind >= 0 && key.rfind("-|", 0) != 0) { dupTake(2, 0, 0, key, mn, mx); return; } if (key.rfind("-|", 0) == 0) { A.status = "Ярлык: у этого параметра нет владельца — выберите клип, слой или композицию"; return; } learnT = Bind(); learnT.tg = 2; learnT.key = key; learnT.mn = mn; learnT.mx = mx; learnHas = true; pp::learnKey = key; dmxSnap();
   A.status = std::string("Назначение: теперь ") + (learnMode == 1 ? "нажми клавишу" : learnMode == 2 ? "двинь фейдер или нажми кнопку на пульте" : "пришли OSC-сообщение"); }
-void learnPick(int tg, int li, int c) { learnT = Bind(); learnT.tg = tg; learnT.li = li; learnT.col = c; learnHas = true; pp::learnKey.clear();
+void learnPick(int tg, int li, int c) { if (dupTake(tg, li, c, "", 0, 1)) return; learnT = Bind(); learnT.tg = tg; learnT.li = li; learnT.col = c; learnHas = true; pp::learnKey.clear();
   A.status = std::string("Назначение: теперь ") + (learnMode == 1 ? "нажми клавишу" : learnMode == 2 ? "нажми ноту или двинь фейдер на пульте" : learnMode == 4 ? "сдвинь фейдер на DMX-пульте" : "пришли OSC-сообщение"); dmxSnap(); }
 bool learnSel(int tg, int li, int c) { return learnHas && learnT.tg == tg && learnT.li == li && learnT.col == c; }
 /** Подпись ярлыка на элементе (как Resolume): только ярлыки текущего режима — клавиши, MIDI, OSC или DMX. */
@@ -2880,7 +2883,9 @@ void groupMenu() {
   if (mItem("Заблокировать содержимое", nullptr, g && g->lock, need)) { g->lock = !g->lock; for (int i : A.grpLayers(g->id)) A.layers[size_t(i)].lock = g->lock; }
   if (g) colorRow(g->color);
 }
+void shortcutItems(int tg, int li, int c, const std::string& key, float mn = 0, float mx = 1);
 void layerMenu(int li) {
+  if (learnMode) { shortcutItems(3, li, 0, ""); return; }
   if (li < 0 || li >= (int)A.layers.size()) return; Layer& L = A.layers[size_t(li)]; mHead(L.name);
   if (mItem("Новый", "Ctrl+L")) A.insLayer(0);
   if (mItem("Вставить выше")) A.insLayer(li);
@@ -2916,6 +2921,7 @@ void layerMenu(int li) {
   colorRow(L.color);
 }
 void colMenu(int c) {
+  if (learnMode) { shortcutItems(1, 0, c, ""); return; }
   if (c < 0 || c >= COLS) c = std::max(0, A.curCol); mHead(colName(c));
   if (mItem("Свойства колонки…")) { colSel = c; colPropOpen = true; }
   if (c < (int)COLM.size() && mMenu("Запуск по таймкоду")) { ColM& M = COLM[size_t(c)];
@@ -2970,7 +2976,8 @@ void clipMenu() {
   if (mMenu("Размер", has)) { const char* n[] = {"Заполнить (Fill)", "Вписать (Fit)", "Растянуть (Stretch)", "Исходный (Original)"}; const int v[] = {1, 0, 2, 3};  // как Resolume
     for (int k = 0; k < 4; k++) if (mItem(n[k], nullptr, K->fit == v[k])) { K->fit = v[k]; K->xf.scw = K->xf.sch = 1; }
     ImGui::Separator(); if (mItem("По ширине", nullptr, K->fit == 4)) { K->fit = 4; K->xf.scw = K->xf.sch = 1; } if (mItem("По высоте", nullptr, K->fit == 5)) { K->fit = 5; K->xf.scw = K->xf.sch = 1; } if (mItem("Решает слой", nullptr, K->fit < 0)) K->fit = -1; ImGui::EndMenu(); }
-  if (has && K->media >= 0) tcq::menu(K->media);
+  if (has && K->media >= 0) { if (auto J = tcq::jobOf(K->media)) { char b[64]; snprintf(b, sizeof b, "Отменить перекодировку (%d %%)", int(J->pct)); if (mItem(b)) tcq::cancel(K->media); }
+    else if (mMenu("Перекодировать для движка", !A.ffmpeg.empty())) { for (int i = 0; i < 4; i++) if (mItem(tcq::kFmtN[i])) tcq::start(K->media, i); ImGui::EndMenu(); } }
   if (mMenu("Миниатюра", has)) { if (mItem("Обновить (текущий кадр)", "Ctrl+Shift+T")) thumbFromFrame(); if (mItem("Загрузить из файла…")) { wchar_t fn[MAX_PATH] = L""; OPENFILENAMEW of = {}; of.lStructSize = sizeof of; of.hwndOwner = A.hwnd; of.lpstrFilter = L"Картинки\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0"; of.lpstrFile = fn; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST; if (GetOpenFileNameW(&of)) K->thumbF = u8(fn); } if (mItem("Сбросить", nullptr, false, K && !K->thumbF.empty() ? nullptr : "своей миниатюры нет")) K->thumbF.clear(); ImGui::EndMenu(); }
   ImGui::Separator();
   if (mItem("Постоянный (Persistent)", nullptr, K && K->pers, need)) K->pers = !K->pers;
@@ -2999,7 +3006,24 @@ void clipMenu() {
   if (K) colorRow(K->color);
 }
 /** Контекстное меню ячейки как в 1.0.x: у клипа — запуск, таймкод, стоп слоя, маршрутизатор и меню «Клип»; у пустой — вставить, источник, файл, добавить файлы. */
+/** Режим назначения (клавиатура / MIDI), правый щелчок по цели — как в Resolume: только «Убрать ярлык» и «Дублировать ярлык». */
+bool scMatch(const Bind& b, int tg, int li, int c, const std::string& key) { const bool mode = (learnMode == 1 && b.in == 0) || (learnMode == 2 && (b.in == 1 || b.in == 2)) || (learnMode == 3 && b.in == 3) || (learnMode == 4 && b.in == 4);
+  if (!mode || b.tg != tg) return false; if (tg == 2) return b.key == key; if (tg == 1) return b.col == c; if (tg == 3) return b.li == li; return b.li == li && b.col == c; }
+std::string oscAddrFor(const Bind& b); void ui_learnParam(const std::string& key, float mn, float mx);
+void shortcutItems(int tg, int li, int c, const std::string& key, float mn, float mx) { int n = 0, first = -1; for (int i = 0; i < (int)BINDS.size(); i++) if (scMatch(BINDS[size_t(i)], tg, li, c, key)) { if (first < 0) first = i; n++; }
+  mHead(n ? ("Ярлык: " + bindInName(BINDS[size_t(first)]) + (n > 1 ? " и ещё " + std::to_string(n - 1) : "")).c_str() : "Ярлыка нет");
+  auto pick = [&] { if (tg == 2) ::ui_learnParam(key, mn, mx); else learnPick(tg, li, c); };
+  if (learnMode >= 3) {  // OSC и DMX — как Resolume: ярлык создаётся из меню (OSC — адрес этого элемента, DMX — следующий свободный канал)
+    if (mItem(learnMode == 3 ? "Создать ярлык (адрес OSC)" : "Создать ярлык (следующий канал DMX)")) { pick(); createBindHere(); }
+    if (learnMode == 3 && mItem("Копировать адрес OSC")) { Bind t; t.tg = tg; t.li = li; t.col = c; t.key = key; const std::string ad = oscAddrFor(t); ImGui::SetClipboardText(ad.c_str()); A.status = "Скопировано: " + ad; }
+    ImGui::Separator(); }
+  if (mItem("Убрать ярлык", nullptr, false, n ? nullptr : learnMode >= 3 ? "сначала создай ярлык" : "щёлкни цель и нажми клавишу")) { BINDS.erase(std::remove_if(BINDS.begin(), BINDS.end(), [&](const Bind& b) { return scMatch(b, tg, li, c, key); }), BINDS.end()); saveSettings(); A.status = "Ярлык убран"; }
+  if (mItem("Дублировать ярлык", nullptr, false, n ? nullptr : "сначала назначь ярлык")) { BINDS.push_back(BINDS[size_t(first)]); gDupBind = (int)BINDS.size() - 1; learnHas = false; A.status = "Дублирование: щёлкни, чем ещё будет управлять «" + bindInName(BINDS.back()) + "»"; } }
+std::string gLrnKey; float gLrnMn = 0, gLrnMx = 1; bool gLrnOpen = false;
+void learnCtxParam(const std::string& key, float mn, float mx) { gLrnKey = key; gLrnMn = mn; gLrnMx = mx; gLrnOpen = true; }
+void learnCtxFrame() { if (gLrnOpen) { ImGui::OpenPopup("##lrnctx"); gLrnOpen = false; } if (MenuSt ms; ImGui::BeginPopup("##lrnctx")) { shortcutItems(2, 0, 0, gLrnKey, gLrnMn, gLrnMx); ImGui::EndPopup(); } }
 void cellMenu(int li, int c) {
+  if (learnMode) { shortcutItems(0, li, c, ""); return; }
   if (li < 0 || li >= (int)A.layers.size()) return; Layer& L = A.layers[size_t(li)]; Clip& K = L.cell(c); const char* lk = L.lock ? "слой заблокирован" : nullptr;
   if (!K.empty()) {
     if (mItem("Запустить")) A.trigger(li, c);
@@ -4070,6 +4094,14 @@ void utBuild() {
     gDmxSig = 0; dmxParse(); const bool back = DMXO.size() == 1 && DMXO[0].fx.size() == 2 && std::fabs(DMXO[0].fx[1].in[0] - x1) < .5f && DMXO[0].fx[1].start == s1;
     char b[160]; snprintf(b, sizeof b, "каналы %d и %d, XML экранов %zu, после разбора: светильников %zu, сдвиг %s", s0, s1, nraw, DMXO.empty() ? 0 : DMXO[0].fx.size(), back ? "сохранился" : "ПОТЕРЯН");
     utCheck("dmx_дерево_поле_как_resolume", s0 == 1 && s1 == 97 && nraw == 1 && back, b); gResDmx = gUtDmxKeep; gDmxDirty = false; gDmxSig = 0; dmxParse(); ao::selT = 0; }, 2);
+  // ярлыки как в Resolume: правый щелчок — «Убрать» / «Дублировать»; дубль — та же клавиша ещё на одну цель
+  utDo([] { const auto keep = BINDS; ui::setLearn(1); learnPick(0, 0, 1); Bind k; k.in = 0; k.code = ImGuiKey_J; learnBind(k);
+    BINDS.push_back(BINDS.back()); gDupBind = (int)BINDS.size() - 1; learnPick(0, 1, 3);  // «Дублировать», щелчок по другому клипу
+    int onJ = 0; bool both = false, first = false; for (auto& b : BINDS) if (b.in == 0 && b.code == ImGuiKey_J) { onJ++; both |= b.li == 1 && b.col == 3; first |= b.li == 0 && b.col == 1; }
+    BINDS.erase(std::remove_if(BINDS.begin(), BINDS.end(), [](const Bind& b) { return ui::scMatch(b, 0, 0, 1, ""); }), BINDS.end());  // «Убрать ярлык» у первого
+    int left = 0; for (auto& b : BINDS) left += b.in == 0 && b.code == ImGuiKey_J;
+    char t[128]; snprintf(t, sizeof t, "клавиша J на %d целях (дубль %s), после «Убрать» у первого осталось %d", onJ, both && first ? "ок" : "НЕТ", left);
+    utCheck("ярлык_убрать_дублировать", onJ == 2 && both && first && left == 1, t); BINDS = keep; ui::setLearn(0); }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
@@ -4236,7 +4268,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   { const std::wstring ff = exeDir() + L"ffmpeg\\ffmpeg.exe"; if (GetFileAttributesW(ff.c_str()) != INVALID_FILE_ATTRIBUTES) A.ffmpeg = u8(ff); }
   A.core.ffmpeg = A.ffmpeg; A.core.tickSec = 1.0 / 60; A.core.cacheBytes = size_t(512) << 20;
   if (!A.comp.init(A.dev.Get(), A.ctx.Get())) { MessageBoxW(A.hwnd, wd("Композитор не запустился: " + A.comp.err).c_str(), L"Медиасервер 2", MB_ICONERROR); return 1; }
-  pp::animNow = tcx::nowS; pp::learnParam = ui_learnParam; pp::learnCreate = ui::createBindHere; pp::dashLink = dashLinkFn; pp::dashName = dashNm;
+  pp::animNow = tcx::nowS; pp::learnParam = ui_learnParam; pp::learnCreate = ui::createBindHere; pp::dashLink = dashLinkFn; pp::learnCtx = ui::learnCtxParam; pp::dashName = dashNm;
   A.cgrOk = A.cgr.init(A.dev.Get()); if (!A.cgrOk) A.lastErr = "рисование текста: " + A.cgr.err;
   A.fxOk = A.fx.init(A.dev.Get(), A.ctx.Get()); if (!A.fxOk) A.lastErr = "эффекты: " + A.fx.err;
   A.amix.clockOf = [](int id, ms::LayerClock& c) { return A.core.clock(id, c); };
@@ -4290,7 +4322,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) ui::clipPaste();
     }
     shortcutsTick();
-    ui::frame(); if (!(aoWinUse && pnl::advOpen)) ui::askNameFrame(); ui::compSettingsDlg(); ui::uiPrefs(); ui::uiBinds(); ui::uiMediaMgr(); ui::uiHelp(); if (!A.selftest) A.undoWatch();
+    ui::frame(); if (!(aoWinUse && pnl::advOpen)) ui::askNameFrame(); ui::compSettingsDlg(); ui::learnCtxFrame(); ui::uiPrefs(); ui::uiBinds(); ui::uiMediaMgr(); ui::uiHelp(); if (!A.selftest) A.undoWatch();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A)) pnl::advOpen = true;
     scrPanelVis = pnl::advOpen;
     if (!aoWinUse || !pnl::advOpen) uiAdvOut();

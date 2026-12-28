@@ -29,6 +29,7 @@ inline void rowRect(float h, ImVec2& a, ImVec2& b) { a = ImGui::GetCursorScreenP
 inline void rowBg(ImVec2 a, ImVec2 b, uint32_t bg = RROW) { DL()->AddRectFilled(a, b, C(bg)); DL()->AddLine(ImVec2(a.x, b.y - .5f), ImVec2(b.x, b.y - .5f), C(RLN)); }
 inline bool noAnIcon = false;
 inline bool forceOpen = false;
+inline void (*learnCtx)(const std::string& key, float mn, float mx) = nullptr;  // назначение (клавиатура/MIDI): правый щелчок — «Убрать / Дублировать ярлык»
 inline void (*dashLink)(int knob, const std::string& key, const char* label, float mn, float mx) = nullptr;  // «Панель (Dashboard)»: привязать параметр к ручке
 inline const char* (*dashName)(int knob) = nullptr;  // проверки: все группы и разделы раскрыты
 inline void (*anSeen)(AnMap*, const std::string&) = nullptr;  // проверки: какие шестерёнки нарисованы  // строка внутри свёрнутой группы: слева стрелка, шестерёнки нет
@@ -112,7 +113,7 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
   label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false;
   if (learnOn && !curPath.empty()) { const std::string lk = curPath + "|" + anPre + l; const bool sel = lk == learnKey; DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(sel ? learnCol : (learnCol >> 1 & 0x7f7f7f)), 3, 0, sel ? 2.f : 1.f);
     if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx);
-    if (learnRClick && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && learnParam && learnCreate) { learnParam(lk, mn, mx); learnCreate(); } }  // правый щелчок — ярлык сразу (DMX: следующий канал, OSC: адрес)
+    if (learnCtx && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1)) learnCtx(lk, mn, mx); }  // правый щелчок — меню ярлыка (как Resolume, во всех режимах)  // правый щелчок — ярлык сразу (DMX: следующий канал, OSC: адрес)
   animCtl(a, b, l, v, mn, mx, am, an, key, ch);
   const ImVec2 va(a.x + LW, a.y), vb(a.x + LW + VW, b.y - 1);
   char t[48]; snprintf(t, sizeof t, fmt, *v * dispScale); for (char* p = t; *p; p++) if (*p == '.') *p = ',';
@@ -133,7 +134,7 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
   if (ImGui::IsItemActive()) { const float kk = (ImGui::GetIO().MousePos.x - ta.x - 2) / std::max(1.f, tb.x - ta.x - 4); *v = mn + (mx - mn) * std::max(0.f, std::min(1.f, kk)); ch = true; }
   if (sk::wheelOk() /* колесо — только если на поле нажали, как просили */) { *v = std::max(mn, std::min(mx, *v + ImGui::GetIO().MouseWheel * (mx - mn) / 100)); ch = true; }
-  if (!(learnOn && learnRClick) && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { *v = defV; if (an) an->base = defV; ch = true; }  // правый щелчок по строке — исходное значение
+  if (!(learnOn && !curPath.empty()) && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) { *v = defV; if (an) an->base = defV; ch = true; }  // правый щелчок по строке — исходное значение
   ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y));
   if (an) animRow(l, *an, mn, mx, fmt, dispScale, *v);
   return ch;

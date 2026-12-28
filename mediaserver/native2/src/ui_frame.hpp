@@ -129,8 +129,8 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);
     if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::EndDragDropSource(); }
     cellDrops(L, li, c);
-    if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }
-    if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
+    if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
+    if (MenuSt ms; ImGui::BeginPopupContextItem("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
     ImGui::PopID();
     DL()->AddRectFilled(a, b, C(on ? LIVE : has ? (K.color ? mixC(K.color, SLOTNM, .55f) : SLOTNM) : SLOT), 5);
     if (has && K.color && !on) DL()->AddRectFilled(a, ImVec2(a.x + 3, b.y), C(K.color));
@@ -153,14 +153,14 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   else if (ImGui::IsItemClicked(0)) { mSel.clear(); colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   cellDrops(L, li, c);
-  if (ImGui::IsItemClicked(1)) { colPropOpen = false; if (learnMode >= 3 && has) { A.selL = li; A.selC = c; learnPick(0, li, c); createBindHere(); }
-    else if (has && !learnMode) A.triggerQ(li, c);  // как Resolume: правый щелчок по картинке клипа — тоже запуск; меню — на подписи
-    else if (learnMode < 3) { A.selL = li; A.selC = c; ImGui::OpenPopup("cm"); } }
+  if (ImGui::IsItemClicked(1)) { colPropOpen = false;
+    if (has && !learnMode) A.triggerQ(li, c);  // как Resolume: правый щелчок по картинке клипа — тоже запуск; меню — на подписи
+    else { A.selL = li; A.selC = c; ImGui::OpenPopup("cm"); } }  // назначение ярлыков: меню ярлыка (как Resolume)
   if (MenuSt ms; ImGui::BeginPopup("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0)) { if (!ImGui::GetIO().KeyShift) mSel.clear(); else if (has) { if (mSel.empty() && selValid()) mSel.insert({A.selL, A.selC}); mSel.insert({li, c}); } A.selL = li; A.selC = c; colPropOpen = false; }  // подпись под клипом: выбрать для превью и панели «Клип»
-  if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; if (learnMode >= 3 && has) { learnPick(0, li, c); createBindHere(); } }
-  if (MenuSt ms; learnMode < 3 && ImGui::BeginPopupContextItem("cmn")) { cellMenu(li, c); ImGui::EndPopup(); }  // правый щелчок по подписи — то же меню клипа
+  if (ImGui::IsItemClicked(1)) { A.selL = li; A.selC = c; colPropOpen = false; }
+  if (MenuSt ms; ImGui::BeginPopupContextItem("cmn")) { cellMenu(li, c); ImGui::EndPopup(); }  // правый щелчок по подписи — то же меню клипа
   if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::TextDisabled("Ctrl — копия"); ImGui::EndDragDropSource(); }  // тащить — только за подпись (как 1.0.x): картинка запускает
   cellDrops(L, li, c);
   ImGui::PopID();
@@ -475,7 +475,7 @@ inline void gridPanel(ImVec2 a, ImVec2 b) {
       if (p.x + CW > clipL) colRects.push_back({p, ImVec2(p.x + CW, p.y + 30), c});
       if (p.x + CW > clipL) { if (button(id, p, ImVec2(CW, 30), nm.c_str(), ch, A.curCol == c)) { if (learnMode) learnPick(1, 0, c); A.triggerColumnQ(c); if (A.selL >= 0) A.selC = c; }  // превью идёт за колонкой: пустая ячейка — пустое превью
         if (learnMode) if (const char* bk = bindLabel(1, 0, c)) { DL()->AddRectFilled(ImVec2(p.x + 4, p.y + 4), ImVec2(p.x + CW - 4, p.y + 26), IM_COL32(0, 0, 0, 150), 3); text(ImVec2(p.x, p.y + 4), ImVec2(p.x + CW, p.y + 26), bk, F.f13, C(0xffffff), 1); }  // ярлык колонки — на заголовке
-        if (ImGui::IsItemClicked(1)) { colSel = c; if (learnMode >= 3) { learnPick(1, 0, c); createBindHere(); } else ImGui::OpenPopup("colctx"); }
+        if (ImGui::IsItemClicked(1)) { colSel = c; ImGui::OpenPopup("colctx"); }
         if (A.pending(-1, c)) DL()->AddRect(p, ImVec2(p.x + CW, p.y + 30), IM_COL32(255, 176, 46, int(120 + 135 * std::fabs(std::sin(ImGui::GetTime() * 8)))), 5, 0, 2.5f);
         if (c < (int)COLM.size() && COLM[size_t(c)].color) DL()->AddRectFilled(ImVec2(p.x + 2, p.y + 27), ImVec2(p.x + CW - 2, p.y + 30), C(COLM[size_t(c)].color), 2);
         BtnStyle cp = bs(F.f10, PAN, MUTE); cp.onBg = 0x1d2a44; cp.onFg = 0xffffff; snprintf(id, sizeof id, "colp%d", c); const bool ctc = c < (int)COLM.size() && COLM[size_t(c)].tc;
