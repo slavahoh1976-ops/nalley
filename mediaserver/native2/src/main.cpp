@@ -2332,7 +2332,7 @@ void uiAdvOut() {
       if (checkbox("on", ImVec2(r.x + 8, r.y + 4), &T.on, 18)) scrDirty = true;
       std::string sub = "без дисплея"; for (size_t m = 0; m < mons.size(); m++) if (T.hasMon && EqualRect(&mons[m].r, &T.mon)) sub = "Дисплей " + std::to_string(m + 1) + " (" + std::to_string(mons[m].r.right - mons[m].r.left) + "×" + std::to_string(mons[m].r.bottom - mons[m].r.top) + ")"; if (T.ndi) sub += " · NDI";
       text(ImVec2(r.x + 34, r.y + 1), ImVec2(r.x + W, r.y + 20), T.name.c_str(), F.f13b, C(sel ? 0x05140e : 0xffffff), 0); text(ImVec2(r.x + 34, r.y + 19), ImVec2(r.x + W, r.y + 36), sub.c_str(), F.f11, C(sel ? 0x0b2a1e : 0xaeb4bd), 0);
-      ImGui::SetCursorScreenPos(ImVec2(r.x + 30, r.y)); if (ImGui::InvisibleButton("s", ImVec2(W - 30, 38))) { selS = si; o::selT = 0; } if (ImGui::IsItemClicked(1)) { selS = si; o::selT = 0; o::openCtx(o::CX_SCR, si, 0); }
+      ImGui::SetCursorScreenPos(ImVec2(r.x + 30, r.y)); if (ImGui::InvisibleButton("s", ImVec2(W - 66, 38)))  /* до «+» справа: строка не должна перехватывать его щелчок */ { selS = si; o::selT = 0; } if (ImGui::IsItemClicked(1)) { selS = si; o::selT = 0; o::openCtx(o::CX_SCR, si, 0); }
       { BtnStyle pb = o::bs0(); pb.f = F.f13; if (button("adds", ImVec2(r.x + W - 30, r.y + 6), ImVec2(26, 26), "+", pb)) o::addSlice(si); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Добавить слайс в «%s»", T.name.c_str()); }
       ImGui::SetCursorScreenPos(ImVec2(r.x, r.y + 40));
       for (int i = 0; i < (int)T.sl.size(); i++) { ImGui::PushID(i); const ImVec2 q = ImGui::GetCursorScreenPos(); const bool ss = si == selS && o::selT == 1 && i == selSl;
