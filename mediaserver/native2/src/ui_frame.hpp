@@ -613,7 +613,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   if (ImGui::IsMouseHoveringRect(ca, cb) && ((hand[mi] && ImGui::IsMouseDown(0)) || ImGui::IsMouseDown(2))) { pan[mi].x += ImGui::GetIO().MouseDelta.x; pan[mi].y += ImGui::GetIO().MouseDelta.y; if (zoom[mi] <= 0) zoom[mi] = kFit; }
   if (zoom[mi] <= 0) pan[mi] = ImVec2(0, 0);
   if (src) { const float k = zoom[mi] > 0 ? zoom[mi] : kFit; const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2 + pan[mi].x, (ca.y + cb.y - sz.y) / 2 + pan[mi].y);
-    DL()->PushClipRect(ca, cb, true); DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); DL()->PopClipRect(); }
+    DL()->PushClipRect(ca, cb, true); DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); DL()->AddRect(ImVec2(p.x - 1, p.y - 1), ImVec2(p.x + sz.x + 1, p.y + sz.y + 1), C(0x3a4250)); DL()->PopClipRect(); }  // рамка кадра: масштаб и сдвиг видны и на чёрном
   // рамка трансформации клипа на превью (Transform Widget, как Resolume): внутри — двигать, квадратики на сторонах — растягивать, кружки в углах — поворачивать
   if (ms == -2 && gMonTw[mi] && sc && !sc->empty() && A.selL >= 0 && A.selL < (int)A.layers.size()) {
     Layer& L = A.layers[size_t(A.selL)]; Clip& K = *sc; auto md = K.media >= 0 ? A.byId(K.media) : nullptr; int nw = md ? md->w : A.cmp.W, nh = md ? md->h : A.cmp.H; if (nw <= 0) nw = A.cmp.W; if (nh <= 0) nh = A.cmp.H;
@@ -647,16 +647,16 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   DL()->AddRect(ca, cb, C(LINE), 4);
   const ImVec2 pa(a.x + 6, cb.y + 4), pb(b.x - 6, cb.y + 26);
   char cap[160];
-  const float capR = (!comp && pb.x - pa.x > 260) ? pb.x - 152 : pb.x - 30;  // подпись не заходит под масштаб
+  const float capR = (pb.x - pa.x > 260) ? pb.x - 152 : pb.x - 30;  // подпись не заходит под масштаб
   if (ms != -1 && ms != -2) { if (ms >= 0) snprintf(cap, sizeof cap, "%s · %d×%d", ms < (int)A.layers.size() ? A.layers[size_t(ms)].name.c_str() : "—", A.cmp.W, A.cmp.H); else if (ms == -3) snprintf(cap, sizeof cap, "Выбранный слой · %s", A.selL >= 0 && A.selL < (int)A.layers.size() ? A.layers[size_t(A.selL)].name.c_str() : "—"); else if (-10 - ms < (int)SCR.size()) snprintf(cap, sizeof cap, "Выход · %s · %d×%d", SCR[size_t(-10 - ms)].name.c_str(), W, H); else snprintf(cap, sizeof cap, "—"); text(pa, ImVec2(capR, pb.y), cap, F.f12, C(MUTE), 0); }
   else if (ms == -1) { snprintf(cap, sizeof cap, "Композиция · %d×%d", A.cmp.W, A.cmp.H); text(pa, pb, cap, F.f12, C(MUTE), 0);
     const bool live = std::any_of(A.layers.begin(), A.layers.end(), [](const Layer& L) { return L.active >= 0; });
-    if (live) text(ImVec2(pb.x - 81, pa.y), ImVec2(pb.x - 30, pb.y), "● эфир", F.f12, C(LIVE), 2); }
+    if (live) text(ImVec2(capR - 70, pa.y), ImVec2(capR - 6, pb.y), "● эфир", F.f12, C(LIVE), 2); }
   else if (gPvFileOn && A.selC < 0) { auto fm = A.byId(gPvFile.media); snprintf(cap, sizeof cap, "Превью · файл %s", fm ? fm->name.c_str() : ""); }
   else { if (sc && !sc->empty()) snprintf(cap, sizeof cap, "Превью · %s · %s, колонка %d", clipName(*sc).c_str(), A.layers[A.selL].name.c_str(), A.selC + 1); else snprintf(cap, sizeof cap, "Превью · нет клипа");
     text(pa, ImVec2(capR, pb.y), cap, F.f12, C(MUTE), 0); }
   BtnStyle g; g.f = F.f13; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = MUTE; char pid[8]; snprintf(pid, sizeof pid, "monm%d", mi); char gid[8]; snprintf(gid, sizeof gid, "mg%d", mi);
-  if (!comp && pb.x - pa.x > 260) {  // масштаб ▾ и рука — справа внизу, как Resolume
+  if (pb.x - pa.x > 260) {  // масштаб ▾ и рука — справа внизу, как Resolume (у всех мониторов, и у композиции)
     char zl[16]; if (zoom[mi] <= 0) snprintf(zl, sizeof zl, "Вписать"); else snprintf(zl, sizeof zl, "%.0f%%", zoom[mi] * 100); char zid[8], zp[8], hid[8]; snprintf(zid, sizeof zid, "mz%d", mi); snprintf(zp, sizeof zp, "mzp%d", mi); snprintf(hid, sizeof hid, "mh%d", mi);
     DL()->AddRectFilled(ImVec2(pb.x - 148, pa.y), ImVec2(pb.x, pb.y), C(0x161616));
     if (selectBox(zid, ImVec2(pb.x - 146, pa.y + 1), ImVec2(86, 20), zl, F.f12, 0xFFFFFFFF, 0xFFFFFFFF, 0xc8c8c8)) ImGui::OpenPopup(zp);
@@ -680,7 +680,9 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
 // ───────── заголовок, меню, строка состояния ─────────
 inline void titleBar(ImVec2 a, float w) {
   const ImVec2 b(a.x + w, a.y + 29); DL()->AddRectFilled(a, b, C(TITLE));
-  DL()->AddCircleFilled(ImVec2(a.x + 14.5f, a.y + 14.5f), 7, C(LIVE, .25f)); DL()->AddCircleFilled(ImVec2(a.x + 14.5f, a.y + 14.5f), 4.5f, C(LIVE));
+  { const bool air = !OUTS.wins.empty() && !outOff; const ImVec2 c(a.x + 14.5f, a.y + 14.5f); const float g = air ? 0.55f + 0.45f * std::sin(float(ImGui::GetTime()) * 4) : 0;  // точка — «в эфире»: красная и дышит, когда выход открыт
+    DL()->AddCircleFilled(c, 7, air ? C(LIVE, .25f * g) : C(0x2a2f38)); DL()->AddCircleFilled(c, 4.5f, air ? C(LIVE) : C(0x5a6270));
+    if (ImGui::IsMouseHoveringRect(ImVec2(c.x - 9, c.y - 9), ImVec2(c.x + 9, c.y + 9))) ImGui::SetTooltip(air ? "В эфире: выход открыт на %d дисплее(ях)" : "Выход не открыт (Выход на экран — F)", (int)OUTS.wins.size()); }
   std::string nm = A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1));
   { const size_t d = nm.rfind(".ms2"); if (d != std::string::npos) nm.resize(d); }
   char t[256]; snprintf(t, sizeof t, "Медиасервер — %s (%d×%d)", nm.c_str(), A.cmp.W, A.cmp.H); text(a, b, t, F.f12, C(MUTE), 1);
@@ -697,7 +699,8 @@ inline void titleBar(ImVec2 a, float w) {
   if (hv) ImGui::SetTooltip("%s", us == 2 ? ("Доступна версия " + nv + " — нажмите, чтобы обновить").c_str() : (std::string("Медиасервер 2 · ") + MS2_VERSION + " — нажмите, чтобы проверить обновления").c_str());
   static bool userAsk = false;
   static bool updProg = false;
-  if (clk) { if (us == 2) ImGui::OpenPopup("##updask"); else if (us != 5 && us != 6) { upd::check(true); userAsk = true; A.status = "Проверяю обновления…"; } }
+  const bool clk2 = clk || gUpdReq; gUpdReq = false;
+  if (clk2) { if (us == 2) ImGui::OpenPopup("##updask"); else if (us != 5 && us != 6) { upd::check(true); userAsk = true; A.status = "Проверяю обновления…"; } }
   if (userAsk && (us == 3 || us == 4 || us == 2)) { userAsk = false; if (us == 3) A.status = std::string("Установлена последняя версия — ") + MS2_VERSION; else if (us == 4) { std::lock_guard<std::mutex> g(upd::mx); A.status = "Не удалось проверить обновления: " + upd::err; } else ImGui::OpenPopup("##updask"); }
   if (us == 2 && !upd::asked) { upd::asked = true; ImGui::OpenPopup("##updask"); }  // сразу предлагаем, как только нашлась (раз на версию)
   if (ImGui::GetTime() - upd::lastCheck > 3 * 3600 && us != 1 && us != 5 && us != 6) upd::check(false);  // при запуске и раз в 3 часа

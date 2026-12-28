@@ -207,7 +207,7 @@ int VDECK = 0;                                  // дека, которую по
 std::vector<std::string> DECKS = {"Дека 1"};
 struct Group { int id = 0; std::string name; float op = 1, mst = 1; int blend = 0; bool byp = false, solo = false, cl = false, igncol = false, lock = false; uint32_t color = 0; };
 std::map<int, uint32_t> DECKC;  // цвета дек
-bool outOff = false;           // «Выход → Отключён»
+bool outOff = false; bool gUpdReq = false;  // меню «Проверить обновления…» — как щелчок по значку версии           // «Выход → Отключён»
 std::vector<Group> GROUPS;
 struct CellRect { ImVec2 a, b; int li, c; }; std::vector<CellRect> cellRects; struct ColRect { ImVec2 a, b; int c; }; std::vector<ColRect> colRects;  // кнопки колонок этого кадра (проверка мышью)  // ячейки этого кадра (бросок файлов из Проводника, проверка интерфейса)
 struct ColM { std::string name; uint32_t color = 0; bool sync = false, keepEmpty = false /*пустая ячейка не трогает слой; по умолчанию — гасит, как Resolume*/; int trans = 0 /*0 решает слой, 1 плавный, 2 резкий*/; float tdur = 0.5f, bpm = 0, autoS = 0; bool tc = false; std::string tcv = "00:00:00:00"; int snap = 0 /*Beat Snap колонки: 0 решает композиция, 1 нет, далее как у клипа*/; };  // колонка: своё имя (пусто — «Колонка N»)
@@ -3451,7 +3451,7 @@ void menuItems(int i) {
       mItem("Редактор фикстур…", nullptr, false, NS);
       ImGui::Separator();
       if (mItem("О программе")) A.status = "Медиасервер 2 · v" MS2_VERSION " — для LED-экранов VIDEO LAND";
-      if (mItem("Сохранить диагностику")) saveDiag(); if (mItem("Проверить обновления…")) ShellExecuteW(nullptr, L"open", L"https://github.com/slavahoh1976-ops/nalley/releases", nullptr, nullptr, SW_SHOWNORMAL); if (mItem("Руководство")) helpOpen = true; if (mItem("Импорт из Resolume…")) avcDialog();
+      if (mItem("Сохранить диагностику")) saveDiag(); if (mItem("Проверить обновления…")) gUpdReq = true; if (mItem("Руководство")) helpOpen = true; if (mItem("Импорт из Resolume…")) avcDialog();
       ImGui::Separator(); if (mItem("Скрыть", "Ctrl+H")) ShowWindow(A.hwnd, SW_MINIMIZE);
       if (mItem("Выйти", "Alt+F4")) SendMessageW(A.hwnd, WM_CLOSE, 0, 0);
       break;
