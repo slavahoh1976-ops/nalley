@@ -1553,6 +1553,8 @@ bool importAvc(const std::wstring& path, std::string& msg) {
   msg = "Импортировано из Resolume: " + std::to_string(nL) + " сл., " + std::to_string(files.size()) + " файл."; mmOpen = true; return true; }  // как в 1.0.x — сразу медиаменеджер
 void avcDialog() { wchar_t buf[MAX_PATH * 2] = {0}; OPENFILENAMEW of = {sizeof of}; of.hwndOwner = A.hwnd; of.lpstrFile = buf; of.nMaxFile = MAX_PATH * 2; of.lpstrFilter = L"Композиция Resolume\0*.avc;*.xml\0"; of.Flags = OFN_FILEMUSTEXIST;
   if (GetOpenFileNameW(&of)) { std::string m; if (importAvc(buf, m)) A.status = m; else MessageBoxW(A.hwnd, wd(m).c_str(), L"Импорт из Resolume", MB_OK | MB_ICONWARNING); } }
+/** Последняя колонка всегда пустая, про запас: что-то попало в неё (вставка, файл, генератор) — справа появляется новая. На всех деках. */
+void spareCol() { if (COLS >= 999) return; for (auto& L : A.layers) for (int d = 0; d < (int)DECKS.size(); d++) if (!L.at(d, COLS - 1).empty()) { A.insCol(COLS); return; } }
 void compDialog(bool saveAs);
 namespace ui { void resetUi(); }
 /** «Композиция → Новая» (Ctrl+N): новое шоу — пустая композиция и весь интерфейс по умолчанию. */
@@ -2853,7 +2855,8 @@ void clipCopy(bool cut) {
     clipBufHas = !clipBufM.empty(); A.status = std::string(cut ? "Вырезано" : "Скопировано") + " клипов: " + std::to_string(clipBufM.size()); if (cut) delSelected(); return; }
   if (!selValid() || A.layers[size_t(A.selL)].cell(A.selC).empty()) return; clipBufM.clear(); clipBuf = A.layers[size_t(A.selL)].cell(A.selC); clipBufHas = true; if (cut) { if (A.layers[size_t(A.selL)].isLive(A.selC)) A.stopLayer(A.selL); A.layers[size_t(A.selL)].cell(A.selC) = Clip(); } }
 void clipPaste() { if (!selValid() || !clipBufHas) return;
-  if (!clipBufM.empty()) { mSel.clear(); int n = 0; for (auto& it : clipBufM) { const int li = A.selL + it.dl, c = A.selC + it.dc; if (li >= (int)A.layers.size() || c >= COLS || A.layers[size_t(li)].lock) continue; A.layers[size_t(li)].cell(c) = it.k; mSel.insert({li, c}); n++; }
+  if (!clipBufM.empty()) { { int need = 0; for (auto& it : clipBufM) need = std::max(need, A.selC + it.dc + 1); const int add = std::max(0, need - COLS); for (int k = 0; k < add; k++) A.insCol(COLS); if (add) A.status = "Добавлено колонок: " + std::to_string(add); }  // не хватает колонок — появляются сами
+    mSel.clear(); int n = 0; for (auto& it : clipBufM) { const int li = A.selL + it.dl, c = A.selC + it.dc; if (li >= (int)A.layers.size() || c >= COLS || A.layers[size_t(li)].lock) continue; A.layers[size_t(li)].cell(c) = it.k; mSel.insert({li, c}); n++; }
     A.status = "Вставлено клипов: " + std::to_string(n) + (n < (int)clipBufM.size() ? " (не влезли: " + std::to_string(clipBufM.size() - n) + ")" : ""); return; }
   A.layers[size_t(A.selL)].cell(A.selC) = clipBuf; }
 void clipMenu() {
@@ -3954,6 +3957,14 @@ void utBuild() {
     const bool ok = open && fxOk && ld && A.cmp.name == "Шоу «Тест»" && A.cmp.desc == "строка 1\nстрока 2";
     utCheck("настройки_композиции_как_resolume", ok, std::string("окно ") + (open ? "открылось" : "НЕТ") + ", эффекты " + (fxOk ? "ок" : "НЕТ") + ", имя «" + A.cmp.name + "», описание строк " + std::to_string(std::count(A.cmp.desc.begin(), A.cmp.desc.end(), '\n') + 1));
     A.cmp.name.clear(); A.cmp.desc.clear(); A.cmp.fx.clear(); }, 2);
+  // колонки сами: вставка шире сетки добавляет колонки; последняя колонка всегда пустая
+  utDo([] { int md = -1; { std::lock_guard<std::mutex> g(A.mm); for (auto& x : A.media) if (!x->path.empty()) { md = x->id; break; } } gGs[0] = COLS;
+    if (md >= 0) { for (auto& L : A.layers) for (int c = 0; c < COLS; c++) L.cell(c) = Clip(); A.layers[0].cell(0).media = md; A.layers[0].cell(1).media = md; A.layers[0].cell(2).media = md;
+      ui::mSel = {{0, 0}, {0, 1}, {0, 2}}; A.selL = 0; A.selC = 0; ui::clipCopy(false); A.selL = 0; A.selC = COLS - 1; ui::clipPaste(); } }, 3);
+  utDo([] { bool lastEmpty = true; for (auto& L : A.layers) lastEmpty &= L.cell(COLS - 1).empty(); const int c0 = gGs[0];
+    const bool ok = COLS == c0 + 3 && lastEmpty && !A.layers[0].cell(c0 + 1).empty();  // 3 клипа с последней колонки: +2 под них и +1 запасная
+    utCheck("колонки_сами_и_запасная", ok, "было колонок " + std::to_string(c0) + ", стало " + std::to_string(COLS) + (lastEmpty ? ", последняя пустая" : ", последняя ЗАНЯТА"));
+    ui::mSel.clear(); for (auto& L : A.layers) for (int c = 0; c < COLS; c++) L.cell(c) = Clip(); }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
@@ -4137,7 +4148,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep(); tcq::step();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep(); tcq::step(); spareCol();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { ImGuiIO& io = ImGui::GetIO(); const float s = uiS(); uiScale = s;  // масштаб интерфейса: всё окно — в логических точках, мышь делим, кадр рисуется в полном разрешении
       if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(evDone, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }
