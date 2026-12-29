@@ -5,6 +5,7 @@
 
 def P(i, l, mn, mx, st, df, t='n'): return dict(id=i, l=l, mn=mn, mx=mx, st=st, df=df, t=t)
 def SEL(i, l, opts, df): return dict(id=i, l=l, t='s', opts=opts, sdef=df)
+BKG = lambda df='k': SEL('bk', 'Фон', [('o', 'Оригинал'), ('t', 'Прозрачный'), ('k', 'Чёрный')], df)  # убрать исходное видео — оставить только эффект
 def COL(i, l, df): return dict(id=i, l=l, t='c', sdef=df)
 SRC = lambda df='c', th=30: [SEL('src', 'Источник', [('l', 'Яркость картинки'), ('a', 'Альфа (прозрачность)'), ('c', 'Контраст (края и детали)')], df), P('th', 'Порог', 0, 95, 1, th, 'p')]
 BLEND = lambda df='a': [SEL('m', 'Наложение', [('a', 'Сложение (свет)'), ('o', 'Поверх'), ('e', 'Только эффект')], df)]
@@ -89,7 +90,7 @@ dict(k='y6_ink', n='Чернильный дым', en='Ink Smoke', notch=True, di
      + SRC('c', 30) + [COL('c1', 'Цвет 1', '#8a5cff'), COL('c2', 'Цвет 2', '#20e0ff')] + BLEND('a') + ENG(80, 40),
  pre=[('Огненный', 'c1=#ff5a1f;c2=#ffd34d'), ('Белый дым', 'c1=#ffffff;c2=#9fb6d8;dn=70')],
  gl=r'''vec2 AS=vec2(asp,1.);float s=0.,tt=t*P[1]/100.*.35;float rr=P[0]/R.y;
-  for(int k=0;k<8;k++){float fk=float(k)/7.;vec2 w=vec2(fbm(u*AS*P[3]+vec2(tt,float(k)*.7)),fbm(u*AS*P[3]+vec2(3.1,-tt+float(k)*.4)))-.5;
+  float jt0=h1(u*R+fract(t*3.7)*91.);for(int k=0;k<8;k++){float fk=(float(k)+jt0)/8.;vec2 w=vec2(fbm(u*AS*P[3]+vec2(tt,float(k)*.7)),fbm(u*AS*P[3]+vec2(3.1,-tt+float(k)*.4)))-.5;
    vec2 q=u-vec2(0.,fk*rr*2.2)+w*fk*rr*5./AS;s+=MKD(q,P[4],P[5]/100.,2.+fk*P[0]*.35)*(1.-fk*.75);}
   float sm2=fbm(u*AS*P[3]*1.7+vec2(tt*.6,-tt*1.6));float dn=clamp(s/4.*P[2]/100.*(.45+.9*sm2),0.,1.);float m2=fbm(u*AS*3.+vec2(0.,-tt*2.));vec3 col=mix(C0.rgb,C1.rgb,m2)*dn*1.25;
   o=nmix(c,col,dn,P[6]);'''),
@@ -132,24 +133,24 @@ dict(k='y6_strobe', n='Стробирующие контуры', en='Strobe Edge
 # ───────────── 3D ─────────────
 dict(k='y6_rutt', n='Линии Rutt-Etra 3D', en='Rutt-Etra 3D', notch=False, diff=False,
  par=[P('n', 'Линий', 20, 300, 1, 90), P('dp', 'Глубина', 0, 300, 1, 100, 'p'), P('tl', 'Наклон', 0, 75, 1, 45, 'd'), P('rs', 'Вращение, °/с', -90, 90, 1, 8),
-      P('w', 'Толщина линии', 5, 90, 1, 30, 'p'), P('ic', 'Цвет из картинки', 0, 100, 1, 100, 'p'), P('bg', 'Фон-картинка', 0, 100, 1, 0, 'p'), COL('c1', 'Цвет линий', '#5affd2')],
+      P('w', 'Толщина линии', 5, 90, 1, 30, 'p'), P('ic', 'Цвет из картинки', 0, 100, 1, 100, 'p'), BKG('k'), COL('c1', 'Цвет линий', '#5affd2')],
  pre=[('Вид сверху', 'tl=0;rs=0'), ('Неон', 'ic=0;c1=#ff2bd6')],
  gl=CAM + r'''float SM=.8/P[0];
   #define HS(q) (lum(tx(q+vec2(SM,SM)).rgb+tx(q-vec2(SM,SM)).rgb+tx(q+vec2(SM,-SM)).rgb+tx(q+vec2(-SM,SM)).rgb)*.25)
-  float Hm=P[1]/100.*.22;vec3 bgc=c.rgb*P[6]/100.;o=vec4(bgc,1.);
+  float Hm=P[1]/100.*.22;float BK=P[6];vec3 bgc=BK<.5?c.rgb:vec3(0);float bga=BK<.5?c.a:BK<1.5?0.:1.;o=vec4(bgc,bga);
   if(rd.z<-1e-3){float tA=(Hm-ro.z)/rd.z,tB=(0.-ro.z)/rd.z;float pt=tA,hit=-1.;vec2 hu=vec2(0);
    for(int i=0;i<=100;i++){float tt=mix(tA,tB,float(i)/100.);vec3 p=ro+rd*tt;vec2 q=vec2(p.x/asp+.5,p.y+.5);
     float hh=(q.x<0.||q.y<0.||q.x>1.||q.y>1.)?-1.:HS(q)*Hm;if(p.z<=hh){hit=tt;break;}pt=tt;}
    if(hit>0.){float a0=pt,a1=hit;for(int b=0;b<6;b++){float m=(a0+a1)*.5;vec3 p=ro+rd*m;vec2 q=vec2(p.x/asp+.5,p.y+.5);if(p.z<=HS(q)*Hm)a1=m;else a0=m;}
     vec3 p=ro+rd*a1;vec2 q=vec2(p.x/asp+.5,p.y+.5);float gy=q.y*P[0];float fy=abs(fract(gy)-.5);float wl=.5*P[4]/100.;float ln=smoothstep(wl,wl*.35,fy);
     vec3 lc=mix(C0.rgb,tx(vec2(q.x,(floor(gy)+.5)/P[0])).rgb*1.35+.05,P[5]/100.);float fog=exp(-max(0.,a1-DST+.6)*.6);
-    o=vec4(mix(bgc,lc*fog,ln),1.);}}'''),
+    o=(BK>.5&&BK<1.5)?vec4(lc*fog,ln):vec4(mix(bgc,lc*fog,ln),max(bga,ln));}}'''),
 
 dict(k='y6_voxel', n='Воксели 3D', en='Voxels 3D', notch=False, diff=False,
  par=[P('n', 'Блоков в ширину', 8, 160, 1, 48), P('dp', 'Высота', 0, 300, 1, 100, 'p'), P('tl', 'Наклон', 0, 75, 1, 50, 'd'), P('rs', 'Вращение, °/с', -90, 90, 1, 10),
-      P('gp', 'Зазор', 0, 60, 1, 10, 'p'), P('sh', 'Тени граней', 0, 100, 1, 60, 'p'), P('bg', 'Фон-картинка', 0, 100, 1, 0, 'p')],
+      P('gp', 'Зазор', 0, 60, 1, 10, 'p'), P('sh', 'Тени граней', 0, 100, 1, 60, 'p'), BKG('k')],
  pre=[('Мелкие', 'n=110'), ('Город', 'dp=250;tl=60')],
- gl=CAM + r'''float Hm=P[1]/100.*.25;float NX=P[0],NY=max(1.,floor(P[0]/asp+.5));vec3 bgc=c.rgb*P[6]/100.;o=vec4(bgc,1.);
+ gl=CAM + r'''float Hm=P[1]/100.*.25;float NX=P[0],NY=max(1.,floor(P[0]/asp+.5));float BK=P[6];vec3 bgc=BK<.5?c.rgb:vec3(0);float bga=BK<.5?c.a:BK<1.5?0.:1.;o=vec4(bgc,bga);
   if(rd.z<-1e-3){float tA=(Hm-ro.z)/rd.z,tB=(0.-ro.z)/rd.z;float pt=tA,hit=-1.;
    for(int i=0;i<=160;i++){float tt=mix(tA,tB,float(i)/160.);vec3 p=ro+rd*tt;vec2 q=vec2(p.x/asp+.5,p.y+.5);vec2 cq=(floor(q*vec2(NX,NY))+.5)/vec2(NX,NY);
     float hh=(q.x<0.||q.y<0.||q.x>1.||q.y>1.)?-1.:(.02+lum(tx(cq).rgb))*Hm;if(p.z<=hh){hit=tt;break;}pt=tt;}
@@ -158,39 +159,39 @@ dict(k='y6_voxel', n='Воксели 3D', en='Voxels 3D', notch=False, diff=Fals
     vec3 p=ro+rd*a1;vec2 q=vec2(p.x/asp+.5,p.y+.5);vec2 gq=q*vec2(NX,NY);vec2 cq=(floor(gq)+.5)/vec2(NX,NY);vec3 bc=tx(cq).rgb;float top=(.02+lum(bc))*Hm;
     vec2 fq=fract(gq);float side=step(.0025,top-p.z);vec2 eg=min(fq,1.-fq);float gp=P[4]/100.*.5;
     float sx=step(eg.x,eg.y);float sh=side>.5?(1.-P[5]/100.*(sx>.5?.55:.3)):1.;float grout=side>.5?1.:smoothstep(gp*.5,gp*.5+.04,min(eg.x,eg.y));
-    float fog=exp(-max(0.,a1-DST+.6)*.5);o=vec4(mix(bgc,bc*sh*(.35+.65*grout)*fog,1.),1.);}}'''),
+    float fog=exp(-max(0.,a1-DST+.6)*.5);o=vec4(bc*sh*(.35+.65*grout)*fog,1.);}}'''),
 
 dict(k='y6_points', n='Облако точек 3D', en='Point Cloud 3D', notch=False, diff=False,
  par=[P('n', 'Точек в ширину', 20, 300, 1, 110), P('dp', 'Глубина', 0, 300, 1, 120, 'p'), P('tl', 'Наклон', 0, 75, 1, 50, 'd'), P('rs', 'Вращение, °/с', -90, 90, 1, 12),
-      P('sz', 'Размер точки', 10, 100, 1, 45, 'p'), P('br', 'Яркость', 0, 300, 1, 130, 'p'), P('bg', 'Фон-картинка', 0, 100, 1, 0, 'p')],
+      P('sz', 'Размер точки', 10, 100, 1, 45, 'p'), P('br', 'Яркость', 0, 300, 1, 130, 'p'), BKG('k')],
  pre=[('Густо', 'n=220;sz=60'), ('Плоско', 'dp=20;tl=20')],
  gl=CAM + r'''float SM=.8/P[0];
   #define HS(q) (lum(tx(q+vec2(SM,SM)).rgb+tx(q-vec2(SM,SM)).rgb+tx(q+vec2(SM,-SM)).rgb+tx(q+vec2(-SM,SM)).rgb)*.25)
-  float Hm=P[1]/100.*.22;float NX=P[0],NY=max(1.,floor(P[0]/asp+.5));vec3 bgc=c.rgb*P[6]/100.;o=vec4(bgc,1.);
+  float Hm=P[1]/100.*.22;float NX=P[0],NY=max(1.,floor(P[0]/asp+.5));float BK=P[6];vec3 bgc=BK<.5?c.rgb:vec3(0);float bga=BK<.5?c.a:BK<1.5?0.:1.;o=vec4(bgc,bga);
   if(rd.z<-1e-3){float tA=(Hm-ro.z)/rd.z,tB=(0.-ro.z)/rd.z;float pt=tA,hit=-1.;
    for(int i=0;i<=100;i++){float tt=mix(tA,tB,float(i)/100.);vec3 p=ro+rd*tt;vec2 q=vec2(p.x/asp+.5,p.y+.5);
     float hh=(q.x<0.||q.y<0.||q.x>1.||q.y>1.)?-1.:HS(q)*Hm;if(p.z<=hh){hit=tt;break;}pt=tt;}
    if(hit>0.){float a0=pt,a1=hit;for(int b=0;b<6;b++){float m=(a0+a1)*.5;vec3 p=ro+rd*m;vec2 q=vec2(p.x/asp+.5,p.y+.5);if(p.z<=HS(q)*Hm)a1=m;else a0=m;}
     vec3 p=ro+rd*a1;vec2 q=vec2(p.x/asp+.5,p.y+.5);vec2 gq=q*vec2(NX,NY);vec2 cq=(floor(gq)+.5)/vec2(NX,NY);vec3 bc=tx(cq).rgb;
     float rr=.5*P[4]/100.*(.55+.45*lum(bc)+.0);float dl=length(fract(gq)-.5);float dot1=smoothstep(rr,rr*.45,dl);float fog=exp(-max(0.,a1-DST+.6)*.6);
-    vec3 pc=(bc*1.2+.04)*P[5]/100.*fog;o=vec4(bgc+pc*dot1,1.);}}'''),
+    vec3 pc=(bc*1.2+.04)*P[5]/100.*fog;o=(BK>.5&&BK<1.5)?vec4(pc,dot1):vec4(bgc+pc*dot1,max(bga,dot1));}}'''),
 
 dict(k='y6_flip', n='Переворот плиток 3D', en='Tile Flip 3D', notch=False, diff=False,
  par=[P('n', 'Плиток в ширину', 2, 60, 1, 12), P('sp', 'Скорость', 0, 300, 1, 50, 'p'), P('wv', 'Волна (иначе вразброс)', 0, 100, 1, 70, 'p'), P('pr', 'Перспектива', 0, 100, 1, 60, 'p'),
-      SEL('ax', 'Ось', [('h', 'Вокруг вертикали'), ('v', 'Вокруг горизонтали')], 'h'), P('gp', 'Зазор', 0, 40, 1, 6, 'p'), COL('c1', 'Обратная сторона', '#1b2440'), COL('c2', 'Кромка', '#6ab0ff')],
+      SEL('ax', 'Ось', [('h', 'Вокруг вертикали'), ('v', 'Вокруг горизонтали')], 'h'), P('gp', 'Зазор', 0, 40, 1, 6, 'p'), BKG('k'), COL('c1', 'Обратная сторона', '#1b2440'), COL('c2', 'Кромка', '#6ab0ff')],
  pre=[('Вразброс', 'wv=0'), ('Крупно', 'n=5')],
  gl=r'''vec2 AS=vec2(asp,1.);float NX=P[0],NY=max(1.,floor(P[0]/asp+.5));vec2 g=u*vec2(NX,NY);vec2 gi=floor(g),f=fract(g)-.5;
   float dc=length((gi+.5)/vec2(NX,NY)-.5);float ph=t*P[1]/100.*.4-mix(h1(gi)*3.,dc*2.5,P[2]/100.);float an=2.*PI*smoothstep(.55,.95,fract(ph));
   float ca=cos(an),sa=sin(an);vec2 ff=P[4]>.5?f.yx:f;float k=P[3]/100.*1.2;float den=ca-ff.x*sa*k;float x0=ff.x/(abs(den)<1e-4?1e-4:den);float zz=x0*sa*k;float y0=ff.y*(1.+zz);
-  float gp=P[5]/100.*.5;vec2 tf=P[4]>.5?vec2(y0,x0):vec2(x0,y0);o=vec4(0,0,0,1);
+  float gp=P[5]/100.*.5;vec2 tf=P[4]>.5?vec2(y0,x0):vec2(x0,y0);o=P[6]<.5?c:P[6]<1.5?vec4(0):vec4(0,0,0,1);
   if(1.+zz>.05&&abs(x0)<.5-gp*.5&&abs(y0)<.5-gp*.5&&abs(ca)>.02){vec2 tf2=ca<0.?(P[4]>.5?vec2(tf.x,-tf.y):vec2(-tf.x,tf.y)):tf;vec3 im=tx((gi+.5+tf2)/vec2(NX,NY)).rgb;
    vec3 face=ca>0.?im:mix(C0.rgb,im*.35,.35);float sh=.45+.55*abs(ca);float ed=smoothstep(.5-gp*.5-.05,.5-gp*.5,max(abs(x0),abs(y0)));
    o=vec4(face*sh+C1.rgb*ed*.9*(1.-abs(ca)*.9),1.);}'''),
 
 dict(k='y6_prism', n='Стеклянная призма 3D', en='Glass Prism 3D', notch=False, diff=False,
  par=[P('sz', 'Размер', 10, 100, 1, 75, 'p'), P('rs', 'Вращение, °/с', 0, 180, 1, 35), P('ior', 'Преломление', 0, 100, 1, 70, 'p'), P('ds', 'Радуга (дисперсия)', 0, 100, 1, 40, 'p'),
-      SEL('sh', 'Форма', [('b', 'Куб'), ('o', 'Октаэдр'), ('h', 'Шестигранник'), ('s', 'Шар')], 'o'), P('fr', 'Блики', 0, 200, 1, 90, 'p')],
- pre=[('Куб', 'sh=b'), ('Шар', 'sh=s;ds=70')],
+      SEL('sh', 'Форма', [('b', 'Куб'), ('o', 'Октаэдр'), ('h', 'Шестигранник'), ('s', 'Шар')], 'o'), P('fr', 'Блики', 0, 200, 1, 90, 'p'), BKG('o')],
+ pre=[('Куб', 'sh=b'), ('Шар', 'sh=s;ds=70'), ('Только призма', 'bk=t')],
  gl=r'''float s0=P[0]/100.*.42;float a1=t*P[1]*.01745,a2=a1*.71+.5;float c1=cos(a1),s1=sin(a1),c2=cos(a2),s2=sin(a2);
   mat3 rm=mat3(c1,0.,-s1,0.,1.,0.,s1,0.,c1)*mat3(1.,0.,0.,0.,c2,s2,0.,-s2,c2);float SHP=P[4];
   #define SDB(p,b) (length(max(abs(p)-(b),0.))+min(max(max(abs(p).x-(b).x,abs(p).y-(b).y),abs(p).z-(b).z),0.))
@@ -205,7 +206,8 @@ dict(k='y6_prism', n='Стеклянная призма 3D', en='Glass Prism 3D'
    vec3 nr2=nr;float fac=abs(nr.x)+abs(nr.y)+abs(nr.z);vec3 tint=mix(vec3(.85,.95,1.),.5+.5*nr,.25);
    col=col*tint*(.9+.25*nr.z)+(vec3(.75,.85,1.)*fre*.9+vec3(spc)*1.6)*P[5]/100.;
    o=vec4(col,max(c.a,1.));}
-  else{vec3 p=ro+rd*2.;float sd2=MAPP(vec3(p.xy,0.));o=vec4(c.rgb*(1.-.35*exp(-max(sd2,0.)*14.)*step(0.,sd2)),c.a);}'''),
+  else if(P[6]<.5){vec3 p=ro+rd*2.;float sd2=MAPP(vec3(p.xy,0.));o=vec4(c.rgb*(1.-.35*exp(-max(sd2,0.)*14.)*step(0.,sd2)),c.a);}
+  else o=P[6]<1.5?vec4(0):vec4(0,0,0,1);'''),
 
 dict(k='y6_relief', n='Объёмный рельеф 3D', en='Relief Light 3D', notch=False, diff=False,
  par=[P('dp', 'Глубина', 0, 400, 1, 200, 'p'), P('an', 'Движение света, °/с', -180, 180, 1, 40), P('el', 'Высота света', 5, 85, 1, 35, 'd'), P('sp', 'Блеск', 0, 200, 1, 70, 'p'),
@@ -228,7 +230,14 @@ if __name__ == '__main__':
     assert DECL_ES in HEAD
     H450 = HEAD.replace('#version 300 es', '#version 450\n#define texture(s, p) textureLod(s, p, 0.)\n').replace('precision highp float;precision highp sampler2DArray;', '').replace(DECL_ES, DECL)
     tmp = tempfile.mkdtemp(); out = []; bad = 0
-    for f in FX:
+    # Огонь и Дым (1.0.x) — шаг симуляции без «отпечатков»: сдвиг каждый кадр чуть случайный (дробная часть и поперёк),
+    # иначе новая порция у края ложится ровно через одинаковый шаг и видны полосы, параллельные краям
+    OVR = []
+    for k in ('n_fire', 'n_smoke'):
+        sim = d['fx'][k]['sim']; a = 'vec2 bu=u-vel*vec2(1./AS.x,1.);'; assert a in sim, k
+        sim = sim.replace(a, 'vec2 jt=vec2(h1(vec2(fract(t*7.13)*91.,3.7)),h1(vec2(fract(t*5.31)*77.,9.1)))-.5;vec2 bu=u-vel*vec2(1./AS.x,1.)*(1.+jt.x*.9)+vec2(jt.y,jt.x)*px*1.5;')
+        OVR.append(dict(k=k + '#sim', gl=sim))
+    for f in FX + OVR:
         g = os.path.join(tmp, f['k'] + '.frag'); sp = g + '.spv'; open(g, 'w').write(H450 + f['gl'] + '\n}\n')
         r = subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.0', '-S', 'frag', '-o', sp, g], capture_output=True, text=True)
         if r.returncode: print('ОШИБКА', f['k'], (r.stdout + r.stderr)[-600:]); bad += 1; continue
@@ -238,8 +247,12 @@ if __name__ == '__main__':
     if bad: sys.exit(1)
     gp = os.path.join(here, '../../desktop/electron/native/core/fxgen.hpp'); s = open(gp, encoding='utf-8').read()
     s = re.sub(r'  \{"y6_[^"]+", "fx", R"FX\(.*?\)FX"\},\n', '', s, flags=re.S)
+    ov = {o['k'] for o in OVR}
+    for k, h in out:
+        if k in ov:  # замена готового шейдера 1.0.x
+            s, nrep = re.subn(r'(  \{"' + re.escape(k) + r'", "[a-z]+", R"FX\().*?(\)FX"\},\n)', lambda m_: m_.group(1) + h + m_.group(2), s, count=1, flags=re.S); assert nrep == 1, k
     mark = '};\ninline const char* const kMeta'; assert mark in s
-    s = s.replace(mark, ''.join('  {"%s", "fx", R"FX(%s)FX"},\n' % (k, h) for k, h in out) + mark)
+    s = s.replace(mark, ''.join('  {"%s", "fx", R"FX(%s)FX"},\n' % (k, h) for k, h in out if k not in ov) + mark)
     open(gp, 'w', encoding='utf-8').write(s)
     C = lambda x: json.dumps(str(x), ensure_ascii=False)
     def N(v):

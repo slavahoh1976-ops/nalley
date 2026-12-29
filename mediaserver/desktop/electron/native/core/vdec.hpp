@@ -28,7 +28,7 @@ struct VFrame { std::vector<uint8_t> px; int w = 0, h = 0; bool rgba = false; };
 class VDec {
  public:
   std::string err;
-  int w = 0, h = 0, count = 1; double fps = 25; bool rgba = false, loop = true;
+  int w = 0, h = 0, count = 1; double fps = 25; bool rgba = false, loop = true; std::string pre;  // pre — ключи до -i (декодер)
   std::atomic<uint64_t> restarts{0}, decoded{0};
   std::atomic<bool> failed{false};
   std::atomic<bool> rev{false};
@@ -165,7 +165,7 @@ class VDec {
     if (live) cmd += wide(liveIn) + L" -an -sn -dn ";
     else {
     if (loop && !nFrames) cmd += L"-stream_loop -1 ";
-    cmd += L"-ss " + wide(ss) + L" -i \"" + wide(path_) + L"\" -an -sn -dn -map 0:V:0? -fps_mode cfr -r " + wide(rr) + L" ";
+    cmd += L"-ss " + wide(ss) + L" " + wide(pre) + L"-i \"" + wide(path_) + L"\" -an -sn -dn -map 0:V:0? -fps_mode cfr -r " + wide(rr) + L" ";
     }
     // размер — ровно тот, что ждёт движок (видео с неквадратным пикселем, поворот с телефона и т.п. не сдвинут кадр)
     // живой вход — вписать с обрезкой (как камера в программе); файл — ровно в размер

@@ -43,7 +43,7 @@ struct LayerCfg {
   std::string gen;
   float gP[8] = {0}, gC0[4] = {0}, gC1[4] = {0};
   int sw = 0, sh = 0;    // размер источника (картинка, генератор, видео)
-  double vfps = 0; int vcount = 0; bool valpha = false;  // видео (вид 4): частота, число кадров, альфа
+  double vfps = 0; int vcount = 0; bool valpha = false; std::string vpre;  // видео (вид 4): частота, число кадров, альфа; vpre — ключи декодера до -i (альфа VP9: «-c:v libvpx-vp9 »)
   float scrSp = 0, scrPer = 0;  // бегущая строка (вид 3): скорость, px/с (знак — направление), и период полосы, px; движок крутит её сам
 };
 
@@ -181,7 +181,7 @@ class EngineCore {
           n->fps = c.vfps > 1 ? c.vfps : 25; n->count = std::max(1, c.vcount); n->vw = c.sw; n->vh = c.sh;
           n->pos0 = c.pos; n->t0 = t; n->rate = c.rate; n->play = c.play;
           n->vd = std::make_unique<VDec>(); n->armed = c.kind == 6;
-          if (!n->vd->open(ffmpeg, c.path, c.sw, c.sh, n->fps, n->count, c.valpha, c.loop == 0)) { errs += "слой " + std::to_string(c.id) + ": " + n->vd->err + "\n"; layers_.erase(c.id); continue; }
+          n->vd->pre = c.vpre; if (!n->vd->open(ffmpeg, c.path, c.sw, c.sh, n->fps, n->count, c.valpha, c.loop == 0)) { errs += "слой " + std::to_string(c.id) + ": " + n->vd->err + "\n"; layers_.erase(c.id); continue; }
           L = std::move(n);
           order_.push_back(c.id);
           continue;

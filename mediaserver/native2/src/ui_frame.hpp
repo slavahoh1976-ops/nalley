@@ -604,6 +604,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   else if (ms == -4 || ms == -5) src = A.comp.capSrv(-4 - ms + 60);  // шина кроссфейдера A / B
   else if (ms == -3) src = A.selL >= 0 && A.selL < (int)A.layers.size() ? A.comp.capSrv(A.selL) : nullptr;  // выбранный слой
   else if (ms <= -10 && -10 - ms < (int)SCR.size()) { src = SRUN.srvAt(size_t(-10 - ms)); W = SCR[size_t(-10 - ms)].w; H = SCR[size_t(-10 - ms)].h; }
+  if (!gMonChk[mi]) DL()->AddRectFilled(ca, cb, C(0x1b1b1b));  // «Фон: чёрный» (как монитор композиции Resolume): вокруг — серое поле, кадр — чёрный
   if (gMonChk[mi]) { DL()->PushClipRect(ca, cb, true); for (float yy = ca.y; yy < cb.y; yy += 10) for (float xx = ca.x; xx < cb.x; xx += 10) if ((int((xx - ca.x) / 10) + int((yy - ca.y) / 10)) % 2) DL()->AddRectFilled(ImVec2(xx, yy), ImVec2(xx + 10, yy + 10), C(0x2a2a2a)); DL()->PopClipRect(); }
   // масштаб и сдвиг (как Resolume: «Fit ▾», ✋): 0 — вписать; колесо над картинкой — масштаб, рука или средняя кнопка — тянуть
   static float zoom[4] = {0, 0, 0, 0}; static ImVec2 pan[4]; static bool hand[4] = {false, false, false, false};
@@ -613,7 +614,8 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(ca, cb) && ((hand[mi] && ImGui::IsMouseDown(0)) || ImGui::IsMouseDown(2))) { pan[mi].x += ImGui::GetIO().MouseDelta.x; pan[mi].y += ImGui::GetIO().MouseDelta.y; if (zoom[mi] <= 0) zoom[mi] = kFit; }
   if (zoom[mi] <= 0) pan[mi] = ImVec2(0, 0);
   if (src) { const float k = zoom[mi] > 0 ? zoom[mi] : kFit; const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2 + pan[mi].x, (ca.y + cb.y - sz.y) / 2 + pan[mi].y);
-    DL()->PushClipRect(ca, cb, true); DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); DL()->AddRect(ImVec2(p.x - 1, p.y - 1), ImVec2(p.x + sz.x + 1, p.y + sz.y + 1), C(0x3a4250)); DL()->PopClipRect(); }  // рамка кадра: масштаб и сдвиг видны и на чёрном
+    DL()->PushClipRect(ca, cb, true); if (!gMonChk[mi]) DL()->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), C(0x000000));  /* чёрная зона кадра — с масштабом и сдвигом */
+    DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); DL()->AddRect(ImVec2(p.x - 1, p.y - 1), ImVec2(p.x + sz.x + 1, p.y + sz.y + 1), C(0x3a4250)); DL()->PopClipRect(); }  // рамка кадра: масштаб и сдвиг видны и на чёрном
   // рамка трансформации клипа на превью (Transform Widget, как Resolume): внутри — двигать, квадратики на сторонах — растягивать, кружки в углах — поворачивать
   if (ms == -2 && gMonTw[mi] && sc && !sc->empty() && A.selL >= 0 && A.selL < (int)A.layers.size()) {
     Layer& L = A.layers[size_t(A.selL)]; Clip& K = *sc; auto md = K.media >= 0 ? A.byId(K.media) : nullptr; int nw = md ? md->w : A.cmp.W, nh = md ? md->h : A.cmp.H; if (nw <= 0) nw = A.cmp.W; if (nh <= 0) nh = A.cmp.H;
@@ -893,11 +895,13 @@ inline void frame() {
     if (nMon > 2) { const int pm[4] = {P_MONC, P_MONP, gMonOn[2] ? P_MON3 : P_MON4, P_MON4}; for (int k = 0; k < nMon; k++) ImGui::DockBuilderDockWindow(panelWin(pm[k]).c_str(), MN[k]); }
     else { ImGui::DockBuilderDockWindow(panelWin(P_MONC).c_str(), LBl); ImGui::DockBuilderDockWindow(panelWin(P_MONP).c_str(), LBr); } ImGui::DockBuilderDockWindow(panelWin(P_CLIP).c_str(), RT);
     for (int k : kOrdRB) ImGui::DockBuilderDockWindow(panelWin(P_RB0 + k).c_str(), RB); ImGui::DockBuilderFinish(ds); focusP = P_RB0 + tabRB; }
-  { static ImVec2 last(0, 0); const ImVec2 now(x1 - x0, y1 - y0);  // окно поменяло размер — все области тянутся пропорционально (как Resolume), а не только последняя
+  if (x1 - x0 >= 300 && y1 - y0 >= 200) { static ImVec2 last(0, 0); const ImVec2 now(x1 - x0, y1 - y0);  // крошечное окно (свернули) не считаем — иначе области сжимаются в ноль  // окно поменяло размер — все области тянутся пропорционально (как Resolume), а не только последняя
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds)) { if (last.x <= 0 && root->Size.x > 0 && root->Size.y > 0) last = root->Size;  /* раскладка из файла сохранена при другом размере окна — тоже растягиваем */ if (last.x > 0 && last.y > 0 && (std::fabs(now.x - last.x) > 0.5f || std::fabs(now.y - last.y) > 0.5f)) {
         const float kx = now.x / last.x, ky = now.y / last.y; std::function<void(ImGuiDockNode*)> sc = [&](ImGuiDockNode* n) { if (!n) return; n->Size.x *= kx; n->Size.y *= ky; n->SizeRef.x *= kx; n->SizeRef.y *= ky; sc(n->ChildNodes[0]); sc(n->ChildNodes[1]); };
         sc(root->ChildNodes[0]); sc(root->ChildNodes[1]); } }
-    last = now; }
+    last = now;
+    if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(ds)) { bool bad = false; std::function<void(ImGuiDockNode*)> chk = [&](ImGuiDockNode* n) { if (!n) return; if (n->IsLeafNode() && n->Windows.Size && (n->Size.x < 30 || n->Size.y < 30)) bad = true; chk(n->ChildNodes[0]); chk(n->ChildNodes[1]); };
+      chk(root); static int fixes = 0; if (bad && fixes < 3) { fixes++; dockReset = true; A.status = "Раскладка была сжата — вернул стандартную"; } } }
   ImGui::DockSpace(ds, ImVec2(x1 - x0, y1 - y0), ImGuiDockNodeFlags_NoWindowMenuButton);
   static const int order[] = {P_GRID, P_MONC, P_MONP, P_CLIP, P_RB0 + 0, P_RB0 + 1, P_RB0 + 2, P_RB0 + 3, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 8, P_RB0 + 9, P_RB0 + 7, P_RB0 + 10, P_MON3, P_MON4};
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0)); ImGui::PushStyleColor(ImGuiCol_WindowBg, V(PAN));
@@ -982,7 +986,7 @@ void applyLayout(const char* name, Layout ly, std::initializer_list<int> off, in
  *  свёрнутые разделы, прокрутка, миниатюры «Файлов», превью файла). Настройки программы, звук, OSC/MIDI/DMX, таймкод и выход не трогаем. */
 void resetUi() {
   VW = ViewOpts(); viewTcl = false; gFilesNoThumbs = false;
-  { const int ms[4] = {-1, -2, -1, -2}; for (int k = 0; k < 4; k++) { gMonSrc[k] = ms[k]; gMonChk[k] = true; gMonTw[k] = true; } }
+  { const int ms[4] = {-1, -2, -1, -2}; for (int k = 0; k < 4; k++) { gMonSrc[k] = ms[k]; gMonChk[k] = k != 0; gMonTw[k] = true; } }  // монитор композиции — чёрный кадр на сером, остальные — шахматка
   mSel.clear(); tabLB = tabRT = tabRB = 0; colSel = 0; colPropOpen = false; gridH = -1; gridSX = gridSY = 0; gridScrollReset = 1;
   metro = false; prefsOpen = false; prefsTab = 0; focusP = -1; monAdd = -1; gPvFileOn = false; gPvFile = Clip();
   for (ImGuiWindow* w : GImGui->Windows) { w->StateStorage.Clear(); w->Scroll = ImVec2(0, 0); w->ScrollTarget = ImVec2(FLT_MAX, FLT_MAX); }  // разделы свёрнуты/раскрыты как по умолчанию, прокрутка в начало
