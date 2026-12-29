@@ -21307,6 +21307,3191 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     return stage_output;
 }
 )FX"},
+  {"y6_laserscan", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _106_R : packoffset(c0);
+    float _106_t : packoffset(c0.z);
+    float _106_B : packoffset(c0.w);
+    float _106_Bi : packoffset(c1);
+    float _106_ri : packoffset(c1.y);
+    float _106_KC : packoffset(c1.z);
+    float _106_P[8] : packoffset(c2);
+    float4 _106_C0 : packoffset(c10);
+    float4 _106_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _65 = p.x < 0.0f;
+    bool _73;
+    if (!_65)
+    {
+        _73 = p.y < 0.0f;
+    }
+    else
+    {
+        _73 = _65;
+    }
+    bool _81;
+    if (!_73)
+    {
+        _81 = p.x > 1.0f;
+    }
+    else
+    {
+        _81 = _73;
+    }
+    bool _88;
+    if (!_81)
+    {
+        _88 = p.y > 1.0f;
+    }
+    else
+    {
+        _88 = _81;
+    }
+    if (_88)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _106_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _181;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _181 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _181 = s.w;
+        }
+        v = _181;
+    }
+    float k = max(_106_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float MKD(float2 p, float m, float th, float r)
+{
+    float2 q = r.xx / _106_R;
+    float2 param = p;
+    float param_1 = m;
+    float param_2 = th;
+    float v = MK(param, param_1, param_2);
+    for (int i = 0; i < 8; i++)
+    {
+        float a = float(i) * 0.785399973392486572265625f;
+        float2 param_3 = p + (float2(cos(a), sin(a)) * q);
+        float param_4 = m;
+        float param_5 = th;
+        v = max(v, MK(param_3, param_4, param_5));
+    }
+    return v;
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _106_R;
+    float asp = _106_R.x / _106_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 AS = float2(asp, 1.0f);
+    float an = _106_P[0] * 0.01744999922811985015869140625f;
+    float2 dr = float2(cos(an), sin(an));
+    float pp = dot((u - 0.5f.xx) * AS, dr);
+    float span = (0.5f * ((abs(dr.x) * asp) + abs(dr.y))) + 0.02999999932944774627685546875f;
+    float cyc = ((_106_t * _106_P[1]) / 100.0f) * 0.2199999988079071044921875f;
+    float x = (((frac(cyc) * 2.0f) - 1.0f) * span) * 1.10000002384185791015625f;
+    float beh = x - pp;
+    if (beh < 0.0f)
+    {
+        beh += (span * 2.2000000476837158203125f);
+    }
+    float bw = max(_106_P[3], 0.5f) / _106_R.y;
+    float beam = exp(((-beh) * beh) / (bw * bw)) + (exp(((-beh) * beh) / ((bw * bw) * 36.0f)) * 0.25f);
+    float2 param_1 = u;
+    float param_2 = _106_P[4];
+    float param_3 = _106_P[5] / 100.0f;
+    float param_4 = 1.5f;
+    float em = MKD(param_1, param_2, param_3, param_4);
+    float dec = ((_106_P[2] / 100.0f) * 1.60000002384185791015625f) + 0.0199999995529651641845703125f;
+    float trail = exp((-beh) / (dec * 0.3499999940395355224609375f)) * (1.0f - smoothstep(span * 1.60000002384185791015625f, span * 2.2000000476837158203125f, beh));
+    float fl = 0.85000002384185791015625f + (0.1500000059604644775390625f * sin((_106_t * 60.0f) + (pp * 300.0f)));
+    float3 col = (((_106_C0.xyz * beam) * (0.449999988079071044921875f + (4.0f * em))) * fl) + ((lerp(_106_C0.xyz, 1.0f.xxx, 0.300000011920928955078125f.xxx) * em) * ((trail * 2.2000000476837158203125f) + (beam * 2.0f)));
+    float al = clamp((beam * (0.3499999940395355224609375f + em)) + ((em * trail) * 1.5f), 0.0f, 1.0f);
+    float4 param_5 = c;
+    float3 param_6 = col;
+    float param_7 = al;
+    float param_8 = _106_P[6];
+    float4 _552 = nmix(param_5, param_6, param_7, param_8);
+    o = _552;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_edgepulse", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _106_R : packoffset(c0);
+    float _106_t : packoffset(c0.z);
+    float _106_B : packoffset(c0.w);
+    float _106_Bi : packoffset(c1);
+    float _106_ri : packoffset(c1.y);
+    float _106_KC : packoffset(c1.z);
+    float _106_P[8] : packoffset(c2);
+    float4 _106_C0 : packoffset(c10);
+    float4 _106_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _65 = p.x < 0.0f;
+    bool _73;
+    if (!_65)
+    {
+        _73 = p.y < 0.0f;
+    }
+    else
+    {
+        _73 = _65;
+    }
+    bool _81;
+    if (!_73)
+    {
+        _81 = p.x > 1.0f;
+    }
+    else
+    {
+        _81 = _73;
+    }
+    bool _88;
+    if (!_81)
+    {
+        _88 = p.y > 1.0f;
+    }
+    else
+    {
+        _88 = _81;
+    }
+    if (_88)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _106_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _181;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _181 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _181 = s.w;
+        }
+        v = _181;
+    }
+    float k = max(_106_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float SDF(float2 p, float m, float th, float rp)
+{
+    float2 q = 1.0f.xx / _106_R;
+    float2 param = p;
+    float param_1 = m;
+    float param_2 = th;
+    float ins = step(0.5f, MK(param, param_1, param_2));
+    float best = rp;
+    for (int i = 0; i < 20; i++)
+    {
+        float a = float(i) * 0.31415998935699462890625f;
+        float2 dir = float2(cos(a), sin(a)) * q;
+        float lo = 0.0f;
+        float hi = -1.0f;
+        for (int k = 1; k <= 7; k++)
+        {
+            float rr = (rp * float(k)) / 7.0f;
+            if (rr >= best)
+            {
+                break;
+            }
+            float2 param_3 = p + (dir * rr);
+            float param_4 = m;
+            float param_5 = th;
+            if (step(0.5f, MK(param_3, param_4, param_5)) != ins)
+            {
+                hi = rr;
+                break;
+            }
+            lo = rr;
+        }
+        if (hi > 0.0f)
+        {
+            for (int b = 0; b < 4; b++)
+            {
+                float mi = (lo + hi) * 0.5f;
+                float2 param_6 = p + (dir * mi);
+                float param_7 = m;
+                float param_8 = th;
+                if (step(0.5f, MK(param_6, param_7, param_8)) != ins)
+                {
+                    hi = mi;
+                }
+                else
+                {
+                    lo = mi;
+                }
+            }
+            best = min(best, hi);
+        }
+    }
+    float _397;
+    if (ins > 0.5f)
+    {
+        _397 = best;
+    }
+    else
+    {
+        _397 = -best;
+    }
+    return _397;
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _106_R;
+    float asp = _106_R.x / _106_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 param_1 = u;
+    float param_2 = _106_P[4];
+    float param_3 = _106_P[5] / 100.0f;
+    float param_4 = _106_P[2];
+    float sd = SDF(param_1, param_2, param_3, param_4);
+    float dd = max(-sd, 0.0f);
+    float ph = (dd / _106_P[0]) - (((_106_t * _106_P[1]) / 100.0f) * 1.39999997615814208984375f);
+    float fx2 = frac(ph);
+    float dp = min(fx2, 1.0f - fx2) * _106_P[0];
+    float ring = (exp(((-dp) * dp) / (_106_P[3] * _106_P[3])) * smoothstep(_106_P[2], _106_P[2] * 0.20000000298023223876953125f, dd)) * step(0.5f, dd);
+    float core = exp(((-sd) * sd) / ((_106_P[3] * _106_P[3]) * 0.60000002384185791015625f));
+    float hu = 0.5f + (0.5f * sin((dd * 0.02999999932944774627685546875f) - (_106_t * 1.5f)));
+    float3 col = lerp(_106_C0.xyz, 1.0f.xxx, (0.25f * hu).xxx) * ((ring * 1.39999997615814208984375f) + (core * 1.60000002384185791015625f));
+    float4 param_5 = c;
+    float3 param_6 = col;
+    float param_7 = clamp(ring + core, 0.0f, 1.0f);
+    float param_8 = _106_P[6];
+    float4 _564 = nmix(param_5, param_6, param_7, param_8);
+    o = _564;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_electric", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _209_R : packoffset(c0);
+    float _209_t : packoffset(c0.z);
+    float _209_B : packoffset(c0.w);
+    float _209_Bi : packoffset(c1);
+    float _209_ri : packoffset(c1.y);
+    float _209_KC : packoffset(c1.z);
+    float _209_P[8] : packoffset(c2);
+    float4 _209_C0 : packoffset(c10);
+    float4 _209_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float h1(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float nz(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = (f * f) * (3.0f.xx - (f * 2.0f));
+    float2 param = i;
+    float2 param_1 = i + float2(1.0f, 0.0f);
+    float2 param_2 = i + float2(0.0f, 1.0f);
+    float2 param_3 = i + 1.0f.xx;
+    return lerp(lerp(h1(param), h1(param_1), f.x), lerp(h1(param_2), h1(param_3), f.x), f.y);
+}
+
+float fbm(inout float2 p)
+{
+    float v = 0.0f;
+    float a = 0.5f;
+    for (int i = 0; i < 5; i++)
+    {
+        float2 param = p;
+        v += (a * nz(param));
+        p = (p * 2.0299999713897705078125f) + float2(1.7000000476837158203125f, 9.19999980926513671875f);
+        a *= 0.5f;
+    }
+    return v;
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _170 = p.x < 0.0f;
+    bool _177;
+    if (!_170)
+    {
+        _177 = p.y < 0.0f;
+    }
+    else
+    {
+        _177 = _170;
+    }
+    bool _184;
+    if (!_177)
+    {
+        _184 = p.x > 1.0f;
+    }
+    else
+    {
+        _184 = _177;
+    }
+    bool _191;
+    if (!_184)
+    {
+        _191 = p.y > 1.0f;
+    }
+    else
+    {
+        _191 = _184;
+    }
+    if (_191)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _209_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _281;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _281 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _281 = s.w;
+        }
+        v = _281;
+    }
+    float k = max(_209_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float MKD(float2 p, float m, float th, float r)
+{
+    float2 q = r.xx / _209_R;
+    float2 param = p;
+    float param_1 = m;
+    float param_2 = th;
+    float v = MK(param, param_1, param_2);
+    for (int i = 0; i < 8; i++)
+    {
+        float a = float(i) * 0.785399973392486572265625f;
+        float2 param_3 = p + (float2(cos(a), sin(a)) * q);
+        float param_4 = m;
+        float param_5 = th;
+        v = max(v, MK(param_3, param_4, param_5));
+    }
+    return v;
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _209_R;
+    float asp = _209_R.x / _209_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 AS = float2(asp, 1.0f);
+    float tt = floor(_209_t * (4.0f + ((_209_P[2] / 100.0f) * 18.0f)));
+    float2 q = u * AS;
+    float2 param_1 = (q * 9.0f) + (tt * 3.1700000762939453125f).xx;
+    float _478 = fbm(param_1);
+    float2 param_2 = ((q * 9.0f) + float2(5.19999980926513671875f, 1.2999999523162841796875f)) + (tt * 1.71000003814697265625f).xx;
+    float _491 = fbm(param_2);
+    float2 off = (((float2(_478, _491) - 0.5f.xx) * _209_P[1]) / 100.0f.xx) * 0.0199999995529651641845703125f;
+    float2 param_3 = u + off;
+    float param_4 = _209_P[4];
+    float param_5 = _209_P[5] / 100.0f;
+    float e1 = MK(param_3, param_4, param_5);
+    float2 param_6 = u + (off * 1.7000000476837158203125f);
+    float param_7 = _209_P[4];
+    float param_8 = _209_P[5] / 100.0f;
+    float param_9 = _209_P[0] * 2.0f;
+    float e2 = MKD(param_6, param_7, param_8, param_9);
+    float2 param_10 = (q * 6.0f) + float2(tt * 0.730000019073486328125f, (-tt) * 0.4099999964237213134765625f);
+    float arc = smoothstep(0.5f, 0.660000026226043701171875f, nz(param_10));
+    float2 param_11 = float2(tt, 7.0f);
+    float fl = 0.60000002384185791015625f + (0.4000000059604644775390625f * h1(param_11));
+    float2 param_12 = u;
+    float param_13 = _209_P[4];
+    float param_14 = _209_P[5] / 100.0f;
+    float param_15 = _209_P[0] * 9.0f;
+    float nb = MKD(param_12, param_13, param_14, param_15);
+    float2 param_16 = (q * 14.0f) + float2(tt * 1.89999997615814208984375f, tt * 0.699999988079071044921875f);
+    float _587 = fbm(param_16);
+    float fil = _587;
+    float2 param_17 = (q * 3.0f) + (tt * 0.37000000476837158203125f).xx;
+    float bolt = (((exp((-abs(fil - 0.5f)) * 60.0f) * nb) * (1.0f - (e2 * 0.800000011920928955078125f))) * smoothstep(0.449999988079071044921875f, 0.60000002384185791015625f, nz(param_17))) * 1.5f;
+    float2 param_18 = floor((u * _209_R) / 3.0f.xx) + tt.xx;
+    float spark = step(0.987999975681304931640625f, h1(param_18)) * e2;
+    float3 col = ((((((((1.0f.xxx * pow(e1, 3.0f)) * arc) * 1.39999997615814208984375f) + ((_209_C0.xyz * e2) * (0.20000000298023223876953125f + (1.5f * arc)))) + ((lerp(_209_C0.xyz, 1.0f.xxx, 0.5f.xxx) * bolt) * 1.7999999523162841796875f)) + ((1.0f.xxx * spark) * 2.0f)) * fl) * _209_P[3]) / 100.0f.xxx;
+    float4 param_19 = c;
+    float3 param_20 = col;
+    float param_21 = clamp(((e2 * (0.1500000059604644775390625f + (0.85000002384185791015625f * arc))) + bolt) + spark, 0.0f, 1.0f);
+    float param_22 = _209_P[6];
+    float4 _697 = nmix(param_19, param_20, param_21, param_22);
+    o = _697;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_embers", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _114_R : packoffset(c0);
+    float _114_t : packoffset(c0.z);
+    float _114_B : packoffset(c0.w);
+    float _114_Bi : packoffset(c1);
+    float _114_ri : packoffset(c1.y);
+    float _114_KC : packoffset(c1.z);
+    float _114_P[8] : packoffset(c2);
+    float4 _114_C0 : packoffset(c10);
+    float4 _114_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float h1(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _73 = p.x < 0.0f;
+    bool _81;
+    if (!_73)
+    {
+        _81 = p.y < 0.0f;
+    }
+    else
+    {
+        _81 = _73;
+    }
+    bool _89;
+    if (!_81)
+    {
+        _89 = p.x > 1.0f;
+    }
+    else
+    {
+        _89 = _81;
+    }
+    bool _96;
+    if (!_89)
+    {
+        _96 = p.y > 1.0f;
+    }
+    else
+    {
+        _96 = _89;
+    }
+    if (_96)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _114_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _189;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _189 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _189 = s.w;
+        }
+        v = _189;
+    }
+    float k = max(_114_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _114_R;
+    float asp = _114_R.x / _114_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 AS = float2(asp, 1.0f);
+    float3 acc = 0.0f.xxx;
+    float v = max((_114_P[2] / 100.0f) * 1.60000002384185791015625f, 0.00999999977648258209228515625f);
+    for (int L = 0; L < 3; L++)
+    {
+        float fl = float(L);
+        float sc = _114_P[0] * (0.75f + (fl * 0.5f));
+        float ht = ((_114_P[3] / 100.0f) * 0.699999988079071044921875f) * (1.0f - (fl * 0.1500000059604644775390625f));
+        float2 q = (u * AS) * sc;
+        q.y -= (_114_t * v);
+        float2 id0 = floor(q);
+        float Tp = (ht * sc) / v;
+        for (int j = -1; j <= 1; j++)
+        {
+            for (int i = -1; i <= 1; i++)
+            {
+                float2 cid = id0 + float2(float(i), float(j));
+                float2 param_1 = cid + (fl * 13.1000003814697265625f).xx;
+                float h = h1(param_1);
+                float2 param_2 = (cid * 1.37000000476837158203125f) + (fl * 2.2999999523162841796875f).xx;
+                float h2 = h1(param_2);
+                float2 param_3 = (cid + 7.69999980926513671875f.xx) + fl.xx;
+                float h3 = h1(param_3);
+                float2 pq = (cid + 0.1500000059604644775390625f.xx) + (float2(h2, h3) * 0.699999988079071044921875f);
+                float2 pos = (float2(pq.x, pq.y + (_114_t * v)) / sc.xx) / AS;
+                float life = frac((_114_t / Tp) + h);
+                float2 born = pos - float2(0.0f, life * ht);
+                float2 param_4 = born;
+                float param_5 = _114_P[4];
+                float param_6 = _114_P[5] / 100.0f;
+                float em = MK(param_4, param_5, param_6);
+                if (em < 0.0500000007450580596923828125f)
+                {
+                    continue;
+                }
+                pos.x += ((sin((life * 5.0f) + (h * 30.0f)) * 0.01200000010430812835693359375f) * life);
+                float2 dv = (u - pos) * _114_R;
+                float dl = length(dv);
+                float s = (_114_P[1] * (1.14999997615814208984375f - (life * 0.699999988079071044921875f))) * (0.60000002384185791015625f + (0.800000011920928955078125f * h2));
+                float g = (exp(((-dl) * dl) / (s * s)) * 2.0f) + (exp((-dl) / (s * 2.5f)) * 0.180000007152557373046875f);
+                float fade = (smoothstep(0.0f, 0.0599999986588954925537109375f, life) * (1.0f - life)) * (1.0f - life);
+                acc += ((((lerp(_114_C0.xyz, _114_C1.xyz, smoothstep(0.100000001490116119384765625f, 0.800000011920928955078125f, life).xxx) * g) * fade) * em) * (0.699999988079071044921875f + (0.60000002384185791015625f * h3)));
+            }
+        }
+    }
+    float3 param_7 = acc;
+    float4 param_8 = c;
+    float3 param_9 = acc;
+    float param_10 = min(1.0f, lum(param_7));
+    float param_11 = _114_P[6];
+    float4 _606 = nmix(param_8, param_9, param_10, param_11);
+    o = _606;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_crystal", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _121_R : packoffset(c0);
+    float _121_t : packoffset(c0.z);
+    float _121_B : packoffset(c0.w);
+    float _121_Bi : packoffset(c1);
+    float _121_ri : packoffset(c1.y);
+    float _121_KC : packoffset(c1.z);
+    float _121_P[8] : packoffset(c2);
+    float4 _121_C0 : packoffset(c10);
+    float4 _121_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float h1(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _80 = p.x < 0.0f;
+    bool _88;
+    if (!_80)
+    {
+        _88 = p.y < 0.0f;
+    }
+    else
+    {
+        _88 = _80;
+    }
+    bool _96;
+    if (!_88)
+    {
+        _96 = p.x > 1.0f;
+    }
+    else
+    {
+        _96 = _88;
+    }
+    bool _103;
+    if (!_96)
+    {
+        _103 = p.y > 1.0f;
+    }
+    else
+    {
+        _103 = _96;
+    }
+    if (_103)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _121_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _196;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _196 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _196 = s.w;
+        }
+        v = _196;
+    }
+    float k = max(_121_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float MKD(float2 p, float m, float th, float r)
+{
+    float2 q = r.xx / _121_R;
+    float2 param = p;
+    float param_1 = m;
+    float param_2 = th;
+    float v = MK(param, param_1, param_2);
+    for (int i = 0; i < 8; i++)
+    {
+        float a = float(i) * 0.785399973392486572265625f;
+        float2 param_3 = p + (float2(cos(a), sin(a)) * q);
+        float param_4 = m;
+        float param_5 = th;
+        v = max(v, MK(param_3, param_4, param_5));
+    }
+    return v;
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _121_R;
+    float asp = _121_R.x / _121_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 g = (u * _121_R) / _121_P[0].xx;
+    float2 gi = floor(g);
+    float2 gf = frac(g);
+    float d1 = 9.0f;
+    float d2 = 9.0f;
+    float2 best = 0.0f.xx;
+    float2 bc = 0.0f.xx;
+    for (int j = -1; j <= 1; j++)
+    {
+        for (int i = -1; i <= 1; i++)
+        {
+            float2 cc = gi + float2(float(i), float(j));
+            float2 param_1 = cc;
+            float2 param_2 = cc + 5.30000019073486328125f.xx;
+            float2 pt = (float2(h1(param_1), h1(param_2)) * 0.800000011920928955078125f) + 0.100000001490116119384765625f.xx;
+            float dl = length((float2(float(i), float(j)) + pt) - gf);
+            if (dl < d1)
+            {
+                d2 = d1;
+                d1 = dl;
+                best = cc;
+                bc = pt;
+            }
+            else
+            {
+                if (dl < d2)
+                {
+                    d2 = dl;
+                }
+            }
+        }
+    }
+    float2 cuv = ((best + bc) * _121_P[0]) / _121_R;
+    float2 param_3 = cuv;
+    float param_4 = _121_P[4];
+    float param_5 = _121_P[5] / 100.0f;
+    float param_6 = _121_P[0] * 0.699999988079071044921875f;
+    float act = MKD(param_3, param_4, param_5, param_6);
+    float2 param_7 = best;
+    float2 param_8 = best + 3.099999904632568359375f.xx;
+    float3 nrm = normalize(float3((h1(param_7) - 0.5f) * 1.7000000476837158203125f, (h1(param_8) - 0.5f) * 1.7000000476837158203125f, 1.0f));
+    float la = ((_121_t * _121_P[2]) / 100.0f) * 1.5f;
+    float3 Ld = normalize(float3(cos(la), sin(la), 1.10000002384185791015625f));
+    float df = max(dot(nrm, Ld), 0.0f);
+    float spc = (pow(max(dot(reflect(-Ld, nrm), float3(0.0f, 0.0f, 1.0f)), 0.0f), 28.0f) * _121_P[1]) / 100.0f;
+    float edg = 1.0f - smoothstep(0.0f, 0.070000000298023223876953125f, d2 - d1);
+    float2 param_9 = cuv;
+    float3 base = tx(param_9).xyz;
+    float3 col = ((base * (0.4000000059604644775390625f + (0.85000002384185791015625f * df))) + (spc.xxx * 1.2000000476837158203125f)) + ((((_121_C0.xyz * edg) * _121_P[3]) / 100.0f.xxx) * (0.5f + df));
+    float4 param_10 = c;
+    float3 param_11 = col;
+    float param_12 = act;
+    float param_13 = _121_P[6];
+    float4 _590 = nmix(param_10, param_11, param_12, param_13);
+    o = _590;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_ink", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _209_R : packoffset(c0);
+    float _209_t : packoffset(c0.z);
+    float _209_B : packoffset(c0.w);
+    float _209_Bi : packoffset(c1);
+    float _209_ri : packoffset(c1.y);
+    float _209_KC : packoffset(c1.z);
+    float _209_P[8] : packoffset(c2);
+    float4 _209_C0 : packoffset(c10);
+    float4 _209_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float h1(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float nz(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = (f * f) * (3.0f.xx - (f * 2.0f));
+    float2 param = i;
+    float2 param_1 = i + float2(1.0f, 0.0f);
+    float2 param_2 = i + float2(0.0f, 1.0f);
+    float2 param_3 = i + 1.0f.xx;
+    return lerp(lerp(h1(param), h1(param_1), f.x), lerp(h1(param_2), h1(param_3), f.x), f.y);
+}
+
+float fbm(inout float2 p)
+{
+    float v = 0.0f;
+    float a = 0.5f;
+    for (int i = 0; i < 5; i++)
+    {
+        float2 param = p;
+        v += (a * nz(param));
+        p = (p * 2.0299999713897705078125f) + float2(1.7000000476837158203125f, 9.19999980926513671875f);
+        a *= 0.5f;
+    }
+    return v;
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _170 = p.x < 0.0f;
+    bool _177;
+    if (!_170)
+    {
+        _177 = p.y < 0.0f;
+    }
+    else
+    {
+        _177 = _170;
+    }
+    bool _184;
+    if (!_177)
+    {
+        _184 = p.x > 1.0f;
+    }
+    else
+    {
+        _184 = _177;
+    }
+    bool _191;
+    if (!_184)
+    {
+        _191 = p.y > 1.0f;
+    }
+    else
+    {
+        _191 = _184;
+    }
+    if (_191)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _209_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _281;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _281 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _281 = s.w;
+        }
+        v = _281;
+    }
+    float k = max(_209_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float MKD(float2 p, float m, float th, float r)
+{
+    float2 q = r.xx / _209_R;
+    float2 param = p;
+    float param_1 = m;
+    float param_2 = th;
+    float v = MK(param, param_1, param_2);
+    for (int i = 0; i < 8; i++)
+    {
+        float a = float(i) * 0.785399973392486572265625f;
+        float2 param_3 = p + (float2(cos(a), sin(a)) * q);
+        float param_4 = m;
+        float param_5 = th;
+        v = max(v, MK(param_3, param_4, param_5));
+    }
+    return v;
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _209_R;
+    float asp = _209_R.x / _209_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 AS = float2(asp, 1.0f);
+    float s = 0.0f;
+    float tt = ((_209_t * _209_P[1]) / 100.0f) * 0.3499999940395355224609375f;
+    float rr = _209_P[0] / _209_R.y;
+    for (int k = 0; k < 8; k++)
+    {
+        float fk = float(k) / 7.0f;
+        float2 param_1 = ((u * AS) * _209_P[3]) + float2(tt, float(k) * 0.699999988079071044921875f);
+        float _496 = fbm(param_1);
+        float2 param_2 = ((u * AS) * _209_P[3]) + float2(3.099999904632568359375f, (-tt) + (float(k) * 0.4000000059604644775390625f));
+        float _514 = fbm(param_2);
+        float2 w = float2(_496, _514) - 0.5f.xx;
+        float2 q = (u - float2(0.0f, (fk * rr) * 2.2000000476837158203125f)) + ((((w * fk) * rr) * 5.0f) / AS);
+        float2 param_3 = q;
+        float param_4 = _209_P[4];
+        float param_5 = _209_P[5] / 100.0f;
+        float param_6 = 2.0f + ((fk * _209_P[0]) * 0.3499999940395355224609375f);
+        s += (MKD(param_3, param_4, param_5, param_6) * (1.0f - (fk * 0.75f)));
+    }
+    float2 param_7 = (((u * AS) * _209_P[3]) * 1.7000000476837158203125f) + float2(tt * 0.60000002384185791015625f, (-tt) * 1.60000002384185791015625f);
+    float _582 = fbm(param_7);
+    float sm2 = _582;
+    float dn = clamp((((s / 4.0f) * _209_P[2]) / 100.0f) * (0.449999988079071044921875f + (0.89999997615814208984375f * sm2)), 0.0f, 1.0f);
+    float2 param_8 = ((u * AS) * 3.0f) + float2(0.0f, (-tt) * 2.0f);
+    float _610 = fbm(param_8);
+    float m2 = _610;
+    float3 col = (lerp(_209_C0.xyz, _209_C1.xyz, m2.xxx) * dn) * 1.25f;
+    float4 param_9 = c;
+    float3 param_10 = col;
+    float param_11 = dn;
+    float param_12 = _209_P[6];
+    float4 _636 = nmix(param_9, param_10, param_11, param_12);
+    o = _636;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_chroma", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _106_R : packoffset(c0);
+    float _106_t : packoffset(c0.z);
+    float _106_B : packoffset(c0.w);
+    float _106_Bi : packoffset(c1);
+    float _106_ri : packoffset(c1.y);
+    float _106_KC : packoffset(c1.z);
+    float _106_P[8] : packoffset(c2);
+    float4 _106_C0 : packoffset(c10);
+    float4 _106_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _65 = p.x < 0.0f;
+    bool _73;
+    if (!_65)
+    {
+        _73 = p.y < 0.0f;
+    }
+    else
+    {
+        _73 = _65;
+    }
+    bool _81;
+    if (!_73)
+    {
+        _81 = p.x > 1.0f;
+    }
+    else
+    {
+        _81 = _73;
+    }
+    bool _88;
+    if (!_81)
+    {
+        _88 = p.y > 1.0f;
+    }
+    else
+    {
+        _88 = _81;
+    }
+    if (_88)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _106_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _181;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _181 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _181 = s.w;
+        }
+        v = _181;
+    }
+    float k = max(_106_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float MKD(float2 p, float m, float th, float r)
+{
+    float2 q = r.xx / _106_R;
+    float2 param = p;
+    float param_1 = m;
+    float param_2 = th;
+    float v = MK(param, param_1, param_2);
+    for (int i = 0; i < 8; i++)
+    {
+        float a = float(i) * 0.785399973392486572265625f;
+        float2 param_3 = p + (float2(cos(a), sin(a)) * q);
+        float param_4 = m;
+        float param_5 = th;
+        v = max(v, MK(param_3, param_4, param_5));
+    }
+    return v;
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _106_R;
+    float asp = _106_R.x / _106_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float an = ((_106_t * _106_P[1]) / 100.0f) * 1.5f;
+    float2 dv = (float2(cos(an), sin(an)) * _106_P[0]) / _106_R;
+    float2 param_1 = u + dv;
+    float param_2 = _106_P[4];
+    float param_3 = _106_P[5] / 100.0f;
+    float param_4 = _106_P[2];
+    float er = MKD(param_1, param_2, param_3, param_4);
+    float2 param_5 = u + (float2(-dv.y, dv.x) * 0.60000002384185791015625f);
+    float param_6 = _106_P[4];
+    float param_7 = _106_P[5] / 100.0f;
+    float param_8 = _106_P[2];
+    float eg = MKD(param_5, param_6, param_7, param_8);
+    float2 param_9 = u - dv;
+    float param_10 = _106_P[4];
+    float param_11 = _106_P[5] / 100.0f;
+    float param_12 = _106_P[2];
+    float eb = MKD(param_9, param_10, param_11, param_12);
+    float3 col = (float3(er, eg, eb) * _106_P[3]) / 100.0f.xxx;
+    float4 param_13 = c;
+    float3 param_14 = col;
+    float param_15 = max(er, max(eg, eb));
+    float param_16 = _106_P[6];
+    float4 _452 = nmix(param_13, param_14, param_15, param_16);
+    o = _452;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_dots", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _99_R : packoffset(c0);
+    float _99_t : packoffset(c0.z);
+    float _99_B : packoffset(c0.w);
+    float _99_Bi : packoffset(c1);
+    float _99_ri : packoffset(c1.y);
+    float _99_KC : packoffset(c1.z);
+    float _99_P[8] : packoffset(c2);
+    float4 _99_C0 : packoffset(c10);
+    float4 _99_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _58 = p.x < 0.0f;
+    bool _66;
+    if (!_58)
+    {
+        _66 = p.y < 0.0f;
+    }
+    else
+    {
+        _66 = _58;
+    }
+    bool _74;
+    if (!_66)
+    {
+        _74 = p.x > 1.0f;
+    }
+    else
+    {
+        _74 = _66;
+    }
+    bool _81;
+    if (!_74)
+    {
+        _81 = p.y > 1.0f;
+    }
+    else
+    {
+        _81 = _74;
+    }
+    if (_81)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _99_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _174;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _174 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _174 = s.w;
+        }
+        v = _174;
+    }
+    float k = max(_99_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _99_R;
+    float asp = _99_R.x / _99_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 AS = float2(asp, 1.0f);
+    float2 g = (u * _99_R) / _99_P[0].xx;
+    float2 gi = floor(g);
+    float2 gf = frac(g) - 0.5f.xx;
+    float2 cuv = ((gi + 0.5f.xx) * _99_P[0]) / _99_R;
+    float2 param_1 = cuv;
+    float param_2 = _99_P[4];
+    float param_3 = _99_P[5] / 100.0f;
+    float em = MK(param_1, param_2, param_3);
+    float wv = 0.5f + (0.5f * sin((((_99_t * _99_P[2]) / 100.0f) * 3.0f) - (length((cuv - 0.5f.xx) * AS) * 14.0f)));
+    float rad = (((0.5f * _99_P[1]) / 100.0f) * em) * (0.5f + (0.5f * wv));
+    float dl = length(gf);
+    float ins = smoothstep(rad, rad - 0.0599999986588954925537109375f, dl);
+    float zz = sqrt(max(0.0f, 1.0f - ((dl * dl) / max(rad * rad, 9.9999997473787516355514526367188e-05f))));
+    float3 nrm = normalize(float3(gf / max(rad, 0.001000000047497451305389404296875f).xx, zz + 0.001000000047497451305389404296875f));
+    float3 Ld = float3(-0.447213590145111083984375f, 0.536656320095062255859375f, 0.715541779994964599609375f);
+    float sh = 0.300000011920928955078125f + (0.75f * max(dot(nrm, Ld), 0.0f));
+    float spc = pow(max(dot(reflect(-Ld, nrm), float3(0.0f, 0.0f, 1.0f)), 0.0f), 30.0f);
+    float2 param_4 = cuv;
+    float3 col = (tx(param_4).xyz * lerp(1.0f, sh, _99_P[3] / 100.0f)) + (((spc.xxx * 0.800000011920928955078125f) * _99_P[3]) / 100.0f.xxx);
+    float4 param_5 = c;
+    float3 param_6 = col;
+    float param_7 = ins;
+    float param_8 = _99_P[6];
+    float4 _459 = nmix(param_5, param_6, param_7, param_8);
+    o = _459;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_rays", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _114_R : packoffset(c0);
+    float _114_t : packoffset(c0.z);
+    float _114_B : packoffset(c0.w);
+    float _114_Bi : packoffset(c1);
+    float _114_ri : packoffset(c1.y);
+    float _114_KC : packoffset(c1.z);
+    float _114_P[8] : packoffset(c2);
+    float4 _114_C0 : packoffset(c10);
+    float4 _114_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float h1(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _73 = p.x < 0.0f;
+    bool _81;
+    if (!_73)
+    {
+        _81 = p.y < 0.0f;
+    }
+    else
+    {
+        _81 = _73;
+    }
+    bool _89;
+    if (!_81)
+    {
+        _89 = p.x > 1.0f;
+    }
+    else
+    {
+        _89 = _81;
+    }
+    bool _96;
+    if (!_89)
+    {
+        _96 = p.y > 1.0f;
+    }
+    else
+    {
+        _96 = _89;
+    }
+    if (_96)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _114_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _189;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _189 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _189 = s.w;
+        }
+        v = _189;
+    }
+    float k = max(_114_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _114_R;
+    float asp = _114_R.x / _114_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 ctr = float2(_114_P[0], _114_P[1]) / 100.0f.xx;
+    ctr += (float2(sin(_114_t * 0.37000000476837158203125f), cos(_114_t * 0.2899999916553497314453125f)) * 0.00999999977648258209228515625f);
+    float3 acc = 0.0f.xxx;
+    float wsum = 0.0f;
+    float2 param_1 = (u * _114_R) + frac(_114_t).xx;
+    float jt = h1(param_1) * 0.89999997615814208984375f;
+    for (int k = 0; k < 40; k++)
+    {
+        float fk = (float(k) + jt) / 40.0f;
+        float2 q = lerp(u, ctr, (((fk * _114_P[2]) / 100.0f) * 0.949999988079071044921875f).xx);
+        float w = 1.0f - (fk * 0.699999988079071044921875f);
+        float2 param_2 = q;
+        float param_3 = _114_P[4];
+        float param_4 = _114_P[5] / 100.0f;
+        float2 param_5 = q;
+        acc += ((tx(param_5).xyz * MK(param_2, param_3, param_4)) * w);
+        wsum += w;
+    }
+    float3 col = ((((acc / wsum.xxx) * _114_C0.xyz) * _114_P[3]) / 100.0f.xxx) * 2.0f;
+    float3 param_6 = col;
+    float4 param_7 = c;
+    float3 param_8 = col;
+    float param_9 = min(1.0f, lum(param_6));
+    float param_10 = _114_P[6];
+    float4 _439 = nmix(param_7, param_8, param_9, param_10);
+    o = _439;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_strobe", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _121_R : packoffset(c0);
+    float _121_t : packoffset(c0.z);
+    float _121_B : packoffset(c0.w);
+    float _121_Bi : packoffset(c1);
+    float _121_ri : packoffset(c1.y);
+    float _121_KC : packoffset(c1.z);
+    float _121_P[8] : packoffset(c2);
+    float4 _121_C0 : packoffset(c10);
+    float4 _121_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float h1(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+float MK(float2 p, float m, float th)
+{
+    bool _80 = p.x < 0.0f;
+    bool _88;
+    if (!_80)
+    {
+        _88 = p.y < 0.0f;
+    }
+    else
+    {
+        _88 = _80;
+    }
+    bool _96;
+    if (!_88)
+    {
+        _96 = p.x > 1.0f;
+    }
+    else
+    {
+        _96 = _88;
+    }
+    bool _103;
+    if (!_96)
+    {
+        _103 = p.y > 1.0f;
+    }
+    else
+    {
+        _103 = _96;
+    }
+    if (_103)
+    {
+        return 0.0f;
+    }
+    float4 s = T.SampleLevel(_T_sampler, p, 0.0f);
+    float v;
+    if (m > 1.5f)
+    {
+        float2 e = 1.5f.xx / _121_R;
+        float3 param = s.xyz;
+        float l0 = lum(param);
+        float3 param_1 = T.SampleLevel(_T_sampler, p + float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_2 = T.SampleLevel(_T_sampler, p - float2(e.x, 0.0f), 0.0f).xyz;
+        float3 param_3 = T.SampleLevel(_T_sampler, p + float2(0.0f, e.y), 0.0f).xyz;
+        float3 param_4 = T.SampleLevel(_T_sampler, p - float2(0.0f, e.y), 0.0f).xyz;
+        float a = ((lum(param_1) + lum(param_2)) + lum(param_3)) + lum(param_4);
+        v = clamp(abs(l0 - (a * 0.25f)) * 6.0f, 0.0f, 1.0f) * s.w;
+    }
+    else
+    {
+        float _196;
+        if (m < 0.5f)
+        {
+            float3 param_5 = s.xyz;
+            _196 = lum(param_5) * s.w;
+        }
+        else
+        {
+            _196 = s.w;
+        }
+        v = _196;
+    }
+    float k = max(_121_KC, 0.0199999995529651641845703125f);
+    v = clamp(((v - 0.5f) * k) + 0.5f, 0.0f, 1.0f);
+    return smoothstep(th, th + (0.119999997317790985107421875f / max(k, 1.0f)), v);
+}
+
+float MKD(float2 p, float m, float th, float r)
+{
+    float2 q = r.xx / _121_R;
+    float2 param = p;
+    float param_1 = m;
+    float param_2 = th;
+    float v = MK(param, param_1, param_2);
+    for (int i = 0; i < 8; i++)
+    {
+        float a = float(i) * 0.785399973392486572265625f;
+        float2 param_3 = p + (float2(cos(a), sin(a)) * q);
+        float param_4 = m;
+        float param_5 = th;
+        v = max(v, MK(param_3, param_4, param_5));
+    }
+    return v;
+}
+
+float4 nmix(float4 c, float3 e, inout float a, float m)
+{
+    a = clamp(a, 0.0f, 1.0f);
+    if (m < 0.5f)
+    {
+        return float4(c.xyz + e, max(c.w, a));
+    }
+    if (m < 1.5f)
+    {
+        return float4(lerp(c.xyz, e, a.xxx), max(c.w, a));
+    }
+    return float4(e, a);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _121_R;
+    float asp = _121_R.x / _121_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 bi = floor((u * _121_R) / _121_P[0].xx);
+    float tt = floor(_121_t * (2.0f + ((_121_P[1] / 100.0f) * 14.0f)));
+    float2 param_1 = bi + (tt * 1.309999942779541015625f).xx;
+    float on = step(1.0f - (_121_P[2] / 100.0f), h1(param_1));
+    float2 param_2 = u;
+    float param_3 = _121_P[4];
+    float param_4 = _121_P[5] / 100.0f;
+    float param_5 = _121_P[3];
+    float em = MKD(param_2, param_3, param_4, param_5);
+    float2 param_6 = (bi * 2.099999904632568359375f) + tt.xx;
+    float3 cl = lerp(_121_C0.xyz, _121_C1.xyz, step(0.5f, h1(param_6)).xxx);
+    float dec = 1.0f - (frac(_121_t * (2.0f + ((_121_P[1] / 100.0f) * 14.0f))) * 0.60000002384185791015625f);
+    float3 col = (((cl * em) * on) * 2.2000000476837158203125f) * dec;
+    float4 param_7 = c;
+    float3 param_8 = col;
+    float param_9 = clamp((em * on) * 1.2999999523162841796875f, 0.0f, 1.0f);
+    float param_10 = _121_P[6];
+    float4 _476 = nmix(param_7, param_8, param_9, param_10);
+    o = _476;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_rutt", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _49_R : packoffset(c0);
+    float _49_t : packoffset(c0.z);
+    float _49_B : packoffset(c0.w);
+    float _49_Bi : packoffset(c1);
+    float _49_ri : packoffset(c1.y);
+    float _49_KC : packoffset(c1.z);
+    float _49_P[8] : packoffset(c2);
+    float4 _49_C0 : packoffset(c10);
+    float4 _49_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _49_R;
+    float asp = _49_R.x / _49_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float tl = _49_P[2] * 0.01744999922811985015869140625f;
+    float az = ((_49_t * _49_P[3]) * 0.01744999922811985015869140625f) + ((sin(_49_t * 0.310000002384185791015625f) * 0.119999997317790985107421875f) * step(0.00999999977648258209228515625f, abs(_49_P[3])));
+    float ca = cos(tl);
+    float sa = sin(tl);
+    float cz = cos(az);
+    float sz = sin(az);
+    float DST = 2.2000000476837158203125f;
+    float3 ro = float3(0.0f, (-DST) * sa, DST * ca);
+    float3 up = float3(0.0f, ca, sa);
+    float3 fw = float3(0.0f, sa, -ca);
+    float3 rt = float3(1.0f, 0.0f, 0.0f);
+    ro = float3((ro.x * cz) - (ro.y * sz), (ro.x * sz) + (ro.y * cz), ro.z);
+    up = float3((up.x * cz) - (up.y * sz), (up.x * sz) + (up.y * cz), up.z);
+    fw = float3((fw.x * cz) - (fw.y * sz), (fw.x * sz) + (fw.y * cz), fw.z);
+    rt = float3(cz, sz, 0.0f);
+    float2 sxy = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float3 rd = normalize(((fw * DST) + (rt * sxy.x)) + (up * sxy.y));
+    float SM = 0.800000011920928955078125f / _49_P[0];
+    float Hm = (_49_P[1] / 100.0f) * 0.2199999988079071044921875f;
+    float3 bgc = (c.xyz * _49_P[6]) / 100.0f.xxx;
+    o = float4(bgc, 1.0f);
+    if (rd.z < (-0.001000000047497451305389404296875f))
+    {
+        float tA = (Hm - ro.z) / rd.z;
+        float tB = (0.0f - ro.z) / rd.z;
+        float pt = tA;
+        float hit = -1.0f;
+        float2 hu = 0.0f.xx;
+        float _350;
+        for (int i = 0; i <= 100; i++)
+        {
+            float tt = lerp(tA, tB, float(i) / 100.0f);
+            float3 p = ro + (rd * tt);
+            float2 q = float2((p.x / asp) + 0.5f, p.y + 0.5f);
+            bool _328 = q.x < 0.0f;
+            bool _335;
+            if (!_328)
+            {
+                _335 = q.y < 0.0f;
+            }
+            else
+            {
+                _335 = _328;
+            }
+            bool _342;
+            if (!_335)
+            {
+                _342 = q.x > 1.0f;
+            }
+            else
+            {
+                _342 = _335;
+            }
+            bool _349;
+            if (!_342)
+            {
+                _349 = q.y > 1.0f;
+            }
+            else
+            {
+                _349 = _342;
+            }
+            if (_349)
+            {
+                _350 = -1.0f;
+            }
+            else
+            {
+                float2 param_1 = q + SM.xx;
+                float2 param_2 = q - SM.xx;
+                float2 param_3 = q + float2(SM, -SM);
+                float2 param_4 = q + float2(-SM, SM);
+                float3 param_5 = ((tx(param_1).xyz + tx(param_2).xyz) + tx(param_3).xyz) + tx(param_4).xyz;
+                _350 = (lum(param_5) * 0.25f) * Hm;
+            }
+            float hh = _350;
+            if (p.z <= hh)
+            {
+                hit = tt;
+                break;
+            }
+            pt = tt;
+        }
+        if (hit > 0.0f)
+        {
+            float a0 = pt;
+            float a1 = hit;
+            for (int b = 0; b < 6; b++)
+            {
+                float m = (a0 + a1) * 0.5f;
+                float3 p_1 = ro + (rd * m);
+                float2 q_1 = float2((p_1.x / asp) + 0.5f, p_1.y + 0.5f);
+                float2 param_6 = q_1 + SM.xx;
+                float2 param_7 = q_1 - SM.xx;
+                float2 param_8 = q_1 + float2(SM, -SM);
+                float2 param_9 = q_1 + float2(-SM, SM);
+                float3 param_10 = ((tx(param_6).xyz + tx(param_7).xyz) + tx(param_8).xyz) + tx(param_9).xyz;
+                if (p_1.z <= ((lum(param_10) * 0.25f) * Hm))
+                {
+                    a1 = m;
+                }
+                else
+                {
+                    a0 = m;
+                }
+            }
+            float3 p_2 = ro + (rd * a1);
+            float2 q_2 = float2((p_2.x / asp) + 0.5f, p_2.y + 0.5f);
+            float gy = q_2.y * _49_P[0];
+            float fy = abs(frac(gy) - 0.5f);
+            float wl = (0.5f * _49_P[4]) / 100.0f;
+            float ln = smoothstep(wl, wl * 0.3499999940395355224609375f, fy);
+            float2 param_11 = float2(q_2.x, (floor(gy) + 0.5f) / _49_P[0]);
+            float3 lc = lerp(_49_C0.xyz, (tx(param_11).xyz * 1.35000002384185791015625f) + 0.0500000007450580596923828125f.xxx, (_49_P[5] / 100.0f).xxx);
+            float fog = exp((-max(0.0f, (a1 - DST) + 0.60000002384185791015625f)) * 0.60000002384185791015625f);
+            o = float4(lerp(bgc, lc * fog, ln.xxx), 1.0f);
+        }
+    }
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_voxel", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _49_R : packoffset(c0);
+    float _49_t : packoffset(c0.z);
+    float _49_B : packoffset(c0.w);
+    float _49_Bi : packoffset(c1);
+    float _49_ri : packoffset(c1.y);
+    float _49_KC : packoffset(c1.z);
+    float _49_P[8] : packoffset(c2);
+    float4 _49_C0 : packoffset(c10);
+    float4 _49_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _49_R;
+    float asp = _49_R.x / _49_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float tl = _49_P[2] * 0.01744999922811985015869140625f;
+    float az = ((_49_t * _49_P[3]) * 0.01744999922811985015869140625f) + ((sin(_49_t * 0.310000002384185791015625f) * 0.119999997317790985107421875f) * step(0.00999999977648258209228515625f, abs(_49_P[3])));
+    float ca = cos(tl);
+    float sa = sin(tl);
+    float cz = cos(az);
+    float sz = sin(az);
+    float DST = 2.2000000476837158203125f;
+    float3 ro = float3(0.0f, (-DST) * sa, DST * ca);
+    float3 up = float3(0.0f, ca, sa);
+    float3 fw = float3(0.0f, sa, -ca);
+    float3 rt = float3(1.0f, 0.0f, 0.0f);
+    ro = float3((ro.x * cz) - (ro.y * sz), (ro.x * sz) + (ro.y * cz), ro.z);
+    up = float3((up.x * cz) - (up.y * sz), (up.x * sz) + (up.y * cz), up.z);
+    fw = float3((fw.x * cz) - (fw.y * sz), (fw.x * sz) + (fw.y * cz), fw.z);
+    rt = float3(cz, sz, 0.0f);
+    float2 sxy = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float3 rd = normalize(((fw * DST) + (rt * sxy.x)) + (up * sxy.y));
+    float Hm = (_49_P[1] / 100.0f) * 0.25f;
+    float NX = _49_P[0];
+    float NY = max(1.0f, floor((_49_P[0] / asp) + 0.5f));
+    float3 bgc = (c.xyz * _49_P[6]) / 100.0f.xxx;
+    o = float4(bgc, 1.0f);
+    if (rd.z < (-0.001000000047497451305389404296875f))
+    {
+        float tA = (Hm - ro.z) / rd.z;
+        float tB = (0.0f - ro.z) / rd.z;
+        float pt = tA;
+        float hit = -1.0f;
+        float _368;
+        for (int i = 0; i <= 160; i++)
+        {
+            float tt = lerp(tA, tB, float(i) / 160.0f);
+            float3 p = ro + (rd * tt);
+            float2 q = float2((p.x / asp) + 0.5f, p.y + 0.5f);
+            float2 cq = (floor(q * float2(NX, NY)) + 0.5f.xx) / float2(NX, NY);
+            bool _346 = q.x < 0.0f;
+            bool _353;
+            if (!_346)
+            {
+                _353 = q.y < 0.0f;
+            }
+            else
+            {
+                _353 = _346;
+            }
+            bool _360;
+            if (!_353)
+            {
+                _360 = q.x > 1.0f;
+            }
+            else
+            {
+                _360 = _353;
+            }
+            bool _367;
+            if (!_360)
+            {
+                _367 = q.y > 1.0f;
+            }
+            else
+            {
+                _367 = _360;
+            }
+            if (_367)
+            {
+                _368 = -1.0f;
+            }
+            else
+            {
+                float2 param_1 = cq;
+                float3 param_2 = tx(param_1).xyz;
+                _368 = (0.0199999995529651641845703125f + lum(param_2)) * Hm;
+            }
+            float hh = _368;
+            if (p.z <= hh)
+            {
+                hit = tt;
+                break;
+            }
+            pt = tt;
+        }
+        if (hit > 0.0f)
+        {
+            float a0 = pt;
+            float a1 = hit;
+            for (int b = 0; b < 7; b++)
+            {
+                float m = (a0 + a1) * 0.5f;
+                float3 p_1 = ro + (rd * m);
+                float2 q_1 = float2((p_1.x / asp) + 0.5f, p_1.y + 0.5f);
+                float2 cq_1 = (floor(q_1 * float2(NX, NY)) + 0.5f.xx) / float2(NX, NY);
+                float2 param_3 = cq_1;
+                float3 param_4 = tx(param_3).xyz;
+                if (p_1.z <= ((0.0199999995529651641845703125f + lum(param_4)) * Hm))
+                {
+                    a1 = m;
+                }
+                else
+                {
+                    a0 = m;
+                }
+            }
+            float3 p_2 = ro + (rd * a1);
+            float2 q_2 = float2((p_2.x / asp) + 0.5f, p_2.y + 0.5f);
+            float2 gq = q_2 * float2(NX, NY);
+            float2 cq_2 = (floor(gq) + 0.5f.xx) / float2(NX, NY);
+            float2 param_5 = cq_2;
+            float3 bc = tx(param_5).xyz;
+            float3 param_6 = bc;
+            float top = (0.0199999995529651641845703125f + lum(param_6)) * Hm;
+            float2 fq = frac(gq);
+            float side = step(0.0024999999441206455230712890625f, top - p_2.z);
+            float2 eg = min(fq, 1.0f.xx - fq);
+            float gp = (_49_P[4] / 100.0f) * 0.5f;
+            float sx = step(eg.x, eg.y);
+            float _538;
+            if (side > 0.5f)
+            {
+                _538 = 1.0f - ((_49_P[5] / 100.0f) * ((sx > 0.5f) ? 0.550000011920928955078125f : 0.300000011920928955078125f));
+            }
+            else
+            {
+                _538 = 1.0f;
+            }
+            float sh = _538;
+            float _557;
+            if (side > 0.5f)
+            {
+                _557 = 1.0f;
+            }
+            else
+            {
+                _557 = smoothstep(gp * 0.5f, (gp * 0.5f) + 0.039999999105930328369140625f, min(eg.x, eg.y));
+            }
+            float grout = _557;
+            float fog = exp((-max(0.0f, (a1 - DST) + 0.60000002384185791015625f)) * 0.5f);
+            o = float4(lerp(bgc, ((bc * sh) * (0.3499999940395355224609375f + (0.64999997615814208984375f * grout))) * fog, 1.0f.xxx), 1.0f);
+        }
+    }
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_points", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _49_R : packoffset(c0);
+    float _49_t : packoffset(c0.z);
+    float _49_B : packoffset(c0.w);
+    float _49_Bi : packoffset(c1);
+    float _49_ri : packoffset(c1.y);
+    float _49_KC : packoffset(c1.z);
+    float _49_P[8] : packoffset(c2);
+    float4 _49_C0 : packoffset(c10);
+    float4 _49_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _49_R;
+    float asp = _49_R.x / _49_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float tl = _49_P[2] * 0.01744999922811985015869140625f;
+    float az = ((_49_t * _49_P[3]) * 0.01744999922811985015869140625f) + ((sin(_49_t * 0.310000002384185791015625f) * 0.119999997317790985107421875f) * step(0.00999999977648258209228515625f, abs(_49_P[3])));
+    float ca = cos(tl);
+    float sa = sin(tl);
+    float cz = cos(az);
+    float sz = sin(az);
+    float DST = 2.2000000476837158203125f;
+    float3 ro = float3(0.0f, (-DST) * sa, DST * ca);
+    float3 up = float3(0.0f, ca, sa);
+    float3 fw = float3(0.0f, sa, -ca);
+    float3 rt = float3(1.0f, 0.0f, 0.0f);
+    ro = float3((ro.x * cz) - (ro.y * sz), (ro.x * sz) + (ro.y * cz), ro.z);
+    up = float3((up.x * cz) - (up.y * sz), (up.x * sz) + (up.y * cz), up.z);
+    fw = float3((fw.x * cz) - (fw.y * sz), (fw.x * sz) + (fw.y * cz), fw.z);
+    rt = float3(cz, sz, 0.0f);
+    float2 sxy = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float3 rd = normalize(((fw * DST) + (rt * sxy.x)) + (up * sxy.y));
+    float SM = 0.800000011920928955078125f / _49_P[0];
+    float Hm = (_49_P[1] / 100.0f) * 0.2199999988079071044921875f;
+    float NX = _49_P[0];
+    float NY = max(1.0f, floor((_49_P[0] / asp) + 0.5f));
+    float3 bgc = (c.xyz * _49_P[6]) / 100.0f.xxx;
+    o = float4(bgc, 1.0f);
+    if (rd.z < (-0.001000000047497451305389404296875f))
+    {
+        float tA = (Hm - ro.z) / rd.z;
+        float tB = (0.0f - ro.z) / rd.z;
+        float pt = tA;
+        float hit = -1.0f;
+        float _359;
+        for (int i = 0; i <= 100; i++)
+        {
+            float tt = lerp(tA, tB, float(i) / 100.0f);
+            float3 p = ro + (rd * tt);
+            float2 q = float2((p.x / asp) + 0.5f, p.y + 0.5f);
+            bool _337 = q.x < 0.0f;
+            bool _344;
+            if (!_337)
+            {
+                _344 = q.y < 0.0f;
+            }
+            else
+            {
+                _344 = _337;
+            }
+            bool _351;
+            if (!_344)
+            {
+                _351 = q.x > 1.0f;
+            }
+            else
+            {
+                _351 = _344;
+            }
+            bool _358;
+            if (!_351)
+            {
+                _358 = q.y > 1.0f;
+            }
+            else
+            {
+                _358 = _351;
+            }
+            if (_358)
+            {
+                _359 = -1.0f;
+            }
+            else
+            {
+                float2 param_1 = q + SM.xx;
+                float2 param_2 = q - SM.xx;
+                float2 param_3 = q + float2(SM, -SM);
+                float2 param_4 = q + float2(-SM, SM);
+                float3 param_5 = ((tx(param_1).xyz + tx(param_2).xyz) + tx(param_3).xyz) + tx(param_4).xyz;
+                _359 = (lum(param_5) * 0.25f) * Hm;
+            }
+            float hh = _359;
+            if (p.z <= hh)
+            {
+                hit = tt;
+                break;
+            }
+            pt = tt;
+        }
+        if (hit > 0.0f)
+        {
+            float a0 = pt;
+            float a1 = hit;
+            for (int b = 0; b < 6; b++)
+            {
+                float m = (a0 + a1) * 0.5f;
+                float3 p_1 = ro + (rd * m);
+                float2 q_1 = float2((p_1.x / asp) + 0.5f, p_1.y + 0.5f);
+                float2 param_6 = q_1 + SM.xx;
+                float2 param_7 = q_1 - SM.xx;
+                float2 param_8 = q_1 + float2(SM, -SM);
+                float2 param_9 = q_1 + float2(-SM, SM);
+                float3 param_10 = ((tx(param_6).xyz + tx(param_7).xyz) + tx(param_8).xyz) + tx(param_9).xyz;
+                if (p_1.z <= ((lum(param_10) * 0.25f) * Hm))
+                {
+                    a1 = m;
+                }
+                else
+                {
+                    a0 = m;
+                }
+            }
+            float3 p_2 = ro + (rd * a1);
+            float2 q_2 = float2((p_2.x / asp) + 0.5f, p_2.y + 0.5f);
+            float2 gq = q_2 * float2(NX, NY);
+            float2 cq = (floor(gq) + 0.5f.xx) / float2(NX, NY);
+            float2 param_11 = cq;
+            float3 bc = tx(param_11).xyz;
+            float3 param_12 = bc;
+            float rr = ((0.5f * _49_P[4]) / 100.0f) * ((0.550000011920928955078125f + (0.449999988079071044921875f * lum(param_12))) + 0.0f);
+            float dl = length(frac(gq) - 0.5f.xx);
+            float dot1 = smoothstep(rr, rr * 0.449999988079071044921875f, dl);
+            float fog = exp((-max(0.0f, (a1 - DST) + 0.60000002384185791015625f)) * 0.60000002384185791015625f);
+            float3 pc = ((((bc * 1.2000000476837158203125f) + 0.039999999105930328369140625f.xxx) * _49_P[5]) / 100.0f.xxx) * fog;
+            o = float4(bgc + (pc * dot1), 1.0f);
+        }
+    }
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_flip", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _50_R : packoffset(c0);
+    float _50_t : packoffset(c0.z);
+    float _50_B : packoffset(c0.w);
+    float _50_Bi : packoffset(c1);
+    float _50_ri : packoffset(c1.y);
+    float _50_KC : packoffset(c1.z);
+    float _50_P[8] : packoffset(c2);
+    float4 _50_C0 : packoffset(c10);
+    float4 _50_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float h1(float2 p)
+{
+    return frac(sin(dot(p, float2(127.09999847412109375f, 311.70001220703125f))) * 43758.546875f);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _50_R;
+    float asp = _50_R.x / _50_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 AS = float2(asp, 1.0f);
+    float NX = _50_P[0];
+    float NY = max(1.0f, floor((_50_P[0] / asp) + 0.5f));
+    float2 g = u * float2(NX, NY);
+    float2 gi = floor(g);
+    float2 f = frac(g) - 0.5f.xx;
+    float dc = length(((gi + 0.5f.xx) / float2(NX, NY)) - 0.5f.xx);
+    float2 param_1 = gi;
+    float ph = (((_50_t * _50_P[1]) / 100.0f) * 0.4000000059604644775390625f) - lerp(h1(param_1) * 3.0f, dc * 2.5f, _50_P[2] / 100.0f);
+    float an = 6.283185482025146484375f * smoothstep(0.550000011920928955078125f, 0.949999988079071044921875f, frac(ph));
+    float ca = cos(an);
+    float sa = sin(an);
+    float2 _172;
+    if (_50_P[4] > 0.5f)
+    {
+        _172 = f.yx;
+    }
+    else
+    {
+        _172 = f;
+    }
+    float2 ff = _172;
+    float k = (_50_P[3] / 100.0f) * 1.2000000476837158203125f;
+    float den = ca - ((ff.x * sa) * k);
+    float x0 = ff.x / ((abs(den) < 9.9999997473787516355514526367188e-05f) ? 9.9999997473787516355514526367188e-05f : den);
+    float zz = (x0 * sa) * k;
+    float y0 = ff.y * (1.0f + zz);
+    float gp = (_50_P[5] / 100.0f) * 0.5f;
+    float2 _228;
+    if (_50_P[4] > 0.5f)
+    {
+        _228 = float2(y0, x0);
+    }
+    else
+    {
+        _228 = float2(x0, y0);
+    }
+    float2 tf = _228;
+    o = float4(0.0f, 0.0f, 0.0f, 1.0f);
+    bool _243 = (1.0f + zz) > 0.0500000007450580596923828125f;
+    bool _252;
+    if (_243)
+    {
+        _252 = abs(x0) < (0.5f - (gp * 0.5f));
+    }
+    else
+    {
+        _252 = _243;
+    }
+    bool _261;
+    if (_252)
+    {
+        _261 = abs(y0) < (0.5f - (gp * 0.5f));
+    }
+    else
+    {
+        _261 = _252;
+    }
+    bool _268;
+    if (_261)
+    {
+        _268 = abs(ca) > 0.0199999995529651641845703125f;
+    }
+    else
+    {
+        _268 = _261;
+    }
+    if (_268)
+    {
+        float2 _274;
+        if (ca < 0.0f)
+        {
+            float2 _280;
+            if (_50_P[4] > 0.5f)
+            {
+                _280 = float2(tf.x, -tf.y);
+            }
+            else
+            {
+                _280 = float2(-tf.x, tf.y);
+            }
+            _274 = _280;
+        }
+        else
+        {
+            _274 = tf;
+        }
+        float2 tf2 = _274;
+        float2 param_2 = ((gi + 0.5f.xx) + tf2) / float2(NX, NY);
+        float3 im = tx(param_2).xyz;
+        float3 _318;
+        if (ca > 0.0f)
+        {
+            _318 = im;
+        }
+        else
+        {
+            _318 = lerp(_50_C0.xyz, im * 0.3499999940395355224609375f, 0.3499999940395355224609375f.xxx);
+        }
+        float3 face = _318;
+        float sh = 0.449999988079071044921875f + (0.550000011920928955078125f * abs(ca));
+        float ed = smoothstep((0.5f - (gp * 0.5f)) - 0.0500000007450580596923828125f, 0.5f - (gp * 0.5f), max(abs(x0), abs(y0)));
+        o = float4((face * sh) + (((_50_C1.xyz * ed) * 0.89999997615814208984375f) * (1.0f - (abs(ca) * 0.89999997615814208984375f))), 1.0f);
+    }
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_prism", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _35_R : packoffset(c0);
+    float _35_t : packoffset(c0.z);
+    float _35_B : packoffset(c0.w);
+    float _35_Bi : packoffset(c1);
+    float _35_ri : packoffset(c1.y);
+    float _35_KC : packoffset(c1.z);
+    float _35_P[8] : packoffset(c2);
+    float4 _35_C0 : packoffset(c10);
+    float4 _35_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _35_R;
+    float asp = _35_R.x / _35_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float s0 = (_35_P[0] / 100.0f) * 0.4199999868869781494140625f;
+    float a1 = (_35_t * _35_P[1]) * 0.01744999922811985015869140625f;
+    float a2 = (a1 * 0.709999978542327880859375f) + 0.5f;
+    float c1 = cos(a1);
+    float s1 = sin(a1);
+    float c2 = cos(a2);
+    float s2 = sin(a2);
+    float3x3 rm = mul(float3x3(float3(1.0f, 0.0f, 0.0f), float3(0.0f, c2, s2), float3(0.0f, -s2, c2)), float3x3(float3(c1, 0.0f, -s1), float3(0.0f, 1.0f, 0.0f), float3(s1, 0.0f, c1)));
+    float SHP = _35_P[4];
+    float2 sxy = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float3 ro = float3(0.0f, 0.0f, 2.0f);
+    float3 rd = normalize(float3(sxy, -2.0f));
+    float tt = 0.0f;
+    float hit = -1.0f;
+    float _174;
+    float _232;
+    float _262;
+    for (int i = 0; i < 72; i++)
+    {
+        float3 p = ro + (rd * tt);
+        if (SHP < 0.5f)
+        {
+            _174 = (length(max(abs(mul(p, rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(p, rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(p, rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(p, rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            if (SHP < 1.5f)
+            {
+                _232 = (((abs(mul(p, rm).x) + abs(mul(p, rm).y)) + abs(mul(p, rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                if (SHP < 2.5f)
+                {
+                    _262 = max(abs(mul(p, rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(p, rm).x) * 0.865999996662139892578125f) + (abs(mul(p, rm).y) * 0.5f), abs(mul(p, rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _262 = length(mul(p, rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _232 = _262;
+            }
+            _174 = _232;
+        }
+        float dm = _174;
+        if (dm < 0.0007999999797903001308441162109375f)
+        {
+            hit = tt;
+            break;
+        }
+        tt += dm;
+        if (tt > 4.0f)
+        {
+            break;
+        }
+    }
+    if (hit > 0.0f)
+    {
+        float3 p_1 = ro + (rd * hit);
+        float2 ee = float2(0.00150000001303851604461669921875f, 0.0f);
+        float _345;
+        if (SHP < 0.5f)
+        {
+            _345 = (length(max(abs(mul(p_1 + ee.xyy, rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(p_1 + ee.xyy, rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(p_1 + ee.xyy, rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(p_1 + ee.xyy, rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            float _411;
+            if (SHP < 1.5f)
+            {
+                _411 = (((abs(mul(p_1 + ee.xyy, rm).x) + abs(mul(p_1 + ee.xyy, rm).y)) + abs(mul(p_1 + ee.xyy, rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                float _447;
+                if (SHP < 2.5f)
+                {
+                    _447 = max(abs(mul(p_1 + ee.xyy, rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(p_1 + ee.xyy, rm).x) * 0.865999996662139892578125f) + (abs(mul(p_1 + ee.xyy, rm).y) * 0.5f), abs(mul(p_1 + ee.xyy, rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _447 = length(mul(p_1 + ee.xyy, rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _411 = _447;
+            }
+            _345 = _411;
+        }
+        float _509;
+        if (SHP < 0.5f)
+        {
+            _509 = (length(max(abs(mul(p_1 - ee.xyy, rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(p_1 - ee.xyy, rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(p_1 - ee.xyy, rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(p_1 - ee.xyy, rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            float _575;
+            if (SHP < 1.5f)
+            {
+                _575 = (((abs(mul(p_1 - ee.xyy, rm).x) + abs(mul(p_1 - ee.xyy, rm).y)) + abs(mul(p_1 - ee.xyy, rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                float _611;
+                if (SHP < 2.5f)
+                {
+                    _611 = max(abs(mul(p_1 - ee.xyy, rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(p_1 - ee.xyy, rm).x) * 0.865999996662139892578125f) + (abs(mul(p_1 - ee.xyy, rm).y) * 0.5f), abs(mul(p_1 - ee.xyy, rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _611 = length(mul(p_1 - ee.xyy, rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _575 = _611;
+            }
+            _509 = _575;
+        }
+        float _674;
+        if (SHP < 0.5f)
+        {
+            _674 = (length(max(abs(mul(p_1 + ee.yxy, rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(p_1 + ee.yxy, rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(p_1 + ee.yxy, rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(p_1 + ee.yxy, rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            float _740;
+            if (SHP < 1.5f)
+            {
+                _740 = (((abs(mul(p_1 + ee.yxy, rm).x) + abs(mul(p_1 + ee.yxy, rm).y)) + abs(mul(p_1 + ee.yxy, rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                float _776;
+                if (SHP < 2.5f)
+                {
+                    _776 = max(abs(mul(p_1 + ee.yxy, rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(p_1 + ee.yxy, rm).x) * 0.865999996662139892578125f) + (abs(mul(p_1 + ee.yxy, rm).y) * 0.5f), abs(mul(p_1 + ee.yxy, rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _776 = length(mul(p_1 + ee.yxy, rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _740 = _776;
+            }
+            _674 = _740;
+        }
+        float _838;
+        if (SHP < 0.5f)
+        {
+            _838 = (length(max(abs(mul(p_1 - ee.yxy, rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(p_1 - ee.yxy, rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(p_1 - ee.yxy, rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(p_1 - ee.yxy, rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            float _904;
+            if (SHP < 1.5f)
+            {
+                _904 = (((abs(mul(p_1 - ee.yxy, rm).x) + abs(mul(p_1 - ee.yxy, rm).y)) + abs(mul(p_1 - ee.yxy, rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                float _940;
+                if (SHP < 2.5f)
+                {
+                    _940 = max(abs(mul(p_1 - ee.yxy, rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(p_1 - ee.yxy, rm).x) * 0.865999996662139892578125f) + (abs(mul(p_1 - ee.yxy, rm).y) * 0.5f), abs(mul(p_1 - ee.yxy, rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _940 = length(mul(p_1 - ee.yxy, rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _904 = _940;
+            }
+            _838 = _904;
+        }
+        float _1003;
+        if (SHP < 0.5f)
+        {
+            _1003 = (length(max(abs(mul(p_1 + ee.yyx, rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(p_1 + ee.yyx, rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(p_1 + ee.yyx, rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(p_1 + ee.yyx, rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            float _1069;
+            if (SHP < 1.5f)
+            {
+                _1069 = (((abs(mul(p_1 + ee.yyx, rm).x) + abs(mul(p_1 + ee.yyx, rm).y)) + abs(mul(p_1 + ee.yyx, rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                float _1105;
+                if (SHP < 2.5f)
+                {
+                    _1105 = max(abs(mul(p_1 + ee.yyx, rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(p_1 + ee.yyx, rm).x) * 0.865999996662139892578125f) + (abs(mul(p_1 + ee.yyx, rm).y) * 0.5f), abs(mul(p_1 + ee.yyx, rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _1105 = length(mul(p_1 + ee.yyx, rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _1069 = _1105;
+            }
+            _1003 = _1069;
+        }
+        float _1167;
+        if (SHP < 0.5f)
+        {
+            _1167 = (length(max(abs(mul(p_1 - ee.yyx, rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(p_1 - ee.yyx, rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(p_1 - ee.yyx, rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(p_1 - ee.yyx, rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            float _1233;
+            if (SHP < 1.5f)
+            {
+                _1233 = (((abs(mul(p_1 - ee.yyx, rm).x) + abs(mul(p_1 - ee.yyx, rm).y)) + abs(mul(p_1 - ee.yyx, rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                float _1269;
+                if (SHP < 2.5f)
+                {
+                    _1269 = max(abs(mul(p_1 - ee.yyx, rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(p_1 - ee.yyx, rm).x) * 0.865999996662139892578125f) + (abs(mul(p_1 - ee.yyx, rm).y) * 0.5f), abs(mul(p_1 - ee.yyx, rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _1269 = length(mul(p_1 - ee.yyx, rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _1233 = _1269;
+            }
+            _1167 = _1233;
+        }
+        float3 nr = normalize(float3(_345 - _509, _674 - _838, _1003 - _1167));
+        float io = _35_P[2] / 100.0f;
+        float ds = _35_P[3] / 100.0f;
+        float2 sh = (((-nr.xy) * io) * 0.1599999964237213134765625f) - ((p_1.xy * io) * 0.25f);
+        float2 param_1 = u + (sh * (1.0f + (ds * 0.60000002384185791015625f)));
+        float2 param_2 = u + sh;
+        float2 param_3 = u + (sh * (1.0f - (ds * 0.60000002384185791015625f)));
+        float3 col = float3(tx(param_1).x, tx(param_2).y, tx(param_3).z);
+        float fre = pow(1.0f - max(dot(-rd, nr), 0.0f), 2.5f);
+        float3 Ld = float3(0.4256282746791839599609375f, 0.59587955474853515625f, 0.6810052394866943359375f);
+        float3 L2 = float3(-0.741998493671417236328125f, -0.21199958026409149169921875f, 0.63599872589111328125f);
+        float spc = pow(max(dot(reflect(rd, nr), Ld), 0.0f), 60.0f) + (pow(max(dot(reflect(rd, nr), L2), 0.0f), 30.0f) * 0.5f);
+        float3 nr2 = nr;
+        float fac = (abs(nr.x) + abs(nr.y)) + abs(nr.z);
+        float3 tint = lerp(float3(0.85000002384185791015625f, 0.949999988079071044921875f, 1.0f), 0.5f.xxx + (nr * 0.5f), 0.25f.xxx);
+        col = ((col * tint) * (0.89999997615814208984375f + (0.25f * nr.z))) + (((((float3(0.75f, 0.85000002384185791015625f, 1.0f) * fre) * 0.89999997615814208984375f) + (spc.xxx * 1.60000002384185791015625f)) * _35_P[5]) / 100.0f.xxx);
+        o = float4(col, max(c.w, 1.0f));
+    }
+    else
+    {
+        float3 p_2 = ro + (rd * 2.0f);
+        float _1490;
+        if (SHP < 0.5f)
+        {
+            _1490 = (length(max(abs(mul(float3(p_2.xy, 0.0f), rm)) - (s0 * 0.800000011920928955078125f).xxx, 0.0f.xxx)) + min(max(max(abs(mul(float3(p_2.xy, 0.0f), rm)).x - (s0 * 0.800000011920928955078125f).xxx.x, abs(mul(float3(p_2.xy, 0.0f), rm)).y - (s0 * 0.800000011920928955078125f).xxx.y), abs(mul(float3(p_2.xy, 0.0f), rm)).z - (s0 * 0.800000011920928955078125f).xxx.z), 0.0f)) - (s0 * 0.0599999986588954925537109375f);
+        }
+        else
+        {
+            float _1560;
+            if (SHP < 1.5f)
+            {
+                _1560 = (((abs(mul(float3(p_2.xy, 0.0f), rm).x) + abs(mul(float3(p_2.xy, 0.0f), rm).y)) + abs(mul(float3(p_2.xy, 0.0f), rm).z)) - (s0 * 1.4500000476837158203125f)) * 0.57735002040863037109375f;
+            }
+            else
+            {
+                float _1599;
+                if (SHP < 2.5f)
+                {
+                    _1599 = max(abs(mul(float3(p_2.xy, 0.0f), rm).z) - (s0 * 0.699999988079071044921875f), max((abs(mul(float3(p_2.xy, 0.0f), rm).x) * 0.865999996662139892578125f) + (abs(mul(float3(p_2.xy, 0.0f), rm).y) * 0.5f), abs(mul(float3(p_2.xy, 0.0f), rm).y)) - (s0 * 0.89999997615814208984375f));
+                }
+                else
+                {
+                    _1599 = length(mul(float3(p_2.xy, 0.0f), rm)) - (s0 * 1.0499999523162841796875f);
+                }
+                _1560 = _1599;
+            }
+            _1490 = _1560;
+        }
+        float sd2 = _1490;
+        o = float4(c.xyz * (1.0f - ((0.3499999940395355224609375f * exp((-max(sd2, 0.0f)) * 14.0f)) * step(0.0f, sd2))), c.w);
+    }
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
+  {"y6_relief", "fx", R"FX(cbuffer UB : register(b0)
+{
+    float2 _49_R : packoffset(c0);
+    float _49_t : packoffset(c0.z);
+    float _49_B : packoffset(c0.w);
+    float _49_Bi : packoffset(c1);
+    float _49_ri : packoffset(c1.y);
+    float _49_KC : packoffset(c1.z);
+    float _49_P[8] : packoffset(c2);
+    float4 _49_C0 : packoffset(c10);
+    float4 _49_C1 : packoffset(c11);
+};
+
+Texture2D<float4> T : register(t0);
+SamplerState _T_sampler : register(s0);
+Texture2D<float4> H : register(t1);
+SamplerState _H_sampler : register(s1);
+Texture2DArray<float4> HA : register(t2);
+SamplerState _HA_sampler : register(s2);
+
+static float2 uv;
+static float4 o;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 o : SV_Target0;
+};
+
+float4 tx(float2 p)
+{
+    return T.SampleLevel(_T_sampler, p, 0.0f);
+}
+
+float lum(float3 c)
+{
+    return dot(c, float3(0.2989999949932098388671875f, 0.58700001239776611328125f, 0.114000000059604644775390625f));
+}
+
+void frag_main()
+{
+    float2 u = uv;
+    float2 px = 1.0f.xx / _49_R;
+    float asp = _49_R.x / _49_R.y;
+    float2 d = (u - 0.5f.xx) * float2(asp, 1.0f);
+    float r = length(d);
+    float2 param = u;
+    float4 c = tx(param);
+    o = c;
+    float2 e2 = float2(_49_P[4], 0.0f) / _49_R;
+    float2 e3 = float2(0.0f, _49_P[4]) / _49_R;
+    float2 param_1 = u - e2;
+    float3 param_2 = tx(param_1).xyz;
+    float hl = lum(param_2);
+    float2 param_3 = u + e2;
+    float3 param_4 = tx(param_3).xyz;
+    float hr = lum(param_4);
+    float2 param_5 = u - e3;
+    float3 param_6 = tx(param_5).xyz;
+    float hd = lum(param_6);
+    float2 param_7 = u + e3;
+    float3 param_8 = tx(param_7).xyz;
+    float hu = lum(param_8);
+    float k = (_49_P[0] / 100.0f) * 6.0f;
+    float3 nr = normalize(float3((hl - hr) * k, (hd - hu) * k, 1.0f));
+    float la = ((_49_t * _49_P[1]) * 0.01744999922811985015869140625f) + 0.800000011920928955078125f;
+    float le = _49_P[2] * 0.01744999922811985015869140625f;
+    float3 Ld = normalize(float3(cos(la) * cos(le), sin(la) * cos(le), sin(le)));
+    float df = max(dot(nr, Ld), 0.0f);
+    float spc = (pow(max(dot(reflect(-Ld, nr), float3(0.0f, 0.0f, 1.0f)), 0.0f), 24.0f) * _49_P[3]) / 100.0f;
+    float3 base = lerp(0.550000011920928955078125f.xxx, c.xyz, (_49_P[5] / 100.0f).xxx);
+    o = float4(((base * (0.20000000298023223876953125f + (1.0499999523162841796875f * df))) * _49_C0.xyz) + (_49_C0.xyz * spc), c.w);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.o = o;
+    return stage_output;
+}
+)FX"},
 };
 inline const char* const kMeta = R"FX({"flip": {"st": "", "cat": "", "diff": 0, "par": [{"k": "m", "ty": "sel", "eng": false, "opts": ["h", "v", "b"], "def": "h"}], "pre2": false}, "posterize": {"st": "", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 5}], "pre2": false}, "threshold": {"st": "", "cat": "", "diff": 0, "par": [{"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#000000"}], "pre2": false}, "exposure": {"st": "", "cat": "", "diff": 0, "par": [{"k": "e", "ty": "n", "eng": false, "opts": null, "def": 0.5}], "pre2": false}, "levels": {"st": "", "cat": "", "diff": 0, "par": [{"k": "ib", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "iw", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "g", "ty": "n", "eng": false, "opts": null, "def": 1}, {"k": "ob", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "ow", "ty": "u%", "eng": false, "opts": null, "def": 100}], "pre2": false}, "colpass": {"st": "", "cat": "", "diff": 0, "par": [{"k": "h", "ty": "deg", "eng": false, "opts": null, "def": 0}, {"k": "rg", "ty": "deg", "eng": false, "opts": null, "def": 30}, {"k": "sf", "ty": "deg", "eng": false, "opts": null, "def": 15}], "pre2": false}, "heat": {"st": "", "cat": "", "diff": 0, "par": [{"k": "amt", "ty": "u%", "eng": false, "opts": null, "def": 100}], "pre2": false}, "recolour": {"st": "", "cat": "", "diff": 0, "par": [{"k": "pal", "ty": "sel", "eng": false, "opts": ["fire", "ice", "neon", "sun", "own"], "def": "fire"}, {"k": "amt", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#00ffaa"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ff00aa"}], "pre2": false}, "vibrance": {"st": "", "cat": "", "diff": 0, "par": [{"k": "v", "ty": "u%", "eng": false, "opts": null, "def": 60}], "pre2": false}, "invrgb": {"st": "", "cat": "", "diff": 0, "par": [{"k": "r", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "g", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "b", "ty": "u%", "eng": false, "opts": null, "def": 100}], "pre2": false}, "automask": {"st": "", "cat": "", "diff": 0, "par": [{"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 10}, {"k": "sf", "ty": "u%", "eng": false, "opts": null, "def": 10}, {"k": "iv", "ty": "chk", "eng": false, "opts": null, "def": false}], "pre2": false}, "chromakey": {"st": "", "cat": "", "diff": 0, "par": [{"k": "col", "ty": "color", "eng": false, "opts": null, "def": "#00ff00"}, {"k": "tol", "ty": "u%", "eng": false, "opts": null, "def": 25}, {"k": "sf", "ty": "u%", "eng": false, "opts": null, "def": 10}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 50}], "pre2": false}, "dropshadow": {"st": "", "cat": "", "diff": 0, "par": [{"k": "x", "ty": "px", "eng": false, "opts": null, "def": 20}, {"k": "y", "ty": "px", "eng": false, "opts": null, "def": -20}, {"k": "bl", "ty": "px", "eng": false, "opts": null, "def": 12}, {"k": "op", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "col", "ty": "color", "eng": false, "opts": null, "def": "#000000"}], "pre2": false}, "keystone": {"st": "", "cat": "", "diff": 0, "par": [{"k": "tlx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "tly", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "trx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "try", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "brx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "bry", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "blx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "bly", "ty": "u%", "eng": false, "opts": null, "def": 0}], "pre2": false}, "kscrop": {"st": "", "cat": "", "diff": 0, "par": [{"k": "tlx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "tly", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "trx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "try", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "brx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "bry", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "blx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "bly", "ty": "u%", "eng": false, "opts": null, "def": 0}], "pre2": false}, "ksmask": {"st": "", "cat": "", "diff": 0, "par": [{"k": "tlx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "tly", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "trx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "try", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "brx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "bry", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "blx", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "bly", "ty": "u%", "eng": false, "opts": null, "def": 0}], "pre2": false}, "slide": {"st": "", "cat": "", "diff": 0, "par": [{"k": "x", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "y", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "sx", "ty": "u%", "eng": false, "opts": null, "def": 10}, {"k": "sy", "ty": "u%", "eng": false, "opts": null, "def": 0}], "pre2": false}, "videowall": {"st": "", "cat": "", "diff": 0, "par": [{"k": "nx", "ty": "px", "eng": false, "opts": null, "def": 4}, {"k": "ny", "ty": "px", "eng": false, "opts": null, "def": 3}, {"k": "bz", "ty": "px", "eng": false, "opts": null, "def": 8}, {"k": "var", "ty": "u%", "eng": false, "opts": null, "def": 25}], "pre2": false}, "radialblur": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "cx", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "cy", "ty": "u%", "eng": false, "opts": null, "def": 50}], "pre2": false}, "tiltshift": {"st": "", "cat": "", "diff": 0, "par": [{"k": "f", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "bw", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "bl", "ty": "px", "eng": false, "opts": null, "def": 20}], "pre2": false}, "pixblur": {"st": "", "cat": "", "diff": 0, "par": [{"k": "r", "ty": "px", "eng": false, "opts": null, "def": 10}], "pre2": false}, "sharpen": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "r", "ty": "n", "eng": false, "opts": null, "def": 1.5}], "pre2": false}, "dilate": {"st": "", "cat": "", "diff": 0, "par": [{"k": "r", "ty": "px", "eng": false, "opts": null, "def": 3}, {"k": "m", "ty": "sel", "eng": false, "opts": ["d", "e"], "def": "d"}], "pre2": false}, "kuwahara": {"st": "", "cat": "", "diff": 0, "par": [{"k": "r", "ty": "px", "eng": false, "opts": null, "def": 6}], "pre2": false}, "acuarela": {"st": "", "cat": "", "diff": 0, "par": [{"k": "r", "ty": "px", "eng": false, "opts": null, "def": 6}, {"k": "ed", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "pp", "ty": "u%", "eng": false, "opts": null, "def": 40}], "pre2": false}, "edge": {"st": "", "cat": "", "diff": 0, "par": [{"k": "m", "ty": "sel", "eng": false, "opts": ["w", "c", "o"], "def": "w"}, {"k": "th", "ty": "n", "eng": false, "opts": null, "def": 1}, {"k": "g", "ty": "u%", "eng": false, "opts": null, "def": 200}], "pre2": false}, "pixelhp": {"st": "", "cat": "", "diff": 0, "par": [{"k": "r", "ty": "px", "eng": false, "opts": null, "def": 6}, {"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 100}], "pre2": false}, "fisheye": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 50}], "pre2": false}, "twisted": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "deg", "eng": false, "opts": null, "def": 180}, {"k": "rad", "ty": "u%", "eng": false, "opts": null, "def": 50}], "pre2": false}, "suckr": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 0}], "pre2": false}, "tunnel": {"st": "", "cat": "", "diff": 0, "par": [{"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "tw", "ty": "u%", "eng": false, "opts": null, "def": 10}, {"k": "sz", "ty": "u%", "eng": false, "opts": null, "def": 50}], "pre2": false}, "wavewarp": {"st": "", "cat": "", "diff": 0, "par": [{"k": "ax", "ty": "n", "eng": false, "opts": null, "def": 2}, {"k": "ay", "ty": "n", "eng": false, "opts": null, "def": 2}, {"k": "f", "ty": "n", "eng": false, "opts": null, "def": 6}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 1}], "pre2": false}, "ripples": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "n", "eng": false, "opts": null, "def": 1.5}, {"k": "f", "ty": "px", "eng": false, "opts": null, "def": 30}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "cx", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "cy", "ty": "u%", "eng": false, "opts": null, "def": 50}], "pre2": false}, "goo": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "sc", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 0.5}], "pre2": false}, "displace": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "n", "eng": false, "opts": null, "def": 8}, {"k": "ang", "ty": "deg", "eng": false, "opts": null, "def": 0}], "pre2": false}, "shiftglitch": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "bh", "ty": "px", "eng": false, "opts": null, "def": 24}, {"k": "sh", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "sp", "ty": "px", "eng": false, "opts": null, "def": 12}], "pre2": false}, "static": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "col", "ty": "u%", "eng": false, "opts": null, "def": 0}], "pre2": false}, "distortion": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "roll", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "ns", "ty": "u%", "eng": false, "opts": null, "def": 30}], "pre2": false}, "stripper": {"st": "", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 16}, {"k": "m", "ty": "sel", "eng": false, "opts": ["s", "a", "b"], "def": "s"}, {"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 0.5}, {"k": "dir", "ty": "sel", "eng": false, "opts": ["h", "v"], "def": "h"}], "pre2": false}, "snow": {"st": "", "cat": "", "diff": 0, "par": [{"k": "den", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "sz", "ty": "px", "eng": false, "opts": null, "def": 8}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "bg", "ty": "u%", "eng": false, "opts": null, "def": 15}], "pre2": false}, "circlesfx": {"st": "", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 40}, {"k": "gap", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "cx", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "cy", "ty": "u%", "eng": false, "opts": null, "def": 50}], "pre2": false}, "blow": {"st": "", "cat": "", "diff": 0, "par": [{"k": "len", "ty": "px", "eng": false, "opts": null, "def": 80}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 15}, {"k": "dir", "ty": "sel", "eng": false, "opts": ["r", "l", "u", "d"], "def": "r"}], "pre2": false}, "trails": {"st": "fb", "cat": "", "diff": 0, "par": [{"k": "dec", "ty": "u%", "eng": false, "opts": null, "def": 85}], "pre2": false}, "feedback": {"st": "fb", "cat": "", "diff": 0, "par": [{"k": "dec", "ty": "u%", "eng": false, "opts": null, "def": 90}, {"k": "zm", "ty": "n", "eng": false, "opts": null, "def": 101}, {"k": "rt", "ty": "n", "eng": false, "opts": null, "def": 0.5}, {"k": "hu", "ty": "deg", "eng": false, "opts": null, "def": 4}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 10}], "pre2": false}, "freeze": {"st": "freeze", "cat": "", "diff": 0, "par": [{"k": "on", "ty": "chk", "eng": false, "opts": null, "def": true}], "pre2": false}, "stopmotion": {"st": "stop", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 6}], "pre2": false}, "delayrgb": {"st": "ring", "cat": "", "diff": 0, "par": [{"k": "r", "ty": "px", "eng": false, "opts": null, "def": 0}, {"k": "g", "ty": "px", "eng": false, "opts": null, "def": 4}, {"k": "b", "ty": "px", "eng": false, "opts": null, "def": 8}], "pre2": false}, "slitscan": {"st": "ring", "cat": "", "diff": 0, "par": [{"k": "dir", "ty": "sel", "eng": false, "opts": ["v", "h"], "def": "v"}, {"k": "dep", "ty": "px", "eng": false, "opts": null, "def": 15}], "pre2": false}, "smoothtr": {"st": "", "cat": "", "diff": 0, "par": [{"k": "x", "ty": "px", "eng": false, "opts": null, "def": 0}, {"k": "y", "ty": "px", "eng": false, "opts": null, "def": 0}, {"k": "sc", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "rt", "ty": "deg", "eng": false, "opts": null, "def": 0}, {"k": "sm", "ty": "u%", "eng": false, "opts": null, "def": 90}], "pre2": true}, "shake": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "px", "eng": false, "opts": null, "def": 40}, {"k": "dec", "ty": "px", "eng": false, "opts": null, "def": 8}], "pre2": false}, "shifty": {"st": "", "cat": "", "diff": 0, "par": [{"k": "ax", "ty": "sel", "eng": false, "opts": ["h", "v"], "def": "h"}, {"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "sc", "ty": "px", "eng": false, "opts": null, "def": 20}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 1}, {"k": "rt", "ty": "deg", "eng": false, "opts": null, "def": 0}], "pre2": false}, "spacewarp": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "f", "ty": "n", "eng": false, "opts": null, "def": 6}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 1}], "pre2": false}, "reducto": {"st": "", "cat": "", "diff": 0, "par": [{"k": "px", "ty": "px", "eng": false, "opts": null, "def": 8}, {"k": "lv", "ty": "px", "eng": false, "opts": null, "def": 6}, {"k": "an", "ty": "n", "eng": false, "opts": null, "def": 0}], "pre2": false}, "lorez": {"st": "", "cat": "", "diff": 0, "par": [{"k": "px", "ty": "px", "eng": false, "opts": null, "def": 24}, {"k": "lv", "ty": "px", "eng": false, "opts": null, "def": 8}, {"k": "an", "ty": "n", "eng": false, "opts": null, "def": 4}], "pre2": false}, "vhs": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "sl", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "ab", "ty": "n", "eng": false, "opts": null, "def": 4}], "pre2": false}, "tva": {"st": "", "cat": "", "diff": 0, "par": [{"k": "a", "ty": "u%", "eng": false, "opts": null, "def": 60}], "pre2": false}, "cube": {"st": "", "cat": "", "diff": 0, "par": [{"k": "rx", "ty": "px", "eng": false, "opts": null, "def": 20}, {"k": "ry", "ty": "px", "eng": false, "opts": null, "def": 35}, {"k": "sz", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "bg", "ty": "u%", "eng": false, "opts": null, "def": 0}], "pre2": false}, "sphere": {"st": "", "cat": "", "diff": 0, "par": [{"k": "ry", "ty": "px", "eng": false, "opts": null, "def": 30}, {"k": "sz", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "bg", "ty": "u%", "eng": false, "opts": null, "def": 0}], "pre2": false}, "fragment": {"st": "", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 6}, {"k": "rad", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "sc", "ty": "u%", "eng": false, "opts": null, "def": 35}, {"k": "sp", "ty": "px", "eng": false, "opts": null, "def": 20}], "pre2": false}, "iterate": {"st": "", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 8}, {"k": "sc", "ty": "u%", "eng": false, "opts": null, "def": 85}, {"k": "rt", "ty": "deg", "eng": false, "opts": null, "def": 8}, {"k": "sp", "ty": "px", "eng": false, "opts": null, "def": 0}], "pre2": false}, "lumawaves": {"st": "", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 48}, {"k": "amp", "ty": "n", "eng": false, "opts": null, "def": 12}, {"k": "lw", "ty": "n", "eng": false, "opts": null, "def": 1.5}, {"k": "col", "ty": "u%", "eng": false, "opts": null, "def": 100}], "pre2": false}, "particles": {"st": "", "cat": "", "diff": 0, "par": [{"k": "den", "ty": "px", "eng": false, "opts": null, "def": 80}, {"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "sp2", "ty": "u%", "eng": false, "opts": null, "def": 30}], "pre2": false}, "pixspace": {"st": "", "cat": "", "diff": 0, "par": [{"k": "g", "ty": "px", "eng": false, "opts": null, "def": 16}, {"k": "h", "ty": "u%", "eng": false, "opts": null, "def": 40}], "pre2": false}, "pointgrid": {"st": "", "cat": "", "diff": 0, "par": [{"k": "g", "ty": "px", "eng": false, "opts": null, "def": 20}, {"k": "sz", "ty": "u%", "eng": false, "opts": null, "def": 90}, {"k": "tilt", "ty": "deg", "eng": false, "opts": null, "def": 30}, {"k": "lm", "ty": "u%", "eng": false, "opts": null, "def": 70}], "pre2": false}, "bendo": {"st": "", "cat": "", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 6}, {"k": "bend", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "sp", "ty": "n", "eng": false, "opts": null, "def": 0.3}], "pre2": false}, "n_particles": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "n", "eng": false, "opts": null, "def": 24}, {"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "sw", "ty": "u%", "eng": false, "opts": null, "def": 55}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#8fe3ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 130}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 72}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_fire": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "ht", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "tu", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffd36a"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ff3a0a"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "pal", "ty": "sel", "eng": false, "opts": ["bb", "own"], "def": "bb"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 65}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_fur": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "fl", "ty": "n", "eng": false, "opts": null, "def": 44}, {"k": "dn", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "wd", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "gr", "ty": "u%", "eng": false, "opts": null, "def": 25}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffd6f4"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 30}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_plexus": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "n", "eng": false, "opts": null, "def": 34}, {"k": "ln", "ty": "u%", "eng": false, "opts": null, "def": 65}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "pt", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "lw", "ty": "n", "eng": false, "opts": null, "def": 1.1}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#7cf0ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 110}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_smoke": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "ht", "ty": "u%", "eng": false, "opts": null, "def": 55}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "dn", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "wp", "ty": "u%", "eng": false, "opts": null, "def": 90}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#c9ced8"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_warp": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "ln", "ty": "u%", "eng": false, "opts": null, "def": 45}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "pu", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "cx", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "cy", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#bfe3ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 120}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_lightning": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "jg", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "th2", "ty": "n", "eng": false, "opts": null, "def": 1.6}, {"k": "rd", "ty": "n", "eng": false, "opts": null, "def": 60}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#7fb6ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 170}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 30}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_galaxy": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "tw", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "rad", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "st", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#fff1c9"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 110}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 20}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_metaballs": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 7}, {"k": "sz", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "rf", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "ed", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#22e3a8"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 90}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_synth": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "hz", "ty": "u%", "eng": false, "opts": null, "def": 45}, {"k": "dn", "ty": "px", "eng": false, "opts": null, "def": 12}, {"k": "gl", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ff2fd6"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 110}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_caustics": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "sc", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "rf", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#9ff3ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 70}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_dna": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "tw", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "th2", "ty": "n", "eng": false, "opts": null, "def": 9}, {"k": "am", "ty": "u%", "eng": false, "opts": null, "def": 35}, {"k": "rg", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#3ad2ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 120}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 30}], "pre2": false}, "n_dots": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 40}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "wl", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "wa", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "bg", "ty": "color", "eng": false, "opts": null, "def": "#000000"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 90}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_ribbons": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 5}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "am", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "th2", "ty": "n", "eng": false, "opts": null, "def": 10}, {"k": "gl", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#00e5ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 120}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 45}], "pre2": false}, "n_bokeh": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 12}, {"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 50}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "sf", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "bl", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 60}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 30}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_disint": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "bs", "ty": "n", "eng": false, "opts": null, "def": 10}, {"k": "pr", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "au", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "dir", "ty": "sel", "eng": false, "opts": ["r", "u", "d"], "def": "r"}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "jt", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "fd", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "e"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 60}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 30}], "pre2": false}, "n_burn": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "pr", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "au", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "sc", "ty": "u%", "eng": false, "opts": null, "def": 45}, {"k": "ew", "ty": "n", "eng": false, "opts": null, "def": 8}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 15}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffb02e"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ff2a00"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "e"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 120}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_shatter": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 12}, {"k": "pr", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "au", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "rt", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "gp", "ty": "n", "eng": false, "opts": null, "def": 1.5}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "e"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 60}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_explode": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "bs", "ty": "n", "eng": false, "opts": null, "def": 24}, {"k": "pr", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "au", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "gr", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "e"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 90}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 40}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_neon": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "w", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "hu", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "fl", "ty": "u%", "eng": false, "opts": null, "def": 15}, {"k": "fi", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ff2bd6"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#22e4ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "e"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 170}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_holo": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "ln", "ty": "px", "eng": false, "opts": null, "def": 300}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "ch", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "fl", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "gl", "ty": "u%", "eng": false, "opts": null, "def": 25}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 130}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#5fe8ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 80}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_aura": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "rad", "ty": "n", "eng": false, "opts": null, "def": 55}, {"k": "pu", "ty": "u%", "eng": false, "opts": null, "def": 35}, {"k": "ns", "ty": "u%", "eng": false, "opts": null, "def": 65}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#fff1a8"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ff5a1f"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 110}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_sparks": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "dn", "ty": "n", "eng": false, "opts": null, "def": 24}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 1.6}, {"k": "gr", "ty": "u%", "eng": false, "opts": null, "def": 90}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffb347"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 150}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 70}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_stardust": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "dn", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 14}, {"k": "tw", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 150}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 130}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 45}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_extrude": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "dp", "ty": "n", "eng": false, "opts": null, "def": 40}, {"k": "an", "ty": "deg", "eng": false, "opts": null, "def": 225}, {"k": "rs", "ty": "u%", "eng": false, "opts": null, "def": 0}, {"k": "sh", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#5a2a8a"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 30}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_shadow": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "ln", "ty": "n", "eng": false, "opts": null, "def": 160}, {"k": "an", "ty": "deg", "eng": false, "opts": null, "def": 315}, {"k": "fd", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "op", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#000000"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_scanner": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "pe", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "w", "ty": "n", "eng": false, "opts": null, "def": 6}, {"k": "gl", "ty": "u%", "eng": false, "opts": null, "def": 150}, {"k": "dir", "ty": "sel", "eng": false, "opts": ["d", "r"], "def": "d"}, {"k": "rv", "ty": "n", "eng": false, "opts": null, "def": 1}, {"k": "gd", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ff2a6d"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 120}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_rain": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 18}, {"k": "sz", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "bl", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "rf", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 20}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_matrix": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 90}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "tr", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "gm", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "bg", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#39ff7a"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 110}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_ripple": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "cx", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "cy", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "fr", "ty": "n", "eng": false, "opts": null, "def": 18}, {"k": "am", "ty": "n", "eng": false, "opts": null, "def": 10}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "dm", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "hl", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 25}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_hex": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "n", "ty": "n", "eng": false, "opts": null, "def": 28}, {"k": "gp", "ty": "u%", "eng": false, "opts": null, "def": 12}, {"k": "pu", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "ol", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "lz", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#3ad2ff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 50}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_tiles": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "n", "ty": "px", "eng": false, "opts": null, "def": 8}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "wv", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "gp", "ty": "u%", "eng": false, "opts": null, "def": 6}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#1a1d24"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 30}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_blocks": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "am", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "bs", "ty": "n", "eng": false, "opts": null, "def": 40}, {"k": "fr", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "rgb", "ty": "n", "eng": false, "opts": null, "def": 8}, {"k": "cv", "ty": "u%", "eng": false, "opts": null, "def": 35}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 30}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_thermal": {"st": "", "cat": "notch", "diff": 1, "par": [{"k": "cn", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "ns", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "sc", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "bl", "ty": "u%", "eng": false, "opts": null, "def": 20}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 20}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}], "pre2": false}, "n_flow": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "sc", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "ln", "ty": "px", "eng": false, "opts": null, "def": 60}, {"k": "w", "ty": "u%", "eng": false, "opts": null, "def": 35}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 130}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "e"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 90}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_topo": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "n", "ty": "n", "eng": false, "opts": null, "def": 18}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "w", "ty": "u%", "eng": false, "opts": null, "def": 25}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 140}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#2fd6ff"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ff2fd6"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 70}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_halftone": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 14}, {"k": "an", "ty": "n", "eng": false, "opts": null, "def": 45}, {"k": "pu", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_mosaic": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 24}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "dn", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 130}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#00e5ff"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ff3df2"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 40}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_ants": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "w", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "dl", "ty": "n", "eng": false, "opts": null, "def": 24}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "gl", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ff2f5e"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 80}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_echo": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "fr", "ty": "n", "eng": false, "opts": null, "def": 6}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "rd", "ty": "n", "eng": false, "opts": null, "def": 120}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 130}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#3c6bff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 110}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_glitchobj": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "am", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "sl", "ty": "n", "eng": false, "opts": null, "def": 24}, {"k": "cs", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_electric": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "w", "ty": "n", "eng": false, "opts": null, "def": 2.5}, {"k": "ns", "ty": "u%", "eng": false, "opts": null, "def": 80}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "gl", "ty": "u%", "eng": false, "opts": null, "def": 150}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#9fdcff"}, {"k": "c2", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 160}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_rainbow": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "sc", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "sat", "ty": "u%", "eng": false, "opts": null, "def": 85}, {"k": "kp", "ty": "u%", "eng": false, "opts": null, "def": 60}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_chrome": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "dp", "ty": "u%", "eng": false, "opts": null, "def": 120}, {"k": "sh", "ty": "u%", "eng": false, "opts": null, "def": 140}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 50}, {"k": "bl", "ty": "n", "eng": false, "opts": null, "def": 3}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#cfd8e6"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_glitter": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "dn", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "sz", "ty": "n", "eng": false, "opts": null, "def": 4}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 100}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 180}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#fff3c4"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 150}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_sweep": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "an", "ty": "n", "eng": false, "opts": null, "def": 30}, {"k": "w", "ty": "u%", "eng": false, "opts": null, "def": 18}, {"k": "sp", "ty": "u%", "eng": false, "opts": null, "def": 70}, {"k": "br", "ty": "u%", "eng": false, "opts": null, "def": 150}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "c1", "ty": "color", "eng": false, "opts": null, "def": "#ffffff"}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "a"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 90}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}, "n_mirror": {"st": "", "cat": "notch", "diff": 0, "par": [{"k": "fl", "ty": "u%", "eng": false, "opts": null, "def": 75}, {"k": "ln", "ty": "u%", "eng": false, "opts": null, "def": 40}, {"k": "bl", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "op", "ty": "u%", "eng": false, "opts": null, "def": 45}, {"k": "src", "ty": "sel", "eng": false, "opts": ["l", "a", "c"], "def": "l"}, {"k": "th", "ty": "u%", "eng": false, "opts": null, "def": 30}, {"k": "m", "ty": "sel", "eng": false, "opts": ["a", "o", "e"], "def": "o"}, {"k": "gw", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "tl", "ty": "u%", "eng": true, "opts": null, "def": 0}, {"k": "kc", "ty": "u%", "eng": true, "opts": null, "def": 100}], "pre2": false}})FX";
 }}

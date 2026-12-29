@@ -4117,6 +4117,10 @@ void utBuild() {
     int left = 0; for (auto& b : BINDS) left += b.in == 0 && b.code == ImGuiKey_J;
     char t[128]; snprintf(t, sizeof t, "клавиша J на %d целях (дубль %s), после «Убрать» у первого осталось %d", onJ, both && first ? "ок" : "НЕТ", left);
     utCheck("ярлык_убрать_дублировать", onJ == 2 && both && first && left == 1, t); BINDS = keep; ui::setLearn(0); }, 2);
+  // новые эффекты (Notch по контрасту и 3D, tools/fx6.py): все 16 в таблице и компилируются видеокартой
+  utDo([] { int n = 0, bad = 0; std::string bn; for (int i = 0; i < m2::kFxN; i++) if (!strncmp(m2::kFx[i].key, "y6_", 3)) { n++; if (!A.fx.has(m2::kFx[i].key)) { bad++; bn += std::string(m2::kFx[i].key) + " "; } }
+    if (A.fxOk) { A.fx.compileAll(); for (auto& b2 : A.fx.bad) if (b2.rfind("y6_", 0) == 0) { bad++; bn += b2 + " "; } }
+    utCheck("новые_эффекты_3d_и_notch", n == 16 && bad == 0, "в таблице " + std::to_string(n) + (bad ? ", не собрались: " + bn : ", все собрались")); }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
