@@ -582,7 +582,7 @@ inline void dashboard() {
 inline void comp() {
   begin("Композиция"); pp::AnScope as0(&A.cmp.an, "", "s");
   { ImVec2 a, b; pp::rowRect(40, a, b); std::string nm = !A.cmp.name.empty() ? A.cmp.name : A.compPath.empty() ? "Без названия" : u8(A.compPath.substr(A.compPath.find_last_of(L"\\/") + 1)); { const size_t d = nm.rfind(".ms2"); if (A.cmp.name.empty() && d != std::string::npos) nm.resize(d); }
-    char t[200]; snprintf(t, sizeof t, "%s (%d×%d)", nm.c_str(), A.cmp.W, A.cmp.H); text(ImVec2(a.x + 8, a.y), b, t, F.f13b, C(0xffffff), 0);
+    char t[200]; snprintf(t, sizeof t, "%s (%d x %d, %dbpc)", nm.c_str(), A.cmp.W, A.cmp.H, A.cmp.bpc); text(ImVec2(a.x + 8, a.y), b, t, F.f13b, C(0xffffff), 0);
     BtnStyle g; g.bg = 0xFFFFFFFF; g.bd = 0xFFFFFFFF; g.fg = 0xdddddd; g.f = F.f15; if (button("cset", ImVec2(b.x - 34, a.y + 8), ImVec2(26, 24), "⚙", g)) ImGui::OpenPopup("csize");
     if (ui::MenuSt ms; ImGui::BeginPopup("csize")) { ui::compItems(nm); ImGui::EndPopup(); }  // ⚙ — меню композиции, как в Resolume
     ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); }
