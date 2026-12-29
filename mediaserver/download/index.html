@@ -90,6 +90,46 @@ header .wrap { display: flex; align-items: center; justify-content: space-betwee
 </section>
 
 <style>
+.ms2 { padding: 8px 0 56px; }
+.ms2 .box { background: linear-gradient(180deg, rgba(59,130,246,.10), rgba(59,130,246,0) 60%), var(--card); border: 1px solid rgba(59,130,246,.45); border-radius: 16px; padding: 26px; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 28px; align-items: center; }
+.ms2 h2 { font-size: 30px; margin: 0 0 10px; letter-spacing: -0.01em; }
+.ms2 p { color: var(--mute); margin: 0 0 20px; font-size: 16px; }
+.ms2 .ver { border-color: rgba(59,130,246,.5); }
+.ms2-btn { display: inline-flex; align-items: center; gap: 10px; background: #3b82f6; color: #fff; font-weight: 700; font-size: 16px; padding: 14px 22px; border-radius: 12px; text-decoration: none; min-height: 50px; }
+.ms2-btn:hover { background: #60a5fa; }
+.ms2-btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+.ms2-btn small { font-weight: 600; opacity: .8; }
+.ms2 .alt { margin-top: 10px; }
+.ms2 img { width: 100%; height: auto; display: block; border-radius: 10px; border: 1px solid #263247; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
+@media (max-width: 860px) { .ms2 .box { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<section class="wrap ms2" id="ms2">
+  <div class="box">
+    <div>
+      <div class="ver" id="ms2-ver">версия …</div>
+      <h2>Медиасервер 2</h2>
+      <p>Новая версия на C++: свой видеодвижок, интерфейс как в Resolume Arena.</p>
+      <a class="ms2-btn" id="ms2-btn" href="https://github.com/slavahoh1976-ops/nalley/releases?q=mediaserver2-v&amp;expanded=true">Скачать <small id="ms2-sub">для Windows</small></a>
+      <div class="alt">Windows 10 / 11 · архив: распакуйте целиком и запустите Mediaserver2.exe</div>
+    </div>
+    <img src="https://raw.githubusercontent.com/slavahoh1976-ops/nalley/ms2-shots/1-setka-i-klip.png" onerror="this.onerror=null;this.src='shot-ms2.webp'" alt="Медиасервер 2" width="1600" height="900" loading="lazy">
+  </div>
+</section>
+<script>
+{ // Медиасервер 2: версия — из native2/VERSION, ссылка — прямо на архив этой версии, размер — из выпуска GitHub
+  const R2 = 'slavahoh1976-ops/nalley', T2 = 'mediaserver2-v', mb2 = (n) => (n / 1048576).toFixed(1).replace('.', ',') + ' МБ';
+  fetch('../native2/VERSION?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : Promise.reject()).then(t => {
+    const v = t.trim(); if (!/^\d+\.\d+\.\d+$/.test(v)) return;
+    const zip = 'Mediaserver2-' + v + '-Windows.zip';
+    document.getElementById('ms2-ver').textContent = 'версия ' + v;
+    document.getElementById('ms2-btn').href = 'https://github.com/' + R2 + '/releases/download/' + T2 + v + '/' + zip;
+    return fetch('https://api.github.com/repos/' + R2 + '/releases/tags/' + T2 + v + '?t=' + Date.now(), { headers: { Accept: 'application/vnd.github+json' } }).then(r => r.ok ? r.json() : Promise.reject()).then(j => {
+      const a = (j.assets || []).find(q => q.name === zip); if (a) document.getElementById('ms2-sub').textContent = 'для Windows · ' + mb2(a.size); });
+  }).catch(() => { document.getElementById('ms2-ver').textContent = ''; });
+}
+</script>
+
+<style>
 .shot { padding: 0 0 64px; }
 .shot img { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid #263247; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
 footer { border-top: 1px solid var(--line); color: var(--mute); font-size: 14px; }
