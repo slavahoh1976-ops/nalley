@@ -608,9 +608,9 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
   // масштаб и сдвиг (как Resolume: «Fit ▾», ✋): 0 — вписать; колесо над картинкой — масштаб, рука или средняя кнопка — тянуть
   static float zoom[4] = {0, 0, 0, 0}; static ImVec2 pan[4]; static bool hand[4] = {false, false, false, false};
   const float kFit = std::min((cb.x - ca.x - 2) / std::max(1, W), (cb.y - ca.y - 2) / std::max(1, H)); const float kz = zoom[mi] > 0 ? zoom[mi] : kFit;
-  if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::GetIO().MouseWheel != 0 && !wheelEaten) { wheelEaten = true; const float nk = std::max(0.02f, std::min(8.f, kz * (ImGui::GetIO().MouseWheel > 0 ? 1.15f : 1 / 1.15f)));
+  if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) /* поверх — список или окно: колесо их, не монитора */ && ImGui::GetIO().MouseWheel != 0 && !wheelEaten) { wheelEaten = true; const float nk = std::max(0.02f, std::min(8.f, kz * (ImGui::GetIO().MouseWheel > 0 ? 1.15f : 1 / 1.15f)));
     const ImVec2 mc = ImGui::GetMousePos(), cc((ca.x + cb.x) / 2 + pan[mi].x, (ca.y + cb.y) / 2 + pan[mi].y); pan[mi].x += (mc.x - cc.x) * (1 - nk / kz); pan[mi].y += (mc.y - cc.y) * (1 - nk / kz); zoom[mi] = nk; }
-  if (ImGui::IsMouseHoveringRect(ca, cb) && ((hand[mi] && ImGui::IsMouseDown(0)) || ImGui::IsMouseDown(2))) { pan[mi].x += ImGui::GetIO().MouseDelta.x; pan[mi].y += ImGui::GetIO().MouseDelta.y; if (zoom[mi] <= 0) zoom[mi] = kFit; }
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(ca, cb) && ((hand[mi] && ImGui::IsMouseDown(0)) || ImGui::IsMouseDown(2))) { pan[mi].x += ImGui::GetIO().MouseDelta.x; pan[mi].y += ImGui::GetIO().MouseDelta.y; if (zoom[mi] <= 0) zoom[mi] = kFit; }
   if (zoom[mi] <= 0) pan[mi] = ImVec2(0, 0);
   if (src) { const float k = zoom[mi] > 0 ? zoom[mi] : kFit; const ImVec2 sz(W * k, H * k), p((ca.x + cb.x - sz.x) / 2 + pan[mi].x, (ca.y + cb.y - sz.y) / 2 + pan[mi].y);
     DL()->PushClipRect(ca, cb, true); DL()->AddImage((ImTextureID)(intptr_t)src, p, ImVec2(p.x + sz.x, p.y + sz.y)); DL()->AddRect(ImVec2(p.x - 1, p.y - 1), ImVec2(p.x + sz.x + 1, p.y + sz.y + 1), C(0x3a4250)); DL()->PopClipRect(); }  // рамка кадра: масштаб и сдвиг видны и на чёрном
@@ -664,7 +664,7 @@ inline void monitor(ImVec2 a, ImVec2 b, int mi) { const bool comp = mi == 0;
     BtnStyle hs = g; hs.onBg = 0x3a3a3a; hs.onFg = 0xffffff; if (button(hid, ImVec2(pb.x - 56, pa.y), ImVec2(26, 22), "✋", hs, hand[mi])) hand[mi] = !hand[mi];
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Сдвиг картинки мышью (средняя кнопка — всегда). Колесо — масштаб."); }
   if (button(gid, ImVec2(pb.x - 26, pa.y), ImVec2(26, 22), "⚙", g)) ImGui::OpenPopup(pid);
-  if (ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup(pid);  // правый щелчок по картинке — то же меню
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(ca, cb) && ImGui::IsMouseClicked(1)) ImGui::OpenPopup(pid);  // правый щелчок по картинке — то же меню
   if (MenuSt mst; ImGui::BeginPopup(pid)) { int& v = gMonSrc[mi]; mHead("Монитор");
     if (mItem("Композиция", nullptr, v == -1)) v = -1; if (mItem("Превью (выбранный клип)", nullptr, v == -2)) v = -2;
     for (int k = 0; k < (int)SCR.size(); k++) if (mItem(("Выход · " + SCR[size_t(k)].name).c_str(), nullptr, v == -10 - k)) v = -10 - k;

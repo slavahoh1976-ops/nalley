@@ -112,8 +112,8 @@ inline bool slider(const char* l, float* v, float mn, float mx, const char* fmt 
   ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); AnMap* am = anim ? curAn : nullptr; Anim* an = nullptr; const std::string key = std::string(anPre) + l; if (am) { auto it = am->find(key); if (it != am->end()) an = &it->second; }
   label(a, b, l, am && !an); ImGui::PushID(l); bool ch = false;
   if (learnOn && !curPath.empty()) { const std::string lk = curPath + "|" + anPre + l; const bool sel = lk == learnKey; DL()->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), C(sel ? learnCol : (learnCol >> 1 & 0x7f7f7f)), 3, 0, sel ? 2.f : 1.f);
-    if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx);
-    if (learnCtx && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1)) learnCtx(lk, mn, mx); }  // правый щелчок — меню ярлыка (как Resolume, во всех режимах)  // правый щелчок — ярлык сразу (DMX: следующий канал, OSC: адрес)
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(0) && learnParam) learnParam(lk, mn, mx);
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && learnCtx && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1)) learnCtx(lk, mn, mx); }  // правый щелчок — меню ярлыка (как Resolume, во всех режимах)  // правый щелчок — ярлык сразу (DMX: следующий канал, OSC: адрес)
   animCtl(a, b, l, v, mn, mx, am, an, key, ch);
   const ImVec2 va(a.x + LW, a.y), vb(a.x + LW + VW, b.y - 1);
   char t[48]; snprintf(t, sizeof t, fmt, *v * dispScale); for (char* p = t; *p; p++) if (*p == '.') *p = ',';
@@ -231,7 +231,7 @@ inline bool select(const char* l, int* v, const char* const* opts, int n) {
 inline bool check(const char* l, bool* v) {
   ImVec2 a, b; rowRect(RH, a, b); rowBg(a, b); label(a, b, l); ImGui::PushID(l);
   bool c = checkbox("##c", ImVec2(a.x + LW + 6, a.y + 3), v);
-  if (!std::isnan(nextDef) && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1)) { *v = nextDef > 0.5f; c = true; } nextDef = NAN;
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && !std::isnan(nextDef) && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(1)) { *v = nextDef > 0.5f; c = true; } nextDef = NAN;
   ImGui::PopID(); ImGui::SetCursorScreenPos(ImVec2(a.x, b.y)); return c;
 }
 inline bool textField(const char* l, std::string& s) {
