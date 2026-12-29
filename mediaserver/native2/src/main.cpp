@@ -3244,7 +3244,7 @@ void prefsReg() {
   const float w = ImGui::GetContentRegionAvail().x; ImDrawList* dl = ImGui::GetWindowDrawList(); const ImVec2 p = ImGui::GetCursorScreenPos(); const ImVec2 a(p.x + w / 2 - 60, p.y + 18);
   dl->AddRectFilled(a, ImVec2(a.x + 120, a.y + 120), IM_COL32(0x2f, 0x7d, 0xff, 255), 28); ImGui::PushFont(sk::F.f18b, 52); const ImVec2 ts = ImGui::CalcTextSize("VL"); dl->AddText(ImVec2(a.x + 60 - ts.x / 2, a.y + 60 - ts.y / 2), IM_COL32_WHITE, "VL"); ImGui::PopFont();
   ImGui::Dummy(ImVec2(w, 156)); ImGui::PushFont(sk::F.f18, 20); const char* t = "Медиасервер 2 · v" MS2_VERSION; ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (w - ImGui::CalcTextSize(t).x) / 2); ImGui::TextColored(ImVec4(.62f, .76f, 1, 1), "%s", t); ImGui::PopFont();
-  const char* b = "Проверить обновления"; ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (w - ImGui::CalcTextSize(b).x - 16) / 2); if (ImGui::Button(b)) ShellExecuteW(nullptr, L"open", L"https://github.com/slavahoh1976-ops/nalley/releases", nullptr, nullptr, SW_SHOWNORMAL);
+  const char* b = "Проверить обновления"; ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (w - ImGui::CalcTextSize(b).x - 16) / 2); if (ImGui::Button(b)) { gUpdReq = true; ui::prefsOpen = false; }  /* проверка в программе, как «Медиасервер → Проверить обновления…» (раньше открывалась страница выпусков, где первыми — выпуски VLP) */
   ImGui::Dummy(ImVec2(0, 10)); const char* m = "Обновления приходят с GitHub. Для LED-экранов VIDEO LAND."; ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (w - ImGui::CalcTextSize(m).x) / 2); ImGui::TextDisabled("%s", m);
 }
 void uiPrefs() {
