@@ -1578,8 +1578,8 @@ bool demoComp() {
     {1, 0, L"Кольца.webm"}, {1, 1, L"Частицы.webm"}, {1, 2, L"Геометрия.webm"}, {1, 3, L"Кольца.webm"},
     {2, 0, L"Световые полосы.webm"}, {2, 1, L"Пульс.webm"}, {2, 2, L"Лучи.webm"}, {2, 3, L"Пульс.webm"}};
   A.newComp(); std::map<std::wstring, int> ids;
-  for (auto& x : it) { const std::wstring f = d + x.f; if (GetFileAttributesW(f.c_str()) == INVALID_FILE_ATTRIBUTES || x.l >= (int)A.layers.size()) continue;
-    auto q = ids.find(f); const int id = q != ids.end() ? q->second : (ids[f] = A.addFile(f)); Clip& K = A.layers[size_t(x.l)].cell(x.c); K = Clip(); K.media = id; }
+  for (auto& x : it) { const std::wstring f = d + x.f; if (GetFileAttributesW(f.c_str()) == INVALID_FILE_ATTRIBUTES || x.l >= (int)A.layers.size()) continue; const size_t li = A.layers.size() - 1 - size_t(x.l);  /* x.l — номер снизу (Слой 1 — фоны); в списке слоёв верхний — первый */
+    auto q = ids.find(f); const int id = q != ids.end() ? q->second : (ids[f] = A.addFile(f)); Clip& K = A.layers[li].cell(x.c); K = Clip(); K.media = id; }
   A.cmp.name = "Демо"; A.status = "Демо-композиция: 3 слоя лупов — щёлкните колонку или клип"; return true; }
 void newShow() { if (prefConfirmNew && MessageBoxW(A.hwnd, L"Создать новое шоу? Несохранённые изменения пропадут, интерфейс вернётся к стандартному виду.", L"Медиасервер 2", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
   A.newComp(); ui::resetUi(); A.status = "Новое шоу: композиция и интерфейс — по умолчанию"; }
@@ -4152,7 +4152,8 @@ void utBuild() {
   utDo([] { int n = 0, al = 0, op = 0, bad = 0; std::string e; if (GetFileAttributesW((exeDir() + L"demo").c_str()) == INVALID_FILE_ATTRIBUTES) { utCheck("демо_композиция_первого_запуска", false, "нет папки demo"); return; }
     for (int l = 0; l < (int)A.layers.size(); l++) for (int c = 0; c < COLS; c++) { const Clip& K = A.layers[size_t(l)].cell(c); if (K.media < 0) continue; n++; auto m = A.byId(K.media); if (!m || !m->ready || !m->err.empty() || m->w != 1920) { bad++; if (m) e += m->name + " "; continue; }
       if (m->path.find(L".webm") != std::wstring::npos) { if (m->alpha && !m->vdec.empty()) al++; else { bad++; e += m->name + "(без альфы) "; } } else { if (!m->alpha) op++; } }
-    utCheck("демо_композиция_первого_запуска", n == 12 && bad == 0 && al == 8 && op == 4, "клипов " + std::to_string(n) + ", с альфой " + std::to_string(al) + ", фонов " + std::to_string(op) + (bad ? ", не так: " + e : "")); }, 2);
+    bool low = true; { Layer& B = A.layers.back(); for (int c = 0; c < 4; c++) { auto m = A.byId(B.cell(c).media); if (!m || m->path.find(L".mp4") == std::wstring::npos) low = false; } } if (!low) e += "фоны не в Слое 1 ";
+    utCheck("демо_композиция_первого_запуска", n == 12 && bad == 0 && al == 8 && op == 4 && low, "клипов " + std::to_string(n) + ", с альфой " + std::to_string(al) + ", фонов " + std::to_string(op) + (bad ? ", не так: " + e : "")); }, 2);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {

@@ -16,31 +16,36 @@ def grid(w, h):
 def pal(t, a, b, c, d):  # палитра Иñиго Килеса: a + b·cos(2π(c·t + d))
     return a + b * np.cos(TAU * (c * t[..., None] + d))
 
+BEATS = 24  # 120 уд/мин: 24 удара за луп — бесшовно
+def beat(i, sh=0., k=6.):  # вспышка на каждый удар, затухает к следующему
+    return math.exp(-((i / N * BEATS + sh) % 1.0) * k)
+
 def sstep(e0, e1, x):
     k = np.clip((x - e0) / (e1 - e0), 0, 1); return k * k * (3 - 2 * k)
 
 # ───────── фоны (непрозрачные) ─────────
 def bg_plasma(i, X, Y):
-    p = TAU * i / N
+    p = TAU * i / N * 2; bt = beat(i)
     v = (np.sin(X * 5.0 + 2 * np.sin(p) + np.sin(Y * 3 + p)) + np.sin(Y * 6.0 - np.cos(p) * 2 + X * 2)
          + np.sin(np.hypot(X + .35 * np.cos(p), Y + .25 * np.sin(2 * p)) * 9 - p * 2) + np.sin(X * 3.5 - Y * 4 + p * 3))
     c = pal(v * .12 + i / N, np.array([.45, .25, .6]), np.array([.45, .3, .4]), np.array([1., 1., 1.]), np.array([.55, .75, .2]))
     b = .5 + .5 * np.sin(v * 1.6); k = .08 + .92 * b ** 2.2 + .5 * np.exp(-((b - .97) / .03) ** 2)  # глубокие тени и яркие «гребни»
-    return np.clip(c * k[..., None], 0, 1)
+    return np.clip(c * (k * (.8 + .45 * bt))[..., None], 0, 1)
 
 def bg_tunnel(i, X, Y):
     p = i / N
     r = np.hypot(X, Y) + 1e-3; a = np.arctan2(Y, X)
-    z = .32 / r + p * 4          # 4 кольца за луп — бесшовно
+    a = a + TAU * p * 2; bt = beat(i)
+    z = .32 / r + p * 12         # 12 колец за луп — бесшовно
     ring = .5 + .5 * np.cos(TAU * z * 2)
     seg = .5 + .5 * np.cos(a * 8 + TAU * p * 2 + z * 2)
     hue = (a / TAU + z * .15 + p) % 1
     c = pal(hue, np.array([.5, .5, .55]), np.array([.5, .45, .5]), np.array([1., 1., 1.]), np.array([.62, .82, .0]))
     k = (ring ** 6 * .9 + seg ** 10 * ring * .6) * np.clip(r * 2.2, 0, 1) + np.exp(-r * 9) * .25
-    return np.clip(c * k[..., None] * 1.25, 0, 1)
+    return np.clip(c * k[..., None] * (1.05 + .6 * bt), 0, 1)
 
 def bg_aurora(i, X, Y):
-    p = TAU * i / N
+    p = TAU * i / N * 2
     acc = np.zeros(X.shape + (3,), np.float32)
     cols = [np.array([.1, 1., .55]), np.array([.55, .25, 1.]), np.array([.1, .6, 1.])]
     for k in range(3):
@@ -60,10 +65,10 @@ def bg_grid(i, X, Y):
     sky = Y > hz
     yy = np.where(sky, 0, hz - Y) + 1e-4
     zz = .12 / yy; xx = X * zz
-    gz = np.abs(((zz + p * 3) % 1) - .5); gx = np.abs((xx % .5) / .5 - .5)  # 3 клетки за луп — бесшовно
+    gz = np.abs(((zz + p * 12) % 1) - .5); gx = np.abs((xx % .5) / .5 - .5)  # 3 клетки за луп — бесшовно
     w = np.clip(.02 * zz, .01, .3)
     line = np.maximum(sstep(.5 - w, .5, gz), sstep(.5 - w * 1.4, .5, gx)) * np.exp(-zz * .06) * (~sky)
-    acc += np.array([1., .2, .85]) * line[..., None] * 1.2
+    acc += np.array([1., .2, .85]) * line[..., None] * (1. + .8 * beat(i))
     acc += np.array([.25, .05, .35]) * (np.exp(-yy * 6) * (~sky))[..., None] * .6
     # солнце с полосами
     sr = np.hypot(X, Y - .14)
@@ -83,11 +88,11 @@ def a_rings(i, X, Y):
     r = np.hypot(X, Y); a = np.arctan2(Y, X)
     acc = np.zeros(X.shape + (3,), np.float32)
     for k in range(6):
-        rr = .08 + k * .07 + .012 * np.sin(TAU * (p * 2 + k * .17))
-        rot = TAU * p * (1 if k % 2 else -1) * (1 + (k % 3))       # целое число оборотов за луп
+        rr = .07 + k * .072 + .025 * beat(i, -k * .08)
+        rot = TAU * p * (1 if k % 2 else -1) * (2 + (k % 3) * 2)   # целое число оборотов за луп
         n = 6 + k * 4
         dash = sstep(.15, .35, .5 + .5 * np.cos((a + rot) * n))
-        ln = glow(r - rr, .0025 + k * .0004, .012) * dash
+        ln = glow(r - rr, .0025 + k * .0004, .012) * dash * (.6 + .9 * beat(i, -k * .08))
         col = np.array([.2, .9, 1.]) if k % 2 == 0 else np.array([1., .25, .85])
         acc += col * ln[..., None]
     return acc
@@ -96,21 +101,21 @@ def a_shapes(i, X, Y):
     p = i / N
     acc = np.zeros(X.shape + (3,), np.float32)
     for k, (n, s, c, sp) in enumerate([(3, .34, (1., .55, .15), 1), (6, .24, (.25, .85, 1.), -1), (4, .42, (.9, .3, 1.), 1), (5, .15, (1., 1., 1.), -2)]):
-        ang = TAU * p * sp / n  # поворот на целое число сторон за луп — фигура совпадает с собой
+        ang = TAU * p * sp * 2 / n  # поворот на целое число сторон за луп — фигура совпадает с собой
         Xr = X * math.cos(ang) - Y * math.sin(ang); Yr = X * math.sin(ang) + Y * math.cos(ang)
         a = np.arctan2(Yr, Xr); r = np.hypot(Xr, Yr)
-        q = TAU / n; dd = r * np.cos((a % q) - q / 2) - s * (1 + .06 * np.sin(TAU * (p * 2 + k * .25)))
-        acc += np.array(c) * glow(dd, .003, .016)[..., None]
+        q = TAU / n; bt = beat(i, -k * .12); dd = r * np.cos((a % q) - q / 2) - s * (1 + .12 * bt)
+        acc += np.array(c) * (glow(dd, .003, .016) * (.65 + .9 * bt))[..., None]
     return acc
 
 def a_particles(i, X, Y, _st={}):
     if 'p' not in _st:
         rg = np.random.default_rng(7); n = 260
-        _st['p'] = (rg.random(n), rg.random(n), rg.integers(1, 3, n), rg.random(n), rg.random(n) * .9 + .3, rg.random(n))
+        _st['p'] = (rg.random(n), rg.random(n), rg.integers(2, 5, n), rg.random(n), rg.random(n) * .9 + .3, rg.random(n))
     x0, y0, sp, ph, sz, hue = _st['p']; p = i / N
     acc = np.zeros((H, W, 3), np.float32)
     ys = (y0 + p * sp) % 1.0; xs = (x0 + .02 * np.sin(TAU * (p * 2 + ph))) % 1.0
-    tw = .55 + .45 * np.sin(TAU * (p * 3 + ph))
+    tw = (.5 + .4 * np.sin(TAU * (p * 6 + ph))) * (.75 + .6 * beat(i))
     R = 22; yy, xx = np.mgrid[-R:R + 1, -R:R + 1].astype(np.float32)
     for j in range(len(x0)):
         cx, cy = xs[j] * W, (1 - ys[j]) * H; s = 4.2 * sz[j]
@@ -128,7 +133,7 @@ def a_scan(i, X, Y):
     acc = np.zeros(X.shape + (3,), np.float32)
     for k in range(4):
         ang = .35 + k * .8; d = X * math.cos(ang) + Y * math.sin(ang)
-        span = 1.3; pos = ((p * (1 + k % 2) + k * .25) % 1) * span * 2 - span   # целое число проходов за луп
+        span = 1.3; pos = ((p * (3 + k % 3) + k * .25) % 1) * span * 2 - span   # целое число проходов за луп
         b = d - pos
         bar = np.exp(-(b / .004) ** 2) + np.exp(-np.abs(b) / .03) * .4 + np.where(b > 0, np.exp(-b / .12) * .12, 0)
         col = [np.array([1., 1., 1.]), np.array([.3, .85, 1.]), np.array([1., .3, .7]), np.array([1., .8, .3])][k]
@@ -139,22 +144,22 @@ def a_pulse(i, X, Y):
     p = i / N
     r = np.hypot(X * 1.0, Y); acc = np.zeros(X.shape + (3,), np.float32)
     for k in range(4):
-        ph = (p * 4 + k / 4) % 1        # 4 волны за луп, 4 в полёте
+        ph = (p * 12 + k / 4) % 1       # 12 волн за луп, 4 в полёте
         rr = ph * .95; f = (1 - ph) ** 1.5
         acc += np.array([.35, .95, 1.]) * (glow(r - rr, .003 + ph * .006, .02) * f)[..., None]
-    core = np.exp(-r * 22) * (.6 + .4 * np.cos(TAU * p * 8))
+    core = np.exp(-r * 18) * (.4 + 1.2 * beat(i))
     acc += np.array([1., 1., 1.]) * core[..., None] * .7
     return acc
 
 def a_rays(i, X, Y):
     p = i / N
     r = np.hypot(X, Y); a = np.arctan2(Y, X)
-    n = 12; rot = TAU * p / n * 2      # поворот на 2 луча за луп
+    n = 12; rot = TAU * p / n * 6      # поворот на 6 лучей за луп
     m = .5 + .5 * np.cos((a - rot) * n)
     ray = m ** 18 * np.exp(-r * 1.2) * sstep(.02, .12, r)
     m2 = .5 + .5 * np.cos((a + rot * 1.5) * 7)
     ray2 = m2 ** 30 * np.exp(-r * .8) * sstep(.05, .2, r) * .7
-    return np.array([1., .85, .45]) * ray[..., None] + np.array([1., .4, .9]) * ray2[..., None]
+    bt = beat(i); return (np.array([1., .85, .45]) * ray[..., None] + np.array([1., .4, .9]) * ray2[..., None]) * (.55 + .9 * bt)
 
 CRF = {'Кольца': '50', 'Частицы': '38'}  # тонкие линии сжимаются плохо — сильнее
 CLIPS = {  # имя файла: (функция, альфа?, считать в половине размера?)
