@@ -986,16 +986,16 @@ void resetUi() {
   mSel.clear(); tabLB = tabRT = tabRB = 0; colSel = 0; colPropOpen = false; gridH = -1; gridSX = gridSY = 0; gridScrollReset = 1;
   metro = false; prefsOpen = false; prefsTab = 0; focusP = -1; monAdd = -1; gPvFileOn = false; gPvFile = Clip();
   for (ImGuiWindow* w : GImGui->Windows) { w->StateStorage.Clear(); w->Scroll = ImVec2(0, 0); w->ScrollTarget = ImVec2(FLT_MAX, FLT_MAX); }  // разделы свёрнуты/раскрыты как по умолчанию, прокрутка в начало
-  applyLayout("Стандартная", Layout(), {}, 2); }
+  applyLayout("Стандартная", Layout(), {P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 2); }
 void layoutMenu() {
   mHead("Готовые");
   auto it = [](const char* n, Layout ly, std::initializer_list<int> off, int mons) { if (mItem(n, nullptr, gLayoutName == n)) applyLayout(n, ly, off, mons); };
-  it("Стандартная", Layout(), {}, 2);
-  it("Большие мониторы", Layout{0.62f, 0.42f, 0.5351f, 0.5f}, {}, 2);
-  it("Большая сетка", Layout{0.74f, 0.74f, 0.55f, 0.5f}, {}, 2);
-  it("4 монитора", Layout{0.75f, 0.5f, 0.5351f, 0.5f}, {}, 4);
+  it("Стандартная", Layout(), {P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 2);  // Композиции, Слайсы, Запись, SMPTE, Заметки — по умолчанию убраны, достаются из «Вид»
+  it("Большие мониторы", Layout{0.62f, 0.42f, 0.5351f, 0.5f}, {P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 2);
+  it("Большая сетка", Layout{0.74f, 0.74f, 0.55f, 0.5f}, {P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 2);
+  it("4 монитора", Layout{0.75f, 0.5f, 0.5351f, 0.5f}, {P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 4);
   it("Минимальная", Layout{0.68f, 0.66f, 0.5f, 1.f}, {P_MONP, P_RB0 + 4, P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 2);
-  it("Сетка и свойства", Layout{0.7f, 1.f, 0.6f, 0.5f}, {P_MONC, P_MONP}, 2);
+  it("Сетка и свойства", Layout{0.7f, 1.f, 0.6f, 0.5f}, {P_MONC, P_MONP, P_RB0 + 5, P_RB0 + 6, P_RB0 + 7, P_RB0 + 8, P_RB0 + 9}, 2);
   ImGui::Separator(); mHead("Свои");
   { WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((layoutDir() + L"*.ini").c_str(), &fd); int n = 0;
     if (h != INVALID_HANDLE_VALUE) { do { std::wstring fn = fd.cFileName; const std::string nm = u8(fn.substr(0, fn.size() - 4)); n++;

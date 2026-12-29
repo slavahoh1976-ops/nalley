@@ -789,7 +789,13 @@ struct App {
       }
       closeLayer(); closeGroup();
       pvHas = false; if (pvDraw && ((selL >= 0 && selL < (int)layers.size() && selC >= 0) || gPvFileOn)) { const Clip& PC = gPvFileOn && selC < 0 ? gPvFile : layers[size_t(selL)].cell(selC);  // превью: клип со всеми своими настройками, без прозрачности слоя
-        if (comp.capBegin()) { drawOne(*pvDraw, PC.noV ? 0.f : std::max(0.f, std::min(1.f, PC.op)), 0); comp.capEnd(62); pvHas = true; } }
+        const float pop = PC.noV ? 0.f : std::max(0.f, std::min(1.f, PC.op));
+        if (pvLive && pvDraw->L->cfg.id == pvLive && comp.capBegin()) {  // клип в эфире: превью = его слой целиком — с уходящим клипом и плавным переходом, как в композиции (без прозрачности слоя)
+          for (auto& d : draws) { const auto& c = d.L->cfg; if ((pvId && c.id == pvId) || rtHid.count(c.id)) continue; auto li = idLayer.find(c.id); if (li == idLayer.end() || li->second != selL) continue;
+            float a = c.alphaAt(t); float tg[4], tsh[3] = {0, 0, 0}; const bool geo = trGeom(c, a, tg, tsh); a = c.alpha > 1e-4f ? a / c.alpha : 0.f; if (c.id == pvLive) a *= pop;
+            if (a > 0.001f) drawOne(d, std::min(1.f, a), 0, geo && tsh[1] == 0 ? tg : nullptr, geo && tsh[1] > 0 ? tsh : nullptr); }
+          comp.capEnd(62); pvHas = true; }
+        else if (comp.capBegin()) { drawOne(*pvDraw, pop, 0); comp.capEnd(62); pvHas = true; } }
       for (int lix : capLayers) { if (lix < 0 || lix >= 60 || !comp.capBegin()) continue;  // снимок слоя для среза (как Resolume: источник — слой N)
         for (auto& d : draws) { const auto& c = d.L->cfg; if (pvId && c.id == pvId) continue; auto li = idLayer.find(c.id); if (li == idLayer.end() || li->second != lix) continue; const float a = c.alphaAt(t); if (a > 0.001f) drawOne(d, a, 0); }
         comp.capEnd(lix); }
@@ -1233,9 +1239,9 @@ bool anRead(const std::vector<std::string>& v, Anim& a) { if (v.size() < 7) retu
 // ───────── настройки программы: звуковое устройство, выходы ─────────
 volatile bool gUpdExit = false;  // ставится обновление — после сохранения выйти сразу
 bool gFilesNoThumbs = false;  // «Файлы»: список строками, без миниатюр
-bool gPanelOff[32] = {};  // панели, убранные через правый щелчок по названию или «Вид» (номер панели как в ui::P_*)
+bool gPanelOff[32] = {false, false, false, false, false, false, false, false, false, true, true, true, true, true};  /* по умолчанию убраны (Вид): Композиции, Слайсы, Запись, SMPTE, Заметки */  // панели, убранные через правый щелчок по названию или «Вид» (номер панели как в ui::P_*)
 std::string gLayoutName = "Стандартная", gPendingIni;  // раскладка: имя; своя — загрузить перед следующим кадром
-struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false, bar = false, fft = false, ap = true, bl = true, dash = true; } VW;  // «Вид» (S.V 1.0.x)
+struct ViewOpts { bool trans = true, ltr = true, audio = true, spd = true, stats = true, undo = true, bigcol = false, bar = false, fft = false, ap = true, bl = true, dash = false /* «Панель (Dashboard)» — только из «Вид» */; } VW;  // «Вид» (S.V 1.0.x)
 bool viewTcl = false;  // «Вид → Таймлайн таймкода»
 std::string audioDevId;
 std::string gDock;  // расположение панелей (ui::dockSave)
@@ -1261,8 +1267,8 @@ bool scrParse(const std::string& line, std::vector<Screen>& V, bool openOuts) {
 void saveSettings() {
   std::ostringstream o; o << "audio|" << audioDevId << "\n";
   { auto nm0 = [](std::string x) { for (auto& ch : x) if (ch == '|' || ch == '\n' || ch == '\r') ch = ' '; return x; };
-    o << "view|" << VW.trans << VW.ltr << VW.audio << VW.spd << VW.stats << VW.undo << VW.bigcol << viewTcl << VW.bar << VW.fft << VW.ap << VW.bl << VW.dash << "\n";
-    { o << "poff|"; for (bool b : gPanelOff) o << (b ? 1 : 0); o << "\n"; }
+    o << "view|" << VW.trans << VW.ltr << VW.audio << VW.spd << VW.stats << VW.undo << VW.bigcol << viewTcl << VW.bar << VW.fft << VW.ap << VW.bl << VW.dash << "\n" << "dashv|" << VW.dash << "\n";
+    { o << "poff|"; for (bool b : gPanelOff) o << (b ? 1 : 0); o << "\nuiv|31\n"; }
     o << "fthumbs|" << (gFilesNoThumbs ? 0 : 1) << "\n";
     o << "osc|" << oscOn << " " << oscPort << " " << oscOutOn << " " << oscOutPort << "|" << nm0(oscOutHost) << "\n";
     o << "pf|" << prefAuto << " " << prefConfirmNew << " " << prefVsync << " " << defBlend << " " << defTrans << " " << defTdur << " " << prefCso << " " << prefColSync << " " << prefZoom << " " << gDefTmode << "|" << nm0(fftDev) << "\n";
@@ -1277,13 +1283,15 @@ void saveSettings() {
 }
 void loadSettings(bool openOuts) {
   FILE* f = _wfopen((dataDir() + L"settings.txt").c_str(), L"rb"); if (!f) return; std::string s; char b[1024]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f);
+  const bool uiv31 = s.find("uiv|31") != std::string::npos;  /* настройки уже из 2.0.31: панели — как сохранил пользователь */
   std::istringstream in(s); std::string line; auto ms = listMonitors();
   while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back();
     if (line.rfind("audio|", 0) == 0) audioDevId = line.substr(6);
     else if (line.rfind("dmx|", 0) == 0) { DmxIn d; int on = 1; sscanf(line.c_str() + 4, "%d %d %d %d %d %d", &d.proto, &d.net, &d.sub, &d.uni, &d.off, &on); d.on = on; DMXI.push_back(d); dmxApply(); }
     else if (line.rfind("fthumbs|", 0) == 0) gFilesNoThumbs = line.size() > 8 && line[8] == '0';
-    else if (line.rfind("poff|", 0) == 0) { const std::string v = line.substr(5); for (size_t k = 0; k < 32 && k < v.size(); k++) gPanelOff[k] = v[k] == '1'; }
-    else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl, &VW.bar, &VW.fft, &VW.ap, &VW.bl, &VW.dash}; for (size_t k = 0; k < 13 && k < v.size(); k++) *f[k] = v[k] == '1'; }
+    else if (line.rfind("poff|", 0) == 0) { const std::string v = line.substr(5); for (size_t k = 0; k < 32 && k < v.size(); k++) gPanelOff[k] = v[k] == '1'; if (!uiv31) for (int k = 9; k <= 13; k++) gPanelOff[k] = true; }
+    else if (line.rfind("view|", 0) == 0) { const std::string v = line.substr(5); bool* f[] = {&VW.trans, &VW.ltr, &VW.audio, &VW.spd, &VW.stats, &VW.undo, &VW.bigcol, &viewTcl, &VW.bar, &VW.fft, &VW.ap, &VW.bl, &VW.dash}; for (size_t k = 0; k < 12 && k < v.size(); k++) *f[k] = v[k] == '1'; }
+    else if (line.rfind("dashv|", 0) == 0) VW.dash = line.size() > 6 && line[6] == '1';  /* с 2.0.31 — отдельно: старое «включено» не тянем */
     else if (line.rfind("pf|", 0) == 0) { int cn = 1, vs = 1, cs = 1; sscanf(line.c_str() + 3, "%d %d %d %d %d %f %d %d %d %d", &prefAuto, &cn, &vs, &defBlend, &defTrans, &defTdur, &prefCso, &cs, &prefZoom, &gDefTmode); gDefTmode = std::max(0, std::min(2, gDefTmode)); prefZoom = prefZoom == 0 ? 0 : std::max(80, std::min(200, prefZoom)); prefConfirmNew = cn; prefVsync = vs; prefColSync = cs; prefCso = std::max(0, std::min(500, prefCso)); defBlend = std::max(0, std::min(5, defBlend)); defTrans = defTrans ? 1 : 0; const size_t q = line.find('|', 3); if (q != std::string::npos) fftDev = line.substr(q + 1); }
     else if (line.rfind("mon|", 0) == 0) { std::istringstream v(line.substr(4)); for (int k = 0; k < 4; k++) { int on = k < 2, sr = gMonSrc[k], ck = 1; if (!(v >> on >> sr >> ck)) break; gMonOn[k] = k < 2 ? true : on; gMonSrc[k] = sr; gMonChk[k] = ck; } }
     else if (line.rfind("osc|", 0) == 0) { int on = 1, oo = 0; sscanf(line.c_str() + 4, "%d %d %d %d", &on, &oscPort, &oo, &oscOutPort); oscOutOn = oo; if (oscOutPort <= 0 || oscOutPort > 65535) oscOutPort = 7001; { const size_t q = line.find('|', 4); if (q != std::string::npos && q + 1 < line.size()) oscOutHost = line.substr(q + 1); } oscOn = on; if (oscPort <= 0 || oscPort > 65535) oscPort = 7000; }
@@ -3637,7 +3645,7 @@ void saveDiag() { std::ostringstream o; o << "Медиасервер 2 · v" << 
   const std::wstring p = dataDir() + L"диагностика.txt"; const std::string s = "\xEF\xBB\xBF" + o.str(); FILE* f = _wfopen(p.c_str(), L"wb"); if (f) { fwrite(s.data(), 1, s.size(), f); fclose(f); ShellExecuteW(nullptr, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL); A.status = "Диагностика: " + u8(p); } }
 void putGen(int li, int col, const char* name) { const int g = genByName(name); if (g < 0 || li >= (int)A.layers.size()) return; Clip& C = A.layers[li].cell(col); C = Clip(); C.gen = g; C.gv = defVals(m2::kGen[g].par, m2::kGen[g].np); }
 // ───────── проверка интерфейса мышью (--uitest <клипы> <отчёт.json>): настоящий курсор и кнопки Windows, как у пользователя ─────────
-bool uiTest = false; std::wstring utOut; int utI = 0, utWait = 0; double utT0 = 0; std::ostringstream utRep; std::vector<std::string> utFails;
+bool uiTest = false; int gIdConfN = 0, gIdConfAt = -1; std::wstring utOut; int utI = 0, utWait = 0; double utT0 = 0; std::ostringstream utRep; std::vector<std::string> utFails;
 struct UtAct { int k; std::function<ImVec2()> at; int n; std::function<void()> fn; };  // k: 0 навести, 1 нажать, 2 отпустить, 3 ждать кадров, 4 сделать, 5 тянуть к at за n кадров
 std::vector<UtAct> UT; ImVec2 utCur(0, 0), utFrom(0, 0); int utStepN = 0;
 void utMouse(ImVec2 p) { POINT q = {LONG(p.x * uiScale), LONG(p.y * uiScale)}; ClientToScreen(A.hwnd, &q); SetCursorPos(q.x, q.y); utCur = p; }
@@ -4032,9 +4040,9 @@ void utBuild() {
     utCheck("таймкоды_клипа_одинаковые_или_разные", ok, info); }, 2);
   // новое шоу: интерфейс — по умолчанию (вид, панели, вкладки, мониторы, миниатюры, раскладка)
   utDo([] { VW.fft = true; VW.ap = false; viewTcl = true; gPanelOff[3] = true; ui::tabRB = 4; gFilesNoThumbs = true; gMonSrc[0] = 5; gMonOn[2] = true; gLayoutName = "Большая сетка"; ui::resetUi(); }, 4);
-  utDo([] { bool p = false; for (bool b : gPanelOff) p |= b; const bool ok = !VW.fft && VW.ap && !viewTcl && !p && ui::tabRB == 0 && !gFilesNoThumbs && gMonSrc[0] == -1 && !gMonOn[2] && gLayoutName == "Стандартная";
+  utDo([] { bool p = false; for (int k = 0; k < 32; k++) p |= gPanelOff[k] != (k >= 9 && k <= 13); /* убраны только Композиции, Слайсы, Запись, SMPTE, Заметки */ const bool ok = !VW.fft && VW.ap && !viewTcl && !p && ui::tabRB == 0 && !gFilesNoThumbs && gMonSrc[0] == -1 && !gMonOn[2] && gLayoutName == "Стандартная";
     char b[160]; snprintf(b, sizeof b, "FFT %d, панель убрана %d, вкладка %d, миниатюры %d, монитор %d, 3-й монитор %d, раскладка %s", VW.fft, p, ui::tabRB, !gFilesNoThumbs, gMonSrc[0], gMonOn[2], gLayoutName.c_str());
-    utCheck("новое_шоу_интерфейс_по_умолчанию", ok, b); }, 2);
+    utCheck("новое_шоу_интерфейс_по_умолчанию", ok, b); for (bool& q : gPanelOff) q = false; /* дальше проверкам нужны все панели */ }, 2);
   // DMX-экран Resolume: адрес узла, вселенные, порядок пикселей, каналы через границу вселенной, гамма
   utDo([] { const auto keep = gResDmx; const std::string raw = "<DmxScreen name=\"Lumiverse 1\" LumiverseId=\"0\"><Params name=\"Params\"><Param name=\"Name\" T=\"STRING\" default=\"\" value=\"Тест\"/></Params><layers>"
       "<DmxSlice><Params name=\"Common\"><Param name=\"Name\" T=\"STRING\" value=\"полоса\"/></Params><Params name=\"Input\"><ParamRange name=\"Start Channel\" T=\"DOUBLE\" default=\"1\" value=\"511\"/></Params>"
@@ -4121,6 +4129,7 @@ void utBuild() {
   utDo([] { int n = 0, bad = 0; std::string bn; for (int i = 0; i < m2::kFxN; i++) if (!strncmp(m2::kFx[i].key, "y6_", 3)) { n++; if (!A.fx.has(m2::kFx[i].key)) { bad++; bn += std::string(m2::kFx[i].key) + " "; } }
     if (A.fxOk) { A.fx.compileAll(); for (auto& b2 : A.fx.bad) if (b2.rfind("y6_", 0) == 0) { bad++; bn += b2 + " "; } }
     utCheck("новые_эффекты_3d_и_notch", n == 16 && bad == 0, "в таблице " + std::to_string(n) + (bad ? ", не собрались: " + bn : ", все собрались")); }, 2);
+  utDo([] { utCheck("нет_совпадающих_имён_в_интерфейсе", gIdConfN == 0, gIdConfN ? "кадров с совпадением " + std::to_string(gIdConfN) + ", первое на шаге " + std::to_string(gIdConfAt) : "нет"); }, 1);
   utDo([] { FILE* f = _wfopen(utOut.c_str(), L"wb"); if (f) { const std::string r = std::string("{\"ok\":") + (utFails.empty() ? "true" : "false") + "," + utRep.str() + "}"; fwrite(r.data(), 1, r.size(), f); fclose(f); } PostQuitMessage(0); });
 }
 void uiTestStep() {
@@ -4239,7 +4248,7 @@ bool aoEnsure() {
   if (FAILED(f->CreateSwapChainForHwnd(A.dev.Get(), aoHwnd, &sd, nullptr, nullptr, &aoSc))) { DestroyWindow(aoHwnd); aoHwnd = nullptr; return false; }
   f->MakeWindowAssociation(aoHwnd, DXGI_MWA_NO_ALT_ENTER); aoMkRtv();
   ImGuiContext* prev = ImGui::GetCurrentContext(); ImFontAtlas* atlas = ImGui::GetIO().Fonts;
-  aoCtx = ImGui::CreateContext(atlas); ImGui::SetCurrentContext(aoCtx); ImGuiIO& io = ImGui::GetIO(); io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; io.IniFilename = nullptr; io.FontDefault = sk::F.f12;
+  aoCtx = ImGui::CreateContext(atlas); ImGui::SetCurrentContext(aoCtx); ImGuiIO& io = ImGui::GetIO(); io.ConfigDebugHighlightIdConflicts = false; io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; io.IniFilename = nullptr; io.FontDefault = sk::F.f12;
   style(); ImGui_ImplWin32_Init(aoHwnd); ImGui_ImplDX11_Init(A.dev.Get(), A.ctx.Get());
   ImGui::SetCurrentContext(prev); return true;
 }
@@ -4278,7 +4287,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   ShowWindow(A.hwnd, A.selftest ? SW_SHOWNORMAL : SW_SHOWMAXIMIZED); UpdateWindow(A.hwnd); DragAcceptFiles(A.hwnd, TRUE);
 
   IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImGuiIO& io = ImGui::GetIO();
-  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard; io.ConfigDebugHighlightIdConflicts = uiTest;  /* служебные красные подсказки ImGui пользователю не показываем; в проверке — ищем совпадающие имена */
   static std::string ini = u8(dataDir()) + "layout5.ini"; /* 5 — панели стыкуемые (вкладки как Resolume); проверки — без файла раскладки */ io.IniFilename = (A.selftest || uiTest) ? nullptr : ini.c_str();
   { sk::loadFonts(1); io.FontDefault = sk::F.f12; }  // раскладка — в логических точках; масштаб Windows — целиком через uiS() (шрифт растеризуется в полном разрешении)
   style();
@@ -4297,7 +4306,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   A.aout.fill = [](float* o, int n, int sr, double t0) { A.amix.mix(o, n, sr, t0); masterAudio(o, n, sr, t0); if (REC.on) REC.audio(o, n, sr, t0); if (NOUT.on) NOUT.audio(o, n, sr); scrNdiAudio(o, n, sr); };
   A.aout.now = [] { return A.core.now(); };
   OUTS.init(); srunOk = SRUN.init(A.dev.Get(), A.ctx.Get());
-  if (!A.selftest) loadSettings(true);
+  if (!A.selftest) loadSettings(true); else for (bool& q : gPanelOff) q = false;  /* проверкам нужны все панели */
   if (SCR.empty() && !A.selftest) SCR.push_back(newScreen(1));  // как в 1.0.x: «Экран 1» со «Срезом 1» (вся композиция)
   if (!A.aout.start(audioDevId) && !audioDevId.empty()) { audioDevId.clear(); A.aout.start(""); }
   if (A.selftest || !A.load(dataDir() + L"last.ms2")) A.newComp();
@@ -4307,7 +4316,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; A.core.tickSec = A.cmp.fps > 0 ? 1.0 / A.cmp.fps : 1.0 / 60; metroOn = ui::metro; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep(); tcq::step(); spareCol();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; A.core.tickSec = A.cmp.fps > 0 ? 1.0 / A.cmp.fps : 1.0 / 60; metroOn = ui::metro; pp::dashVis = VW.dash; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep(); tcq::step(); spareCol();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { ImGuiIO& io = ImGui::GetIO(); const float s = uiS(); uiScale = s;  // масштаб интерфейса: всё окно — в логических точках, мышь делим, кадр рисуется в полном разрешении
       if (s != 1) { ImGuiContext& g = *GImGui; for (int i = std::min(evDone, g.InputEventsQueue.Size); i < g.InputEventsQueue.Size; i++) { ImGuiInputEvent& e = g.InputEventsQueue[i]; if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= s; e.MousePos.PosY /= s; } }
@@ -4353,6 +4362,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
       if (ImGui::Begin("Расширенный выход", &pnl::advOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) { bool v = true; uiScreens(v); }
       ImGui::End(); ImGui::PopStyleVar(2); ImGui::PopStyleColor(3); }
     if (uiTest) uiTestStep(); else if (shotMode) shotStepFn(); else selftestStep();
+    if (uiTest && GImGui->DebugDrawIdConflictsId) { if (!gIdConfN++) gIdConfAt = utI; }
     sk::wheelFrameEnd(); ImGui::Render();
     const float clr[4] = {0.05f, 0.05f, 0.06f, 1};
     ID3D11RenderTargetView* rt = A.rtv.Get(); A.ctx->OMSetRenderTargets(1, &rt, nullptr); A.ctx->ClearRenderTargetView(rt, clr);

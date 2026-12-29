@@ -30,6 +30,7 @@ inline void rowBg(ImVec2 a, ImVec2 b, uint32_t bg = RROW) { DL()->AddRectFilled(
 inline bool noAnIcon = false;
 inline bool forceOpen = false;
 inline void (*learnCtx)(const std::string& key, float mn, float mx) = nullptr;  // назначение (клавиатура/MIDI): правый щелчок — «Убрать / Дублировать ярлык»
+inline bool dashVis = false;  // «Панель (Dashboard)» видна (Вид) — тогда и пункт привязки в ⚙
 inline void (*dashLink)(int knob, const std::string& key, const char* label, float mn, float mx) = nullptr;  // «Панель (Dashboard)»: привязать параметр к ручке
 inline const char* (*dashName)(int knob) = nullptr;  // проверки: все группы и разделы раскрыты
 inline void (*anSeen)(AnMap*, const std::string&) = nullptr;  // проверки: какие шестерёнки нарисованы  // строка внутри свёрнутой группы: слева стрелка, шестерёнки нет
@@ -103,7 +104,7 @@ inline void animCtl(ImVec2 a, ImVec2 b, const char* l, float* v, float mn, float
       static const int order[] = {1, 5, 2, 3, 4, 7, 6};
       for (int m : order) { std::string t = std::string(kAnIcon[m]) + "  " + kAnName[m];
         if (ImGui::MenuItem(t.c_str(), nullptr, an && an->mode == m)) { if (!an) { Anim n; n.base = *v; n.lo = mn; n.hi = mx; if (mx - mn > 4000) { n.lo = std::max(mn, *v - 960); n.hi = std::min(mx, *v + 960); }  /* позиция и т. п.: не весь ±16384, а разумный размах */ n.T0 = animNow ? animNow() : 0; an = &((*am)[key] = n); } an->mode = m; an->T0 = animNow ? animNow() : 0; } }
-      if (dashLink && !curPath.empty()) { ImGui::Separator(); if (ImGui::BeginMenu("Панель (Dashboard)")) { for (int k = 0; k < 8; k++) if (ImGui::MenuItem(dashName ? dashName(k) : "Ручка")) dashLink(k, curPath + "|" + key, l, mn, mx); ImGui::EndMenu(); } }
+      if (dashLink && dashVis && !curPath.empty()) { ImGui::Separator(); if (ImGui::BeginMenu("Панель (Dashboard)")) { for (int k = 0; k < 8; k++) if (ImGui::MenuItem(dashName ? dashName(k) : "Ручка")) dashLink(k, curPath + "|" + key, l, mn, mx); ImGui::EndMenu(); } }
       ImGui::Separator(); if (ImGui::MenuItem("Сбросить по умолчанию")) { if (an) { am->erase(key); an = nullptr; } *v = std::isnan(nextDef) ? defFor(l, mn, mx) : nextDef; ch = true; }
       ImGui::PopFont(); ImGui::EndPopup(); }
     ImGui::PopStyleVar(); ImGui::PopStyleColor(); }

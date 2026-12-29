@@ -435,7 +435,9 @@ inline void clip() {
     int sel = K.trans == 0 ? 0 : K.trans == 2 ? 1 : 2 + std::max(0, K.ctk);
     if (pp::select("Вид", &sel, op.data(), (int)op.size())) { if (sel == 0) { K.trans = 0; K.ctk = -1; } else if (sel == 1) { K.trans = 2; K.ctk = -1; } else { K.trans = 1; K.ctk = sel - 2; } }
     const bool ld = K.ctd < 0; float d = ld ? L.tdur : K.ctd; int ex = -1; const ImVec2 r0 = ImGui::GetCursorScreenPos();
+    ImGui::PushID("trs");  /* своё имя: «Длительность» есть и в «Транспорте» — кнопки −/+ не должны совпадать */
     if (pp::number("Длительность", &d, 0.1f, 0, 60, "%.2f с", false, {"/2", "×2"}, &ex) && !ld) K.ctd = std::max(0.f, d);
+    ImGui::PopID();
     if (ex >= 0) { K.ctd = std::max(0.f, ex == 0 ? d / 2 : d * 2); }
     { const ImVec2 cb(r0.x + pp::W() - 126, r0.y + (pp::RH - 18) / 2 - 1); ImGui::SetCursorScreenPos(cb); ImGui::PushID("ctdl"); if (ImGui::InvisibleButton("##ld", ImVec2(122, pp::RH - 10))) K.ctd = ld ? L.tdur : -1; const bool hv = ImGui::IsItemHovered(); ImGui::PopID();
       const ImVec2 b0(cb.x, cb.y + 2), b1(cb.x + 13, cb.y + 15); DL()->AddRectFilled(b0, b1, C(ld ? 0x4a90e8 : 0x1b1f26), 2); DL()->AddRect(b0, b1, C(hv ? 0x6aaeff : 0x3a4250), 2);
