@@ -125,7 +125,7 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
     ImGui::SetCursorScreenPos(a); ImGui::PushID(c); ImGui::InvisibleButton("cc", ImVec2(CW, ROWS));
     if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);  // ярлык: выбрали цель — и мышь работает как обычно
     if (ImGui::IsItemClicked(0) && ImGui::GetIO().KeyShift && has) { if (mSel.empty() && selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty()) mSel.insert({A.selL, A.selC}); if (!mSel.erase({li, c})) mSel.insert({li, c}); A.selL = li; A.selC = c; colPropOpen = false; }  // Shift — добавить в выделение / убрать
-  else if (ImGui::IsItemClicked(0)) { mSel.clear(); colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }
+  else if (ImGui::IsItemClicked(0)) { mSel.clear(); colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else { A.triggerQ(li, c); A.selL = li; A.selC = c; } }
     if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);
     if (has && ImGui::BeginDragDropSource()) { int s2[2] = {li, c}; ImGui::SetDragDropPayload("CELL", s2, sizeof s2); ImGui::TextUnformatted(clipName(K).c_str()); ImGui::EndDragDropSource(); }
     cellDrops(L, li, c);
@@ -150,11 +150,11 @@ inline void slot(Layer& L, int li, int c, ImVec2 a) {
   ImGui::InvisibleButton("th", ImVec2(tb.x - ta.x, tb.y - ta.y)); const bool hovT = ImGui::IsItemHovered();
   if (ImGui::IsItemClicked(0) && learnMode) learnPick(0, li, c);  // ярлык: выбрали цель — и мышь работает как обычно
   if (ImGui::IsItemClicked(0) && ImGui::GetIO().KeyShift && has) { if (mSel.empty() && selValid() && !A.layers[size_t(A.selL)].cell(A.selC).empty()) mSel.insert({A.selL, A.selC}); if (!mSel.erase({li, c})) mSel.insert({li, c}); A.selL = li; A.selC = c; colPropOpen = false; }  // Shift — добавить в выделение / убрать
-  else if (ImGui::IsItemClicked(0)) { mSel.clear(); colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else A.triggerQ(li, c); }  // картинка: запуск (превью не трогаем); пустая — слой гаснет, как в 1.0.x и Resolume
+  else if (ImGui::IsItemClicked(0)) { mSel.clear(); colPropOpen = false; if (!has) { if (!L.lock) A.stopLayer(li); A.selL = li; A.selC = c; } else if (ImGui::GetIO().KeyCtrl) { A.selL = li; A.selC = c; } else if (on && K.trig == 2) A.stopLayer(li); else { A.triggerQ(li, c); A.selL = li; A.selC = c; } }  // картинка: запуск и превью этого клипа; пустая — слой гаснет, как в 1.0.x и Resolume
   if (has && K.trig == 1 && ImGui::IsItemDeactivated() && L.isLive(c)) A.stopLayer(li);  // «пианино»: отпустил — слой гаснет
   cellDrops(L, li, c);
   if (ImGui::IsItemClicked(1)) { colPropOpen = false;
-    if (has && !learnMode) A.triggerQ(li, c);  // как Resolume: правый щелчок по картинке клипа — тоже запуск; меню — на подписи
+    if (has && !learnMode) { A.triggerQ(li, c); A.selL = li; A.selC = c; }  // как Resolume: правый щелчок по картинке клипа — тоже запуск; меню — на подписи
     else { A.selL = li; A.selC = c; ImGui::OpenPopup("cm"); } }  // назначение ярлыков: меню ярлыка (как Resolume)
   if (MenuSt ms; ImGui::BeginPopup("cm")) { cellMenu(li, c); ImGui::EndPopup(); }
   ImGui::SetCursorScreenPos(na); ImGui::InvisibleButton("nm", ImVec2(nb.x - na.x, nb.y - na.y)); const bool hovN = ImGui::IsItemHovered();

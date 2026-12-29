@@ -3759,12 +3759,12 @@ void utBuild() {
   utDo([] { utTr.clear(); }, 0); utClick([] { return utCell(1, 2); });
   for (int i = 0; i < 25; i++) utDo([] { std::vector<uint8_t> px; A.comp.readback(A.comp.out(), px); const int W = A.cmp.W, H = A.cmp.H; if (px.size() >= size_t(W) * H * 4) { long long sm = 0; int n = 0; for (int y = H / 8; y < H; y += H / 8) for (int x = W / 8; x < W; x += W / 8) { const uint8_t* q = &px[(size_t(y) * W + x) * 4]; sm += q[0] + q[1] + q[2]; n++; } utTr.push_back({0, int(sm / std::max(1, n)), 0, 0}); } }, 0);
   utDo([] { int mn = 9999, mxv = 0; for (auto& t : utTr) { mn = std::min(mn, t[1]); mxv = std::max(mxv, t[1]); } utCheck("повторный_щелчок_видео", !utTr.empty() && mxv > 20 && mn > mxv / 3, "яркость мин " + std::to_string(mn) + " макс " + std::to_string(mxv)); A.stopLayer(1); });
-  // щелчок по пустой ячейке гасит слой, щелчок по картинке клипа не меняет превью
+  // щелчок по пустой ячейке гасит слой; щелчок по картинке клипа — запуск и этот клип в превью
   utDo([] { A.selL = 2; A.selC = 4; A.trigger(0, 1); }, 20); utClick([] { return utCell(0, 3 + 0 * 0); });
   utDo([] { A.layers[0].cell(3) = Clip(); }, 2); utClick([] { return utCell(0, 3); });
   utDo([] { utCheck("пустая_ячейка_гасит_слой", A.layers[0].active < 0, std::to_string(A.layers[0].active)); A.selL = 2; A.selC = 4; A.trigger(1, 2); }, 20);
   utClick([] { return utCell(1, 2); });
-  utDo([] { utCheck("щелчок_по_клипу_не_меняет_превью", A.selL == 2 && A.selC == 4, std::to_string(A.selL) + "," + std::to_string(A.selC)); A.stopLayer(1); });
+  utDo([] { utCheck("щелчок_по_клипу_запуск_и_превью", A.selL == 1 && A.selC == 2 && A.layers[1].active == 2, std::to_string(A.selL) + "," + std::to_string(A.selC) + " играет " + std::to_string(A.layers[1].active)); A.stopLayer(1); });
   // BPM-синхро: клип на 4 удара при 120 BPM = 2 с на проход, т. е. скорость ×2 для клипа 4 с
   static double bp0 = 0, bt0 = 0;
   utDo([] { for (int i = 0; i < 3; i++) A.stopLayer(i); Layer& L = A.layers[2]; L.trans = 0; Clip& K = L.cell(4); K.tmode = 1; K.beats = 4; K.speed = 1; A.cmp.bpm = 120; A.trigger(2, 4); }, 15);
