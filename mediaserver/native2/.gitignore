@@ -1,3 +1,5 @@
 imgui/
 out/
 *.zip
+dist/
+pkg/
