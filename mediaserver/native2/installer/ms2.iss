@@ -1,8 +1,8 @@
-; Установщик «Медиасервера 2» (Inno Setup 6). Ставится для текущего пользователя, без прав администратора —
+﻿; Установщик «Медиасервера 2» (Inno Setup 6). Ставится для текущего пользователя, без прав администратора —
 ; в %LOCALAPPDATA%\Programs\Mediaserver2: встроенное обновление программы может само заменять файлы.
-; Сборка: ISCC /DVER=2.0.37 /DSRC=..\out installer\ms2.iss  (из папки mediaserver/native2)
-#ifndef VER
-  #define VER "0.0.0"
+; Сборка: ISCC /DAPPVER=2.0.37 /DSRC=..\out installer\ms2.iss  (из папки mediaserver/native2)
+#ifndef APPVER
+  #define APPVER "0.0.0"
 #endif
 #ifndef SRC
   #define SRC "..\out"
@@ -11,8 +11,8 @@
 [Setup]
 AppId={{B7E6A4B1-6C1E-4C55-9E8D-6D2E0F3A2B71}
 AppName=Медиасервер 2
-AppVersion={#VER}
-AppVerName=Медиасервер 2 {#VER}
+AppVersion={#APPVER}
+AppVerName=Медиасервер 2 {#APPVER}
 AppPublisher=VIDEO LAND
 DefaultDirName={localappdata}\Programs\Mediaserver2
 DefaultGroupName=Медиасервер 2
@@ -21,7 +21,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=Mediaserver2-Setup-{#VER}
+OutputBaseFilename=Mediaserver2-Setup-{#APPVER}
 SetupIconFile=..\src\ms2.ico
 UninstallDisplayIcon={app}\Mediaserver2.exe
 UninstallDisplayName=Медиасервер 2
