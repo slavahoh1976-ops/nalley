@@ -72,6 +72,7 @@ std::string fmtTime(double s) { if (s <= 0) return "—"; char b[32]; snprintf(b
 
 // ───────── запуск ffmpeg ─────────
 std::string runCapture(const std::wstring& cmd, DWORD timeoutMs);
+std::atomic<bool> gFfWarm{false}; std::atomic<int> gProbeN{0};  // ffmpeg прогрет; сколько файлов читается сейчас
 namespace tcq { void stopAll(); }  // медиа-менеджер (transcode.hpp)
 /** Камеры DirectShow (как ms-cams в 1.0.x): ffmpeg -list_devices. */
 std::vector<std::string> listCams(const std::wstring& ff) {
@@ -395,12 +396,19 @@ struct App {
   ID3D11ShaderResourceView* imgSrv(Media& m) { if (m.full) return m.full.Get(); if (!m.img || m.px.empty() || !dev) return nullptr;
     D3D11_TEXTURE2D_DESC d = {}; d.Width = UINT(m.w); d.Height = UINT(m.h); d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA sd = {m.px.data(), UINT(m.w) * 4, 0}; ComPtr<ID3D11Texture2D> t; if (FAILED(dev->CreateTexture2D(&d, &sd, &t))) return nullptr; dev->CreateShaderResourceView(t.Get(), nullptr, &m.full); return m.full.Get(); }
+  /** Чтение файла: сначала один прогрев ffmpeg (первый запуск свежего ffmpeg.exe Windows Defender проверяет долго), не больше 3 одновременно,
+      и повтор, если ffmpeg ответил пусто — раньше файл навсегда становился «нет видео, 0x0» до перезапуска программы. */
   void probe(Media& m) {
+    const auto t0 = GetTickCount64(); while (!gFfWarm.load() && GetTickCount64() - t0 < 120000) Sleep(50);
+    for (;;) { int n = gProbeN.load(); if (n < 3 && gProbeN.compare_exchange_weak(n, n + 1)) break; Sleep(20); }
+    probe1(m); gProbeN--; }
+  void probe1(Media& m) {
     if (GetFileAttributesW(m.path.c_str()) == INVALID_FILE_ATTRIBUTES) { m.err = "файл не найден"; m.ready = true; return; }
     if (isImgPath(m.path)) { probeImage(m); return; }
     if (ffmpeg.empty()) { m.err = "нет ffmpeg рядом с программой"; m.ready = true; return; }
     const std::wstring ff = L"\"" + wd(ffmpeg) + L"\"";
-    const std::string o = runCapture(ff + L" -hide_banner -i \"" + m.path + L"\"", 15000);
+    std::string o; for (int at = 0; at < 5; at++) { o = runCapture(ff + L" -hide_banner -i \"" + m.path + L"\"", 15000);
+      if (o.find("Input #") != std::string::npos || o.find("Invalid data") != std::string::npos || o.find("No such file") != std::string::npos) break; Sleep(DWORD(800 * (at + 1))); }  // ffmpeg не ответил — ещё раз
     size_t v = o.find("Video: ");
     if (v == std::string::npos) { m.err = "нет видео"; m.ready = true; return; }
     const size_t ve = o.find('\n', v); const std::string vl = o.substr(v + 7, ve - v - 7);
@@ -433,7 +441,8 @@ struct App {
       const std::wstring th = base + L".rgba";
       if (GetFileAttributesW(th.c_str()) == INVALID_FILE_ATTRIBUTES) {
         char ss[32]; snprintf(ss, sizeof ss, "%.2f", std::min(1.0, m.dur / 2));
-        runCapture(ff + L" -hide_banner -loglevel error -y -ss " + wd(ss) + L" " + wd(m.vdec) + L"-i \"" + m.path + L"\" -frames:v 1 -vf \"scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2\" -f rawvideo -pix_fmt rgba \"" + th + L"\"", 20000);
+        for (int at = 0; at < 3; at++) { runCapture(ff + L" -hide_banner -loglevel error -y -ss " + wd(ss) + L" " + wd(m.vdec) + L"-i \"" + m.path + L"\" -frames:v 1 -vf \"scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2\" -f rawvideo -pix_fmt rgba \"" + th + L"\"", 20000);
+          if (GetFileAttributesW(th.c_str()) != INVALID_FILE_ATTRIBUTES) break; Sleep(DWORD(700 * (at + 1))); }  // файла нет — ffmpeg не запустился, ещё раз
       }
       FILE* f = _wfopen(th.c_str(), L"rb"); if (f) { m.thumb.resize(TW * TH * 4); if (fread(m.thumb.data(), 1, m.thumb.size(), f) != m.thumb.size()) m.thumb.clear(); fclose(f); }
       bool own = false; if (m.thumb.empty()) { std::vector<uint8_t> t2; if (thumbx::dxvThumb(u8(m.path), std::min(1.0, m.dur / 2), TW, TH, t2)) { m.thumb.swap(t2); own = true; } }  // ffmpeg не прочёл (DXV HQ с прозрачностью) — свой декодер
@@ -4147,6 +4156,7 @@ void utBuild() {
     if (A.fxOk) { A.fx.compileAll(); for (auto& b2 : A.fx.bad) if (b2.rfind("y6_", 0) == 0) { bad++; bn += b2 + " "; } }
     utCheck("новые_эффекты_3d_и_notch", n == 16 && bad == 0, "в таблице " + std::to_string(n) + (bad ? ", не собрались: " + bn : ", все собрались")); }, 2);
   utDo([] { utCheck("нет_совпадающих_имён_в_интерфейсе", gIdConfN == 0, gIdConfN ? "кадров с совпадением " + std::to_string(gIdConfN) + ", первое на шаге " + std::to_string(gIdConfAt) : "нет"); }, 1);
+  utDo([] { utCheck("ffmpeg_прогрет_до_чтения_файлов", gFfWarm.load() && gProbeN.load() >= 0 && gProbeN.load() <= 3, std::string(gFfWarm.load() ? "прогрет" : "нет") + ", читается сейчас " + std::to_string(gProbeN.load())); }, 1);
   // демо-композиция первого запуска (папка demo рядом с программой): 3 слоя, 12 клипов; у WebM (VP9) — альфа через libvpx, у фонов (H.264) — нет
   utDo([] { if (GetFileAttributesW((exeDir() + L"demo").c_str()) != INVALID_FILE_ATTRIBUTES) demoComp(); }, 400);
   utDo([] { int n = 0, al = 0, op = 0, bad = 0; std::string e; if (GetFileAttributesW((exeDir() + L"demo").c_str()) == INVALID_FILE_ATTRIBUTES) { utCheck("демо_композиция_первого_запуска", false, "нет папки demo"); return; }
@@ -4318,6 +4328,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   ImGui_ImplWin32_Init(A.hwnd); ImGui_ImplDX11_Init(A.dev.Get(), A.ctx.Get());
 
   { const std::wstring ff = exeDir() + L"ffmpeg\\ffmpeg.exe"; if (GetFileAttributesW(ff.c_str()) != INVALID_FILE_ATTRIBUTES) A.ffmpeg = u8(ff); }
+  if (A.ffmpeg.empty()) gFfWarm = true;  // прогрев ffmpeg: один запуск до чтения файлов (первый раз Windows проверяет 80-МБ файл)
+  else std::thread([ff = A.ffmpeg] { for (int at = 0; at < 4; at++) { if (runCapture(L"\"" + wd(ff) + L"\" -hide_banner -version", 60000).find("ffmpeg version") != std::string::npos) break; Sleep(1000); } gFfWarm = true; }).detach();
   if (A.ffmpeg.empty() && !A.selftest) { std::wstring d = exeDir(); for (auto& ch : d) ch = (wchar_t)towlower(ch); const bool zip = d.find(L"\\temp\\") != std::wstring::npos || d.find(L".zip") != std::wstring::npos;
     MessageBoxW(nullptr, zip ? L"Похоже, программа запущена прямо из архива.\n\nРаспакуйте архив целиком (правый щелчок → «Извлечь всё») и запускайте Mediaserver2.exe из распакованной папки — рядом с ним должна быть папка ffmpeg.\n\nБез неё видео не открывается: нет миниатюр, размер 0x0, композиция чёрная."
                                 : L"Рядом с Mediaserver2.exe нет папки ffmpeg\\ffmpeg.exe.\n\nБез неё видео не открывается: нет миниатюр, размер 0x0, композиция чёрная. Распакуйте архив заново целиком.", L"Медиасервер 2 — не найден ffmpeg", MB_ICONWARNING); }
@@ -4340,7 +4352,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
   while (run) {
     MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); if (msg.message == WM_QUIT) run = false; }
     if (!run) break;
-    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; A.core.tickSec = A.cmp.fps > 0 ? 1.0 / A.cmp.fps : 1.0 / 60; metroOn = ui::metro; pp::dashVis = VW.dash; masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep(); tcq::step(); spareCol();
+    tcTick(); stepAnim(); A.amix.levels(A.mL, A.mR, A.lay, A.afft); metroBpm = A.cmp.bpm; A.core.tickSec = A.cmp.fps > 0 ? 1.0 / A.cmp.fps : 1.0 / 60; metroOn = ui::metro; pp::dashVis = VW.dash;
+    { static bool warmSeen = false; if (!gFfWarm.load()) A.status = "Подготовка ffmpeg (первый запуск — Windows проверяет файл)…"; else if (!warmSeen) { warmSeen = true; if (A.status.rfind("Подготовка ffmpeg", 0) == 0) A.status = "ffmpeg готов"; } } masterPan = A.cmp.pan; gDefTrig = A.cmp.deftrig; gDefTgt = A.cmp.deftgt; if (A.selftest) gDefTmode = 0; A.stepBlackout(); A.stepPend(); recStep(); A.stepAuto(); A.stepColSync(); A.syncEngine(); A.renderEngine(); syncScreenOutputs(); syncScreenNdi(); renderScreens(scrPanelVis || A.selftest); feedOutputs(); dmxOutStep(); tcq::step(); spareCol();
     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
     { static ImVec2 lastDs(0, 0); ImGuiIO& io2 = ImGui::GetIO();  // свёрнуто: окно 0×0 — раскладку считаем по прежнему размеру, иначе панели сжимаются и так запоминаются
       if (IsIconic(A.hwnd) || io2.DisplaySize.x < 64 || io2.DisplaySize.y < 64) { if (lastDs.x > 0) io2.DisplaySize = lastDs; } else lastDs = io2.DisplaySize; }
